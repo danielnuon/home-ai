@@ -219,7 +219,10 @@
 
 .shell-phone .content {
   padding: var(--space-4) var(--space-4)
-    calc(var(--tab-bar-height) + var(--space-6) + env(safe-area-inset-bottom));
+    calc(
+      var(--tab-bar-height) + var(--fab-size) + var(--space-3) + var(--space-6) +
+        env(safe-area-inset-bottom)
+    );
 }
 
 .tab-bar {
@@ -372,4 +375,97 @@
   background: transparent;
   outline: none;
   min-height: 40px;
+}
+
+/*
+ * The floating Wayfinder button (decision 189): bottom right of every page, above the tab bar on
+ * a phone and above the message box when a page has one. Pages end clear of it, so the last row
+ * can always scroll out from under it. Sheets (z-index 50) cover it; each has its own button.
+ */
+.shell {
+  --fab-size: 56px;
+}
+
+.wayfinder-fab {
+  position: fixed;
+  right: calc(var(--space-6) + env(safe-area-inset-right));
+  bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--fab-size);
+  padding: 0 var(--space-5) 0 var(--space-4);
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-text);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  cursor: pointer;
+  transition:
+    transform 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+
+.wayfinder-fab:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.22);
+}
+
+.wayfinder-fab:active {
+  transform: scale(0.97);
+}
+
+.wayfinder-fab:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 3px;
+}
+
+.content {
+  padding-bottom: calc(var(--space-6) + var(--fab-size) + var(--space-6));
+}
+
+/* A round button on a phone, with its name kept for screen readers. */
+.shell-phone .wayfinder-fab {
+  right: calc(var(--space-4) + env(safe-area-inset-right));
+  bottom: calc(var(--tab-bar-height) + var(--space-3) + env(safe-area-inset-bottom));
+  width: var(--fab-size);
+  padding: 0;
+  justify-content: center;
+}
+
+.shell-phone:has(.composer) .wayfinder-fab {
+  bottom: calc(
+    var(--tab-bar-height) + var(--composer-height) + var(--space-3) + env(safe-area-inset-bottom)
+  );
+}
+
+.shell-phone .wayfinder-fab-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wayfinder-fab {
+    transition: none;
+  }
+
+  .wayfinder-fab:hover,
+  .wayfinder-fab:active {
+    transform: none;
+  }
+}
+
+/*
+ * Toasts live outside the frame; on a phone they rise above the tab bar and the Wayfinder button
+ * rather than across them.
+ */
+:root:has(.shell-phone) .toasts {
+  bottom: calc(64px + 56px + 2 * var(--space-3) + env(safe-area-inset-bottom));
 }
