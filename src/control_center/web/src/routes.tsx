@@ -3,7 +3,8 @@
  *
  * Pages are loaded lazily so the first paint only carries the shell and Today (spec 7.17, initial
  * JavaScript under 250 KB). The order matches the design's sidebar; `inNav: false` pages are
- * reached from other pages (Voice from Connections and Settings, Search from the search field).
+ * reached from other pages (Voice from Connections and Settings, Search from the search field,
+ * More from the phone's bottom bar).
  * A page with a `feature` is in the navigation only while that optional feature is on: Library
  * appears once the offline library is turned on (spec 7.2).
  */
@@ -18,6 +19,7 @@ import {
   Cpu,
   HardDrive,
   Inbox,
+  LayoutGrid,
   Layers,
   ListChecks,
   MessageCircle,
@@ -91,6 +93,7 @@ export const ROUTES: PageRoute[] = [
   }),
   route("/setup", "Setup", ListChecks, () => import("./pages/Setup"), { badge: "setup" }),
   route("/settings", "Settings", Settings, () => import("./pages/Settings")),
+  route("/more", "More", LayoutGrid, () => import("./pages/More"), { inNav: false }),
   route("/voice", "Voice", Mic, () => import("./pages/Voice"), { inNav: false }),
   route("/search", "Search", Search, () => import("./pages/Search"), { inNav: false }),
   route("/docs/:id", "Docs", BookOpen, () => import("./pages/DocReader"), { inNav: false }),
@@ -113,5 +116,5 @@ export const ROUTES: PageRoute[] = [
 export const inNavigation = (page: PageRoute, featuresOn: readonly string[]) =>
   page.inNav && (!page.feature || featuresOn.includes(page.feature));
 
-/** The phone's bottom bar (spec 7.12): four pages and More, which is Settings with the page list. */
-export const TAB_PATHS = ["/", "/work", "/chat", "/directory", "/settings"];
+/** The phone's bottom bar (spec 7.12): four pages and More, which lists every other page. */
+export const TAB_PATHS = ["/", "/work", "/chat", "/directory", "/more"];

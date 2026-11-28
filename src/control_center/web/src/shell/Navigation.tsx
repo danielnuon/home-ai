@@ -51,12 +51,16 @@ interface NavItemProps {
   badges: Record<string, StatusLabel>;
   /** Which bar the item is in; the active pill glides only within its own bar. */
   bar: "sidebar" | "tabs";
+  /** Also marks the item as the current one on these addresses (More, for the pages it lists). */
+  alsoActive?: (pathname: string) => boolean;
 }
 
 /** One navigation link with its icon, label and badge, and the pill when it is the current page. */
-function NavItem({ page, badges, bar }: NavItemProps) {
+function NavItem({ page, badges, bar, alsoActive }: NavItemProps) {
   const Icon = page.icon;
   const reselect = useReselect(page.path);
+  const { pathname } = useLocation();
+  const elsewhere = alsoActive?.(pathname) ?? false;
   return (
     <NavLink
       to={page.path}
@@ -65,27 +69,30 @@ function NavItem({ page, badges, bar }: NavItemProps) {
       className="nav-item"
       onClick={reselect}
     >
-      {({ isActive }) => (
-        <>
-          {isActive && (
-            <m.span
-              layoutId={`nav-pill-${bar}`}
-              className="nav-pill"
-              aria-hidden="true"
-              transition={{ type: "spring", stiffness: 420, damping: 38 }}
-            />
-          )}
-          <span className="nav-icon">
-            <Icon
-              size={bar === "tabs" ? 20 : 18}
-              strokeWidth={isActive ? 2.5 : 2}
-              aria-hidden="true"
-            />
-          </span>
-          <span className="nav-label">{page.label}</span>
-          <Badge value={page.badge ? badges[page.badge] : undefined} />
-        </>
-      )}
+      {({ isActive: here }) => {
+        const isActive = here || elsewhere;
+        return (
+          <>
+            {isActive && (
+              <m.span
+                layoutId={`nav-pill-${bar}`}
+                className="nav-pill"
+                aria-hidden="true"
+                transition={{ type: "spring", stiffness: 420, damping: 38 }}
+              />
+            )}
+            <span className="nav-icon">
+              <Icon
+                size={bar === "tabs" ? 20 : 18}
+                strokeWidth={isActive ? 2.5 : 2}
+                aria-hidden="true"
+              />
+            </span>
+            <span className="nav-label">{page.label}</span>
+            <Badge value={page.badge ? badges[page.badge] : undefined} />
+          </>
+        );
+      }}
     </NavLink>
   );
 }
@@ -117,19 +124,30 @@ export function Sidebar({ rail = false }: { rail?: boolean }) {
   );
 }
 
-/** The phone's bottom bar: Today, Work, Chat, Directory and More. */
+/** Whether an address belongs to one of the four page tabs, rather than to More. */
+const underTab = (pathname: string) =>
+  TAB_PATHS.filter((path) => path !== "/more").some((path) =>
+    path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`),
+  );
+
+/**
+ * The phone's bottom bar: Today, Work, Chat, Directory and More. More stays marked on every page
+ * it lists, so the bar always says where you are.
+ */
 export function TabBar() {
   const badges = useBadges();
   const tabs = ROUTES.filter((page) => TAB_PATHS.includes(page.path));
   return (
     <nav className="tab-bar" aria-label="Main">
-      {tabs.map((page) =>
-        page.path === "/settings" ? (
-          <NavItem key={page.path} page={{ ...page, label: "More" }} badges={badges} bar="tabs" />
-        ) : (
-          <NavItem key={page.path} page={page} badges={badges} bar="tabs" />
-        ),
-      )}
+      {tabs.map((page) => (
+        <NavItem
+          key={page.path}
+          page={page}
+          badges={badges}
+          bar="tabs"
+          alsoActive={page.path === "/more" ? (pathname) => !underTab(pathname) : undefined}
+        />
+      ))}
     </nav>
   );
 }

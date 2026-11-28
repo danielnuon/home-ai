@@ -1,50 +1,21 @@
 /**
  * @file Settings: an index of every setting, each changeable here and on the page that owns it
- * (spec 7.16, rule 7; design: More and settings).
+ * (spec 7.16, rule 7).
  *
- * On a phone this page is also "More": the bottom bar only fits five tabs, so the remaining pages
- * are listed above the settings.
+ * On a phone it is reached from More, which lists the pages the bottom bar has no room for; it no
+ * longer doubles as that list (decision 188).
  */
 import { Brain, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { usePlatform, useSettings } from "../api/queries";
-import type { Setting, StatusLabel } from "../api/types";
+import { useSettings } from "../api/queries";
+import type { Setting } from "../api/types";
 import { Page, Section } from "../components/Page";
 import { Trends } from "../components/Trends";
 import { QueryState } from "../components/QueryState";
 import { SettingRow } from "../components/SettingControl";
-import { useLayout } from "../design/useLayout";
-import { ROUTES, TAB_PATHS } from "../routes";
-import { useNavRoutes } from "../shell/Navigation";
-import { StopControl } from "../shell/StopControl";
+import { ROUTES } from "../routes";
 import { ExportData } from "./settings/ExportData";
-
-/** Every page that is not on the phone's bottom bar. */
-function MorePages() {
-  const badges = (usePlatform().data?.badges ?? {}) as Record<string, StatusLabel>;
-  const pages = useNavRoutes().filter((page) => !TAB_PATHS.includes(page.path));
-  return (
-    <Section title="More">
-      <div className="card">
-        <StopControl />
-      </div>
-      <nav className="list" aria-label="More pages">
-        {pages.map((page) => {
-          const badge = page.badge ? badges[page.badge] : undefined;
-          return (
-            <Link key={page.path} to={page.path} className="list-row">
-              <page.icon size={18} aria-hidden="true" />
-              <span className="grow">{page.label}</span>
-              {badge && <span className={`small status-${badge.status}`}>{badge.label}</span>}
-              <ChevronRight size={16} className="muted" aria-hidden="true" />
-            </Link>
-          );
-        })}
-      </nav>
-    </Section>
-  );
-}
 
 /** Where deleted things wait, and what this phone keeps offline. */
 function YourData() {
@@ -101,7 +72,6 @@ function IndexRow({ setting }: { setting: Setting }) {
 
 /** The Settings page. */
 export default function Settings() {
-  const layout = useLayout();
   const query = useSettings();
   const [filter, setFilter] = useState("");
   const matches = (setting: Setting) =>
@@ -110,8 +80,7 @@ export default function Settings() {
       .includes(filter.trim().toLowerCase());
 
   return (
-    <Page title={layout === "phone" ? "More and settings" : "Settings"}>
-      {layout === "phone" && <MorePages />}
+    <Page title="Settings">
       <QueryState query={query}>
         {(index) => (
           <>
