@@ -22,7 +22,7 @@ import type {
 } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { Segmented, Switch } from "../components/Controls";
-import { ALL, FilterMenu } from "../components/FilterMenu";
+import { ALL, FilterBar, FilterMenu } from "../components/FilterMenu";
 import { useMoreMenu } from "../components/MoreMenu";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
@@ -312,37 +312,40 @@ function Employees({
 }
 
 /** Department, pipeline and status pills. */
-function FilterBar({
+function EmployeeFilters({
   filters,
   pipelines,
   onChange,
 }: {
   filters: Filters;
   pipelines: string[];
-  onChange: (key: keyof Filters, value: string) => void;
+  onChange: (next: Filters) => void;
 }) {
   const statuses = Object.entries(EMPLOYEE_STATUS).map(([s, words]) => [s, words.label] as const);
+  const set = (key: keyof Filters) => (value: string) => onChange({ ...filters, [key]: value });
+  const narrowed = Object.values(filters).some((value) => value !== ALL);
+  const clear = () => onChange({ department: ALL, pipeline: ALL, status: ALL });
   return (
-    <div className="row wrap filter-bar" role="group" aria-label="Filters">
+    <FilterBar onClear={narrowed ? clear : undefined}>
       <FilterMenu
         label="Department"
         value={filters.department}
         options={DEPARTMENTS}
-        onChange={(value) => onChange("department", value)}
+        onChange={set("department")}
       />
       <FilterMenu
         label="Pipeline"
         value={filters.pipeline}
         options={pipelines.map((p) => [p, p] as const)}
-        onChange={(value) => onChange("pipeline", value)}
+        onChange={set("pipeline")}
       />
       <FilterMenu
         label="Status"
         value={filters.status}
         options={statuses}
-        onChange={(value) => onChange("status", value)}
+        onChange={set("status")}
       />
-    </div>
+    </FilterBar>
   );
 }
 
@@ -395,10 +398,10 @@ export default function Directory() {
               value={view}
               onChange={(next) => write(next, filters)}
             />
-            <FilterBar
+            <EmployeeFilters
               filters={filters}
               pipelines={pipelines}
-              onChange={(key, value) => write(view, { ...filters, [key]: value })}
+              onChange={(next) => write(view, next)}
             />
             <Swap id={view}>
               <Employees

@@ -76,18 +76,25 @@ const { triggerProps, button, menu } = useMoreMenu(actions, "Bolt");
 `useMoreMenu(actions, label, { icon, name })` gives a menu button with its own icon, as the
 help menu does.
 
-## A filter: `FilterMenu`
+## Filters: `FilterBar` and `FilterMenu`
 
 ```tsx
-import { ALL, FilterMenu } from "../components/FilterMenu";
+import { ALL, FilterBar, FilterMenu } from "../components/FilterMenu";
 
-<FilterMenu label="Pipeline" value={pipeline} options={[["Personal", "Personal"]]} onChange={set} />
+<FilterBar onClear={narrowed ? clear : undefined}>
+  <FilterMenu label="Pipeline" value={pipeline} options={[["Personal", "Personal"]]} onChange={set} />
+</FilterBar>
 ```
 
-A pill that reads "Pipeline: All" and opens the shared menu with All and each choice; the chosen
-one carries a check. Keep the value in the URL, and leave a parameter out at `ALL`. A yes-or-no
-filter, such as Archived on Work, is a `btn compact filter-button` with `aria-pressed`. See
-`pages/Work.tsx` and `pages/Directory.tsx` (decisions 152 and 158).
+A page's filters always sit in one `FilterBar`: one line that scrolls sideways to the screen's
+edges on a phone and wraps on a wider screen, never a row of chips per filter (decision 203).
+Pass `onClear` while any filter narrows the view and a Clear pill fades in. Each `FilterMenu` is a
+pill that reads "Pipeline: All" and opens the shared menu with All and each choice; the chosen
+one carries a check, and the pill is marked in the accent colour while it narrows. Keep the value
+in the URL, and leave a parameter out at `ALL`. A yes-or-no filter, such as Archived on Work, is a
+`btn compact filter-button` with `aria-pressed` inside the same bar. For filters read straight
+from the address, `FilterChips` builds the bar from a list of groups and leaves out a group with
+only one value. See `pages/Approvals.tsx`, `pages/Work.tsx` and `pages/Directory.tsx`.
 
 ## Something that can't be undone: `HoldButton`
 

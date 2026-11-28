@@ -335,9 +335,49 @@ kbd {
   align-items: flex-start;
 }
 
-/* Filters: a pill that names its value and opens the shared menu (FilterMenu.tsx). */
+/*
+ * Filters: a pill that names its value and opens the shared menu (FilterMenu.tsx). Every page puts
+ * its filters in one line (decision 203): pills wrap on a wide screen, and on a phone the line
+ * scrolls sideways to the screen's edge instead of stacking, so the content stays near the top.
+ */
 .filter-bar {
-  --gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filter-bar > * {
+  flex: none;
+}
+
+.filter-button[data-active="true"] {
+  color: var(--accent-text);
+  border-color: var(--accent-fill);
+  background: color-mix(in srgb, var(--accent-fill) 12%, transparent);
+}
+
+.filter-clear {
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.shell-phone .filter-bar,
+.shell-phone .live-filters {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* Run to the screen's edges, with the page's gutter kept as padding, so a pill can scroll off. */
+  /* The block padding keeps focus rings from being clipped by the scroll box. */
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-4));
+  padding: var(--space-1) var(--space-4);
+  scroll-padding-inline: var(--space-4);
+}
+
+.shell-phone .filter-bar::-webkit-scrollbar,
+.shell-phone .live-filters::-webkit-scrollbar {
+  display: none;
 }
 
 .filter-button {
@@ -409,7 +449,7 @@ kbd {
   border-radius: var(--radius-row);
 }
 
-/* Forms in sheets, filter chips, and ticks (area A: Contacts and Approvals) ------------------- */
+/* Forms in sheets, and ticks (area A: Contacts and Approvals) ------------------- */
 
 .form-group {
   --gap: var(--space-1);
@@ -437,15 +477,6 @@ kbd {
   margin: 0;
   accent-color: var(--accent);
   flex: none;
-}
-
-.filter-row {
-  --gap: var(--space-2);
-  align-items: center;
-}
-
-.filter-label {
-  min-width: 64px;
 }
 
 .batch {

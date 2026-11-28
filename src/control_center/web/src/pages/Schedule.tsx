@@ -66,7 +66,7 @@ function JobRow({ job }: { job: Job }) {
 function JobLine({ job, editing, onEdit }: { job: Job; editing: boolean; onEdit: () => void }) {
   const act = useAction<ScheduleOverview>({ refresh: ["schedule"] });
   return (
-    <div className="list-row">
+    <div className="list-row setting-row">
       <span className="grow stack" style={{ ["--gap" as string]: "2px" }}>
         <span className="row-title">
           {job.name} {job.heavy && <span className="tag">heavy</span>}
@@ -125,7 +125,7 @@ export default function Schedule() {
           title="Schedule"
           subtitle={`Now ${schedule.now} · quiet hours ${schedule.quiet_hours}`}
         >
-          <div className="card row">
+          <div className="card row setting-row">
             <span className="grow">Heavy-work lock</span>
             <StatusText value={schedule.lock} className="small" />
           </div>

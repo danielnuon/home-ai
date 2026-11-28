@@ -140,6 +140,34 @@ test("filters narrow the cards and live in the address", async () => {
 
   expect(await screen.findByText("Send the rent receipt")).toBeInTheDocument();
   expect(screen.queryByText("Reply to Dr. Patel")).not.toBeInTheDocument();
-  await userEvent.click(within(screen.getByRole("group", { name: "Domain" })).getByText("All"));
+  // One line of pills, each naming its value, with Clear while anything narrows.
+  const pill = screen.getByRole("button", { name: "Domain: Rental" });
+  expect(pill).toHaveAttribute("data-active", "true");
+  // A filter with only one value could narrow nothing, so it has no pill.
+  expect(screen.queryByRole("button", { name: /^Class:/ })).not.toBeInTheDocument();
+  await userEvent.click(pill);
+  await userEvent.click(await screen.findByRole("menuitem", { name: "All" }));
   expect(await screen.findByText("Reply to Dr. Patel")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Domain: All" })).toBeInTheDocument();
+});
+
+test("Clear resets every filter at once", async () => {
+  fakeServer({
+    "GET /api/v1/approvals": () => [
+      makeApproval({ id: "AP-1", domain: "Health", principal: "owner" }),
+      makeApproval({
+        id: "AP-2",
+        title: "Send the rent receipt",
+        domain: "Rental",
+        principal: "dad",
+      }),
+    ],
+  });
+  renderPage(<Approvals />, "/approvals?domain=Rental&principal=dad");
+
+  expect(await screen.findByText("Send the rent receipt")).toBeInTheDocument();
+  await userEvent.click(within(screen.getByRole("group", { name: "Filters" })).getByText("Clear"));
+  expect(await screen.findByText("Reply to Dr. Patel")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Domain: All" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "For: All" })).toBeInTheDocument();
 });

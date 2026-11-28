@@ -42,7 +42,7 @@ import type {
 } from "../api/types";
 import { ActionRow } from "../components/ActionRow";
 import { Segmented } from "../components/Controls";
-import { ALL, FilterMenu } from "../components/FilterMenu";
+import { ALL, FilterBar, FilterMenu } from "../components/FilterMenu";
 import { AvatarGroup, LiveAvatar } from "../components/LiveFace";
 import { useMoreMenu, type MoreAction } from "../components/MoreMenu";
 import type { SwipeAction } from "../components/Swipe";
@@ -534,7 +534,7 @@ function writeFilters(filters: ThreadFilters): Record<string, string> {
 }
 
 /** Pipeline, principal and state pills, and the Archived switch. */
-function FilterBar({
+function ThreadFilterBar({
   filters,
   pipelines,
   onChange,
@@ -548,8 +548,12 @@ function FilterBar({
   const states = Object.entries(THREAD_STATE)
     .filter(([state]) => state !== "resolved")
     .map(([state, words]) => [state, words.label] as const);
+  const narrowed =
+    filters.archived || [filters.pipeline, filters.principal, filters.state].some((v) => v !== ALL);
+  const clear = () =>
+    onChange({ ...filters, pipeline: ALL, principal: ALL, state: ALL, archived: false });
   return (
-    <div className="row wrap filter-bar" role="group" aria-label="Filters">
+    <FilterBar onClear={narrowed ? clear : undefined}>
       <FilterMenu
         label="Pipeline"
         value={filters.pipeline}
@@ -572,7 +576,7 @@ function FilterBar({
         <Archive size={16} aria-hidden="true" />
         Archived
       </button>
-    </div>
+    </FilterBar>
   );
 }
 
@@ -607,7 +611,7 @@ function Threads({
         value={filters.lead}
         onChange={(lead) => onFilters({ ...filters, lead })}
       />
-      <FilterBar filters={filters} pipelines={pipelines} onChange={onFilters} />
+      <ThreadFilterBar filters={filters} pipelines={pipelines} onChange={onFilters} />
       <ThreadSections
         open={open}
         resolved={resolved}

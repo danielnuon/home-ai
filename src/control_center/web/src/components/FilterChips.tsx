@@ -2,12 +2,14 @@
  * @file Filter chips kept in the address, so Back returns to the same filtered view (spec 7.16,
  * rule 14) and a filtered link can be shared.
  *
- * Each group is one row of chips with "All" first; pressing the chosen chip again clears it.
- * A group with fewer than two values to choose from is left out, since it could filter nothing.
+ * Each group is one pill ("Domain: All") in a single line, never a row of chips per group, so
+ * the filters take one line however many there are (decision 203). A group with fewer than two
+ * values to choose from is left out, since it could filter nothing.
  */
 import { useSearchParams } from "react-router-dom";
+import { ALL, FilterBar, FilterMenu } from "./FilterMenu";
 
-/** One row of chips: its name, the address key, and the values to choose from. */
+/** One filter: its name, the address key, and the values to choose from. */
 export interface FilterGroup {
   key: string;
   label: string;
@@ -20,52 +22,38 @@ export function useFilters(keys: string[]): Record<string, string | null> {
   return Object.fromEntries(keys.map((key) => [key, params.get(key)]));
 }
 
-/** Chips for each group; choosing one updates the address in place. */
+/**
+ * The groups as filter pills in one line (decision 203), each opening a menu of its values, with
+ * Clear while any group is narrowed. Choosing a value updates the address in place.
+ */
 export function FilterChips({ groups }: { groups: FilterGroup[] }) {
   const [params, setParams] = useSearchParams();
-  const choose = (key: string, value: string | null) => {
+  const shown = groups.filter((group) => group.options.length > 1);
+  if (shown.length === 0) return null;
+  const choose = (key: string, value: string) => {
     const next = new URLSearchParams(params);
-    if (value === null || next.get(key) === value) next.delete(key);
+    if (value === ALL) next.delete(key);
     else next.set(key, value);
     setParams(next, { replace: true });
   };
-  const shown = groups.filter((group) => group.options.length > 1);
-  if (shown.length === 0) return null;
+  const clear = () => {
+    const next = new URLSearchParams(params);
+    shown.forEach((group) => next.delete(group.key));
+    setParams(next, { replace: true });
+  };
+  const narrowed = shown.some((group) => params.get(group.key) !== null);
   return (
-    <div className="filter-groups stack" style={{ ["--gap" as string]: "var(--space-2)" }}>
-      {shown.map((group) => {
-        const chosen = params.get(group.key);
-        return (
-          <div
-            key={group.key}
-            className="row wrap filter-row"
-            role="group"
-            aria-label={group.label}
-          >
-            <span className="muted small filter-label">{group.label}</span>
-            <button
-              type="button"
-              className="chip"
-              aria-pressed={chosen === null}
-              onClick={() => choose(group.key, null)}
-            >
-              All
-            </button>
-            {group.options.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className="chip"
-                aria-pressed={chosen === option.value}
-                onClick={() => choose(group.key, option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        );
-      })}
-    </div>
+    <FilterBar onClear={narrowed ? clear : undefined}>
+      {shown.map((group) => (
+        <FilterMenu
+          key={group.key}
+          label={group.label}
+          value={params.get(group.key) ?? ALL}
+          options={group.options.map((option) => [option.value, option.label] as const)}
+          onChange={(value) => choose(group.key, value)}
+        />
+      ))}
+    </FilterBar>
   );
 }
 
