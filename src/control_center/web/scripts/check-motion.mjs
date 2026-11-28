@@ -17,8 +17,9 @@
  *
  * Usage: node scripts/check-motion.mjs [page …]. BRAIN_PREVIEW overrides the preview file;
  * MOTION_WORKERS sets how many pages are checked at once (default 4). MOTION_SHARD=k/n checks
- * only the k-th of n equal slices of the page × run list, so CI can split the work across
- * machines; the n slices together check exactly what one unsharded run checks.
+ * only the k-th of n slices, so CI can split the work across machines: every shard opens every
+ * page to list its controls, then presses only the controls it owns. The n slices together check
+ * exactly what one unsharded run checks, balanced control by control rather than page by page.
  */
 /* global window, document, getComputedStyle, MutationObserver, innerWidth, innerHeight -- the observer runs in the page */
 import { readFileSync } from "node:fs";
@@ -29,6 +30,13 @@ const WEB = fileURLToPath(new URL("..", import.meta.url));
 const PREVIEW = process.env.BRAIN_PREVIEW ?? `${WEB}dist-preview/brain-preview.html`;
 const WORKERS = Number(process.env.MOTION_WORKERS ?? 4);
 const SHARD = (process.env.MOTION_SHARD ?? "1/1").split("/").map(Number);
+if (!(
+  Number.isInteger(SHARD[0]) &&
+  Number.isInteger(SHARD[1]) &&
+  SHARD[0] >= 1 &&
+  SHARD[0] <= SHARD[1]
+))
+  throw new Error(`MOTION_SHARD must be k/n with 1 ≤ k ≤ n, not "${process.env.MOTION_SHARD}"`);
 const SETTLE_MS = 700;
 const MAX_CONTROLS = 40;
 const MAX_LAYER_ITEMS = 8;
@@ -76,15 +84,15 @@ function pagePaths() {
 }
 
 /**
- * This shard's share of every (run, page) pair, dealt round-robin so each slice gets a mix of
- * desktop and phone work. Throws on a malformed MOTION_SHARD rather than silently checking nothing.
+ * Whether this shard owns a piece of work. A piece goes to a shard by a hash of its own name
+ * (run, page, control), not by its position in a list, so every shard agrees on who owns what
+ * even if one sees a page differently, and the n shards together cover every piece exactly once.
  */
-function shardOf(paths) {
+function owns(...key) {
   const [k, n] = SHARD;
-  if (!(Number.isInteger(k) && Number.isInteger(n) && n >= 1 && k >= 1 && k <= n))
-    throw new Error(`MOTION_SHARD must be k/n with 1 ≤ k ≤ n, not "${process.env.MOTION_SHARD}"`);
-  const pairs = RUNS.flatMap((run) => paths.map((path) => ({ run, path })));
-  return pairs.filter((_, index) => index % n === k - 1);
+  let hash = 2166136261;
+  for (const char of key.join("\u0000")) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return (hash >>> 0) % n === k - 1;
 }
 
 /** The preview addresses pages by hash: `#work/items/WI-0031`, with Today and Settings renamed. */
@@ -253,59 +261,88 @@ function distinct(labels) {
   });
 }
 
-/** Checks one page: its arrival, each control, and each item of what a control opens. */
-async function checkPage(context, path, run) {
+/**
+ * Opens one page and lists the controls worth pressing. Returns the page's arrival flashes if
+ * this shard owns its arrival, and the presses this shard owns.
+ */
+async function survey(context, path, run) {
+  const page = await context.newPage();
+  page.on("dialog", (dialog) => void dialog.dismiss());
+  await open(page, path);
+  const arrival = await page.evaluate(() => window.__flashes.splice(0));
+  const labels = await Promise.all((await visibleOf(page, CONTROLS)).map(labelOf));
+  await page.close();
+  const flashes = owns(run.name, path) ? arrival : [];
+  const presses = distinct(labels)
+    .slice(0, MAX_CONTROLS)
+    .filter((index) => owns(run.name, path, index, labels[index]))
+    .map((index) => ({ path, index, label: labels[index] }));
+  return { flashes, presses };
+}
+
+/** Presses one control, and then each item of what it opens on a run that checks layers. */
+async function check(context, { path, index, label }, run) {
   const page = await context.newPage();
   page.on("dialog", (dialog) => void dialog.dismiss());
   const found = [];
-  const note = (action, flashes) =>
-    flashes.forEach((flash) => found.push({ where: `${path} (${run.name})`, action, ...flash }));
-  await open(page, path);
-  note("opening the page", await page.evaluate(() => window.__flashes.splice(0)));
-  const labels = await Promise.all((await visibleOf(page, CONTROLS)).map(labelOf));
-  for (const index of distinct(labels).slice(0, MAX_CONTROLS)) {
-    const label = labels[index];
-    const { flashes, items } = await press(page, path, index);
-    note(`pressing "${label}"`, flashes);
-    if (!run.layers) continue;
+  const note = (action, flashes) => flashes.forEach((flash) => found.push({ action, ...flash }));
+  const { flashes, items } = await press(page, path, index);
+  note(`pressing "${label}"`, flashes);
+  if (run.layers)
     for (const [then, item] of items.entries())
       note(`pressing "${label}", then "${item}"`, (await press(page, path, index, then)).flashes);
-  }
   await page.close();
   return found;
 }
 
+/** Runs `task` over `items` with WORKERS at a time. */
+async function pool(items, task) {
+  const queue = [...items];
+  const worker = async () => {
+    for (let item = queue.shift(); item; item = queue.shift()) await task(item);
+  };
+  await Promise.all(Array.from({ length: WORKERS }, worker));
+}
+
 const only = process.argv.slice(2);
 const paths = only.length > 0 ? only : pagePaths();
-const mine = shardOf(paths);
 const browser = await chromium.launch();
 const flashes = [];
+let pressed = 0;
 for (const run of RUNS) {
-  const queue = mine.filter((pair) => pair.run === run).map((pair) => pair.path);
-  if (queue.length === 0) continue;
   const context = await browser.newContext({
     viewport: run.viewport,
     reducedMotion: run.reducedMotion,
   });
   await context.addInitScript(observer);
-  const worker = async () => {
-    for (let path = queue.shift(); path; path = queue.shift()) {
-      const found = await checkPage(context, path, run);
-      // Reported as each page finishes, so a long run shows its findings as it goes.
-      for (const flash of found)
-        process.stderr.write(
-          `\n✗ ${flash.where}, ${flash.action}: ${flash.element} ${flash.kind} in one frame\n`,
-        );
-      process.stdout.write(`${found.length === 0 ? "✓" : "✗"} ${path} (${run.name})\n`);
-      flashes.push(...found);
-    }
-  };
-  await Promise.all(Array.from({ length: WORKERS }, worker));
+  const found = new Map(paths.map((path) => [path, []]));
+  const presses = [];
+  await pool(paths, async (path) => {
+    const result = await survey(context, path, run);
+    found
+      .get(path)
+      .push(...result.flashes.map((flash) => ({ action: "opening the page", ...flash })));
+    presses.push(...result.presses);
+  });
+  pressed += presses.length;
+  await pool(presses, async (control) => {
+    const result = await check(context, control, run);
+    found.get(control.path).push(...result);
+    // Reported as each control finishes, so a long run shows its findings as it goes.
+    for (const flash of result)
+      process.stderr.write(
+        `\n✗ ${control.path} (${run.name}), ${flash.action}: ${flash.element} ${flash.kind} in one frame\n`,
+      );
+  });
+  for (const [path, list] of found) {
+    process.stdout.write(`${list.length === 0 ? "✓" : "✗"} ${path} (${run.name})\n`);
+    flashes.push(...list.map((flash) => ({ where: `${path} (${run.name})`, ...flash })));
+  }
   await context.close();
 }
 await browser.close();
 
-const slice = SHARD[1] > 1 ? ` (shard ${SHARD.join("/")}: ${mine.length} of them)` : "";
+const slice = SHARD[1] > 1 ? ` (shard ${SHARD.join("/")}: ${pressed} controls)` : "";
 process.stdout.write(
   `Checked ${paths.length} pages × ${RUNS.length} runs${slice}: ${flashes.length} flashes.\n`,
 );
