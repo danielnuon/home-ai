@@ -23,12 +23,13 @@ import { DecisionCard } from "../components/DecisionCard";
 import { LiveCard } from "../components/LiveCard";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
+import { Reflow, ReflowItem, Swap, REFLOW } from "../components/Reflow";
 import { MetricTiles } from "../components/Rows";
 import { SettingRow } from "../components/SettingControl";
 import { Sheet } from "../components/Sheet";
 import { ThreadCard } from "../components/ThreadCard";
 import { useStaleStatus } from "../design/stale";
-import { AnimatePresence, LEAVE, m } from "../design/motion";
+import { AnimatePresence, m } from "../design/motion";
 import { useToast } from "../components/Toasts";
 import { StatusText } from "../design/status";
 import {
@@ -89,12 +90,12 @@ function NeedsYou({ today }: { today: TodayOverview }) {
     <Section title={words} to={{ path: "/approvals", label: "All approvals" }}>
       <AnimatePresence initial={false} mode="popLayout">
         {today.needs_you.map((approval) => (
-          <m.div key={approval.id} layout="position" exit={LEAVE}>
+          <m.div key={approval.id} {...REFLOW}>
             <ApprovalCard approval={approval} />
           </m.div>
         ))}
         {today.needs_you_threads.map((thread) => (
-          <m.div key={thread.id} layout="position" exit={LEAVE}>
+          <m.div key={thread.id} {...REFLOW}>
             <ThreadCard thread={thread} />
           </m.div>
         ))}
@@ -296,7 +297,7 @@ function HomeTools({
   onReset: () => void;
 }) {
   return (
-    <div className="row wrap home-tools">
+    <Swap id={editing ? "editing" : "using"} className="row wrap home-tools">
       {editing ? (
         <>
           <p className="muted small grow">
@@ -318,7 +319,7 @@ function HomeTools({
           Customize
         </button>
       )}
-    </div>
+    </Swap>
   );
 }
 
@@ -439,7 +440,7 @@ function Alerts({ alerts }: { alerts: Alert[] }) {
   return (
     <AnimatePresence initial={false} mode="popLayout">
       {alerts.map((alert) => (
-        <m.div key={alert.id} layout="position" exit={LEAVE}>
+        <m.div key={alert.id} {...REFLOW}>
           <AlertCard alert={alert} />
         </m.div>
       ))}
@@ -455,7 +456,13 @@ export default function Today() {
       {(today) => (
         <Page title={today.greeting} subtitle={today.date} actions={<StatusChips today={today} />}>
           <SetupNudge today={today} />
-          {today.open_decision && <DecisionCard decision={today.open_decision} />}
+          <Reflow>
+            {today.open_decision && (
+              <ReflowItem key={today.open_decision.id}>
+                <DecisionCard decision={today.open_decision} />
+              </ReflowItem>
+            )}
+          </Reflow>
           <Alerts alerts={today.alerts} />
           <Widgets today={today} />
         </Page>

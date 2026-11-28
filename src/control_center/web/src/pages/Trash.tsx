@@ -17,8 +17,9 @@ import { HoldButton } from "../components/HoldButton";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { Sheet } from "../components/Sheet";
-import { AnimatePresence, LEAVE, m } from "../design/motion";
+import { AnimatePresence, m } from "../design/motion";
 import { ROUTES } from "../routes";
+import { REFLOW } from "../components/Reflow";
 
 const DAY_MS = 24 * 3600 * 1000;
 
@@ -93,7 +94,7 @@ export default function Trash() {
             <div className="list">
               <AnimatePresence initial={false} mode="popLayout">
                 {trash.items.map((item) => (
-                  <m.div key={item.id} layout="position" exit={LEAVE}>
+                  <m.div key={item.id} {...REFLOW}>
                     <TrashRow item={item} onPurge={() => setPurging(item)} />
                   </m.div>
                 ))}

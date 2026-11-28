@@ -13,6 +13,7 @@ import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { StatusText } from "../design/status";
 import { InterviewPanel, SecretForm } from "./setup/StepForms";
+import { Reveal, Swap } from "../components/Reflow";
 
 type StepAction = "start" | "defer" | "resume" | "redo";
 
@@ -53,10 +54,12 @@ function Step({ step }: { step: SetupStep }) {
       </div>
       <p className="small">{step.why}</p>
       <p className="muted small">Until then: {step.until}</p>
-      {step.waiting_on && (
+      <Reveal when={Boolean(step.waiting_on)}>
         <p className="status-in_progress small">◐ Waiting on {step.waiting_on}</p>
-      )}
-      {step.proof && <p className="status-healthy small">● {step.proof}</p>}
+      </Reveal>
+      <Reveal when={Boolean(step.proof)}>
+        <p className="status-healthy small">● {step.proof}</p>
+      </Reveal>
       {step.checks.length > 0 && (
         <ul className="plain small">
           {step.checks.map((check) => (
@@ -68,7 +71,7 @@ function Step({ step }: { step: SetupStep }) {
       )}
       <SecretForm step={step} />
       <InterviewPanel step={step} />
-      <div className="row wrap">
+      <Swap id={step.state} className="row wrap">
         {actionsFor(step).map(({ action, label }) => (
           <button
             key={action}
@@ -80,7 +83,7 @@ function Step({ step }: { step: SetupStep }) {
             {label}
           </button>
         ))}
-      </div>
+      </Swap>
       <p className="tiny muted">{step.stub}</p>
     </article>
   );

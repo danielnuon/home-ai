@@ -48,11 +48,11 @@ import { useMoreMenu, type MoreAction } from "../components/MoreMenu";
 import type { SwipeAction } from "../components/Swipe";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
-import { Reflow, ReflowItem, Swap } from "../components/Reflow";
+import { Reflow, REFLOW, ReflowItem, Swap } from "../components/Reflow";
 import { Sheet } from "../components/Sheet";
 import { StageRail } from "../components/StageRail";
 import { ThreadCard, THREAD_STATE } from "../components/ThreadCard";
-import { AnimatePresence, LEAVE, m } from "../design/motion";
+import { AnimatePresence, m } from "../design/motion";
 import { StatusText } from "../design/status";
 
 const REFRESH = ["work", "today", "live"];
@@ -114,7 +114,9 @@ export function useItemActions(item: WorkItem) {
 function ItemTags({ item }: { item: WorkItem }) {
   return (
     <>
-      {item.priority !== "normal" && <span className="tag">{PRIORITY_WORDS[item.priority]}</span>}
+      <Swap id={item.priority} className="" inline>
+        {item.priority !== "normal" && <span className="tag">{PRIORITY_WORDS[item.priority]}</span>}
+      </Swap>
       {item.rework_count > 0 && (
         <span className="tag">
           {item.rework_count} rework {item.rework_count === 1 ? "cycle" : "cycles"}
@@ -335,7 +337,7 @@ function Ideas({ ideas }: { ideas: Idea[] }) {
       <div className="list">
         <AnimatePresence initial={false} mode="popLayout">
           {ordered.map((idea) => (
-            <m.div key={idea.id} layout="position" exit={LEAVE}>
+            <m.div key={idea.id} {...REFLOW}>
               <IdeaRow idea={idea} onEdit={() => setEditing(idea)} />
             </m.div>
           ))}
@@ -468,17 +470,20 @@ function LeadFilter({
         <AvatarGroup faces={leads} size={26} max={3} />
         <span>All</span>
       </button>
-      {leads.map((lead) => (
-        <button
-          key={lead.name}
-          type="button"
-          aria-pressed={value === lead.name}
-          onClick={() => pick(lead.name)}
-        >
-          <LiveAvatar name={lead.name} department={lead.department} size={26} />
-          <span>{lead.name}</span>
-        </button>
-      ))}
+      <AnimatePresence initial={false} mode="popLayout">
+        {leads.map((lead) => (
+          <m.button
+            key={lead.name}
+            type="button"
+            aria-pressed={value === lead.name}
+            onClick={() => pick(lead.name)}
+            {...REFLOW}
+          >
+            <LiveAvatar name={lead.name} department={lead.department} size={26} />
+            <span>{lead.name}</span>
+          </m.button>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }

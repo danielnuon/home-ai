@@ -9,6 +9,7 @@ import { AnimatePresence, m } from "../design/motion";
 import { useStaleStatus } from "../design/stale";
 import { StatusText } from "../design/status";
 import { Section } from "./Page";
+import { Reflow, ReflowItem, Swap } from "./Reflow";
 import { Sparkline } from "./Sparkline";
 
 /** One row: title and detail on the left, status (and a chevron when it links) on the right. */
@@ -35,13 +36,22 @@ function RowItem({ row, trailing }: { row: Row; trailing?: ReactNode }) {
 
 /** A plain list of rows, with a message when it is empty. */
 export function RowList({ rows, empty = "Nothing here yet." }: { rows: Row[]; empty?: string }) {
-  if (rows.length === 0) return <p className="list empty">{empty}</p>;
   return (
-    <div className="list">
-      {rows.map((row) => (
-        <RowItem key={row.id} row={row} />
-      ))}
-    </div>
+    <Swap id={rows.length === 0 ? "empty" : "rows"} className="stack">
+      {rows.length === 0 ? (
+        <p className="list empty">{empty}</p>
+      ) : (
+        <div className="list">
+          <Reflow>
+            {rows.map((row) => (
+              <ReflowItem key={row.id}>
+                <RowItem row={row} />
+              </ReflowItem>
+            ))}
+          </Reflow>
+        </div>
+      )}
+    </Swap>
   );
 }
 

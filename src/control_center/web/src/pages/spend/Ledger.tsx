@@ -5,7 +5,8 @@
 import { useState } from "react";
 import type { LedgerEntry } from "../../api/types";
 import { Segmented } from "../../components/Controls";
-import { AnimatePresence, LEAVE, m } from "../../design/motion";
+import { AnimatePresence, m } from "../../design/motion";
+import { REFLOW } from "../../components/Reflow";
 
 type By = "service" | "pipeline" | "idea" | "work_item" | "month";
 
@@ -52,7 +53,7 @@ export function Ledger({ ledger }: { ledger: LedgerEntry[] }) {
       <Segmented label="Group the ledger by" value={by} options={BY} onChange={setBy} />
       <AnimatePresence initial={false} mode="popLayout">
         {groupLedger(ledger, by).map((group) => (
-          <m.div key={`${by}:${group.name}`} layout="position" exit={LEAVE} className="stack">
+          <m.div key={`${by}:${group.name}`} {...REFLOW} className="stack">
             <div className="row small">
               <span className="grow row-title">{group.name}</span>
               <span className="mono">{usd(group.total)}</span>

@@ -410,6 +410,7 @@ button.chip {
 }
 
 .segmented button {
+  position: relative;
   min-height: var(--touch);
   padding: 0 var(--space-3);
   border: 0;
@@ -419,8 +420,21 @@ button.chip {
 }
 
 .segmented button[aria-pressed="true"] {
-  background: var(--surface);
   font-weight: var(--weight-medium);
+}
+
+/* The chosen option's highlight, which glides to the next choice (decision 204) */
+.segmented-thumb {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--surface);
+}
+
+.segmented-label {
+  position: relative;
+  z-index: 1;
 }
 
 /* Status words: always a symbol and a word, never color alone (spec 7.12, "Status") */

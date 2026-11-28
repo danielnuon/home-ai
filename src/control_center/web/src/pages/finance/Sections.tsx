@@ -20,6 +20,8 @@ import { Sparkline } from "../../components/Sparkline";
 import { StatusText } from "../../design/status";
 import { GlidingList, PRINCIPAL_NAMES, PRINCIPALS } from "../personal/shared";
 import { dollars } from "./Sources";
+import { Reflow, REFLOW, Reveal } from "../../components/Reflow";
+import { m } from "../../design/motion";
 
 /** Opens a figure's source rows. */
 type OpenFigure = (figure: { id: string; name: string }) => void;
@@ -158,7 +160,7 @@ function ImportRow({ item, principal }: { item: StatementImport; principal: Prin
   };
   const overdue = item.status.status === "attention";
   return (
-    <li className="list-row">
+    <m.li className="list-row" {...REFLOW}>
       <span className="grow stack" style={{ ["--gap" as string]: "2px" }}>
         <span className="row-title">{item.account}</span>
         <span className="muted small">{item.meta}</span>
@@ -175,7 +177,7 @@ function ImportRow({ item, principal }: { item: StatementImport; principal: Prin
           onChange={choose}
         />
       </label>
-    </li>
+    </m.li>
   );
 }
 
@@ -189,9 +191,11 @@ export function Imports({ finance }: { finance: FinanceOverview }) {
   return (
     <Section title="Statement imports">
       <ul className="list">
-        {finance.imports.map((item) => (
-          <ImportRow key={item.id} item={item} principal={finance.principal} />
-        ))}
+        <Reflow>
+          {finance.imports.map((item) => (
+            <ImportRow key={item.id} item={item} principal={finance.principal} />
+          ))}
+        </Reflow>
       </ul>
       <p className="muted small">
         CSV, OFX or QFX. Or drop the export in <span className="mono">{finance.inbox}</span>.
@@ -232,17 +236,18 @@ function UnmappedRow({ account }: { account: UnmappedAccount }) {
  * @returns The section, or nothing when every account is mapped.
  */
 export function Unmapped({ finance }: { finance: FinanceOverview }) {
-  if (finance.unmapped.length === 0) return null;
   return (
-    <Section title="Accounts to map" aside={`${finance.unmapped.length} found`}>
-      <GlidingList
-        empty="Every account belongs to someone."
-        items={finance.unmapped.map((account) => ({
-          key: account.id,
-          node: <UnmappedRow account={account} />,
-        }))}
-      />
-    </Section>
+    <Reveal when={finance.unmapped.length > 0} className="stack">
+      <Section title="Accounts to map" aside={`${finance.unmapped.length} found`}>
+        <GlidingList
+          empty="Every account belongs to someone."
+          items={finance.unmapped.map((account) => ({
+            key: account.id,
+            node: <UnmappedRow account={account} />,
+          }))}
+        />
+      </Section>
+    </Reveal>
   );
 }
 

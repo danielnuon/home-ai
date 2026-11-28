@@ -11,7 +11,7 @@ review_cadence_days: 180
 risk_class: R1
 work_item: null      # built before the work-item system exists
 supersedes: []
-covers: [src/control_center/web/src/components/**, src/control_center/web/src/shell/**, src/control_center/backends/mock/engine_shell.py, src/control_center/web/src/preview/shell.ts]
+covers: [src/control_center/web/src/components/**, src/control_center/web/src/shell/**, src/control_center/web/src/design/motion.ts, src/control_center/web/scripts/check-motion.mjs, src/control_center/backends/mock/engine_shell.py, src/control_center/web/src/preview/shell.ts]
 data_class: internal
 ---
 
@@ -167,6 +167,28 @@ asks about the sheet's title for that one opening, so a sheet needs no code of i
 about (decision 189). The Guide's own panel passes `variant="float"`, which rests where the button
 is on a tablet or desktop and leaves out that button.
 
+## Making anything change: the motion primitives
+
+Nothing in Brain appears, disappears or is replaced in a single frame (spec 7.14; decisions 128
+and 203). Use these, from `components/Reflow.tsx` and `design/motion.ts`, rather than a bare
+`{condition && …}` or a one-off animation:
+
+| Change | Use |
+| --- | --- |
+| A list whose items come, go or reorder | `Reflow` with a keyed `ReflowItem` each; for an element that must stay itself (an `li`, a chip, a face), spread `REFLOW` onto an `m.li`, `m.button` or `m.span` inside `Reflow` |
+| Something shown only while a condition holds (a section, a button, a badge) | `Reveal when={…}`; `inline` for part of a line |
+| One view replaced by another (tabs, an empty state and its list, editing and reading) | `Swap id={…}`: the two crossfade in one grid cell, so nothing below jumps; `inline` for part of a line |
+| A status word | `StatusText`, which crossfades a new status in by itself |
+| A sheet or menu that may lose its owner in the same moment (a card removed by its own sheet's action) | Nothing extra: `Sheet` and the "…" menu use `useLeaveWithOwner`, which fades a copy out in their place |
+| An element that becomes another (a button into its panel, a highlight moving between options) | A shared `layoutId`, as the Wayfinder button and `Segmented` do; `Sheet` takes `morphFrom` |
+
+Animate opacity and transform only, with `EASE`, `ARRIVE`, `FADE`, `ENTER`, `LEAVE` and `SETTLE`;
+the app's `MotionConfig` turns movement into fades under Reduce Motion. Loading shows its
+placeholder only after 200 ms, so a quick answer arrives as the data alone. An element that moves
+by a shared layout animation carries `data-motion="glide"`. `make motion` checks all of this in a
+real browser: it opens every page in the preview, presses every control and every item of what
+it opens, and fails on any element that arrives or leaves at full opacity.
+
 ## A page that belongs to an optional feature
 
 Give its route a `feature` (`routes.tsx`). It is in the navigation only while
@@ -179,6 +201,7 @@ Give its route a `feature` (`routes.tsx`). It is in the navigation only while
 - Every swipe is also in the "…" menu.
 - Deletes go to the trash; only purges, and deletes the spec says must destroy their data (such
   as a voice sample), use `HoldButton`.
-- Nothing appears or vanishes: entering and leaving rows fade and glide (decision 128).
+- Nothing appears or vanishes: entering and leaving rows fade and glide, replaced views crossfade
+  (decisions 128 and 204), and `make motion` passes.
 - Mock endpoint, preview port, a parity step in `scripts/record_mock_parity.py`, tests, and
   `make ci` before you push.

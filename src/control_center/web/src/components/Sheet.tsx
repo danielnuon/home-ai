@@ -8,7 +8,7 @@
  * ancestor (a card rising in, a widget reflowing) can't carry the fixed panel with it. Inside the
  * app frame its head has a Wayfinder button beside Close that asks about what the sheet shows.
  */
-import { AnimatePresence, m, SETTLE } from "../design/motion";
+import { AnimatePresence, m, SETTLE, useLeaveWithOwner } from "../design/motion";
 import { Compass, X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -25,6 +25,12 @@ interface SheetProps {
    * (decision 189), and the usual bottom sheet on a phone. It has no Wayfinder button of its own.
    */
   variant?: "float";
+  /**
+   * The `layoutId` of the element this sheet grows out of and shrinks back into, such as the
+   * Wayfinder button (decision 204). The opener renders an element with the same id while the
+   * sheet is closed; the sheet then morphs from it instead of sliding in.
+   */
+  morphFrom?: string;
 }
 
 /** Moves focus into the panel while it is open and puts it back afterwards. */
@@ -70,13 +76,17 @@ function SheetHead({ id, title, onClose, guide }: HeadProps) {
   );
 }
 
+/** A morphing sheet's corner radius, which Motion animates from its opener's (--radius-card). */
+const MORPH_RADIUS = 16;
+
 /** A modal sheet with a title and a close button. */
-export function Sheet({ open, title, onClose, children, variant }: SheetProps) {
+export function Sheet({ open, title, onClose, children, variant, morphFrom }: SheetProps) {
   const layout = useLayout();
   const floating = variant === "float" && layout !== "phone";
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useFocusReturn(open, panel);
+  const layer = useLeaveWithOwner();
 
   const offscreen = floating
     ? { opacity: 0, y: 16, scale: 0.98 }
@@ -84,10 +94,19 @@ export function Sheet({ open, title, onClose, children, variant }: SheetProps) {
       ? { y: "100%" }
       : { x: "100%" };
   const placement = floating ? "float" : layout === "phone" ? "bottom" : "side";
+  // A morphing sheet grows out of its opener and shrinks back into it; any other slides.
+  const movement = morphFrom
+    ? {
+        layoutId: morphFrom,
+        style: { borderRadius: MORPH_RADIUS },
+        initial: false as const,
+        exit: { opacity: 0, transition: { duration: 0.12 } },
+      }
+    : { initial: offscreen, animate: { x: 0, y: 0, opacity: 1, scale: 1 }, exit: offscreen };
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="sheet-layer">
+        <div ref={layer} className="sheet-layer">
           <m.div
             className="sheet-backdrop"
             initial={{ opacity: 0 }}
@@ -102,14 +121,18 @@ export function Sheet({ open, title, onClose, children, variant }: SheetProps) {
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            initial={offscreen}
-            animate={{ x: 0, y: 0, opacity: 1, scale: 1 }}
-            exit={offscreen}
+            {...movement}
             transition={SETTLE}
             onKeyDown={(event) => event.key === "Escape" && onClose()}
           >
-            <SheetHead id={titleId} title={title} onClose={onClose} guide={variant !== "float"} />
-            <div className="sheet-body">{children}</div>
+            <m.div
+              className="sheet-inner"
+              initial={morphFrom ? { opacity: 0 } : false}
+              animate={{ opacity: 1, transition: { duration: 0.2, delay: 0.08 } }}
+            >
+              <SheetHead id={titleId} title={title} onClose={onClose} guide={variant !== "float"} />
+              <div className="sheet-body">{children}</div>
+            </m.div>
           </m.div>
         </div>
       )}

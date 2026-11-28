@@ -9,7 +9,7 @@ import { useAction } from "../../api/actions";
 import { send } from "../../api/client";
 import type { Principal, TrashItem } from "../../api/types";
 import { useToast } from "../../components/Toasts";
-import { AnimatePresence, LEAVE, m } from "../../design/motion";
+import { Reflow, ReflowItem, Swap } from "../../components/Reflow";
 
 /** What each principal is called on screen. */
 export const PRINCIPAL_NAMES: Record<Principal, string> = { owner: "You", mom: "Mom", dad: "Dad" };
@@ -43,17 +43,20 @@ export function GlidingList({
   items: { key: string; node: ReactNode }[];
   empty: string;
 }) {
-  if (items.length === 0) return <p className="list empty">{empty}</p>;
   return (
-    <div className="list">
-      <AnimatePresence initial={false} mode="popLayout">
-        {items.map(({ key, node }) => (
-          <m.div key={key} layout="position" exit={LEAVE}>
-            {node}
-          </m.div>
-        ))}
-      </AnimatePresence>
-    </div>
+    <Swap id={items.length === 0 ? "empty" : "list"} className="stack">
+      {items.length === 0 ? (
+        <p className="list empty">{empty}</p>
+      ) : (
+        <div className="list">
+          <Reflow>
+            {items.map(({ key, node }) => (
+              <ReflowItem key={key}>{node}</ReflowItem>
+            ))}
+          </Reflow>
+        </div>
+      )}
+    </Swap>
   );
 }
 

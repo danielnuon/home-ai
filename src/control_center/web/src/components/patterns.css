@@ -317,8 +317,19 @@ kbd {
   min-width: 0;
 }
 
-.action-row > .more-button {
+.action-row > .more-button,
+.action-row > .more-slot {
   margin-right: var(--space-2);
+}
+
+.more-slot,
+.row-status {
+  display: inline-flex;
+  flex: none;
+}
+
+.row-status:empty {
+  display: none;
 }
 
 .action-card {

@@ -11,6 +11,8 @@ import { Segmented, Switch } from "../../components/Controls";
 import { QueryState } from "../../components/QueryState";
 import { MemoryItemRow } from "./MemoryItemRow";
 import { useMemoryAction } from "./useMemoryAction";
+import { Reflow, REFLOW, Reveal, Swap } from "../../components/Reflow";
+import { m } from "../../design/motion";
 
 type Action = ReturnType<typeof useMemoryAction>;
 type ScopeFilter = "all" | "owner" | "domain" | "product" | "lead";
@@ -53,39 +55,42 @@ function PauseRow({ memory, action }: { memory: MemoryOverview; action: Action }
 
 /** Notes a lead proposed from something it read: nothing is saved until the Owner confirms. */
 function ToConfirm({ items, action }: { items: MemoryItem[]; action: Action }) {
-  if (items.length === 0) return null;
   return (
-    <section className="stack" aria-label="To confirm">
-      <h2 className="small row-title">To confirm</h2>
-      <ul className="memory-items">
-        {items.map((item) => (
-          <li key={item.id} className="memory-item stack">
-            <span>{item.text}</span>
-            <span className="muted tiny">{item.source ?? "Proposed by a lead"}</span>
-            <span className="row">
-              <button
-                type="button"
-                className="btn primary compact"
-                disabled={action.busy}
-                onClick={() => void action.run(`/memory/${item.id}/confirm`)}
-              >
-                <Check size={14} aria-hidden="true" />
-                Save it
-              </button>
-              <button
-                type="button"
-                className="btn compact"
-                disabled={action.busy}
-                onClick={() => void action.run(`/memory/${item.id}/dismiss`)}
-              >
-                <X size={14} aria-hidden="true" />
-                Don't save
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Reveal when={items.length > 0}>
+      <section className="stack" aria-label="To confirm">
+        <h2 className="small row-title">To confirm</h2>
+        <ul className="memory-items">
+          <Reflow>
+            {items.map((item) => (
+              <m.li key={item.id} className="memory-item stack" {...REFLOW}>
+                <span>{item.text}</span>
+                <span className="muted tiny">{item.source ?? "Proposed by a lead"}</span>
+                <span className="row">
+                  <button
+                    type="button"
+                    className="btn primary compact"
+                    disabled={action.busy}
+                    onClick={() => void action.run(`/memory/${item.id}/confirm`)}
+                  >
+                    <Check size={14} aria-hidden="true" />
+                    Save it
+                  </button>
+                  <button
+                    type="button"
+                    className="btn compact"
+                    disabled={action.busy}
+                    onClick={() => void action.run(`/memory/${item.id}/dismiss`)}
+                  >
+                    <X size={14} aria-hidden="true" />
+                    Don't save
+                  </button>
+                </span>
+              </m.li>
+            ))}
+          </Reflow>
+        </ul>
+      </section>
+    </Reveal>
   );
 }
 
@@ -99,28 +104,31 @@ function RecentlyLearned({ items, action }: { items: MemoryItem[]; action: Actio
     (item) =>
       item.how === "learned" && item.status === "active" && Date.parse(item.saved_at) > since,
   );
-  if (recent.length === 0) return null;
   return (
-    <section className="stack" aria-label="Recently learned">
-      <h2 className="small row-title">Recently learned</h2>
-      <ul className="memory-items">
-        {recent.map((item) => (
-          <li key={item.id} className="memory-item row">
-            <span className="grow">{item.text}</span>
-            <button
-              type="button"
-              className="btn ghost chat-tool"
-              aria-label={`Undo "${item.text}"`}
-              disabled={action.busy}
-              onClick={() => void action.run(`/memory/${item.id}/forget`)}
-            >
-              <Undo2 size={14} aria-hidden="true" />
-              Undo
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Reveal when={recent.length > 0}>
+      <section className="stack" aria-label="Recently learned">
+        <h2 className="small row-title">Recently learned</h2>
+        <ul className="memory-items">
+          <Reflow>
+            {recent.map((item) => (
+              <m.li key={item.id} className="memory-item row" {...REFLOW}>
+                <span className="grow">{item.text}</span>
+                <button
+                  type="button"
+                  className="btn ghost chat-tool"
+                  aria-label={`Undo "${item.text}"`}
+                  disabled={action.busy}
+                  onClick={() => void action.run(`/memory/${item.id}/forget`)}
+                >
+                  <Undo2 size={14} aria-hidden="true" />
+                  Undo
+                </button>
+              </m.li>
+            ))}
+          </Reflow>
+        </ul>
+      </section>
+    </Reveal>
   );
 }
 
@@ -160,15 +168,24 @@ function Notes(props: { memory: MemoryOverview; action: Action; focus: string | 
   return (
     <section className="stack" aria-label="Saved notes">
       <Segmented label="Scope" value={scope} options={SCOPES} onChange={setScope} />
-      {shown.length === 0 ? (
-        <p className="muted small">No notes here.</p>
-      ) : (
-        <ul className="memory-items">
-          {shown.map((item) => (
-            <MemoryItemRow key={item.id} item={item} action={action} focused={item.id === focus} />
-          ))}
-        </ul>
-      )}
+      <Swap id={shown.length === 0 ? "none" : "some"} className="stack">
+        {shown.length === 0 ? (
+          <p className="muted small">No notes here.</p>
+        ) : (
+          <ul className="memory-items">
+            <Reflow>
+              {shown.map((item) => (
+                <MemoryItemRow
+                  key={item.id}
+                  item={item}
+                  action={action}
+                  focused={item.id === focus}
+                />
+              ))}
+            </Reflow>
+          </ul>
+        )}
+      </Swap>
       <span className="row small">
         <Switch checked={replaced} label="Show replaced notes" onChange={setReplaced} />
         <span aria-hidden="true">Show replaced notes</span>
