@@ -23,6 +23,10 @@
   margin-inline: auto;
 }
 
+.page {
+  --gap: var(--space-6);
+}
+
 .page-head {
   display: flex;
   align-items: flex-end;
@@ -223,6 +227,30 @@
       var(--tab-bar-height) + var(--fab-size) + var(--space-3) + var(--space-6) +
         env(safe-area-inset-bottom)
     );
+}
+
+/*
+ * A tighter page head on a phone (decision 203): the title, its line and the first content sit
+ * close, so what the page is for, such as the approvals waiting, starts in the first screen.
+ */
+.shell-phone .content {
+  gap: var(--space-3);
+}
+
+.shell-phone .page {
+  --gap: var(--space-5);
+}
+
+.shell-phone .page-head {
+  gap: var(--space-2);
+}
+
+.shell-phone .page-head h1 {
+  font-size: 24px;
+}
+
+.shell-phone .page-head p {
+  font-size: 14px;
 }
 
 .tab-bar {

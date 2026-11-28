@@ -36,7 +36,7 @@ export function Page({ title, subtitle, actions, children }: PageProps) {
     document.title = `${title} · Brain`;
   }, [title]);
   return (
-    <div className="page stack" style={{ ["--gap" as string]: "var(--space-6)" }}>
+    <div className="page stack">
       <header className="page-head">
         <BackButton />
         <div className="grow stack" style={{ ["--gap" as string]: "var(--space-1)" }}>

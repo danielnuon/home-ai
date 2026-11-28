@@ -14,6 +14,7 @@ import { send } from "../api/client";
 import { useLibrary, useLibrarySearch, useSettings } from "../api/queries";
 import type { ArkDriveStarted, LibraryAnswer, LibraryOverview, QuickCard } from "../api/types";
 import { Segmented } from "../components/Controls";
+import { ALL, FilterBar, FilterMenu } from "../components/FilterMenu";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { SettingRow } from "../components/SettingControl";
@@ -124,18 +125,15 @@ function QuickCards({ library }: { library: LibraryOverview }) {
         value={words}
         onChange={(event) => setWords(event.target.value)}
       />
-      <div className="row wrap no-print" style={{ ["--gap" as string]: "var(--space-2)" }}>
-        {library.categories.map((name) => (
-          <button
-            key={name}
-            type="button"
-            className="chip"
-            aria-pressed={category === name}
-            onClick={() => setCategory(category === name ? null : name)}
-          >
-            {name}
-          </button>
-        ))}
+      <div className="no-print">
+        <FilterBar onClear={category ? () => setCategory(null) : undefined}>
+          <FilterMenu
+            label="Category"
+            value={category ?? ALL}
+            options={library.categories.map((name) => [name, name] as const)}
+            onChange={(value) => setCategory(value === ALL ? null : value)}
+          />
+        </FilterBar>
       </div>
       <AnimatePresence initial={false} mode="popLayout">
         {shown.map((card) => (

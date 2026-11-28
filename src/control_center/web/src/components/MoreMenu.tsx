@@ -171,6 +171,8 @@ interface ButtonLook {
   name: string;
   /** Words on the button beside the icon, for a menu that picks a value, such as a filter. */
   text?: string;
+  /** Marks a filter pill that narrows what is shown, so it stands out from those on All. */
+  active?: boolean;
 }
 
 /**
@@ -184,10 +186,9 @@ interface ButtonLook {
 export function useMoreMenu(
   actions: MoreAction[],
   label: string,
-  look?: ButtonLook,
+  look: ButtonLook = { icon: MoreHorizontal, name: `More actions for ${label}` },
 ): MoreMenuParts {
-  const Icon = look?.icon ?? MoreHorizontal;
-  const text = look?.text;
+  const { icon: Icon, text } = look;
   const [place, setPlace] = useState<Place | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const open = (at: Place) => {
@@ -203,9 +204,10 @@ export function useMoreMenu(
     <button
       type="button"
       className={text ? "btn compact filter-button" : "btn ghost icon more-button"}
-      aria-label={look?.name ?? `More actions for ${label}`}
+      aria-label={look.name}
       aria-haspopup="menu"
       aria-expanded={place !== null}
+      data-active={look.active ? "true" : undefined}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
