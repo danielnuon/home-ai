@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { StatusLabel } from "../api/types";
 import { StatusText } from "../design/status";
+import { Reveal } from "./Reflow";
 import { useMoreMenu, type MoreAction } from "./MoreMenu";
 import { Swipeable, type SwipeAction } from "./Swipe";
 
@@ -46,12 +47,12 @@ function useItemMenu(actions: MoreAction[] | undefined, label: string) {
   const has = Boolean(actions?.length);
   return {
     trigger: has ? triggerProps : {},
-    control: has ? (
-      <>
+    control: (
+      <Reveal when={has} className="more-slot" inline>
         {button}
         {menu}
-      </>
-    ) : null,
+      </Reveal>
+    ),
   };
 }
 
@@ -80,7 +81,9 @@ export function ActionRow({
         <span className="row-title">{title}</span>
         {meta && <span className="muted small">{meta}</span>}
       </span>
-      {status && <StatusText value={status} className="small" />}
+      <Reveal when={Boolean(status)} className="row-status" inline>
+        {status && <StatusText value={status} className="small" />}
+      </Reveal>
       {(href || onOpen) && <ChevronRight size={16} className="muted" aria-hidden="true" />}
     </>
   );

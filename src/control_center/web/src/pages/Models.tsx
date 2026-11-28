@@ -9,6 +9,7 @@ import { useAction } from "../api/actions";
 import { send } from "../api/client";
 import { useDecisions, useModels, useSettings } from "../api/queries";
 import type { ModelsOverview, SourcedFigure } from "../api/types";
+import { Reflow, ReflowItem, Reveal } from "../components/Reflow";
 import { DecisionCard } from "../components/DecisionCard";
 import { ImpactCard } from "../components/ImpactCard";
 import { Page, Section } from "../components/Page";
@@ -79,15 +80,20 @@ function Tokens({ tokens }: { tokens: ModelsOverview["tokens"] }) {
 /** A pending model plan from the selector, with its veto (spec 8.6, 11.9). */
 function PendingPlan({ ids }: { ids: string[] }) {
   const plans = (useDecisions().data ?? []).filter((d) => ids.includes(d.id) && d.vetoable);
-  if (plans.length === 0) return null;
   return (
-    <Section title="Pending plan" to={{ path: "/decisions", label: "Decisions" }}>
-      <div className="stack">
-        {plans.map((decision) => (
-          <DecisionCard key={decision.id} decision={decision} />
-        ))}
-      </div>
-    </Section>
+    <Reveal when={plans.length > 0} className="stack">
+      <Section title="Pending plan" to={{ path: "/decisions", label: "Decisions" }}>
+        <div className="stack">
+          <Reflow>
+            {plans.map((decision) => (
+              <ReflowItem key={decision.id}>
+                <DecisionCard decision={decision} />
+              </ReflowItem>
+            ))}
+          </Reflow>
+        </div>
+      </Section>
+    </Reveal>
   );
 }
 

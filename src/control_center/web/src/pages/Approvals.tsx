@@ -10,7 +10,8 @@ import { ApprovalCard } from "../components/ApprovalCard";
 import { FilterChips, optionsOf, useFilters, type FilterGroup } from "../components/FilterChips";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
-import { AnimatePresence, LEAVE, m } from "../design/motion";
+import { AnimatePresence, m } from "../design/motion";
+import { REFLOW, Reveal } from "../components/Reflow";
 
 const CLASS_NAMES: Record<string, string> = { P: "Pipeline", R: "Runtime", C: "Critical" };
 
@@ -36,7 +37,7 @@ function CardGrid({ approvals }: { approvals: Approval[] }) {
     <div className="card-grid">
       <AnimatePresence initial={false} mode="popLayout">
         {approvals.map((approval) => (
-          <m.div key={approval.id} layout="position" exit={LEAVE}>
+          <m.div key={approval.id} {...REFLOW}>
             <ApprovalCard approval={approval} />
           </m.div>
         ))}
@@ -66,20 +67,20 @@ export default function Approvals() {
             <>
               <FilterChips groups={groupsFor(approvals)} />
               <Section title="Waiting for you" aside={`${pending.length} open`}>
-                {pending.length === 0 && (
+                <Reveal when={pending.length === 0}>
                   <p className="card empty">
                     {narrowed
                       ? "Nothing waiting matches these filters. Choose All to see every card."
                       : "All clear. New requests appear here and on Today."}
                   </p>
-                )}
+                </Reveal>
                 <CardGrid approvals={pending} />
               </Section>
-              {decided.length > 0 && (
+              <Reveal when={decided.length > 0} className="stack">
                 <Section title="Recently decided">
                   <CardGrid approvals={decided} />
                 </Section>
-              )}
+              </Reveal>
             </>
           );
         }}

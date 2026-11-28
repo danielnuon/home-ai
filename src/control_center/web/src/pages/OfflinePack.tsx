@@ -9,6 +9,7 @@
 import { useSettings } from "../api/queries";
 import { useOfflinePack } from "../api/offline";
 import { Page } from "../components/Page";
+import { Reveal, Swap } from "../components/Reflow";
 import { QueryState } from "../components/QueryState";
 import { RowGroups } from "../components/Rows";
 import { SettingRow } from "../components/SettingControl";
@@ -22,31 +23,31 @@ export default function OfflinePack() {
   const pack = useOfflinePack(on);
   return (
     <Page title="Offline pack" subtitle="What your phone keeps for when the Mac can't be reached.">
-      {setting && (
-        <div className="list">
-          <SettingRow setting={setting} />
-        </div>
-      )}
-      {on === false ? (
-        <p className="list empty">
-          Off. Turn it on to keep emergency sheets, the next 30 days, key contacts and bills on this
-          device. It is refreshed each day and stays only on your own devices.
-        </p>
-      ) : (
-        <QueryState query={pack}>
-          {({ pack: saved, fromDevice }) => (
-            <>
-              <p className="muted small">
-                {fromDevice
-                  ? "Brain can't be reached. Showing the copy saved on this device"
-                  : "Saved on this device"}
-                {` · made at ${clockTime(saved.generated_at)}`}
-              </p>
-              <RowGroups groups={saved.groups} />
-            </>
-          )}
-        </QueryState>
-      )}
+      <Reveal when={setting !== undefined} className="list">
+        {setting && <SettingRow setting={setting} />}
+      </Reveal>
+      <Swap id={on === false ? "off" : "on"}>
+        {on === false ? (
+          <p className="list empty">
+            Off. Turn it on to keep emergency sheets, the next 30 days, key contacts and bills on
+            this device. It is refreshed each day and stays only on your own devices.
+          </p>
+        ) : (
+          <QueryState query={pack}>
+            {({ pack: saved, fromDevice }) => (
+              <>
+                <p className="muted small">
+                  {fromDevice
+                    ? "Brain can't be reached. Showing the copy saved on this device"
+                    : "Saved on this device"}
+                  {` · made at ${clockTime(saved.generated_at)}`}
+                </p>
+                <RowGroups groups={saved.groups} />
+              </>
+            )}
+          </QueryState>
+        )}
+      </Swap>
     </Page>
   );
 }

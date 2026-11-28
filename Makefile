@@ -3,7 +3,7 @@
 WEB := src/control_center/web
 export UV_SYSTEM_CERTS := 1
 
-.PHONY: install dev server web types mock-data preview lint test build a11y ci
+.PHONY: install dev server web types mock-data preview lint test build a11y motion ci
 
 install:  ## Install Python and front-end dependencies, and the browser `make a11y` drives.
 	uv sync
@@ -67,7 +67,10 @@ a11y: build  ## axe on every page in a real browser, Day and Night, phone and de
 		{ echo "a11y: Brain did not answer /health within 10 s." >&2; exit 1; }; \
 	cd $(WEB) && BRAIN_URL=http://127.0.0.1:$(A11Y_PORT) pnpm a11y
 
-ci: lint test build a11y  ## Everything CI checks, and that the generated types and mock data are current.
+motion: preview  ## Nothing appears or flashes: every page and control in a real browser (spec 7.14).
+	cd $(WEB) && pnpm motion
+
+ci: lint test build a11y motion  ## Everything CI checks, and that the generated types and mock data are current.
 	$(MAKE) mock-data
 	git diff --exit-code -- $(PREVIEW_DIR)/mock-world.json $(PREVIEW_DIR)/parity.json
 	mkdir -p build

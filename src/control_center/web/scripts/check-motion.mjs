@@ -1,0 +1,278 @@
+/**
+ * @file Fails when anything in Brain appears, disappears or is replaced in a single frame
+ * (spec 7.12, 7.14 "Continuity"; decisions 128 and 204).
+ *
+ * jsdom has no layout and no animation, so the unit tests can't see a flash; a real browser can.
+ * This script opens the in-browser preview (`make preview`; the app itself on the shared mock
+ * world, fresh on every load) and watches the document while it opens every page and presses
+ * every control on it, and then every item of a menu or sheet that control opens. A visible
+ * element added at full opacity with nothing fading or moving it in is a flash; so is a visible
+ * element removed while still fully opaque. Pages come from `src/routes.tsx`, so a new page is
+ * checked as soon as it has a route.
+ *
+ * It runs twice: on a desktop with full motion, and on a phone with Reduce Motion, where fades
+ * must remain even though movement is dropped. An element that moves from one place to another
+ * by a shared layout animation (the navigation's pill) is marked `data-motion="glide"` and
+ * skipped. Typing into fields and dragging are not exercised.
+ *
+ * Usage: node scripts/check-motion.mjs [page …]. BRAIN_PREVIEW overrides the preview file;
+ * MOTION_WORKERS sets how many pages are checked at once (default 4).
+ */
+/* global window, document, getComputedStyle, MutationObserver, innerWidth, innerHeight -- the observer runs in the page */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const WEB = fileURLToPath(new URL("..", import.meta.url));
+const PREVIEW = process.env.BRAIN_PREVIEW ?? `${WEB}dist-preview/brain-preview.html`;
+const WORKERS = Number(process.env.MOTION_WORKERS ?? 4);
+const SETTLE_MS = 700;
+const MAX_CONTROLS = 40;
+const MAX_LAYER_ITEMS = 8;
+
+/** Pages reached from another page rather than from a route of their own. */
+const EXTRA = ["/work?view=boards", "/work/items/WI-0031", "/directory?view=org", "/docs/infra"];
+const EXTRA_PAGES = ["/personal/home-auto", "/chat?view=memory"];
+
+const CONTROLS = [
+  "main button:not([disabled])",
+  "main [role=tab]",
+  "main [role=switch]",
+  "main summary",
+  ".top-bar button",
+  ".wayfinder-fab",
+].join(", ");
+
+const LAYER_ITEMS = [
+  ".menu-layer [role^=menuitem]",
+  ".sheet-layer button:not([disabled])",
+  ".sheet-layer [role=tab]",
+  ".sheet-layer [role=switch]",
+].join(", ");
+
+const RUNS = [
+  {
+    name: "desktop",
+    viewport: { width: 1280, height: 860 },
+    reducedMotion: "no-preference",
+    layers: true,
+  },
+  {
+    name: "phone, Reduce Motion",
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+    layers: false,
+  },
+];
+
+/** Every page with a route of its own, from the route table, plus the extras above. */
+function pagePaths() {
+  const source = readFileSync(`${WEB}src/routes.tsx`, "utf8");
+  const routes = [...source.matchAll(/route\(\s*"([^"]+)"/g)].map((match) => match[1]);
+  return [...routes.filter((path) => !path.includes(":")), ...EXTRA, ...EXTRA_PAGES];
+}
+
+/** The preview addresses pages by hash: `#work/items/WI-0031`, with Today and Settings renamed. */
+function hashFor(path) {
+  if (path === "/") return "#today";
+  if (path === "/settings") return "#preferences";
+  return `#${path.replace(/^\//, "")}`;
+}
+
+/**
+ * Installed in the page before the app starts: records every flash in `window.__flashes`.
+ * `window.__remember()` notes what is visible now, so a removal can be judged later.
+ */
+function observer() {
+  const flashes = [];
+  const seen = new WeakSet();
+  window.__flashes = flashes;
+  window.__phase = "arrival";
+  const MIN_AREA = 400;
+
+  const running = (node) =>
+    node.getAnimations().some((a) => a.playState === "running" || a.playState === "pending");
+  const fading = (node) => parseFloat(getComputedStyle(node).opacity) < 0.99 || running(node);
+  const painted = (node) => {
+    const style = getComputedStyle(node);
+    return (
+      !/rgba\(0, 0, 0, 0\)|transparent/.test(style.backgroundColor) ||
+      parseFloat(style.borderTopWidth) > 0 ||
+      style.boxShadow !== "none"
+    );
+  };
+  const visible = (node) => {
+    const box = node.getBoundingClientRect();
+    const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
+    const height = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
+    return width > 0 && height > 0 && width * height >= MIN_AREA;
+  };
+  // The document's own frame and the app's mount point arrive once, before there is anything to see.
+  const FRAME = new Set(["HTML", "HEAD", "BODY", "SCRIPT", "STYLE", "LINK", "TITLE", "META"]);
+  const exempt = (node) =>
+    FRAME.has(node.tagName) ||
+    node.id === "root" ||
+    node.classList.contains("shell") ||
+    node.closest('[data-motion], [aria-busy="true"]') !== null;
+  /** Moving in: it or something above it is fading or moving, or it only frames what is. */
+  const arriving = (node) => {
+    for (let at = node; at && at.nodeType === 1; at = at.parentElement) {
+      if (fading(at) || getComputedStyle(at).visibility === "hidden") return true;
+    }
+    return !painted(node) && [...node.querySelectorAll("*")].some(fading);
+  };
+  /** Moving out: it was left at no opacity, or something inside it was. */
+  const left = (node) =>
+    [node, ...node.querySelectorAll("*")].some(
+      (at) => at.style && at.style.opacity !== "" && parseFloat(at.style.opacity) < 0.5,
+    );
+  const name = (node) => {
+    const text = (node.getAttribute("aria-label") || node.textContent || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 60);
+    const classes = typeof node.className === "string" ? node.className.trim() : "";
+    return `<${node.tagName.toLowerCase()}${classes ? ` class="${classes}"` : ""}> "${text}"`;
+  };
+
+  window.__remember = () => {
+    for (const node of document.querySelectorAll("body *")) if (visible(node)) seen.add(node);
+  };
+  new MutationObserver((records) => {
+    // React moves a reordered item by taking it out and putting it back; that is a glide, not a
+    // flash, so a node that is still in the document after the batch is skipped.
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1 || exempt(node)) continue;
+        if (seen.has(node)) continue;
+        if (visible(node) && !arriving(node))
+          flashes.push({ phase: window.__phase, kind: "appeared", element: name(node) });
+      }
+      for (const node of record.removedNodes) {
+        if (node.nodeType !== 1 || !seen.has(node) || node.isConnected) continue;
+        if (node.classList.contains("page-arrival") || node.closest("[data-motion]")) continue;
+        if (!left(node) && !arriving(record.target))
+          flashes.push({ phase: window.__phase, kind: "vanished", element: name(node) });
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
+}
+
+/** The visible elements matching `selector`, in document order. */
+async function visibleOf(page, selector) {
+  const found = [];
+  for (const handle of await page.$$(selector)) {
+    const box = await handle.boundingBox();
+    if (box && box.width > 0 && box.height > 0) found.push(handle);
+  }
+  return found;
+}
+
+const labelOf = (handle) =>
+  handle.evaluate((node) =>
+    (node.getAttribute("aria-label") || node.textContent || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 40),
+  );
+
+/** Opens `path` fresh and waits for its arrival to finish. */
+async function open(page, path) {
+  await page.goto("about:blank");
+  await page.goto(`file://${PREVIEW}${hashFor(path)}`);
+  await page.waitForSelector("main h1", { timeout: 10_000 });
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+/**
+ * Presses the `index`th control, and then the `then`th item of what it opened if given. Returns
+ * what flashed and how many items the control opened.
+ */
+async function press(page, path, index, then) {
+  await open(page, path);
+  await page.evaluate(() => {
+    window.__flashes.length = 0;
+    window.__phase = "press";
+    window.__remember();
+  });
+  const control = (await visibleOf(page, CONTROLS))[index];
+  if (!control) return { flashes: [], items: [] };
+  await control.click({ timeout: 2_000 }).catch(() => undefined);
+  await page.waitForTimeout(SETTLE_MS);
+  const opened = await visibleOf(page, LAYER_ITEMS);
+  const items = await Promise.all(opened.slice(0, MAX_LAYER_ITEMS).map(labelOf));
+  if (then !== undefined && opened[then]) {
+    await page.evaluate(() => window.__remember());
+    await opened[then].click({ timeout: 2_000 }).catch(() => undefined);
+    await page.waitForTimeout(SETTLE_MS);
+  }
+  await page.evaluate(() => window.__remember());
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(SETTLE_MS);
+  return { flashes: await page.evaluate(() => window.__flashes.splice(0)), items };
+}
+
+/**
+ * The controls worth pressing: the same control on every row of a list ("More actions for …",
+ * "Approve") behaves the same, so only its first two are pressed.
+ */
+function distinct(labels) {
+  const counts = new Map();
+  return [...labels.keys()].filter((index) => {
+    const kind = labels[index].split(" ").slice(0, 3).join(" ");
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    return counts.get(kind) <= 2;
+  });
+}
+
+/** Checks one page: its arrival, each control, and each item of what a control opens. */
+async function checkPage(context, path, run) {
+  const page = await context.newPage();
+  page.on("dialog", (dialog) => void dialog.dismiss());
+  const found = [];
+  const note = (action, flashes) =>
+    flashes.forEach((flash) => found.push({ where: `${path} (${run.name})`, action, ...flash }));
+  await open(page, path);
+  note("opening the page", await page.evaluate(() => window.__flashes.splice(0)));
+  const labels = await Promise.all((await visibleOf(page, CONTROLS)).map(labelOf));
+  for (const index of distinct(labels).slice(0, MAX_CONTROLS)) {
+    const label = labels[index];
+    const { flashes, items } = await press(page, path, index);
+    note(`pressing "${label}"`, flashes);
+    if (!run.layers) continue;
+    for (const [then, item] of items.entries())
+      note(`pressing "${label}", then "${item}"`, (await press(page, path, index, then)).flashes);
+  }
+  await page.close();
+  return found;
+}
+
+const only = process.argv.slice(2);
+const paths = only.length > 0 ? only : pagePaths();
+const browser = await chromium.launch();
+const flashes = [];
+for (const run of RUNS) {
+  const context = await browser.newContext({
+    viewport: run.viewport,
+    reducedMotion: run.reducedMotion,
+  });
+  await context.addInitScript(observer);
+  const queue = [...paths];
+  const worker = async () => {
+    for (let path = queue.shift(); path; path = queue.shift())
+      flashes.push(...(await checkPage(context, path, run)));
+  };
+  await Promise.all(Array.from({ length: WORKERS }, worker));
+  await context.close();
+}
+await browser.close();
+
+for (const flash of flashes) {
+  process.stderr.write(
+    `\n✗ ${flash.where}, ${flash.action}: ${flash.element} ${flash.kind} in one frame\n`,
+  );
+}
+process.stdout.write(
+  `Checked ${paths.length} pages × ${RUNS.length} runs: ${flashes.length} flashes.\n`,
+);
+if (flashes.length > 0) process.exit(1);

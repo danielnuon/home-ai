@@ -10,6 +10,8 @@ import { useState } from "react";
 import { useSettingOutcomes } from "../api/queries";
 import { displayValue, useChangeSetting } from "../api/settings";
 import type { Setting } from "../api/types";
+import { m } from "../design/motion";
+import { Reflow, REFLOW, ReflowItem, Reveal, Swap } from "./Reflow";
 import { Sheet } from "./Sheet";
 
 const VIA = { brain: "in Brain", discord: "in Discord", desk: "at the desk" } as const;
@@ -28,27 +30,29 @@ function when(at: string): string {
 function Outcomes({ setting }: { setting: Setting }) {
   const outcomes = useSettingOutcomes(setting.key, true).data?.outcomes ?? [];
   return (
-    <>
+    <Reflow>
       {outcomes.map((outcome) => (
-        <div key={outcome.at} className="card stack">
-          <p className="small">
-            <span className="row-title">{outcome.change}</span>{" "}
-            <span className="muted">· {outcome.note}</span>
-          </p>
-          <dl className="list facts">
-            {outcome.lines.map((line) => (
-              <div key={line.name} className="list-row small">
-                <dt className="grow">{line.name}</dt>
-                <dd className="muted">
-                  Predicted {line.predicted} ·{" "}
-                  {line.actual ? `actual ${line.actual}` : "not yet measured"}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+        <ReflowItem key={outcome.at}>
+          <div className="card stack">
+            <p className="small">
+              <span className="row-title">{outcome.change}</span>{" "}
+              <span className="muted">· {outcome.note}</span>
+            </p>
+            <dl className="list facts">
+              {outcome.lines.map((line) => (
+                <div key={line.name} className="list-row small">
+                  <dt className="grow">{line.name}</dt>
+                  <dd className="muted">
+                    Predicted {line.predicted} ·{" "}
+                    {line.actual ? `actual ${line.actual}` : "not yet measured"}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </ReflowItem>
       ))}
-    </>
+    </Reflow>
   );
 }
 
@@ -63,16 +67,18 @@ function HistoryBody({ setting, onDone }: { setting: Setting; onDone: () => void
     <div className="stack">
       <p className="muted small">Default: {displayValue(setting, setting.default)}</p>
       <ol className="list">
-        {setting.history.map((change) => (
-          <li key={change.at} className="list-row">
-            <span className="grow">
-              {displayValue(setting, change.old)} → {displayValue(setting, change.new)}
-            </span>
-            <span className="muted small">
-              {when(change.at)} · {VIA[change.via]}
-            </span>
-          </li>
-        ))}
+        <Reflow>
+          {setting.history.map((change) => (
+            <m.li key={change.at} className="list-row" {...REFLOW}>
+              <span className="grow">
+                {displayValue(setting, change.old)} → {displayValue(setting, change.new)}
+              </span>
+              <span className="muted small">
+                {when(change.at)} · {VIA[change.via]}
+              </span>
+            </m.li>
+          ))}
+        </Reflow>
       </ol>
       <Outcomes setting={setting} />
       {latest && (
@@ -90,19 +96,17 @@ export function SettingHistory({ setting }: { setting: Setting }) {
   const isDefault = setting.value === setting.default;
   return (
     <span className="row setting-history">
-      <span className="muted tiny">
+      <Swap id={isDefault ? "default" : "changed"} className="muted tiny" inline>
         {isDefault ? "At default" : `Default: ${displayValue(setting, setting.default)}`}
-      </span>
-      {setting.history.length > 0 && (
-        <>
-          <button type="button" className="btn ghost compact" onClick={() => setOpen(true)}>
-            History
-          </button>
-          <Sheet open={open} title={setting.label} onClose={() => setOpen(false)}>
-            <HistoryBody setting={setting} onDone={() => setOpen(false)} />
-          </Sheet>
-        </>
-      )}
+      </Swap>
+      <Reveal when={setting.history.length > 0} inline>
+        <button type="button" className="btn ghost compact" onClick={() => setOpen(true)}>
+          History
+        </button>
+      </Reveal>
+      <Sheet open={open} title={setting.label} onClose={() => setOpen(false)}>
+        <HistoryBody setting={setting} onDone={() => setOpen(false)} />
+      </Sheet>
     </span>
   );
 }

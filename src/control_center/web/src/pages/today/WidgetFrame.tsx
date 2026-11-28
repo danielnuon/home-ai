@@ -8,7 +8,8 @@
  */
 import { ArrowDown, ArrowUp, GripVertical, X } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { LEAVE, m, SETTLE } from "../../design/motion";
+import { Reveal } from "../../components/Reflow";
+import { ENTER, LEAVE, m, SETTLE } from "../../design/motion";
 import { WIDGETS, type WidgetId, type WidgetSize } from "./homeLayout";
 
 const SIZE_WORDS: Record<WidgetSize, string> = { s: "Small", m: "Medium", l: "Large" };
@@ -165,13 +166,16 @@ export function WidgetFrame({ editing, children, ...controls }: WidgetFrameProps
   return (
     <m.section
       layout="position"
+      {...ENTER}
       transition={SETTLE}
       exit={LEAVE}
       className={`widget widget-${controls.size}${editing ? " editing" : ""}`}
       data-widget={controls.id}
       aria-label={WIDGETS[controls.id].name}
     >
-      {editing && <WidgetControls {...controls} />}
+      <Reveal when={editing}>
+        <WidgetControls {...controls} />
+      </Reveal>
       <div className="widget-body stack" inert={editing}>
         {children}
       </div>

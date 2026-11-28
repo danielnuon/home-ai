@@ -13,7 +13,7 @@
 import { MoreHorizontal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, m } from "../design/motion";
+import { AnimatePresence, m, useLeaveWithOwner } from "../design/motion";
 
 /** One item in a "…" menu. */
 export interface MoreAction {
@@ -106,13 +106,20 @@ interface MenuProps {
 /** The open menu, drawn into the body so no card or row can clip it. */
 function Menu({ label, actions, place, close }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  useLeaveWithOwner(layer, place !== null);
   useEffect(() => {
     if (place) panel.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
   }, [place]);
   return createPortal(
     <AnimatePresence>
       {place && (
-        <div className="menu-layer" onPointerDown={close} onContextMenu={(e) => e.preventDefault()}>
+        <div
+          ref={layer}
+          className="menu-layer"
+          onPointerDown={close}
+          onContextMenu={(e) => e.preventDefault()}
+        >
           <m.div
             ref={panel}
             role="menu"

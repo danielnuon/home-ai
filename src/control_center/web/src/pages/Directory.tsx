@@ -26,7 +26,7 @@ import { ALL, FilterBar, FilterMenu } from "../components/FilterMenu";
 import { useMoreMenu } from "../components/MoreMenu";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
-import { Reflow, ReflowItem, Swap } from "../components/Reflow";
+import { Reflow, ReflowItem, Reveal, Swap } from "../components/Reflow";
 import { Sheet } from "../components/Sheet";
 import { StatusText } from "../design/status";
 
@@ -158,33 +158,38 @@ function EmployeeCard({ employee, onOpen }: { employee: Employee; onOpen: () => 
 function Proposals({ directory }: { directory: DirectoryData }) {
   const decide = useAction<unknown>({ refresh: ["directory"] });
   const open = directory.proposals.filter((proposal) => proposal.state === "open");
-  if (open.length === 0) return null;
   return (
-    <Section title="Proposals">
-      {open.map((proposal) => (
-        <div key={proposal.id} className="card stack">
-          <p>{proposal.text}</p>
-          <p className="muted small">{proposal.source}</p>
-          <div className="row">
-            {(["approve", "decline"] as const).map((decision) => (
-              <button
-                key={decision}
-                type="button"
-                className={`btn ${decision === "approve" ? "primary" : ""}`}
-                disabled={decide.busy}
-                onClick={() =>
-                  decide.run((proof) =>
-                    send("POST", `/proposals/${proposal.id}/decision`, { decision }, proof),
-                  )
-                }
-              >
-                {decision === "approve" ? "Approve" : "Decline"}
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-    </Section>
+    <Reveal when={open.length > 0} className="stack">
+      <Section title="Proposals">
+        <Reflow>
+          {open.map((proposal) => (
+            <ReflowItem key={proposal.id}>
+              <div className="card stack">
+                <p>{proposal.text}</p>
+                <p className="muted small">{proposal.source}</p>
+                <div className="row">
+                  {(["approve", "decline"] as const).map((decision) => (
+                    <button
+                      key={decision}
+                      type="button"
+                      className={`btn ${decision === "approve" ? "primary" : ""}`}
+                      disabled={decide.busy}
+                      onClick={() =>
+                        decide.run((proof) =>
+                          send("POST", `/proposals/${proposal.id}/decision`, { decision }, proof),
+                        )
+                      }
+                    >
+                      {decision === "approve" ? "Approve" : "Decline"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </ReflowItem>
+          ))}
+        </Reflow>
+      </Section>
+    </Reveal>
   );
 }
 
@@ -296,13 +301,13 @@ function Employees({
           <ReflowItem key={title}>
             <Section title={title} aside={view === "cards" ? undefined : `${group.length}`}>
               <div className="card-grid">
-                {group.map((employee) => (
-                  <EmployeeCard
-                    key={employee.id}
-                    employee={employee}
-                    onOpen={() => onOpen(employee.id)}
-                  />
-                ))}
+                <Reflow>
+                  {group.map((employee) => (
+                    <ReflowItem key={employee.id}>
+                      <EmployeeCard employee={employee} onOpen={() => onOpen(employee.id)} />
+                    </ReflowItem>
+                  ))}
+                </Reflow>
               </div>
             </Section>
           </ReflowItem>

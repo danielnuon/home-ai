@@ -195,20 +195,21 @@ function AllowRecipient({ approval }: { approval: Approval }) {
     done: (card) => `${card.recipient ?? "This contact"} is allowlisted`,
   });
   if (!approval.contact_id || !approval.recipient_trust) return null;
-  if (approval.recipient_trust === "allowlisted") return null;
   return (
-    <button
-      type="button"
-      className="btn compact"
-      disabled={allow.busy}
-      onClick={() =>
-        void allow.run((proof) =>
-          send<Approval>("POST", `/approvals/${approval.id}/allow-recipient`, undefined, proof),
-        )
-      }
-    >
-      <ShieldCheck size={16} aria-hidden="true" /> Always allow this contact
-    </button>
+    <Reveal when={approval.recipient_trust !== "allowlisted"} inline>
+      <button
+        type="button"
+        className="btn compact"
+        disabled={allow.busy}
+        onClick={() =>
+          void allow.run((proof) =>
+            send<Approval>("POST", `/approvals/${approval.id}/allow-recipient`, undefined, proof),
+          )
+        }
+      >
+        <ShieldCheck size={16} aria-hidden="true" /> Always allow this contact
+      </button>
+    </Reveal>
   );
 }
 

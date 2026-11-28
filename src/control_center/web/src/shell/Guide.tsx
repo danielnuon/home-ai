@@ -15,6 +15,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -25,7 +26,17 @@ import { send } from "../api/client";
 import type { GuideAnswer } from "../api/types";
 import { Sheet } from "../components/Sheet";
 import { SheetGuideContext } from "../components/sheetGuide";
-import { AnimatePresence, ARRIVE, m } from "../design/motion";
+import {
+  AnimatePresence,
+  ARRIVE,
+  EASE,
+  m,
+  useMotionValue,
+  usePrefersReducedMotion,
+  useSpring,
+  useTransform,
+} from "../design/motion";
+import { scroller } from "./scroll";
 import { ROUTES } from "../routes";
 
 interface GuideControls {
@@ -42,6 +53,12 @@ const GuideContext = createContext<GuideControls>({
   open: () => undefined,
   setContext: () => undefined,
 });
+
+/** Whether the panel is open, for the button that turns into it. */
+const GuideOpenContext = createContext(false);
+
+/** The shared `layoutId` of the Wayfinder button and the panel it becomes (decision 204). */
+const MORPH_ID = "wayfinder";
 
 /** Opens the Guide panel from anywhere in the app. */
 export const useGuide = () => useContext(GuideContext);
@@ -112,7 +129,7 @@ function GuidePanel({ open, context, onClose }: PanelProps) {
     void ask(text);
   };
   return (
-    <Sheet open={open} title="Ask Wayfinder" onClose={onClose} variant="float">
+    <Sheet open={open} title="Ask Wayfinder" onClose={onClose} variant="float" morphFrom={MORPH_ID}>
       <div className="stack guide-panel">
         <p className="muted guide-about">
           About {about}. Wayfinder explains; it never changes anything.
@@ -169,24 +186,116 @@ export function GuideProvider({ children }: { children: ReactNode }) {
   const askAboutSheet = controls.open as (about: string) => void;
   return (
     <GuideContext.Provider value={controls}>
-      <SheetGuideContext.Provider value={askAboutSheet}>
-        {children}
-        <GuidePanel open={open} context={about ?? pageContext} onClose={() => setOpen(false)} />
-      </SheetGuideContext.Provider>
+      <GuideOpenContext.Provider value={open}>
+        <SheetGuideContext.Provider value={askAboutSheet}>
+          {children}
+          <GuidePanel open={open} context={about ?? pageContext} onClose={() => setOpen(false)} />
+        </SheetGuideContext.Provider>
+      </GuideOpenContext.Provider>
     </GuideContext.Provider>
   );
 }
 
+/** How far the button squashes at most, as a fraction of its size. */
+const MAX_SQUASH = 0.14;
+
+/** How far down the page reading has to go before the button steps aside. */
+const TUCK_AFTER_PX = 80;
+
 /**
- * The floating Wayfinder button at the bottom right of every page. It rises in once with the app
- * and then stays put; an open sheet's backdrop covers it, and that sheet has its own button.
+ * How the button follows the page's scrolling. While the page scrolls it squashes and stretches
+ * softly, stretching along the scroll and narrowing across it by how fast the page moves, then
+ * springs back to round (scale only, off with Reduce Motion). Scrolling down to read tucks it
+ * away so it never sits over the text; scrolling back up, or reaching the top or the end of the
+ * page, brings it back (decision 204).
+ */
+function useScrollFollow() {
+  const still = usePrefersReducedMotion();
+  const stretch = useMotionValue(0);
+  const soft = useSpring(stretch, { stiffness: 260, damping: 18, mass: 0.6 });
+  const [tucked, setTucked] = useState(false);
+  useEffect(() => {
+    let last = { at: performance.now(), top: scroller().scrollTop };
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const onScroll = () => {
+      const page = scroller();
+      const now = { at: performance.now(), top: page.scrollTop };
+      const moved = now.top - last.top;
+      const atEnd = now.top + page.clientHeight >= page.scrollHeight - 8;
+      if (now.top < TUCK_AFTER_PX || atEnd || moved < -4) setTucked(false);
+      else if (moved > 4) setTucked(true);
+      if (!still) {
+        // The first event after a pause has no useful interval; count it as one frame.
+        const elapsed = now.at - last.at > 100 ? 16 : Math.max(now.at - last.at, 8);
+        stretch.set(Math.max(-MAX_SQUASH, Math.min(MAX_SQUASH, (moved / elapsed) * 0.05)));
+        clearTimeout(rest);
+        rest = setTimeout(() => stretch.set(0), 90);
+      }
+      last = now;
+    };
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener("scroll", onScroll, { capture: true });
+      clearTimeout(rest);
+    };
+  }, [still, stretch]);
+  const scaleY = useTransform(soft, (value) => 1 + Math.abs(value));
+  const scaleX = useTransform(soft, (value) => 1 - Math.abs(value) * 0.6);
+  const y = useTransform(soft, (value) => value * -40);
+  return { squash: { scaleX, scaleY, y }, tucked, show: () => setTucked(false) };
+}
+
+/**
+ * The floating Wayfinder button at the bottom right of every page. It rises in once with the app;
+ * pressing it grows it into the panel, and closing the panel shrinks the panel back into it
+ * (decision 204). While the page scrolls it squashes and stretches softly, like a drop of water.
  */
 export function WayfinderButton() {
   const { open } = useGuide();
+  const isOpen = useContext(GuideOpenContext);
+  const { squash, tucked, show } = useScrollFollow();
+  const button = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    // The button is drawn afresh as the panel closes; give it back the focus the panel had.
+    const focus = document.activeElement;
+    if (
+      !isOpen &&
+      wasOpen.current &&
+      (!focus || focus === document.body || focus.closest(".sheet-layer"))
+    )
+      button.current?.focus();
+    wasOpen.current = isOpen;
+  }, [isOpen]);
   return (
-    <m.button type="button" className="wayfinder-fab" onClick={() => open()} {...ARRIVE}>
-      <Compass size={22} aria-hidden="true" />
-      <span className="wayfinder-fab-label">Ask Wayfinder</span>
-    </m.button>
+    <AnimatePresence initial={false}>
+      {!isOpen && (
+        <m.button
+          ref={button}
+          key="wayfinder"
+          layoutId={MORPH_ID}
+          type="button"
+          className="wayfinder-fab"
+          style={{ borderRadius: FAB_RADIUS, ...squash }}
+          onClick={() => open()}
+          onFocus={show}
+          aria-hidden={tucked || undefined}
+          tabIndex={tucked ? -1 : undefined}
+          data-tucked={tucked || undefined}
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={tucked ? TUCKED : SHOWN}
+          exit={{ opacity: 0, transition: { duration: 0.12 } }}
+        >
+          <Compass size={22} aria-hidden="true" />
+          <span className="wayfinder-fab-label">Ask Wayfinder</span>
+        </m.button>
+      )}
+    </AnimatePresence>
   );
 }
+
+const SHOWN = { opacity: 1, scale: 1, transition: { duration: 0.24, ease: EASE } };
+const TUCKED = { opacity: 0, scale: 0.6, transition: { duration: 0.2, ease: EASE } };
+
+/** Half of --fab-size: round on a phone, a pill beside its name elsewhere. */
+const FAB_RADIUS = 28;
