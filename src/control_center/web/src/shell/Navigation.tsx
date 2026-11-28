@@ -161,7 +161,7 @@ function useWorkCounts(): WorkCount[] {
 const STRIP_HIDDEN = ["/work", "/chat"];
 
 /**
- * The status strip (decision 204): one line of live work above the bar, opening Work. When the bar
+ * The status strip (decision 205): one line of live work above the bar, opening Work. When the bar
  * steps back it slides down into the bar's row, between the current tab and Wayfinder.
  */
 function StatusStrip({ back }: { back: boolean }) {
@@ -252,7 +252,7 @@ function TabSwap({ back, bringBack }: { back: boolean; bringBack: () => void }) 
 }
 
 /**
- * The phone's bottom bar (decision 204): a floating island with Today, Work, Chat, Directory and
+ * The phone's bottom bar (decision 205): a floating island with Today, Work, Chat, Directory and
  * More, the Wayfinder button beside it in the same row, and the status strip above. More stays
  * marked on every page it lists, so the bar always says where you are.
  *

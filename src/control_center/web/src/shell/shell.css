@@ -218,7 +218,7 @@
 /* Phone: one column with the bottom bar */
 
 /*
- * The phone's bar is a floating island (decision 204): 56px tall, resting 8px above the screen's
+ * The phone's bar is a floating island (decision 205): 56px tall, resting 8px above the screen's
  * safe edge, with the round Wayfinder button beside it in the same row. --tab-bar-height is the
  * whole band the bar takes, gaps included, so the message box, toasts and page ends that sit
  * above it keep one measure. The status strip, when shown, adds its own band.
@@ -371,6 +371,8 @@
   z-index: 39;
   height: calc(var(--tab-bar-height) + var(--space-6) + env(safe-area-inset-bottom));
   background: var(--edge-shade);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   mask-image: linear-gradient(to bottom, transparent, #000);
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000);
   pointer-events: none;
@@ -380,6 +382,11 @@
   .tab-bar,
   .tab-strip {
     background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .tab-shade {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -534,7 +541,7 @@
 }
 
 /* A round button on a phone, with its name kept for screen readers. */
-/* On a phone it sits at the end of the bar's row (decision 204), the same height as the island. */
+/* On a phone it sits at the end of the bar's row (decision 205), the same height as the island. */
 .shell-phone .wayfinder-fab {
   right: calc(var(--space-4) + env(safe-area-inset-right));
   bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));

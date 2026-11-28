@@ -1,6 +1,6 @@
 /**
  * @file The phone's bar steps back while the Owner scrolls down and returns on the way up, and
- * the status strip names live work and opens Work (decision 204).
+ * the status strip names live work and opens Work (decision 205).
  */
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

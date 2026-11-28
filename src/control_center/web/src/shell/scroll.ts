@@ -76,7 +76,7 @@ export function useScrollMemory() {
 }
 
 /**
- * Whether the phone's bar should step back (decision 204): true while the Owner scrolls down a
+ * Whether the phone's bar should step back (decision 205): true while the Owner scrolls down a
  * page, so there is more room to read; false again on any scroll up, near the top, at the end of
  * the page, and on every new page. The second value brings the bar back by hand (a tap or focus).
  */
