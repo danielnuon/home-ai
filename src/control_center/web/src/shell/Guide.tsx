@@ -1,10 +1,13 @@
 /**
- * @file The Guide panel on every page: ask Wayfinder about whatever is on screen (spec 7.2, 14.8).
+ * @file Wayfinder on every page: ask about whatever is on screen (spec 7.2, 14.8; decision 189).
  *
- * It opens from the Guide button beside the search field, from the help menu, by pulling down from
- * the top of the screen on a touch device (7.14, "Gestures") and with the "." key. A page names
- * the object in view with `useGuideContext("INFRASTRUCTURE.md")`, so the question carries it.
- * Wayfinder is read-only: it explains and links to where things are, and never changes anything.
+ * A floating Wayfinder button rests at the bottom right of every page, above the tab bar and the
+ * message box on a phone. Every sheet has its own Wayfinder button beside Close, which asks about
+ * that sheet. The help menu, pulling down from the top on a touch screen (7.14, "Gestures") and
+ * the "." key open it too. A page names the object in view with
+ * `useGuideContext("INFRASTRUCTURE.md")`, so the question carries it; a sheet's button names the
+ * sheet for that one opening. Wayfinder is read-only: it explains and links to where things are,
+ * and never changes anything.
  */
 import { Compass } from "lucide-react";
 import {
@@ -21,11 +24,15 @@ import { useAction } from "../api/actions";
 import { send } from "../api/client";
 import type { GuideAnswer } from "../api/types";
 import { Sheet } from "../components/Sheet";
+import { SheetGuideContext } from "../components/sheetGuide";
 import { AnimatePresence, ARRIVE, m } from "../design/motion";
 import { ROUTES } from "../routes";
 
 interface GuideControls {
-  /** Opens the panel, about `about` when given (a row's title) or else the page's own object. */
+  /**
+   * Opens the panel, about `about` when given (a row's or a sheet's title) for this opening only,
+   * or else the page's own object.
+   */
   open: (about?: string) => void;
   /** Names the object a page shows, or clears it with null. */
   setContext: (context: string | null) => void;
@@ -105,32 +112,41 @@ function GuidePanel({ open, context, onClose }: PanelProps) {
     void ask(text);
   };
   return (
-    <Sheet open={open} title="Ask Wayfinder" onClose={onClose}>
-      <p className="muted">About {about}. Wayfinder explains; it never changes anything.</p>
-      <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
-        {SUGGESTIONS.map((question) => (
-          <button key={question} type="button" className="chip" onClick={() => void ask(question)}>
-            {question}
+    <Sheet open={open} title="Ask Wayfinder" onClose={onClose} variant="float">
+      <div className="stack guide-panel">
+        <p className="muted guide-about">
+          About {about}. Wayfinder explains; it never changes anything.
+        </p>
+        <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
+          {SUGGESTIONS.map((question) => (
+            <button
+              key={question}
+              type="button"
+              className="chip"
+              onClick={() => void ask(question)}
+            >
+              {question}
+            </button>
+          ))}
+        </div>
+        <form className="row" onSubmit={submit}>
+          <input
+            className="field grow"
+            aria-label="Your question"
+            placeholder="Ask anything about this"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <button type="submit" className="btn primary" disabled={busy || !text.trim()}>
+            Ask
           </button>
-        ))}
+        </form>
+        <AnimatePresence initial={false}>
+          {answers.map((answer) => (
+            <AnswerCard key={answer.id} answer={answer} onFollow={onClose} />
+          ))}
+        </AnimatePresence>
       </div>
-      <form className="row" onSubmit={submit}>
-        <input
-          className="field grow"
-          aria-label="Your question"
-          placeholder="Ask about this page"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <button type="submit" className="btn primary" disabled={busy || !text.trim()}>
-          Ask
-        </button>
-      </form>
-      <AnimatePresence initial={false}>
-        {answers.map((answer) => (
-          <AnswerCard key={answer.id} answer={answer} onFollow={onClose} />
-        ))}
-      </AnimatePresence>
     </Sheet>
   );
 }
@@ -138,32 +154,39 @@ function GuidePanel({ open, context, onClose }: PanelProps) {
 /** Holds the panel for the whole app, so any page, gesture or key can open it. */
 export function GuideProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [context, setContext] = useState<string | null>(null);
+  const [pageContext, setContext] = useState<string | null>(null);
+  const [about, setAbout] = useState<string | null>(null);
   const controls = useMemo<GuideControls>(
     () => ({
-      open: (about) => {
-        if (typeof about === "string") setContext(about);
+      open: (what) => {
+        setAbout(typeof what === "string" ? what : null);
         setOpen(true);
       },
       setContext,
     }),
     [],
   );
+  const askAboutSheet = controls.open as (about: string) => void;
   return (
     <GuideContext.Provider value={controls}>
-      {children}
-      <GuidePanel open={open} context={context} onClose={() => setOpen(false)} />
+      <SheetGuideContext.Provider value={askAboutSheet}>
+        {children}
+        <GuidePanel open={open} context={about ?? pageContext} onClose={() => setOpen(false)} />
+      </SheetGuideContext.Provider>
     </GuideContext.Provider>
   );
 }
 
-/** The Guide button beside the search field. */
-export function GuideButton() {
+/**
+ * The floating Wayfinder button at the bottom right of every page. It rises in once with the app
+ * and then stays put; an open sheet's backdrop covers it, and that sheet has its own button.
+ */
+export function WayfinderButton() {
   const { open } = useGuide();
   return (
-    <button type="button" className="btn compact guide-button" onClick={() => open()}>
-      <Compass size={18} aria-hidden="true" />
-      <span className="guide-button-label">Guide</span>
-    </button>
+    <m.button type="button" className="wayfinder-fab" onClick={() => open()} {...ARRIVE}>
+      <Compass size={22} aria-hidden="true" />
+      <span className="wayfinder-fab-label">Ask Wayfinder</span>
+    </m.button>
   );
 }

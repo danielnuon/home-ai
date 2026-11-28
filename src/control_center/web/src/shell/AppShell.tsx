@@ -1,7 +1,7 @@
 /**
  * @file The frame around every page: navigation for the current layout, global banners, the
- * search field with the Guide and help buttons, the pull-down to ask, the ambient background, and
- * the page itself.
+ * search field with the help button, the floating Wayfinder button, the pull-down to ask, the
+ * ambient background, and the page itself.
  */
 import { Search } from "lucide-react";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
@@ -11,7 +11,7 @@ import { ARRIVE, m } from "../design/motion";
 import { startScrollLight } from "../design/light";
 import { useLayout } from "../design/useLayout";
 import { Banners } from "./Banners";
-import { GuideButton, GuideProvider } from "./Guide";
+import { GuideProvider, WayfinderButton } from "./Guide";
 import { HelpMenu } from "./Help";
 import { Sidebar, TabBar } from "./Navigation";
 import { PullToAsk } from "./PullToAsk";
@@ -71,7 +71,6 @@ export function AppShell() {
           <Banners />
           <div className="top-bar">
             <SearchField />
-            <GuideButton />
             <HelpMenu />
           </div>
           <Suspense fallback={<div className="loading" aria-busy="true" />}>
@@ -80,6 +79,7 @@ export function AppShell() {
             </TrailProvider>
           </Suspense>
         </main>
+        <WayfinderButton />
         {layout === "phone" && <TabBar />}
       </div>
     </GuideProvider>

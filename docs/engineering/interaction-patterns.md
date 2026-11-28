@@ -154,7 +154,11 @@ useGuideContext(doc.title);
 ```
 
 To open the panel from a button or menu item: `const { open } = useGuide(); open(row.title)`.
-The panel also opens from the Guide button, pull down from the top on a touch screen, and ".".
+The panel also opens from the floating Wayfinder button at the bottom right of every page, pull down
+from the top on a touch screen, and ".". Every `Sheet` shows a Wayfinder button beside Close that
+asks about the sheet's title for that one opening, so a sheet needs no code of its own to be asked
+about (decision 189). The Guide's own panel passes `variant="float"`, which rests where the button
+is on a tablet or desktop and leaves out that button.
 
 ## A page that belongs to an optional feature
 

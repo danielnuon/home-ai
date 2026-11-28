@@ -41,7 +41,7 @@
   background: radial-gradient(120% 70% at 80% 0%, var(--ambient-dusk), transparent 70%);
 }
 
-/* The bar above every page: search, Guide and help */
+/* The bar above every page: search and help */
 
 .top-bar {
   display: flex;
@@ -52,20 +52,6 @@
 .top-bar .search-field {
   flex: 1;
   min-width: 0;
-}
-
-.shell-phone .guide-button-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.shell-phone .guide-button {
-  width: var(--touch);
-  padding: 0;
 }
 
 /* The "…" menu */
@@ -471,4 +457,17 @@ kbd {
 
 .draft-field {
   min-height: 96px;
+}
+
+/* Wayfinder's panel: even steps between the intro, the suggestions, the field and the answers. */
+.guide-panel {
+  --gap: var(--space-4);
+}
+
+.guide-panel > .guide-about {
+  margin: 0;
+}
+
+.guide-panel > form {
+  margin: 0;
 }

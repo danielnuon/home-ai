@@ -4,7 +4,7 @@
  *
  * Only on a touch screen, and only when the page is already at its top, so it never fights a
  * scroll. A hint follows the finger down and says "Release to ask Wayfinder" once the pull is far
- * enough; letting go there opens the Guide panel. The Guide button and the "." key do the same.
+ * enough; letting go there opens the Guide panel. The Wayfinder button and the "." key do the same.
  */
 import { Compass } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
