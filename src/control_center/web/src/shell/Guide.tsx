@@ -113,31 +113,40 @@ function GuidePanel({ open, context, onClose }: PanelProps) {
   };
   return (
     <Sheet open={open} title="Ask Wayfinder" onClose={onClose} variant="float">
-      <p className="muted">About {about}. Wayfinder explains; it never changes anything.</p>
-      <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
-        {SUGGESTIONS.map((question) => (
-          <button key={question} type="button" className="chip" onClick={() => void ask(question)}>
-            {question}
+      <div className="stack guide-panel">
+        <p className="muted guide-about">
+          About {about}. Wayfinder explains; it never changes anything.
+        </p>
+        <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
+          {SUGGESTIONS.map((question) => (
+            <button
+              key={question}
+              type="button"
+              className="chip"
+              onClick={() => void ask(question)}
+            >
+              {question}
+            </button>
+          ))}
+        </div>
+        <form className="row" onSubmit={submit}>
+          <input
+            className="field grow"
+            aria-label="Your question"
+            placeholder="Ask anything about this"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <button type="submit" className="btn primary" disabled={busy || !text.trim()}>
+            Ask
           </button>
-        ))}
+        </form>
+        <AnimatePresence initial={false}>
+          {answers.map((answer) => (
+            <AnswerCard key={answer.id} answer={answer} onFollow={onClose} />
+          ))}
+        </AnimatePresence>
       </div>
-      <form className="row" onSubmit={submit}>
-        <input
-          className="field grow"
-          aria-label="Your question"
-          placeholder="Ask about this page"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <button type="submit" className="btn primary" disabled={busy || !text.trim()}>
-          Ask
-        </button>
-      </form>
-      <AnimatePresence initial={false}>
-        {answers.map((answer) => (
-          <AnswerCard key={answer.id} answer={answer} onFollow={onClose} />
-        ))}
-      </AnimatePresence>
     </Sheet>
   );
 }

@@ -458,3 +458,16 @@ kbd {
 .draft-field {
   min-height: 96px;
 }
+
+/* Wayfinder's panel: even steps between the intro, the suggestions, the field and the answers. */
+.guide-panel {
+  --gap: var(--space-4);
+}
+
+.guide-panel > .guide-about {
+  margin: 0;
+}
+
+.guide-panel > form {
+  margin: 0;
+}
