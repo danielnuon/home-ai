@@ -16,7 +16,9 @@
  * skipped. Typing into fields and dragging are not exercised.
  *
  * Usage: node scripts/check-motion.mjs [page …]. BRAIN_PREVIEW overrides the preview file;
- * MOTION_WORKERS sets how many pages are checked at once (default 4).
+ * MOTION_WORKERS sets how many pages are checked at once (default 4). MOTION_SHARD=k/n checks
+ * only the k-th of n equal slices of the page × run list, so CI can split the work across
+ * machines; the n slices together check exactly what one unsharded run checks.
  */
 /* global window, document, getComputedStyle, MutationObserver, innerWidth, innerHeight -- the observer runs in the page */
 import { readFileSync } from "node:fs";
@@ -26,6 +28,7 @@ import { chromium } from "playwright";
 const WEB = fileURLToPath(new URL("..", import.meta.url));
 const PREVIEW = process.env.BRAIN_PREVIEW ?? `${WEB}dist-preview/brain-preview.html`;
 const WORKERS = Number(process.env.MOTION_WORKERS ?? 4);
+const SHARD = (process.env.MOTION_SHARD ?? "1/1").split("/").map(Number);
 const SETTLE_MS = 700;
 const MAX_CONTROLS = 40;
 const MAX_LAYER_ITEMS = 8;
@@ -70,6 +73,18 @@ function pagePaths() {
   const source = readFileSync(`${WEB}src/routes.tsx`, "utf8");
   const routes = [...source.matchAll(/route\(\s*"([^"]+)"/g)].map((match) => match[1]);
   return [...routes.filter((path) => !path.includes(":")), ...EXTRA, ...EXTRA_PAGES];
+}
+
+/**
+ * This shard's share of every (run, page) pair, dealt round-robin so each slice gets a mix of
+ * desktop and phone work. Throws on a malformed MOTION_SHARD rather than silently checking nothing.
+ */
+function shardOf(paths) {
+  const [k, n] = SHARD;
+  if (!(Number.isInteger(k) && Number.isInteger(n) && n >= 1 && k >= 1 && k <= n))
+    throw new Error(`MOTION_SHARD must be k/n with 1 ≤ k ≤ n, not "${process.env.MOTION_SHARD}"`);
+  const pairs = RUNS.flatMap((run) => paths.map((path) => ({ run, path })));
+  return pairs.filter((_, index) => index % n === k - 1);
 }
 
 /** The preview addresses pages by hash: `#work/items/WI-0031`, with Today and Settings renamed. */
@@ -262,15 +277,17 @@ async function checkPage(context, path, run) {
 
 const only = process.argv.slice(2);
 const paths = only.length > 0 ? only : pagePaths();
+const mine = shardOf(paths);
 const browser = await chromium.launch();
 const flashes = [];
 for (const run of RUNS) {
+  const queue = mine.filter((pair) => pair.run === run).map((pair) => pair.path);
+  if (queue.length === 0) continue;
   const context = await browser.newContext({
     viewport: run.viewport,
     reducedMotion: run.reducedMotion,
   });
   await context.addInitScript(observer);
-  const queue = [...paths];
   const worker = async () => {
     for (let path = queue.shift(); path; path = queue.shift()) {
       const found = await checkPage(context, path, run);
@@ -288,7 +305,8 @@ for (const run of RUNS) {
 }
 await browser.close();
 
+const slice = SHARD[1] > 1 ? ` (shard ${SHARD.join("/")}: ${mine.length} of them)` : "";
 process.stdout.write(
-  `Checked ${paths.length} pages × ${RUNS.length} runs: ${flashes.length} flashes.\n`,
+  `Checked ${paths.length} pages × ${RUNS.length} runs${slice}: ${flashes.length} flashes.\n`,
 );
 if (flashes.length > 0) process.exit(1);
