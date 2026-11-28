@@ -74,3 +74,37 @@ export function useScrollMemory() {
     else if (!samePage) scroller().scrollTop = 0;
   }, [location.key, location.pathname, action, saved]);
 }
+
+/**
+ * Whether the phone's bar should step back (decision 204): true while the Owner scrolls down a
+ * page, so there is more room to read; false again on any scroll up, near the top, at the end of
+ * the page, and on every new page. The second value brings the bar back by hand (a tap or focus).
+ */
+export function useStepBack(): [boolean, () => void] {
+  const { pathname } = useLocation();
+  // Kept with the page it was set on, so a new page starts with the bar out.
+  const [state, setState] = useState({ back: false, on: pathname });
+  const back = state.back && state.on === pathname;
+  useEffect(() => {
+    const setBack = (value: boolean) => setState({ back: value, on: pathname });
+    let last = scroller().scrollTop;
+    const onScroll = () => {
+      const element = scroller();
+      const top = element.scrollTop;
+      const atEnd = top + element.clientHeight >= element.scrollHeight - 24;
+      if (top < 24 || atEnd) setBack(false);
+      else if (top > last + 8 && top > 60) setBack(true);
+      else if (top < last - 8) setBack(false);
+      else return;
+      last = top;
+    };
+    const root = document.getElementById("root");
+    window.addEventListener("scroll", onScroll, { passive: true });
+    root?.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      root?.removeEventListener("scroll", onScroll);
+    };
+  }, [pathname]);
+  return [back, () => setState({ back: false, on: pathname })];
+}

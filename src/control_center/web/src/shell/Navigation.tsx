@@ -12,13 +12,14 @@
  * simply appears in its new place.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { usePlatform } from "../api/queries";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
+import { usePlatform, useToday } from "../api/queries";
 import type { StatusLabel } from "../api/types";
 import { inNavigation, ROUTES, TAB_PATHS, type PageRoute } from "../routes";
 import { useToast } from "../components/Toasts";
-import { m } from "../design/motion";
-import { scroller, scrollToTop } from "./scroll";
+import { AnimatePresence, m } from "../design/motion";
+import { scroller, scrollToTop, useStepBack } from "./scroll";
 import { StopControl } from "./StopControl";
 import { FROM_NAV } from "./trail";
 
@@ -124,30 +125,159 @@ export function Sidebar({ rail = false }: { rail?: boolean }) {
   );
 }
 
-/** Whether an address belongs to one of the four page tabs, rather than to More. */
-const underTab = (pathname: string) =>
-  TAB_PATHS.filter((path) => path !== "/more").some((path) =>
+/** The page tab an address belongs to, or More for every page More lists. */
+const tabFor = (pathname: string) =>
+  TAB_PATHS.filter((path) => path !== "/more").find((path) =>
     path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`),
-  );
+  ) ?? "/more";
+
+/** Whether an address belongs to one of the four page tabs, rather than to More. */
+const underTab = (pathname: string) => tabFor(pathname) !== "/more";
+
+/** How the bar and the strip move when the bar steps back or returns: a settle, no bounce. */
+const GLIDE = { type: "spring", stiffness: 420, damping: 40 } as const;
+
+interface WorkCount {
+  mark: string;
+  count: number;
+  words: string;
+  status: string;
+}
+
+/** The live work counts the phone's status strip shows, worded and marked as on Today's chips. */
+function useWorkCounts(): WorkCount[] {
+  const today = useToday().data;
+  if (!today) return [];
+  const running = today.tasks.filter((task) => task.session_state === "running").length;
+  const counts: WorkCount[] = [
+    { mark: "◐", count: running, words: "working", status: "in_progress" },
+    { mark: "■", count: today.blocked_threads, words: "blocked", status: "problem" },
+    { mark: "●", count: today.review_ready_threads, words: "to review", status: "healthy" },
+  ];
+  return counts.filter((part) => part.count > 0);
+}
+
+/** Pages where the strip would repeat what is on screen or crowd the message box. */
+const STRIP_HIDDEN = ["/work", "/chat"];
 
 /**
- * The phone's bottom bar: Today, Work, Chat, Directory and More. More stays marked on every page
- * it lists, so the bar always says where you are.
+ * The status strip (decision 204): one line of live work above the bar, opening Work. When the bar
+ * steps back it slides down into the bar's row, between the current tab and Wayfinder.
  */
-export function TabBar() {
+function StatusStrip({ back }: { back: boolean }) {
+  const parts = useWorkCounts();
+  const { pathname } = useLocation();
+  const hidden = STRIP_HIDDEN.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+  const show = parts.length > 0 && !hidden;
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <m.div
+          key="strip"
+          layout
+          data-motion="glide"
+          className="tab-strip"
+          data-back={back || undefined}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={GLIDE}
+        >
+          <Link to="/work" state={FROM_NAV} className="tab-strip-link">
+            {parts.map((part, index) => (
+              <span key={part.status} className={`status-${part.status}`} aria-hidden="true">
+                {index > 0 && <span className="muted"> · </span>}
+                {part.mark} {part.count}
+                {!back && ` ${part.words}`}
+              </span>
+            ))}
+            <ChevronRight size={16} className="muted" aria-hidden="true" />
+            <span className="visually-hidden">
+              {parts.map((part) => `${part.count} ${part.words}`).join(", ")}, open Work
+            </span>
+          </Link>
+        </m.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** The bar's contents: every tab, or only the current one while the bar steps back. */
+function TabSwap({ back, bringBack }: { back: boolean; bringBack: () => void }) {
   const badges = useBadges();
   const tabs = ROUTES.filter((page) => TAB_PATHS.includes(page.path));
+  const { pathname } = useLocation();
+  const current = tabs.find((page) => page.path === tabFor(pathname));
+  const CurrentIcon = current?.icon;
   return (
-    <nav className="tab-bar" aria-label="Main">
-      {tabs.map((page) => (
-        <NavItem
-          key={page.path}
-          page={page}
-          badges={badges}
-          bar="tabs"
-          alsoActive={page.path === "/more" ? (pathname) => !underTab(pathname) : undefined}
-        />
-      ))}
-    </nav>
+    <AnimatePresence initial={false} mode="popLayout">
+      {back && current && CurrentIcon ? (
+        <m.button
+          key="current"
+          type="button"
+          layout="position"
+          className="tab-current"
+          aria-label={`${current.label}, show all tabs`}
+          onClick={bringBack}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+        >
+          <CurrentIcon size={20} strokeWidth={2.5} aria-hidden="true" />
+        </m.button>
+      ) : (
+        <m.div
+          key="tabs"
+          layout="position"
+          className="tab-row"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+        >
+          {tabs.map((page) => (
+            <NavItem
+              key={page.path}
+              page={page}
+              badges={badges}
+              bar="tabs"
+              alsoActive={page.path === "/more" ? (path) => !underTab(path) : undefined}
+            />
+          ))}
+        </m.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * The phone's bottom bar (decision 204): a floating island with Today, Work, Chat, Directory and
+ * More, the Wayfinder button beside it in the same row, and the status strip above. More stays
+ * marked on every page it lists, so the bar always says where you are.
+ *
+ * While the Owner scrolls down a page the bar steps back to just the current tab, and the strip
+ * slides into the row; scrolling up, reaching the top or the end, tapping the tab or moving focus
+ * into the bar brings every tab back. The tabs are never hidden from a screen reader's links for
+ * long: focus alone brings them back.
+ */
+export function TabBar() {
+  const [back, bringBack] = useStepBack();
+  return (
+    <>
+      <div className="tab-shade" aria-hidden="true" />
+      <StatusStrip back={back} />
+      <m.nav
+        layout
+        data-motion="glide"
+        className="tab-bar"
+        data-back={back || undefined}
+        aria-label="Main"
+        onFocus={back ? bringBack : undefined}
+        transition={GLIDE}
+      >
+        <TabSwap back={back} bringBack={bringBack} />
+      </m.nav>
+    </>
   );
 }
