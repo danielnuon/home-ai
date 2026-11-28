@@ -114,7 +114,9 @@ export function useItemActions(item: WorkItem) {
 function ItemTags({ item }: { item: WorkItem }) {
   return (
     <>
-      {item.priority !== "normal" && <span className="tag">{PRIORITY_WORDS[item.priority]}</span>}
+      <Swap id={item.priority} className="" inline>
+        {item.priority !== "normal" && <span className="tag">{PRIORITY_WORDS[item.priority]}</span>}
+      </Swap>
       {item.rework_count > 0 && (
         <span className="tag">
           {item.rework_count} rework {item.rework_count === 1 ? "cycle" : "cycles"}

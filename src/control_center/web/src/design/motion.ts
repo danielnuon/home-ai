@@ -12,7 +12,13 @@
  * prompts must not depend on a second request (17.15). It is `domMax` rather than the smaller
  * `domAnimation` because toasts use layout animation.
  */
-import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type RefCallback,
+} from "react";
 
 export {
   AnimatePresence,
@@ -78,40 +84,47 @@ export function usePrefersReducedMotion(): boolean {
   );
 }
 
+/** Leaves a faded copy of `node` where it was, for the moment React removes the original. */
+function handOff(node: HTMLElement) {
+  // The original goes in the same frame as its owner; the copy is what the Owner sees leave.
+  node.dataset.motion = "handed-off";
+  const ghost = node.cloneNode(true) as HTMLElement;
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.dataset.motion = "leaving";
+  ghost.inert = true;
+  ghost.style.pointerEvents = "none";
+  document.body.append(ghost);
+  const frames: Keyframe[] = window.matchMedia(REDUCE).matches
+    ? [{ opacity: 1 }, { opacity: 0 }]
+    : [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "translateY(8px)" },
+      ];
+  const fade = ghost.animate?.(frames, { duration: 180, easing: "ease-out", fill: "forwards" });
+  if (fade) fade.onfinish = () => ghost.remove();
+  else ghost.remove();
+}
+
 /**
  * Lets an open layer (a sheet, a menu) leave smoothly even when whatever owns it disappears in
  * the same moment, such as a card removed by the action its own sheet just took. React would
  * drop the layer in one frame, because its exit animation dies with its owner; instead, a copy of
  * the layer as it last looked is left in place, inert, and fades out (decision 204). Opacity
  * and transform only; with Reduce Motion it only fades.
+ *
+ * @param open - Whether the layer is open now; a layer that closed normally has already faded.
+ * @returns A ref for the layer's outermost element. React detaches it just before removing the
+ *   element, which is the last moment the layer can still be copied as it looked.
  */
-export function useLeaveWithOwner(layer: RefObject<HTMLElement | null>, open: boolean): void {
+export function useLeaveWithOwner(open: boolean): RefCallback<HTMLElement> {
   const stillOpen = useRef(open);
   useLayoutEffect(() => {
     stillOpen.current = open;
   }, [open]);
-  useLayoutEffect(
-    () => () => {
-      const node = layer.current;
-      if (!stillOpen.current || !node?.isConnected) return;
-      // The original goes in the same frame as its owner; the copy is what the Owner sees leave.
-      node.dataset.motion = "handed-off";
-      const ghost = node.cloneNode(true) as HTMLElement;
-      ghost.setAttribute("aria-hidden", "true");
-      ghost.dataset.motion = "leaving";
-      ghost.inert = true;
-      ghost.style.pointerEvents = "none";
-      document.body.append(ghost);
-      const frames: Keyframe[] = window.matchMedia(REDUCE).matches
-        ? [{ opacity: 1 }, { opacity: 0 }]
-        : [
-            { opacity: 1, transform: "none" },
-            { opacity: 0, transform: "translateY(8px)" },
-          ];
-      const fade = ghost.animate?.(frames, { duration: 180, easing: "ease-out", fill: "forwards" });
-      if (fade) fade.onfinish = () => ghost.remove();
-      else ghost.remove();
-    },
-    [layer],
-  );
+  return useCallback((node: HTMLElement | null) => {
+    if (!node) return;
+    return () => {
+      if (stillOpen.current) handOff(node);
+    };
+  }, []);
 }

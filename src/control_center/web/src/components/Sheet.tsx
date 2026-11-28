@@ -84,10 +84,9 @@ export function Sheet({ open, title, onClose, children, variant, morphFrom }: Sh
   const layout = useLayout();
   const floating = variant === "float" && layout !== "phone";
   const panel = useRef<HTMLDivElement>(null);
-  const layer = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useFocusReturn(open, panel);
-  useLeaveWithOwner(layer, open);
+  const layer = useLeaveWithOwner(open);
 
   const offscreen = floating
     ? { opacity: 0, y: 16, scale: 0.98 }

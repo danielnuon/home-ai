@@ -105,7 +105,18 @@ function observer() {
     const box = node.getBoundingClientRect();
     const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
     const height = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
-    return width > 0 && height > 0 && width * height >= MIN_AREA;
+    if (!(width > 0 && height > 0 && width * height >= MIN_AREA)) return false;
+    // Something drawn over it, such as a swipe row's face over its buttons, hides it; a sheet's
+    // dimmed backdrop does not.
+    const x = Math.max(box.left, 0) + width / 2;
+    const y = Math.max(box.top, 0) + height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return (
+      !hit ||
+      node.contains(hit) ||
+      hit.contains(node) ||
+      hit.closest(".sheet-backdrop, .menu-layer") !== null
+    );
   };
   // The document's own frame and the app's mount point arrive once, before there is anything to see.
   const FRAME = new Set(["HTML", "HEAD", "BODY", "SCRIPT", "STYLE", "LINK", "TITLE", "META"]);
@@ -132,7 +143,12 @@ function observer() {
       .replace(/\s+/g, " ")
       .slice(0, 60);
     const classes = typeof node.className === "string" ? node.className.trim() : "";
-    return `<${node.tagName.toLowerCase()}${classes ? ` class="${classes}"` : ""}> "${text}"`;
+    const parent = node.parentElement;
+    const within =
+      parent && typeof parent.className === "string" && parent.className
+        ? ` in .${parent.className.trim().split(/\s+/).join(".")}`
+        : "";
+    return `<${node.tagName.toLowerCase()}${classes ? ` class="${classes}"` : ""}> "${text}"${within}`;
   };
 
   window.__remember = () => {
@@ -259,19 +275,22 @@ for (const run of RUNS) {
   await context.addInitScript(observer);
   const queue = [...paths];
   const worker = async () => {
-    for (let path = queue.shift(); path; path = queue.shift())
-      flashes.push(...(await checkPage(context, path, run)));
+    for (let path = queue.shift(); path; path = queue.shift()) {
+      const found = await checkPage(context, path, run);
+      // Reported as each page finishes, so a long run shows its findings as it goes.
+      for (const flash of found)
+        process.stderr.write(
+          `\n✗ ${flash.where}, ${flash.action}: ${flash.element} ${flash.kind} in one frame\n`,
+        );
+      process.stdout.write(`${found.length === 0 ? "✓" : "✗"} ${path} (${run.name})\n`);
+      flashes.push(...found);
+    }
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
   await context.close();
 }
 await browser.close();
 
-for (const flash of flashes) {
-  process.stderr.write(
-    `\n✗ ${flash.where}, ${flash.action}: ${flash.element} ${flash.kind} in one frame\n`,
-  );
-}
 process.stdout.write(
   `Checked ${paths.length} pages × ${RUNS.length} runs: ${flashes.length} flashes.\n`,
 );

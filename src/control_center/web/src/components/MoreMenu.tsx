@@ -106,8 +106,7 @@ interface MenuProps {
 /** The open menu, drawn into the body so no card or row can clip it. */
 function Menu({ label, actions, place, close }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
-  const layer = useRef<HTMLDivElement>(null);
-  useLeaveWithOwner(layer, place !== null);
+  const layer = useLeaveWithOwner(place !== null);
   useEffect(() => {
     if (place) panel.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
   }, [place]);
