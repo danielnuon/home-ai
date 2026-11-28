@@ -193,6 +193,18 @@
   padding: 0 var(--space-2);
 }
 
+/* On More, the platform's state and Stop all share one quiet line (decision 188). */
+.card.more-state {
+  padding: var(--space-2) var(--space-4);
+}
+
+.more-state .stop-control {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+}
+
 @media (hover: hover) {
   .nav-item:hover {
     color: var(--text);

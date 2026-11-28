@@ -6,7 +6,7 @@
  * service worker, and routing is in memory, with the page's name mirrored in the address's hash
  * (`#approvals`) so a link or a reload opens the same page, and each page a browser history entry
  * so Back returns to the page before. The preview's host passes only plain hash names, so query
- * strings stay in memory, and Settings is `#more` because the host reserves `#settings`.
+ * strings stay in memory, and Settings is `#preferences` because the host reserves `#settings`.
  */
 import "../styles";
 import "./preview.css";
@@ -16,8 +16,8 @@ import { createMemoryRouter } from "react-router-dom";
 import { App, ROUTE_TREE } from "../App";
 import { installMockServer } from "./install";
 
-const HASH_FOR: Record<string, string> = { "/": "today", "/settings": "more" };
-const PATH_FOR: Record<string, string> = { today: "/", more: "/settings" };
+const HASH_FOR: Record<string, string> = { "/": "today", "/settings": "preferences" };
+const PATH_FOR: Record<string, string> = { today: "/", preferences: "/settings" };
 
 const pathFromHash = (hash: string) => {
   const name = hash.replace(/^#/, "");
