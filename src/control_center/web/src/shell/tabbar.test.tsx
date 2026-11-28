@@ -44,10 +44,12 @@ test("scrolling down steps the bar back to the current tab, and scrolling up bri
   expect(bar).toHaveAttribute("data-back");
   expect(screen.getByRole("button", { name: "Directory, show all tabs" })).toBeInTheDocument();
 
+  // Stepped back, the strip crossfades to its marks-only wording (shell.css, by data-back); its
+  // name keeps the words.
   const strip = screen.getByRole("link", { name: "2 working, 1 blocked, open Work" });
-  // Stepped back, the strip shows only the marks and counts; its name keeps the words.
-  expect(strip.querySelector("[aria-hidden]")).toHaveTextContent("◐ 2");
-  expect(strip.querySelector("[aria-hidden]")).not.toHaveTextContent("working");
+  expect(strip.closest(".tab-strip")).toHaveAttribute("data-back");
+  expect(strip.querySelector(".tab-strip-short")).toHaveTextContent("◐ 2 · ■ 1");
+  expect(strip.querySelector(".tab-strip-short")).not.toHaveTextContent("working");
 
   scrollTo(120);
   expect(bar).not.toHaveAttribute("data-back");

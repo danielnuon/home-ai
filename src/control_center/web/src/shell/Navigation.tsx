@@ -14,11 +14,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
+import { useRef } from "react";
 import { usePlatform, useToday } from "../api/queries";
 import type { StatusLabel } from "../api/types";
 import { inNavigation, ROUTES, TAB_PATHS, type PageRoute } from "../routes";
 import { useToast } from "../components/Toasts";
-import { AnimatePresence, EASE, FADE, m, SETTLE } from "../design/motion";
+import { AnimatePresence, EASE, FADE, m } from "../design/motion";
 import { scroller, scrollToTop, useStepBack } from "./scroll";
 import { StopControl } from "./StopControl";
 import { FROM_NAV } from "./trail";
@@ -135,8 +136,8 @@ const tabFor = (pathname: string) =>
 /** Whether an address belongs to one of the four page tabs, rather than to More. */
 const underTab = (pathname: string) => tabFor(pathname) !== "/more";
 
-/** How the bar's contents and the strip come and go: the app's fade in and out (7.14). */
-const TAB_FADE = {
+/** How the strip comes and goes as a page shows or leaves it: the app's fade in and out (7.14). */
+const STRIP_FADE = {
   initial: { opacity: 0 },
   animate: { opacity: 1 },
   exit: FADE,
@@ -178,23 +179,28 @@ function StatusStrip({ back }: { back: boolean }) {
   return (
     <AnimatePresence initial={false}>
       {show && (
-        <m.div
-          key="strip"
-          layout
-          data-motion="glide"
-          className="tab-strip"
-          data-back={back || undefined}
-          {...TAB_FADE}
-          transition={{ ...TAB_FADE.transition, layout: SETTLE }}
-        >
+        <m.div key="strip" className="tab-strip" data-back={back || undefined} {...STRIP_FADE}>
           <Link to="/work" state={FROM_NAV} className="tab-strip-link">
-            {parts.map((part, index) => (
-              <span key={part.status} className={`status-${part.status}`} aria-hidden="true">
-                {index > 0 && <span className="muted"> · </span>}
-                {part.mark} {part.count}
-                {!back && ` ${part.words}`}
+            {/* Both wordings are always drawn, one over the other, and crossfade as the bar steps
+                back, so the line never changes in a single frame. */}
+            <span className="tab-strip-text" aria-hidden="true">
+              <span className="tab-strip-full">
+                {parts.map((part, index) => (
+                  <span key={part.status} className={`status-${part.status}`}>
+                    {index > 0 && <span className="muted"> · </span>}
+                    {part.mark} {part.count} {part.words}
+                  </span>
+                ))}
               </span>
-            ))}
+              <span className="tab-strip-short">
+                {parts.map((part, index) => (
+                  <span key={part.status} className={`status-${part.status}`}>
+                    {index > 0 && <span className="muted"> · </span>}
+                    {part.mark} {part.count}
+                  </span>
+                ))}
+              </span>
+            </span>
             <ChevronRight size={16} className="muted" aria-hidden="true" />
             <span className="visually-hidden">
               {parts.map((part) => `${part.count} ${part.words}`).join(", ")}, open Work
@@ -206,43 +212,48 @@ function StatusStrip({ back }: { back: boolean }) {
   );
 }
 
-/** The bar's contents: every tab, or only the current one while the bar steps back. */
-function TabSwap({ back, bringBack }: { back: boolean; bringBack: () => void }) {
+/**
+ * The bar's contents: the row of tabs, and over its start the current tab alone. Both are always
+ * drawn and crossfade as the bar steps back, so the pill keeps its place and nothing is rebuilt
+ * mid-motion; the island's narrowing is a CSS transition on the bar itself (shell.css).
+ */
+function BarContents({ bringBack }: { bringBack: () => void }) {
   const badges = useBadges();
   const tabs = ROUTES.filter((page) => TAB_PATHS.includes(page.path));
   const { pathname } = useLocation();
   const current = tabs.find((page) => page.path === tabFor(pathname));
   const CurrentIcon = current?.icon;
+  const row = useRef<HTMLDivElement>(null);
   return (
-    // popLayout, not Swap: the leaving row keeps its full width while the island narrows, so its
-    // tabs fade where they were instead of being squeezed into the circle.
-    <AnimatePresence initial={false} mode="popLayout">
-      {back && current && CurrentIcon ? (
-        <m.button
-          key="current"
+    <>
+      <div className="tab-row" ref={row}>
+        {tabs.map((page) => (
+          <NavItem
+            key={page.path}
+            page={page}
+            badges={badges}
+            bar="tabs"
+            alsoActive={page.path === "/more" ? (path) => !underTab(path) : undefined}
+          />
+        ))}
+      </div>
+      {current && CurrentIcon && (
+        <button
           type="button"
-          layout="position"
           className="tab-current"
           aria-label={`${current.label}, show all tabs`}
-          onClick={bringBack}
-          {...TAB_FADE}
+          onClick={() => {
+            bringBack();
+            // The button fades away under the returning tabs; the current tab takes the focus.
+            requestAnimationFrame(() =>
+              row.current?.querySelector<HTMLElement>(".active")?.focus(),
+            );
+          }}
         >
           <CurrentIcon size={20} strokeWidth={2.5} aria-hidden="true" />
-        </m.button>
-      ) : (
-        <m.div key="tabs" layout="position" className="tab-row" {...TAB_FADE}>
-          {tabs.map((page) => (
-            <NavItem
-              key={page.path}
-              page={page}
-              badges={badges}
-              bar="tabs"
-              alsoActive={page.path === "/more" ? (path) => !underTab(path) : undefined}
-            />
-          ))}
-        </m.div>
+        </button>
       )}
-    </AnimatePresence>
+    </>
   );
 }
 
@@ -252,9 +263,9 @@ function TabSwap({ back, bringBack }: { back: boolean; bringBack: () => void }) 
  * marked on every page it lists, so the bar always says where you are.
  *
  * While the Owner scrolls down a page the bar steps back to just the current tab, and the strip
- * slides into the row; scrolling up, reaching the top or the end, tapping the tab or moving focus
- * into the bar brings every tab back. The tabs are never hidden from a screen reader's links for
- * long: focus alone brings them back.
+ * slides into the row; scrolling up, reaching the top or the end, or tapping the tab brings every
+ * tab back. While stepped back the hidden row is out of the focus order and the accessibility tree
+ * (visibility, after its fade), and the current tab is the bar's one button.
  */
 export function TabBar() {
   const [back, bringBack] = useStepBack();
@@ -262,17 +273,9 @@ export function TabBar() {
     <>
       <div className="tab-shade" aria-hidden="true" />
       <StatusStrip back={back} />
-      <m.nav
-        layout
-        data-motion="glide"
-        className="tab-bar"
-        data-back={back || undefined}
-        aria-label="Main"
-        onFocus={back ? bringBack : undefined}
-        transition={{ layout: SETTLE }}
-      >
-        <TabSwap back={back} bringBack={bringBack} />
-      </m.nav>
+      <nav className="tab-bar" data-back={back || undefined} aria-label="Main">
+        <BarContents bringBack={bringBack} />
+      </nav>
     </>
   );
 }

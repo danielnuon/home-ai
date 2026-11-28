@@ -31,6 +31,7 @@ import {
   ARRIVE,
   EASE,
   m,
+  SETTLE,
   useMotionValue,
   usePrefersReducedMotion,
   useSpring,
@@ -260,25 +261,37 @@ export function WayfinderButton() {
   const phone = useLayout() === "phone";
   const tucked = reading && !phone;
   const button = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
+  // Closing is not a shared layout move: the panel shrinks and fades toward the button's corner
+  // while the button grows back in its own place, and only once it has settled does it take the
+  // shared id again for the next opening (decision 205). Following the panel's box back down had
+  // the button arrive oversized, square-cornered and ringed by its focus outline.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  const [settled, setSettled] = useState(true);
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
+    if (!isOpen) setSettled(false);
+  }
+  const refocus = useRef(false);
   useEffect(() => {
-    // The button is drawn afresh as the panel closes; give it back the focus the panel had.
-    const focus = document.activeElement;
-    if (
-      !isOpen &&
-      wasOpen.current &&
-      (!focus || focus === document.body || focus.closest(".sheet-layer"))
-    )
-      button.current?.focus();
-    wasOpen.current = isOpen;
+    if (!isOpen) return;
+    refocus.current = true;
   }, [isOpen]);
+  const arrived = () => {
+    if (settled) return;
+    setSettled(true);
+    // Give back the focus the panel had, once the button is in place.
+    const focus = document.activeElement;
+    if (refocus.current && (!focus || focus === document.body || focus.closest(".sheet-layer")))
+      button.current?.focus();
+    refocus.current = false;
+  };
   return (
     <AnimatePresence initial={false}>
       {!isOpen && (
         <m.button
           ref={button}
           key="wayfinder"
-          layoutId={MORPH_ID}
+          layoutId={settled ? MORPH_ID : undefined}
           type="button"
           className="wayfinder-fab"
           style={{ borderRadius: FAB_RADIUS, ...squash }}
@@ -287,9 +300,12 @@ export function WayfinderButton() {
           aria-hidden={tucked || undefined}
           tabIndex={tucked ? -1 : undefined}
           data-tucked={tucked || undefined}
-          initial={{ opacity: 0, scale: 0.9 }}
+          initial={{ opacity: 0, scale: 0.6 }}
           animate={tucked ? TUCKED : SHOWN}
+          onAnimationComplete={arrived}
           exit={{ opacity: 0, transition: { duration: 0.12 } }}
+          // The panel's spring, so the opening grows out of the button as one shape.
+          transition={{ layout: SETTLE }}
         >
           <Compass size={22} aria-hidden="true" />
           <span className="wayfinder-fab-label">Ask Wayfinder</span>

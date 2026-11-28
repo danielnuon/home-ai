@@ -280,38 +280,75 @@
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
 }
 
+/*
+ * Stepping back is plain CSS transitions on the bar and the strip themselves (decision 205): the
+ * island's width and the strip's sides and lift, which lay out only these small fixed boxes, and
+ * opacity for what crossfades. Nothing inside is rebuilt or rescaled as it moves, so the tabs keep
+ * their size and the glass its edge. The leaving side hides after its fade (visibility), so it
+ * drops out of the focus order without vanishing in one frame.
+ */
+.shell-phone {
+  --tab-bar-full: calc(
+    100vw - 2 * var(--space-4) - var(--fab-size) - var(--tab-bar-gap) - env(safe-area-inset-left) -
+      env(safe-area-inset-right)
+  );
+  --tab-glide: 340ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 .tab-bar {
   left: calc(var(--space-4) + env(safe-area-inset-left));
-  right: calc(var(--space-4) + var(--fab-size) + var(--tab-bar-gap) + env(safe-area-inset-right));
   bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
+  width: var(--tab-bar-full);
   height: var(--tab-bar-size);
   padding: 3px;
   overflow: hidden;
+  contain: layout paint;
+  transition: width var(--tab-glide);
 }
 
 /* Stepped back: just the current tab, a circle the size of the Wayfinder button. */
 .tab-bar[data-back] {
-  right: auto;
   width: var(--tab-bar-size);
 }
 
+/* The row keeps the island's full width as the island narrows, so its tabs never squeeze. */
 .tab-row {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: calc(var(--tab-bar-full) - 8px);
   height: 100%;
 }
 
 .tab-current {
+  position: absolute;
+  top: 3px;
+  left: 3px;
   display: grid;
   place-items: center;
-  width: 100%;
-  height: 100%;
+  width: calc(var(--tab-bar-size) - 8px);
+  height: calc(var(--tab-bar-size) - 8px);
   padding: 0;
   border: 0;
   border-radius: 999px;
   background: var(--nav-pill);
   color: var(--accent-text);
   cursor: pointer;
+}
+
+.tab-row,
+.tab-current {
+  transition:
+    opacity 160ms ease-out,
+    visibility 0s linear 0s;
+}
+
+.tab-bar[data-back] .tab-row,
+.tab-bar:not([data-back]) .tab-current {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 160ms ease-out,
+    visibility 0s linear 160ms;
 }
 
 .tab-strip {
@@ -321,14 +358,21 @@
     var(--tab-bar-gap) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-bottom)
   );
   height: var(--tab-strip-height);
+  contain: layout paint;
+  transition:
+    left var(--tab-glide),
+    right var(--tab-glide),
+    transform var(--tab-glide);
 }
 
-/* When the bar steps back the strip slides down into its row, between the tab and Wayfinder. */
+/* When the bar steps back the strip glides down into its row, centred between the tab and
+   Wayfinder. */
 .tab-strip[data-back] {
   left: calc(var(--space-4) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-left));
   right: calc(var(--space-4) + var(--fab-size) + var(--tab-bar-gap) + env(safe-area-inset-right));
-  bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
-  height: var(--tab-bar-size);
+  transform: translateY(
+    calc(var(--tab-bar-gap) + (var(--tab-bar-size) + var(--tab-strip-height)) / 2)
+  );
 }
 
 .tab-strip-link {
@@ -345,14 +389,33 @@
   overflow: hidden;
 }
 
-/* Each count stays whole; stepped back, the strip drops the words and keeps the marks. */
-.tab-strip-link > span:not(.visually-hidden) {
-  flex: none;
+/* The full wording and the marks-only wording share one cell and crossfade. */
+.tab-strip-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.tab-strip-text > * {
+  grid-area: 1 / 1;
+  overflow: hidden;
+  transition: opacity 160ms ease-out;
+}
+
+.tab-strip[data-back] .tab-strip-full,
+.tab-strip:not([data-back]) .tab-strip-short {
+  opacity: 0;
 }
 
 .tab-strip-link > svg {
   flex: none;
-  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar,
+  .tab-strip {
+    transition: none;
+  }
 }
 
 .tab-strip-link:focus-visible,
