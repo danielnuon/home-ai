@@ -404,9 +404,8 @@
   border-radius: 999px;
 }
 
-.tab-bar .nav-item.active {
-  color: var(--accent-text);
-}
+/* No accent label here: on the pill it would miss contrast. The label keeps the text colour and
+   turns bold, and the icon carries the accent, as in the sidebar (.nav-item.active). */
 
 /* The pill fills the whole tab, concentric with the island's rounded ends. */
 .tab-bar .nav-pill {

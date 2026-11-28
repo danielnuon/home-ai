@@ -67,7 +67,7 @@ function NavItem({ page, badges, bar, alsoActive }: NavItemProps) {
       to={page.path}
       state={FROM_NAV}
       end={page.path === "/"}
-      className="nav-item"
+      className={({ isActive }) => (isActive || elsewhere ? "nav-item active" : "nav-item")}
       onClick={reselect}
     >
       {({ isActive: here }) => {
