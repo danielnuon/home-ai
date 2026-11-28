@@ -12,13 +12,7 @@
  * prompts must not depend on a second request (17.15). It is `domMax` rather than the smaller
  * `domAnimation` because toasts use layout animation.
  */
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useSyncExternalStore,
-  type RefCallback,
-} from "react";
+import { useCallback, useSyncExternalStore, type RefCallback } from "react";
 
 export {
   AnimatePresence,
@@ -69,8 +63,23 @@ export const LEAVE = {
 
 const REDUCE = "(prefers-reduced-motion: reduce)";
 
+const queries = new Map<string, MediaQueryList>();
+
+/**
+ * One `MediaQueryList` per query, kept: asking the browser for a new one on every render showed
+ * up as a cost of its own while a busy page sat idle (decision 204).
+ */
+export function media(query: string): MediaQueryList {
+  let list = queries.get(query);
+  if (!list) {
+    list = window.matchMedia(query);
+    queries.set(query, list);
+  }
+  return list;
+}
+
 function subscribe(onChange: () => void): () => void {
-  const query = window.matchMedia(REDUCE);
+  const query = media(REDUCE);
   query.addEventListener("change", onChange);
   return () => query.removeEventListener("change", onChange);
 }
@@ -79,7 +88,7 @@ function subscribe(onChange: () => void): () => void {
 export function usePrefersReducedMotion(): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => window.matchMedia(REDUCE).matches,
+    () => media(REDUCE).matches,
     () => false,
   );
 }
@@ -94,7 +103,7 @@ function handOff(node: HTMLElement) {
   ghost.inert = true;
   ghost.style.pointerEvents = "none";
   document.body.append(ghost);
-  const frames: Keyframe[] = window.matchMedia(REDUCE).matches
+  const frames: Keyframe[] = media(REDUCE).matches
     ? [{ opacity: 1 }, { opacity: 0 }]
     : [
         { opacity: 1, transform: "none" },
@@ -106,25 +115,20 @@ function handOff(node: HTMLElement) {
 }
 
 /**
- * Lets an open layer (a sheet, a menu) leave smoothly even when whatever owns it disappears in
- * the same moment, such as a card removed by the action its own sheet just took. React would
- * drop the layer in one frame, because its exit animation dies with its owner; instead, a copy of
- * the layer as it last looked is left in place, inert, and fades out (decision 204). Opacity
- * and transform only; with Reduce Motion it only fades.
+ * Lets a layer (a sheet, a menu) leave smoothly even when whatever owns it disappears in the same
+ * moment, such as a card removed by the action its own sheet just took, or a row whose menu item
+ * opened another page. React would drop the layer in one frame, open or halfway through closing,
+ * because its exit animation dies with its owner; instead, a copy of the layer as it last looked
+ * is left in place, inert, and fades out (decision 204). A layer that finished closing normally
+ * leaves an invisible copy, which goes with it. Opacity and transform only; with Reduce Motion it
+ * only fades.
  *
- * @param open - Whether the layer is open now; a layer that closed normally has already faded.
  * @returns A ref for the layer's outermost element. React detaches it just before removing the
  *   element, which is the last moment the layer can still be copied as it looked.
  */
-export function useLeaveWithOwner(open: boolean): RefCallback<HTMLElement> {
-  const stillOpen = useRef(open);
-  useLayoutEffect(() => {
-    stillOpen.current = open;
-  }, [open]);
+export function useLeaveWithOwner(): RefCallback<HTMLElement> {
   return useCallback((node: HTMLElement | null) => {
     if (!node) return;
-    return () => {
-      if (stillOpen.current) handOff(node);
-    };
+    return () => handOff(node);
   }, []);
 }

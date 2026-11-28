@@ -86,7 +86,7 @@ export function Sheet({ open, title, onClose, children, variant, morphFrom }: Sh
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useFocusReturn(open, panel);
-  const layer = useLeaveWithOwner(open);
+  const layer = useLeaveWithOwner();
 
   const offscreen = floating
     ? { opacity: 0, y: 16, scale: 0.98 }

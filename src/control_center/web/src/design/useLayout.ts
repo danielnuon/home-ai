@@ -6,6 +6,7 @@
  * on wider screens.
  */
 import { useSyncExternalStore } from "react";
+import { media } from "./motion";
 
 /** Phone under 600, tablet from 600 to 1180, desktop above (CSS pixels, which are iOS points). */
 export type Layout = "phone" | "tablet" | "desktop";
@@ -14,12 +15,12 @@ const TABLET = "(min-width: 600px)";
 const DESKTOP = "(min-width: 1181px)";
 
 function current(): Layout {
-  if (window.matchMedia(DESKTOP).matches) return "desktop";
-  return window.matchMedia(TABLET).matches ? "tablet" : "phone";
+  if (media(DESKTOP).matches) return "desktop";
+  return media(TABLET).matches ? "tablet" : "phone";
 }
 
 function subscribe(onChange: () => void): () => void {
-  const queries = [window.matchMedia(TABLET), window.matchMedia(DESKTOP)];
+  const queries = [media(TABLET), media(DESKTOP)];
   queries.forEach((query) => query.addEventListener("change", onChange));
   return () => queries.forEach((query) => query.removeEventListener("change", onChange));
 }
