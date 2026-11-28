@@ -36,6 +36,7 @@ import {
   useSpring,
   useTransform,
 } from "../design/motion";
+import { useLayout } from "../design/useLayout";
 import { scroller } from "./scroll";
 import { ROUTES } from "../routes";
 
@@ -253,7 +254,11 @@ function useScrollFollow() {
 export function WayfinderButton() {
   const { open } = useGuide();
   const isOpen = useContext(GuideOpenContext);
-  const { squash, tucked, show } = useScrollFollow();
+  const { squash, tucked: reading, show } = useScrollFollow();
+  // On a phone the button sits in the bar's row, clear of the text, and stays while the bar
+  // steps back (decision 205); it tucks away only where it floats over the page.
+  const phone = useLayout() === "phone";
+  const tucked = reading && !phone;
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   useEffect(() => {

@@ -27,7 +27,7 @@ function setup(path = "/") {
 function scrollTo(top: number) {
   act(() => {
     page.scrollTop = top;
-    window.dispatchEvent(new Event("scroll"));
+    document.dispatchEvent(new Event("scroll"));
   });
 }
 

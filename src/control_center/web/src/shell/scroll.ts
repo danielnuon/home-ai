@@ -98,13 +98,10 @@ export function useStepBack(): [boolean, () => void] {
       else return;
       last = top;
     };
-    const root = document.getElementById("root");
-    window.addEventListener("scroll", onScroll, { passive: true });
-    root?.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      root?.removeEventListener("scroll", onScroll);
-    };
+    // Captured on the document, as the Wayfinder button listens, so the window and the preview's
+    // scrolling frame are both heard.
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, [pathname]);
   return [back, () => setState({ back: false, on: pathname })];
 }

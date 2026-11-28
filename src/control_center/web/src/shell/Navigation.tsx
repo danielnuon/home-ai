@@ -18,7 +18,7 @@ import { usePlatform, useToday } from "../api/queries";
 import type { StatusLabel } from "../api/types";
 import { inNavigation, ROUTES, TAB_PATHS, type PageRoute } from "../routes";
 import { useToast } from "../components/Toasts";
-import { AnimatePresence, m } from "../design/motion";
+import { AnimatePresence, EASE, FADE, m, SETTLE } from "../design/motion";
 import { scroller, scrollToTop, useStepBack } from "./scroll";
 import { StopControl } from "./StopControl";
 import { FROM_NAV } from "./trail";
@@ -135,8 +135,13 @@ const tabFor = (pathname: string) =>
 /** Whether an address belongs to one of the four page tabs, rather than to More. */
 const underTab = (pathname: string) => tabFor(pathname) !== "/more";
 
-/** How the bar and the strip move when the bar steps back or returns: a settle, no bounce. */
-const GLIDE = { type: "spring", stiffness: 420, damping: 40 } as const;
+/** How the bar's contents and the strip come and go: the app's fade in and out (7.14). */
+const TAB_FADE = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: FADE,
+  transition: { duration: 0.24, ease: EASE },
+} as const;
 
 interface WorkCount {
   mark: string;
@@ -179,10 +184,8 @@ function StatusStrip({ back }: { back: boolean }) {
           data-motion="glide"
           className="tab-strip"
           data-back={back || undefined}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={GLIDE}
+          {...TAB_FADE}
+          transition={{ ...TAB_FADE.transition, layout: SETTLE }}
         >
           <Link to="/work" state={FROM_NAV} className="tab-strip-link">
             {parts.map((part, index) => (
@@ -211,6 +214,8 @@ function TabSwap({ back, bringBack }: { back: boolean; bringBack: () => void }) 
   const current = tabs.find((page) => page.path === tabFor(pathname));
   const CurrentIcon = current?.icon;
   return (
+    // popLayout, not Swap: the leaving row keeps its full width while the island narrows, so its
+    // tabs fade where they were instead of being squeezed into the circle.
     <AnimatePresence initial={false} mode="popLayout">
       {back && current && CurrentIcon ? (
         <m.button
@@ -220,23 +225,12 @@ function TabSwap({ back, bringBack }: { back: boolean; bringBack: () => void }) 
           className="tab-current"
           aria-label={`${current.label}, show all tabs`}
           onClick={bringBack}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          {...TAB_FADE}
         >
           <CurrentIcon size={20} strokeWidth={2.5} aria-hidden="true" />
         </m.button>
       ) : (
-        <m.div
-          key="tabs"
-          layout="position"
-          className="tab-row"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-        >
+        <m.div key="tabs" layout="position" className="tab-row" {...TAB_FADE}>
           {tabs.map((page) => (
             <NavItem
               key={page.path}
@@ -275,7 +269,7 @@ export function TabBar() {
         data-back={back || undefined}
         aria-label="Main"
         onFocus={back ? bringBack : undefined}
-        transition={GLIDE}
+        transition={{ layout: SETTLE }}
       >
         <TabSwap back={back} bringBack={bringBack} />
       </m.nav>
