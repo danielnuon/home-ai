@@ -9,6 +9,8 @@ import { Link } from "react-router-dom";
 import type { MemoryItem } from "../../api/types";
 import { useToast } from "../../components/Toasts";
 import type { useMemoryAction } from "./useMemoryAction";
+import { REFLOW, Reveal, Swap } from "../../components/Reflow";
+import { m } from "../../design/motion";
 
 type Action = ReturnType<typeof useMemoryAction>;
 
@@ -103,9 +105,13 @@ function NoteTools(props: { item: MemoryItem; action: Action; onEdit: () => void
 function Tags({ item }: { item: MemoryItem }) {
   return (
     <>
-      {item.pinned && <span className="tag tiny">Pinned</span>}
+      <Reveal when={item.pinned} inline>
+        <span className="tag tiny">Pinned</span>
+      </Reveal>
       {item.kind === "avoid" && <span className="tag tiny">Don't bring up</span>}
-      {item.status === "superseded" && <span className="tag tiny">Replaced</span>}
+      <Reveal when={item.status === "superseded"} inline>
+        <span className="tag tiny">Replaced</span>
+      </Reveal>
     </>
   );
 }
@@ -119,15 +125,17 @@ export function MemoryItemRow(props: { item: MemoryItem; action: Action; focused
     if (focused) row.current?.scrollIntoView?.({ block: "center" });
   }, [focused]);
   return (
-    <li ref={row} className={`memory-item stack${focused ? " focused" : ""}`}>
-      {editing ? (
-        <EditNote item={item} action={action} onDone={() => setEditing(false)} />
-      ) : (
-        <span className="row wrap">
-          <span className="grow">{item.text}</span>
-          <Tags item={item} />
-        </span>
-      )}
+    <m.li ref={row} className={`memory-item stack${focused ? " focused" : ""}`} {...REFLOW}>
+      <Swap id={editing ? "editing" : "reading"} className="stack">
+        {editing ? (
+          <EditNote item={item} action={action} onDone={() => setEditing(false)} />
+        ) : (
+          <span className="row wrap">
+            <span className="grow">{item.text}</span>
+            <Tags item={item} />
+          </span>
+        )}
+      </Swap>
       <span className="muted tiny">{meta(item)}</span>
       {item.source_thread_id && (
         <Link
@@ -137,9 +145,9 @@ export function MemoryItemRow(props: { item: MemoryItem; action: Action; focused
           From {item.source_thread_title ?? "a chat"}
         </Link>
       )}
-      {item.status === "active" && !editing && (
+      <Reveal when={item.status === "active" && !editing}>
         <NoteTools item={item} action={action} onEdit={() => setEditing(true)} />
-      )}
-    </li>
+      </Reveal>
+    </m.li>
   );
 }

@@ -94,6 +94,14 @@ dl.list.facts {
   overflow: hidden;
 }
 
+/* The sheet's contents, which fade in once a morphing sheet has grown out of its opener */
+.sheet-inner {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .sheet-bottom {
   left: 0;
   right: 0;
@@ -1237,6 +1245,10 @@ dl.list.facts {
   align-items: center;
 }
 
+.avatar-slot {
+  display: inline-flex;
+}
+
 .avatar-group > * + * {
   margin-left: calc(var(--avatar-size, 24px) * -0.15);
 }
@@ -1857,6 +1869,27 @@ dl.list.facts {
 .reflow-item {
   display: grid;
   min-width: 0;
+}
+
+/* A crossfade (Swap): the old and the new share one cell, so nothing collapses between them */
+.swap-cell {
+  display: grid;
+  min-width: 0;
+}
+
+.swap-cell.inline {
+  display: inline-grid;
+  vertical-align: baseline;
+}
+
+.swap-cell > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+/* A row wrapped for reflow keeps the line between it and the row above */
+.list > .reflow-item:not(:first-child) > .list-row:first-child {
+  border-top: 1px solid var(--line);
 }
 
 /* A live figure (decision 129): the reading rolls in, and the sparkline's newest point breathes */

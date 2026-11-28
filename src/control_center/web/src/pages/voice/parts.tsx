@@ -9,6 +9,7 @@ import { send } from "../../api/client";
 import type { VoiceOverview, VoicePreview, VoiceProfile } from "../../api/types";
 import { Segmented } from "../../components/Controls";
 import { HoldButton } from "../../components/HoldButton";
+import { Reveal, Swap } from "../../components/Reflow";
 import { Sheet } from "../../components/Sheet";
 import { m } from "../../design/motion";
 
@@ -107,7 +108,9 @@ function ProfileTags({ profile }: { profile: VoiceProfile }) {
   return (
     <div className="row wrap" style={GAP}>
       <span className={`tag ${tone}`}>{tag}</span>
-      {profile.selected && <span className="tag healthy">Call voice</span>}
+      <Reveal when={profile.selected} inline>
+        <span className="tag healthy">Call voice</span>
+      </Reveal>
       {profile.locked && <span className="tag">Locked · setting off</span>}
     </div>
   );
@@ -185,22 +188,24 @@ export function ProfileSheet({ profile, actions, onClose }: ProfileSheetProps) {
         <div className="stack">
           <ProfileTags profile={profile} />
           <ProfileFacts profile={profile} />
-          {deleting ? (
-            <DeleteConfirm
-              profile={profile}
-              onConfirm={() => {
-                actions.remove(profile);
-                close();
-              }}
-            />
-          ) : (
-            <ProfileButtons
-              profile={profile}
-              actions={actions}
-              onDelete={() => setDeleting(true)}
-              onClose={close}
-            />
-          )}
+          <Swap id={deleting ? "deleting" : "actions"}>
+            {deleting ? (
+              <DeleteConfirm
+                profile={profile}
+                onConfirm={() => {
+                  actions.remove(profile);
+                  close();
+                }}
+              />
+            ) : (
+              <ProfileButtons
+                profile={profile}
+                actions={actions}
+                onDelete={() => setDeleting(true)}
+                onClose={close}
+              />
+            )}
+          </Swap>
         </div>
       )}
     </Sheet>
@@ -356,11 +361,13 @@ export function AddVoiceSheet({ open, voice, onClose }: AddSheetProps) {
           ]}
           onChange={setKind}
         />
-        {kind === "stock" ? (
-          <StockList voice={voice} busy={busy} add={add} />
-        ) : (
-          <CloneForm key={kind} kind={kind} voice={voice} busy={busy} add={add} />
-        )}
+        <Swap id={kind}>
+          {kind === "stock" ? (
+            <StockList voice={voice} busy={busy} add={add} />
+          ) : (
+            <CloneForm key={kind} kind={kind} voice={voice} busy={busy} add={add} />
+          )}
+        </Swap>
       </div>
     </Sheet>
   );

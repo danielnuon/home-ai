@@ -10,7 +10,9 @@
  */
 import { useDirectory } from "../api/queries";
 import type { Department, Employee, EmployeeState } from "../api/types";
+import { AnimatePresence, m } from "../design/motion";
 import { Avatar } from "./Avatar";
+import { REFLOW } from "./Reflow";
 
 /** Each employee by name, from the Directory. */
 function useEmployees(): Map<string, Employee> {
@@ -60,16 +62,23 @@ export function AvatarGroup({
   const extra = faces.length - max;
   return (
     <span className="avatar-group" style={{ ["--avatar-size" as string]: `${size}px` }}>
-      {faces.slice(0, max).map((face) => (
-        <Avatar
-          key={face.name}
-          department={face.department}
-          state={employees.get(face.name)?.state ?? "idle"}
-          name={face.name}
-          size={size}
-        />
-      ))}
-      {extra > 0 && <span className="avatar-more mono">+{extra}</span>}
+      <AnimatePresence initial={false} mode="popLayout">
+        {faces.slice(0, max).map((face) => (
+          <m.span key={face.name} className="avatar-slot" {...REFLOW}>
+            <Avatar
+              department={face.department}
+              state={employees.get(face.name)?.state ?? "idle"}
+              name={face.name}
+              size={size}
+            />
+          </m.span>
+        ))}
+        {extra > 0 && (
+          <m.span key="more" className="avatar-more mono" {...REFLOW}>
+            +{extra}
+          </m.span>
+        )}
+      </AnimatePresence>
     </span>
   );
 }

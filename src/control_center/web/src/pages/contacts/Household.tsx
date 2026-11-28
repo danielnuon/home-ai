@@ -14,8 +14,9 @@ import type { ContactsOverview, HouseholdMember, LinkableAccount } from "../../a
 import { ActionRow } from "../../components/ActionRow";
 import { Section } from "../../components/Page";
 import { Sheet } from "../../components/Sheet";
-import { AnimatePresence, LEAVE, m } from "../../design/motion";
+import { AnimatePresence, m } from "../../design/motion";
 import { dayLabel } from "./words";
+import { REFLOW } from "../../components/Reflow";
 
 type Panel =
   | { kind: "add" }
@@ -281,7 +282,7 @@ export function Household({ overview }: { overview: ContactsOverview }) {
       <div className="list">
         <AnimatePresence initial={false} mode="popLayout">
           {overview.household.map((member) => (
-            <m.div key={member.id} layout="position" exit={LEAVE}>
+            <m.div key={member.id} {...REFLOW}>
               <MemberRow member={member} onPanel={setPanel} />
             </m.div>
           ))}

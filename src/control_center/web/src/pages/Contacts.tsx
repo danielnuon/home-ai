@@ -17,11 +17,12 @@ import { ActionRow } from "../components/ActionRow";
 import { FilterChips, useFilters } from "../components/FilterChips";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
-import { AnimatePresence, LEAVE, m } from "../design/motion";
+import { AnimatePresence, m } from "../design/motion";
 import { ContactForm } from "./contacts/ContactForm";
 import { ContactSheet, type SheetView } from "./contacts/ContactSheet";
 import { Household } from "./contacts/Household";
 import { TRUST_LEVELS, trustLabel } from "./contacts/words";
+import { REFLOW } from "../components/Reflow";
 
 const VIEWS: SheetView[] = ["detail", "merge", "remove"];
 
@@ -134,7 +135,7 @@ function ContactList({
         <div className="list">
           <AnimatePresence initial={false} mode="popLayout">
             {shown.map((contact) => (
-              <m.div key={contact.id} layout="position" exit={LEAVE}>
+              <m.div key={contact.id} {...REFLOW}>
                 <ContactRow
                   contact={contact}
                   onOpen={(view) => onOpen(contact.id, view)}

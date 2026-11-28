@@ -9,6 +9,7 @@ import type { CriticalDecision } from "../api/types";
 import { DecisionCard } from "../components/DecisionCard";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
+import { Reflow, ReflowItem } from "../components/Reflow";
 
 /** A past decision, with Reopen for a vetoed one. */
 function PastDecision({ decision }: { decision: CriticalDecision }) {
@@ -55,28 +56,38 @@ export default function Decisions() {
         {(decisions) => (
           <>
             <Section title="Open">
-              {decisions
-                .filter((decision) => decision.open)
-                .map((decision) => (
-                  <DecisionCard key={decision.id} decision={decision} full />
-                ))}
-              {!decisions.some((decision) => decision.open) && (
-                <p className="card empty">No open decisions. New ones appear on Today too.</p>
-              )}
+              <Reflow>
+                {decisions
+                  .filter((decision) => decision.open)
+                  .map((decision) => (
+                    <ReflowItem key={decision.id}>
+                      <DecisionCard decision={decision} full />
+                    </ReflowItem>
+                  ))}
+                {!decisions.some((decision) => decision.open) && (
+                  <ReflowItem key="empty">
+                    <p className="card empty">No open decisions. New ones appear on Today too.</p>
+                  </ReflowItem>
+                )}
+              </Reflow>
             </Section>
             <Section title="Earlier">
               <div className="list">
-                {decisions
-                  .filter((decision) => !decision.open)
-                  .map((decision) =>
-                    // Acknowledged but still vetoable, whether waiting or already in effect: keep
-                    // the card, so the Veto button stays within reach (spec 7.2, Decisions).
-                    decision.vetoable ? (
-                      <DecisionCard key={decision.id} decision={decision} />
-                    ) : (
-                      <PastDecision key={decision.id} decision={decision} />
-                    ),
-                  )}
+                <Reflow>
+                  {decisions
+                    .filter((decision) => !decision.open)
+                    .map((decision) => (
+                      // Acknowledged but still vetoable, whether waiting or already in effect: keep
+                      // the card, so the Veto button stays within reach (spec 7.2, Decisions).
+                      <ReflowItem key={`${decision.id}-${decision.vetoable ? "card" : "row"}`}>
+                        {decision.vetoable ? (
+                          <DecisionCard decision={decision} />
+                        ) : (
+                          <PastDecision decision={decision} />
+                        )}
+                      </ReflowItem>
+                    ))}
+                </Reflow>
               </div>
             </Section>
           </>

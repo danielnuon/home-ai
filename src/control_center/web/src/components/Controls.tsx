@@ -1,6 +1,8 @@
 /**
  * @file Small form controls with the Still Water look: a switch and a segmented choice.
  */
+import { useId } from "react";
+import { m, SETTLE } from "../design/motion";
 
 interface SwitchProps {
   checked: boolean;
@@ -40,6 +42,8 @@ export function Segmented<Value extends string>({
   options,
   onChange,
 }: SegmentedProps<Value>) {
+  // The highlight is one element that moves from option to option, not one per option.
+  const thumb = useId();
   return (
     <div className="segmented" role="group" aria-label={label}>
       {options.map((option) => (
@@ -49,7 +53,16 @@ export function Segmented<Value extends string>({
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
         >
-          {option.label}
+          {option.value === value && (
+            <m.span
+              layoutId={thumb}
+              className="segmented-thumb"
+              data-motion="glide"
+              transition={SETTLE}
+              aria-hidden="true"
+            />
+          )}
+          <span className="segmented-label">{option.label}</span>
         </button>
       ))}
     </div>

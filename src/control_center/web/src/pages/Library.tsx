@@ -19,8 +19,9 @@ import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { SettingRow } from "../components/SettingControl";
 import { Sheet } from "../components/Sheet";
-import { AnimatePresence, ARRIVE, ENTER, LEAVE, m } from "../design/motion";
+import { AnimatePresence, ARRIVE, m } from "../design/motion";
 import { StatusText } from "../design/status";
+import { REFLOW } from "../components/Reflow";
 
 /** A quick card: its title, then its steps when pressed, opening in place. */
 function QuickCardView({ card, open = false }: { card: QuickCard; open?: boolean }) {
@@ -137,7 +138,7 @@ function QuickCards({ library }: { library: LibraryOverview }) {
       </div>
       <AnimatePresence initial={false} mode="popLayout">
         {shown.map((card) => (
-          <m.div key={card.id} layout="position" {...ENTER} exit={LEAVE}>
+          <m.div key={card.id} {...REFLOW}>
             <QuickCardView card={card} />
           </m.div>
         ))}

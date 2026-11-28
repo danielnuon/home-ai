@@ -8,7 +8,7 @@
  * MotionConfig drops the movement and keeps a plain fade.
  */
 import type { ReactNode } from "react";
-import { AnimatePresence, ARRIVE, ENTER, LEAVE, m, SETTLE } from "../design/motion";
+import { AnimatePresence, ARRIVE, EASE, ENTER, FADE, LEAVE, m, SETTLE } from "../design/motion";
 
 /** A list whose items come, go and move smoothly. Each child must be a `ReflowItem` with a key. */
 export function Reflow({ children }: { children: ReactNode }) {
@@ -19,39 +19,53 @@ export function Reflow({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * How an item of a `Reflow` moves, for an element that must stay itself (a chip, a face in a
+ * row) rather than gain a wrapper: spread it onto an `m.button` or `m.span` with a key.
+ */
+export const REFLOW = {
+  layout: "position",
+  ...ENTER,
+  exit: LEAVE,
+  transition: { duration: 0.24, ease: EASE, layout: SETTLE },
+} as const;
+
 /** One item of a `Reflow` list. */
 export function ReflowItem({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <m.div
-      className={className ? `reflow-item ${className}` : "reflow-item"}
-      layout="position"
-      {...ENTER}
-      exit={LEAVE}
-      transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1], layout: SETTLE }}
-    >
+    <m.div className={className ? `reflow-item ${className}` : "reflow-item"} {...REFLOW}>
       {children}
     </m.div>
   );
 }
 
-const FADE_OUT = { opacity: 0, transition: { duration: 0.12 } } as const;
-
-/** Content that is replaced as a whole when `id` changes: the old fades out, the new rises in. */
+/**
+ * Content that is replaced as a whole when `id` changes: the old fades out while the new rises in
+ * over it, in the same place. Both share one grid cell during the crossfade, so the space never
+ * collapses to nothing between them and what is below does not jump up and back down.
+ */
 export function Swap({
   id,
   className = "swap stack",
+  inline = false,
   children,
 }: {
   id: string;
   className?: string;
+  /** A span rather than a block, for a part of a line such as a status or a button. */
+  inline?: boolean;
   children: ReactNode;
 }) {
+  const Box = inline ? m.span : m.div;
+  const Cell = inline ? "span" : "div";
   return (
-    <AnimatePresence initial={false} mode="wait">
-      <m.div key={id} className={className} {...ARRIVE} exit={FADE_OUT}>
-        {children}
-      </m.div>
-    </AnimatePresence>
+    <Cell className={inline ? "swap-cell inline" : "swap-cell"}>
+      <AnimatePresence initial={false}>
+        <Box key={id} className={className} {...ARRIVE} exit={FADE}>
+          {children}
+        </Box>
+      </AnimatePresence>
+    </Cell>
   );
 }
 
@@ -63,19 +77,23 @@ export function Reveal({
   when,
   className,
   id,
+  inline = false,
   children,
 }: {
   when: boolean;
   className?: string;
   id?: string;
+  /** A span rather than a block, for a part of a line such as a badge or a button. */
+  inline?: boolean;
   children: ReactNode;
 }) {
+  const Box = inline ? m.span : m.div;
   return (
     <AnimatePresence initial={false}>
       {when && (
-        <m.div key="reveal" id={id} className={className} {...ARRIVE} exit={FADE_OUT}>
+        <Box key="reveal" id={id} className={className} {...ARRIVE} exit={FADE}>
           {children}
-        </m.div>
+        </Box>
       )}
     </AnimatePresence>
   );

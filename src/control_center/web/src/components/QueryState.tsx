@@ -5,7 +5,7 @@
  * failure it says what went wrong and offers Try again, and otherwise renders the data.
  */
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { Swap } from "./Reflow";
 
@@ -20,11 +20,32 @@ interface QueryStateProps<Data> {
  */
 export function QueryState<Data>({ query, children }: QueryStateProps<Data>) {
   const state = query.data !== undefined ? "data" : query.isError ? "error" : "loading";
+  const slow = useSlow(state === "loading");
   return (
-    <Swap id={state} className="swap stack">
-      <QueryBody query={query}>{children}</QueryBody>
+    <Swap id={state === "loading" && !slow ? "waiting" : state} className="swap stack">
+      {state === "loading" && !slow ? null : <QueryBody query={query}>{children}</QueryBody>}
     </Swap>
   );
+}
+
+/** A load that answers within this time arrives as the data alone, with no placeholder before it. */
+const PLACEHOLDER_AFTER_MS = 200;
+
+/**
+ * Whether loading has gone on long enough to show the placeholder. A quick answer otherwise
+ * fades the placeholder in and straight back out, which reads as a flicker (decision 204).
+ */
+function useSlow(loading: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setSlow(true), PLACEHOLDER_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [loading]);
+  return slow;
 }
 
 /** The placeholder, the error with Try again, or the data. */

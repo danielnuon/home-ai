@@ -17,7 +17,7 @@ import { ActionRow } from "../components/ActionRow";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { SettingRow } from "../components/SettingControl";
-import { AnimatePresence, LEAVE, m } from "../design/motion";
+import { AnimatePresence, m } from "../design/motion";
 import {
   AddVoiceSheet,
   KIND_TAG,
@@ -25,6 +25,7 @@ import {
   ProfileSheet,
   type ProfileActions,
 } from "./voice/parts";
+import { REFLOW } from "../components/Reflow";
 
 const VOICE_KEYS = ["voice.enabled", "voice.profile", "voice.profiles.celebrity_clones"];
 const REFRESH = ["voice", "settings"];
@@ -119,7 +120,7 @@ function VoiceList({
       <div className="list">
         <AnimatePresence initial={false} mode="popLayout">
           {profiles.map((profile) => (
-            <m.div key={profile.id} layout="position" exit={LEAVE}>
+            <m.div key={profile.id} {...REFLOW}>
               <ProfileRow profile={profile} actions={actions} onOpen={() => onOpen(profile.id)} />
             </m.div>
           ))}

@@ -12,6 +12,8 @@ import { send } from "../api/client";
 import { useLiveTasks, usePlatform } from "../api/queries";
 import type { PlatformState } from "../api/types";
 import { Sheet } from "../components/Sheet";
+import { Reveal } from "../components/Reflow";
+import { ARRIVE, m } from "../design/motion";
 import { StatusText } from "../design/status";
 
 /** The sheet's body: everything that will halt. */
@@ -48,13 +50,17 @@ export function StopControl({ compact = false }: { compact?: boolean }) {
 
   if (!platform) return null;
   return (
-    <div className="stop-control stack" style={{ ["--gap" as string]: "var(--space-2)" }}>
+    <m.div
+      className="stop-control stack"
+      style={{ ["--gap" as string]: "var(--space-2)" }}
+      {...ARRIVE}
+    >
       {!compact && <StatusText value={platform.overall} className="small" />}
-      {!platform.stopped && (
+      <Reveal when={!platform.stopped} className="stack">
         <button type="button" className="btn destructive compact" onClick={() => setOpen(true)}>
           <OctagonX size={16} aria-hidden="true" /> Stop all…
         </button>
-      )}
+      </Reveal>
       <Sheet open={open} title="Stop everything?" onClose={() => setOpen(false)}>
         <WhatHalts />
         <button
@@ -69,6 +75,6 @@ export function StopControl({ compact = false }: { compact?: boolean }) {
           Stop everything
         </button>
       </Sheet>
-    </div>
+    </m.div>
   );
 }

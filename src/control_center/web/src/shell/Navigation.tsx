@@ -78,6 +78,7 @@ function NavItem({ page, badges, bar, alsoActive }: NavItemProps) {
               <m.span
                 layoutId={`nav-pill-${bar}`}
                 className="nav-pill"
+                data-motion="glide"
                 aria-hidden="true"
                 transition={{ type: "spring", stiffness: 420, damping: 38 }}
               />

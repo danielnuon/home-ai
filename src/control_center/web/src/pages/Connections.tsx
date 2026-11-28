@@ -28,6 +28,8 @@ import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { Sheet } from "../components/Sheet";
 import { StatusText } from "../design/status";
+import { Reflow, REFLOW, Swap } from "../components/Reflow";
+import { m } from "../design/motion";
 
 interface ConnectionAction {
   label: string;
@@ -199,12 +201,18 @@ function DetailSheet({
             </p>
           )}
           <dl className="list facts">
-            {facts(connection).map(([name, value]) => (
-              <div key={name} className="list-row">
-                <dt className="grow">{name}</dt>
-                <dd className="muted">{value}</dd>
-              </div>
-            ))}
+            <Reflow>
+              {facts(connection).map(([name, value]) => (
+                <m.div key={name} className="list-row" {...REFLOW}>
+                  <dt className="grow">{name}</dt>
+                  <dd className="muted">
+                    <Swap id={value} className="" inline>
+                      {value}
+                    </Swap>
+                  </dd>
+                </m.div>
+              ))}
+            </Reflow>
           </dl>
           <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
             {actions.map((action) => (

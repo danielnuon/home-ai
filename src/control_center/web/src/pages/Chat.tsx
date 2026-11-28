@@ -28,7 +28,8 @@ import { Segmented } from "../components/Controls";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { chatPath, THREAD_STATE } from "../components/ThreadCard";
-import { AnimatePresence } from "../design/motion";
+import { AnimatePresence, m } from "../design/motion";
+import { Reflow, REFLOW, Swap } from "../components/Reflow";
 import { StatusText } from "../design/status";
 import { useLayout } from "../design/useLayout";
 import { scroller } from "../shell/scroll";
@@ -206,7 +207,7 @@ function Contacts({
 /** One of the lead's threads in the list: its title and state, and what is happening in it. */
 function ThreadRow({ thread, current }: { thread: Thread; current: boolean }) {
   return (
-    <li>
+    <m.li {...REFLOW}>
       <Link
         to={chatPath(thread)}
         className="thread-row stack"
@@ -219,7 +220,7 @@ function ThreadRow({ thread, current }: { thread: Thread; current: boolean }) {
         </span>
         <span className="muted small thread-row-detail">{thread.detail}</span>
       </Link>
-    </li>
+    </m.li>
   );
 }
 
@@ -235,15 +236,19 @@ function ThreadList({ chat, current }: { chat: ChatThread; current: string | nul
         <SquarePen size={16} aria-hidden="true" />
         New chat
       </Link>
-      {chat.threads.length === 0 ? (
-        <p className="muted small">No chats with {chat.lead.name} yet.</p>
-      ) : (
-        <ul className="thread-rows">
-          {chat.threads.map((thread) => (
-            <ThreadRow key={thread.id} thread={thread} current={thread.id === current} />
-          ))}
-        </ul>
-      )}
+      <Swap id={`${chat.lead.id}:${chat.threads.length === 0 ? "none" : "some"}`} className="stack">
+        {chat.threads.length === 0 ? (
+          <p className="muted small">No chats with {chat.lead.name} yet.</p>
+        ) : (
+          <ul className="thread-rows">
+            <Reflow>
+              {chat.threads.map((thread) => (
+                <ThreadRow key={thread.id} thread={thread} current={thread.id === current} />
+              ))}
+            </Reflow>
+          </ul>
+        )}
+      </Swap>
     </nav>
   );
 }
@@ -333,16 +338,19 @@ export default function Chat() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = params.get("view") === "memory" ? "memory" : "chats";
   const pick = (next: Tab) => setParams(next === "memory" ? { view: "memory" } : {});
-  if (tab === "memory") {
-    return (
-      <Page title="Chat">
-        <Segmented label="Chat or memory" value={tab} options={TABS} onChange={pick} />
-        <MemoryView focus={params.get("item")} />
-      </Page>
-    );
-  }
+  const tabs = <Segmented label="Chat or memory" value={tab} options={TABS} onChange={pick} />;
+  // Switching tabs crossfades one view into the other (decision 128).
   return (
-    <Chats tabs={<Segmented label="Chat or memory" value={tab} options={TABS} onChange={pick} />} />
+    <Swap id={tab}>
+      {tab === "memory" ? (
+        <Page title="Chat">
+          {tabs}
+          <MemoryView focus={params.get("item")} />
+        </Page>
+      ) : (
+        <Chats tabs={tabs} />
+      )}
+    </Swap>
   );
 }
 
@@ -366,8 +374,15 @@ function Chats({ tabs }: { tabs: ReactNode }) {
               onPick={(id) => setParams({ lead: id })}
             />
           )}
-          {listOnly && <ThreadList chat={chat} current={null} />}
-          {phone && !listOnly && <Conversation chat={chat} phone />}
+          {phone && (
+            <Swap id={listOnly ? "list" : "conversation"}>
+              {listOnly ? (
+                <ThreadList chat={chat} current={null} />
+              ) : (
+                <Conversation chat={chat} phone />
+              )}
+            </Swap>
+          )}
           {!phone && (
             <div className="chat-layout">
               <ThreadList chat={chat} current={picked ?? NEW_CHAT} />

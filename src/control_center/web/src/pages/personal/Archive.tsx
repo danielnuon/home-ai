@@ -10,7 +10,7 @@ import { send } from "../../api/client";
 import type { ChecklistItem, PersonalOverview } from "../../api/types";
 import { ActionRow } from "../../components/ActionRow";
 import { Section } from "../../components/Page";
-import { Reveal } from "../../components/Reflow";
+import { Reveal, Swap } from "../../components/Reflow";
 
 /** One checklist step: swipe right, or press its button, to tick it or untick it. */
 function ChecklistRow({ item }: { item: ChecklistItem }) {
@@ -26,7 +26,9 @@ function ChecklistRow({ item }: { item: ChecklistItem }) {
       title={item.title}
       meta={item.detail}
       leading={
-        <Mark size={20} aria-hidden="true" className={item.done ? "status-healthy" : "muted"} />
+        <Swap id={item.done ? "done" : "open"} className="" inline>
+          <Mark size={20} aria-hidden="true" className={item.done ? "status-healthy" : "muted"} />
+        </Swap>
       }
       status={item.done ? { status: "healthy", label: "Done" } : null}
       start={toggle}
