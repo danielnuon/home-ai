@@ -437,12 +437,11 @@
   outline-offset: 2px;
 }
 
-/* Content dims as it nears the bottom, as if slipping under the bar; it only ever darkens and
-   its blur builds with the shade, so nothing has a visible start (decisions 132, 133). The fade
-   runs over the band above the nav and is full by the top of it, so the whole bar and strip
-   sit on blurred, shaded content (decision 205). */
+/* Content blurs as it nears the bottom, as if slipping under the bar, with no dark band: the
+   blur builds over a short band above the nav and is full behind it, so the whole bar and strip
+   sit on blurred content and nothing has a visible start (decisions 132, 133, 205). */
 .shell-phone {
-  --tab-shade-fade: var(--space-8);
+  --tab-shade-fade: var(--space-4);
   --tab-shade-nav: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
 }
 
@@ -465,7 +464,6 @@
   bottom: 0;
   z-index: 39;
   height: calc(var(--tab-shade-nav) + var(--tab-shade-fade));
-  background: var(--edge-shade);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   mask-image: linear-gradient(to bottom, transparent, #000 var(--tab-shade-fade));
