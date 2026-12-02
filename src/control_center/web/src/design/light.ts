@@ -1,20 +1,48 @@
 /**
  * @file Moves the scroll light (spec 7.12, "Light"; styled in `light.css`).
  *
- * The light sits on the right edge at the height a scrollbar's thumb would be: at the top of the
- * screen when the page is at its top, at the bottom when it is at its end. Scroll events only
- * ask for a frame; each frame writes one custom property on the root, and marks the page as
- * scrolling until it has been still for a moment. Nothing runs when motion or transparency is
- * reduced.
+ * The light belongs to whatever is scrolling. For the page it sits on the right edge of the
+ * screen at the height a scrollbar's thumb would be: at the top when the page is at its top, at
+ * the bottom when it is at its end. For a box that scrolls on its own, such as the sidebar's list
+ * of pages, it sits on that box's right edge instead and only that box's surfaces catch it, so
+ * scrolling the sidebar never lights the page. Scroll events only ask for a frame; each frame
+ * writes the light's place on the element that scrolled and marks it as scrolling until it has
+ * been still for a moment. Nothing runs when motion or transparency is reduced.
  */
 
 const SETTLE_MS = 600;
-/** Keeps the light's centre this far inside the top and bottom of the screen, in px. */
+/** Keeps the light's centre this far inside the top and bottom of what scrolls, in px. */
 const MARGIN = 48;
 
-function scrollerOf(target: EventTarget | null): HTMLElement {
-  if (target instanceof HTMLElement) return target;
-  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+/** The page's scroller: the window, or `#root` where the preview scrolls inside it. */
+function isPage(element: HTMLElement): boolean {
+  return (
+    element === document.documentElement ||
+    element === document.body ||
+    element === document.scrollingElement ||
+    element.id === "root"
+  );
+}
+
+/** Where the light shines for a scroll on `element`, and the element its surfaces are under. */
+function place(element: HTMLElement): { lit: HTMLElement; x: string; y: number } {
+  const range = element.scrollHeight - element.clientHeight;
+  const progress = range > 0 ? element.scrollTop / range : 0;
+  if (isPage(element)) {
+    const height = window.innerHeight;
+    return {
+      lit: document.documentElement,
+      x: "100%",
+      y: MARGIN + progress * (height - 2 * MARGIN),
+    };
+  }
+  const box = element.getBoundingClientRect();
+  const margin = Math.min(MARGIN, box.height / 4);
+  return {
+    lit: element,
+    x: `${Math.round(box.right)}px`,
+    y: box.top + margin + progress * (box.height - 2 * margin),
+  };
 }
 
 /** Starts the light; returns a function that stops it. */
@@ -26,25 +54,27 @@ export function startScrollLight(): () => void {
   const root = document.documentElement;
   let frame = 0;
   let settle = 0;
-  let source: EventTarget | null = null;
+  let source: HTMLElement = root;
+  let lit: HTMLElement = root;
 
   const draw = () => {
     frame = 0;
-    const element = scrollerOf(source);
-    const range = element.scrollHeight - element.clientHeight;
-    const progress = range > 0 ? element.scrollTop / range : 0;
-    const height = window.innerHeight;
-    root.style.setProperty(
-      "--light-y",
-      `${Math.round(MARGIN + progress * (height - 2 * MARGIN))}px`,
-    );
+    const at = place(source);
+    at.lit.style.setProperty("--light-x", at.x);
+    at.lit.style.setProperty("--light-y", `${Math.round(at.y)}px`);
   };
   const onScroll = (event: Event) => {
-    source = event.target === document ? null : event.target;
+    source = event.target instanceof HTMLElement ? event.target : root;
+    const next = place(source).lit;
+    if (next !== lit) {
+      lit.removeAttribute("data-scrolling");
+      lit = next;
+    }
     if (!frame) frame = requestAnimationFrame(draw);
-    root.toggleAttribute("data-scrolling", true);
+    lit.toggleAttribute("data-scrolling", true);
     window.clearTimeout(settle);
-    settle = window.setTimeout(() => root.removeAttribute("data-scrolling"), SETTLE_MS);
+    const settling = lit;
+    settle = window.setTimeout(() => settling.removeAttribute("data-scrolling"), SETTLE_MS);
   };
 
   draw();
@@ -53,6 +83,6 @@ export function startScrollLight(): () => void {
     document.removeEventListener("scroll", onScroll, { capture: true });
     cancelAnimationFrame(frame);
     window.clearTimeout(settle);
-    root.removeAttribute("data-scrolling");
+    lit.removeAttribute("data-scrolling");
   };
 }

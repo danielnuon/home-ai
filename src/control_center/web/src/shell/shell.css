@@ -99,9 +99,22 @@
   width: 232px;
 }
 
+/*
+ * The rail is at least 88px and widens to its longest label, so a name never runs past its
+ * edge, and its list only ever scrolls up and down, never sideways (decision 205).
+ */
 .rail {
-  width: 88px;
+  width: max-content;
+  min-width: 88px;
   padding-inline: var(--space-1);
+}
+
+.rail .nav-items {
+  overflow-x: hidden;
+}
+
+.rail .nav-label {
+  white-space: nowrap;
 }
 
 .brand {
