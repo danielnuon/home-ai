@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Phase 0 acceptance (24.1): checks every item it can and saves the evidence. Changes nothing.
 # Run as: sudo ./90-verify.sh   (from deskadmin). Exit code 0 only when nothing FAILs.
-# Two criteria need a person and a second device; they are listed at the end as MANUAL.
+# Four criteria need a person and a second device; they are listed at the end as MANUAL.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 require_root
@@ -34,6 +34,11 @@ step "Power (4.4)"
 for setting in "sleep 0" "disksleep 0" "autorestart 1" "womp 1"; do
   check "pmset ${setting}" bash -c "pmset -g | grep -Eq '^ *${setting% *} +${setting#* }( |\$)'"
 done
+if pmset -g | grep -Eq '^ *powermode '; then
+  check "power mode High (decision 207)"   bash -c "pmset -g | grep -Eq '^ *powermode +2( |\$)'"
+else
+  printf '  NOTE    this Mac lists no powermode setting; record it for Phase 0a (25.4)\n'
+fi
 
 step "Firewall, updates, sharing (4.4)"
 check "macOS firewall on"                   bash -c '/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate | grep -q enabled'
@@ -115,6 +120,9 @@ cat <<'EOF'
   MANUAL  pf blocks the LAN: from the MacBook with Tailscale OFF, on the same Wi-Fi:
           nc -vz -G 3 <mini LAN IP> 22   (expect timeout)   and the same for 5900
   MANUAL  UPS, only if one is used: pull its plug and confirm a clean shutdown at 30%
+  MANUAL  Pre-boot SSH unlock (5.2, 12.2): sudo shutdown -r now, wait two minutes, then from the
+          MacBook on the home network (Tailscale does not run yet): ssh deskadmin@<mini LAN IP>
+          and type the deskadmin password; the Mac must finish booting [CHECK on macOS 27]
 EOF
 
 step "Result"

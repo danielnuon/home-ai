@@ -38,7 +38,7 @@ else
 fi
 
 step "Power"
-pmset -g | grep -E ' sleep |disksleep|autorestart|womp' || true
+pmset -g | grep -E ' sleep |disksleep|autorestart|womp|powermode' || true
 pmset -g batt | head -3 || true
 
 step "Already installed"

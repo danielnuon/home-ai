@@ -19,6 +19,17 @@ else
   skip "no UPS connected"
 fi
 
+step "Power mode (4.4, decision 207): High Power where this Mac offers it"
+# pmset lists a powermode line only on Macs that offer the modes (0 automatic, 1 low, 2 high).
+# [CHECK] that the M5 Pro Mac mini offers High Power on macOS 27 (spec 27.2 item 33).
+if pmset -g | grep -Eq '^ *powermode '; then
+  if pmset -g | grep -Eq '^ *powermode +2( |$)'; then ok "power mode High"
+  else pmset -a powermode 2; did "power mode High"; fi
+  pmset -g | grep -E '^ *powermode ' || true
+else
+  skip "this Mac lists no powermode setting; record it for Phase 0a (25.4)"
+fi
+
 step "macOS firewall (4.4)"
 FW=/usr/libexec/ApplicationFirewall/socketfilterfw
 if "${FW}" --getglobalstate | grep -q 'enabled'; then ok "firewall on"; else "${FW}" --setglobalstate on >/dev/null; did "firewall on"; fi
