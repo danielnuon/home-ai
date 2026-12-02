@@ -362,17 +362,17 @@
   transition:
     left var(--tab-glide),
     right var(--tab-glide),
-    transform var(--tab-glide);
+    bottom var(--tab-glide),
+    height var(--tab-glide);
 }
 
-/* When the bar steps back the strip glides down into its row, centred between the tab and
-   Wayfinder. */
+/* When the bar steps back the strip glides down into its row between the tab and Wayfinder,
+   growing to their height so the row reads as one line of three equal shapes. */
 .tab-strip[data-back] {
   left: calc(var(--space-4) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-left));
   right: calc(var(--space-4) + var(--fab-size) + var(--tab-bar-gap) + env(safe-area-inset-right));
-  transform: translateY(
-    calc(var(--tab-bar-gap) + (var(--tab-bar-size) + var(--tab-strip-height)) / 2)
-  );
+  bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
+  height: var(--tab-bar-size);
 }
 
 .tab-strip-link {
@@ -425,20 +425,41 @@
 }
 
 /* Content dims as it nears the bottom, as if slipping under the bar; it only ever darkens and
-   its blur builds with the shade, so nothing has a visible start (decisions 132, 133). */
+   its blur builds with the shade, so nothing has a visible start (decisions 132, 133). The fade
+   runs over the band above the nav and is full by the top of it, so the whole bar and strip
+   sit on blurred, shaded content (decision 205). */
+.shell-phone {
+  --tab-shade-fade: var(--space-8);
+  --tab-shade-nav: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+}
+
+.shell-phone:has(.tab-strip) {
+  --tab-shade-nav: calc(
+    var(--tab-bar-height) + var(--tab-strip-height) + var(--tab-bar-gap) +
+      env(safe-area-inset-bottom)
+  );
+}
+
 .tab-shade {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 39;
-  height: calc(var(--tab-bar-height) + var(--space-6) + env(safe-area-inset-bottom));
+  height: calc(var(--tab-shade-nav) + var(--tab-shade-fade));
   background: var(--edge-shade);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  mask-image: linear-gradient(to bottom, transparent, #000);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--tab-shade-fade));
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--tab-shade-fade));
   pointer-events: none;
+  transition: height var(--tab-glide);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-shade {
+    transition: none;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
