@@ -440,6 +440,11 @@
   );
 }
 
+/* Stepped back, the strip has moved into the bar's row, so the shade drops back to that one row. */
+.shell-phone:has(.tab-strip[data-back]) {
+  --tab-shade-nav: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+}
+
 .tab-shade {
   position: fixed;
   left: 0;
