@@ -7,7 +7,8 @@
  * widgets"); the recommended default leads with Needs you and Live, then the day, work, team and
  * away mode, then health and systems. Needs you is pinned: it can move but never leave Today. The
  * chips count blocked threads and threads ready for review; those stay out of Needs you, because
- * nothing waits on them (spec 15.8.9).
+ * nothing waits on them (spec 15.8.9). On a phone each widget takes its short form (decision 206):
+ * Needs you counts by type and opens a type to its cards, the rest show only what needs a look.
  */
 import { AlarmClock, ArrowUpRight, Check, ChevronRight } from "lucide-react";
 import { useAction } from "../api/actions";
@@ -48,6 +49,15 @@ import {
   type WidgetId,
 } from "./today/homeLayout";
 import { WidgetFrame } from "./today/WidgetFrame";
+import {
+  CompactAgenda,
+  CompactHealth,
+  CompactNeeds,
+  CompactSystems,
+  CompactTeam,
+  CompactWork,
+} from "./today/Compact";
+import { useLayout } from "../design/useLayout";
 
 const COUNT_WORDS = [
   "Nothing needs you",
@@ -221,8 +231,32 @@ function WorkSummary({ today }: { today: TodayOverview }) {
   );
 }
 
+/** What each widget shows on a phone: the short form, in the Live widget's manner. */
+function PhoneWidgetBody({ id, today }: { id: WidgetId; today: TodayOverview }) {
+  switch (id) {
+    case "needs":
+      return <CompactNeeds today={today} />;
+    case "live":
+      return <LiveCard tasks={today.tasks} />;
+    case "agenda":
+      return <CompactAgenda today={today} />;
+    case "work":
+      return <CompactWork today={today} />;
+    case "team":
+      return <CompactTeam today={today} />;
+    case "away":
+      return <AwayMode />;
+    case "health":
+      return <CompactHealth metrics={today.metrics} />;
+    case "systems":
+      return <CompactSystems tiles={today.tiles} />;
+  }
+}
+
 /** What each widget shows. */
 function WidgetBody({ id, today }: { id: WidgetId; today: TodayOverview }) {
+  const phone = useLayout() === "phone";
+  if (phone) return <PhoneWidgetBody id={id} today={today} />;
   switch (id) {
     case "needs":
       return <NeedsYou today={today} />;

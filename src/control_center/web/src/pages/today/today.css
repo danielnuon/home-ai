@@ -1,0 +1,71 @@
+/*
+ * Today's widgets on a phone, in the Live widget's manner (decision 206): a card, a heading that
+ * leads to the page with a short cue, and a few lines with the detail one tap away.
+ */
+
+.compact-widget .list {
+  border: 0;
+  background: transparent;
+}
+
+.compact-widget .list-row {
+  padding-inline: 0;
+}
+
+.compact-group + .compact-group {
+  border-top: 1px solid var(--line);
+}
+
+.compact-row {
+  font: inherit;
+}
+
+.compact-widget .compact-row {
+  width: calc(100% + var(--space-2) * 2);
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.compact-row .expand-chevron {
+  color: var(--muted);
+  transition: transform 160ms ease-out;
+}
+
+.compact-row[aria-expanded="true"] .expand-chevron {
+  transform: rotate(180deg);
+}
+
+.compact-cards {
+  --gap: var(--space-3);
+  padding-bottom: var(--space-3);
+}
+
+.compact-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.compact-count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.compact-faces {
+  display: flex;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.compact-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 56px;
+}
