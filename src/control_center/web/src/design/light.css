@@ -7,7 +7,9 @@
  * One gradient, fixed to the screen, is drawn through every surface (`background-attachment:
  * fixed`), so a single custom property, written at most once a frame, moves the light for all of
  * them; no card is measured or touched one by one. The sheen sits behind the card's content, so
- * text keeps its contrast. With reduced motion or reduced transparency there is no light.
+ * text keeps its contrast. The light belongs to what scrolls: the page's on the root, a box that
+ * scrolls on its own (the sidebar's pages) on that box, so only its own surfaces catch it.
+ * With reduced motion or reduced transparency there is no light.
  */
 :root {
   --sheen: color-mix(in srgb, var(--accent-fill) 14%, transparent);
@@ -25,7 +27,8 @@
  * tint too and reads as a brighter rim, with no second layer or mask to paint each frame.
  */
 .card::before,
-.list::before {
+.list::before,
+.nav-items .nav-item::before {
   content: "";
   position: absolute;
   inset: -1px;
@@ -33,7 +36,7 @@
   border-radius: inherit;
   pointer-events: none;
   background: radial-gradient(
-      var(--light-size) at 100% var(--light-y, -1000px),
+      var(--light-size) at var(--light-x, 100%) var(--light-y, -1000px),
       var(--sheen),
       transparent 70%
     )
@@ -42,15 +45,36 @@
   transition: opacity 500ms ease-out;
 }
 
-:root[data-scrolling] .card::before,
-:root[data-scrolling] .list::before {
+[data-scrolling] .card::before,
+[data-scrolling] .list::before {
+  opacity: 1;
+  transition-duration: 150ms;
+}
+
+/* The sidebar's and rail's pages catch the light only while their own list scrolls, a smaller
+   light so only the rows beside the thumb catch it. */
+.nav-items {
+  --light-size: 200px 120px;
+}
+
+.nav-items .nav-item {
+  z-index: 0;
+}
+
+.nav-items .nav-item::before {
+  inset: 0;
+  opacity: 0;
+}
+
+.nav-items[data-scrolling] .nav-item::before {
   opacity: 1;
   transition-duration: 150ms;
 }
 
 @media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
   .card::before,
-  .list::before {
+  .list::before,
+  .nav-items .nav-item::before {
     content: none;
   }
 }
