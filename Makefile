@@ -1,9 +1,10 @@
-# One entry point for every routine task (spec 17.18). `make ci` is exactly what CI runs.
+# One entry point for every routine task (spec 17.18). `make ci` runs every check CI runs; CI runs
+# the same targets (lint, test, generated, a11y, motion) as parallel jobs, motion split eight ways.
 
 WEB := src/control_center/web
 export UV_SYSTEM_CERTS := 1
 
-.PHONY: install dev server web types mock-data preview lint test build a11y motion ci
+.PHONY: install dev server web types mock-data preview lint test build a11y motion generated ci
 
 install:  ## Install Python and front-end dependencies, and the browser `make a11y` drives.
 	uv sync
@@ -68,12 +69,15 @@ a11y: build  ## axe on every page in a real browser, Day and Night, phone and de
 	cd $(WEB) && BRAIN_URL=http://127.0.0.1:$(A11Y_PORT) pnpm a11y
 
 motion: preview  ## Nothing appears or flashes: every page and control in a real browser (spec 7.14).
+	@# MOTION_SHARD=k/n checks one of n slices; CI runs the eight slices side by side.
 	cd $(WEB) && pnpm motion
 
-ci: lint test build a11y motion  ## Everything CI checks, and that the generated types and mock data are current.
+generated:  ## Fails if the generated API types or the preview's mock data are out of date.
 	$(MAKE) mock-data
 	git diff --exit-code -- $(PREVIEW_DIR)/mock-world.json $(PREVIEW_DIR)/parity.json
 	mkdir -p build
 	uv run python scripts/export_openapi.py build/openapi.json
 	cd $(WEB) && pnpm types
 	git diff --exit-code -- $(WEB)/src/api/schema.d.ts
+
+ci: lint test a11y motion generated  ## Everything CI checks (a11y includes the build and bundle budget).
