@@ -1,3 +1,6 @@
+# CI runs the same checks as `make ci`, split into jobs that run side by side. The motion check
+# (every control on every page, about 28 minutes on one machine) is dealt across eight machines.
+# The final `ci` job passes only when every other job passed, so it is the one check to require.
 name: CI
 
 on:
@@ -8,22 +11,71 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run; runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  ci:
+  lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: pnpm/action-setup@v4
+      - uses: ./.github/actions/setup
+      - run: make lint
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: make test
+
+  generated:
+    name: generated files current
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: make generated
+
+  a11y:
+    name: build and a11y
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
         with:
-          version: 10.28.0
-      - uses: actions/setup-node@v4
+          browser: "true"
+      - run: make a11y
+
+  motion:
+    name: motion (${{ matrix.shard }}/8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: src/control_center/web/pnpm-lock.yaml
-      - run: make install
-      - name: Install the browser's system libraries (make install fetches the browser itself)
-        working-directory: src/control_center/web
-        run: pnpm exec playwright install-deps chromium
-      - run: make ci
+          browser: "true"
+      - run: make motion
+        env:
+          MOTION_SHARD: ${{ matrix.shard }}/8
+
+  ci:
+    if: always()
+    needs: [lint, test, generated, a11y, motion]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every check passed
+        run: |
+          echo '${{ toJSON(needs.*.result) }}'
+          [ '${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}' = false ]

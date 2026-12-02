@@ -75,25 +75,31 @@ function report(where, violation) {
 }
 
 const browser = await chromium.launch();
-let failures = 0;
 const paths = await pagePaths(browser);
-for (const colorScheme of THEMES) {
-  for (const [width, viewport] of Object.entries(VIEWPORTS)) {
-    // bypassCSP lets the axe script in; Brain's policy rightly refuses inline scripts.
-    const context = await browser.newContext({
-      colorScheme,
-      viewport,
-      reducedMotion: "reduce",
-      bypassCSP: true,
-    });
-    for (const path of paths) {
-      const violations = await scan(context, path);
-      violations.forEach((violation) => report(`${path} ${colorScheme} ${width}`, violation));
-      failures += violations.length;
-    }
-    await context.close();
+/** Scans every page in one theme and width; the four combinations run side by side. */
+async function scanAll(colorScheme, width, viewport) {
+  // bypassCSP lets the axe script in; Brain's policy rightly refuses inline scripts.
+  const context = await browser.newContext({
+    colorScheme,
+    viewport,
+    reducedMotion: "reduce",
+    bypassCSP: true,
+  });
+  let found = 0;
+  for (const path of paths) {
+    const violations = await scan(context, path);
+    violations.forEach((violation) => report(`${path} ${colorScheme} ${width}`, violation));
+    found += violations.length;
   }
+  await context.close();
+  return found;
 }
+const counts = await Promise.all(
+  THEMES.flatMap((colorScheme) =>
+    Object.entries(VIEWPORTS).map(([width, viewport]) => scanAll(colorScheme, width, viewport)),
+  ),
+);
+const failures = counts.reduce((sum, count) => sum + count, 0);
 await browser.close();
 
 process.stdout.write(
