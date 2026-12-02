@@ -5,7 +5,6 @@ Secrets go only on the paper sheet, never in a file or chat.
 
 | Done | ID | What | Step |
 | --- | --- | --- | --- |
-| ☐ | R-01 | Told Claude where the Mac was bought (sets the return deadline: 2026-12-08, or 2027-01-08 from Apple) | Before you start |
 | ☐ | OI-01 | Mac on power and Ethernet, on a UPS if you have one; reserved LAN address; working drive connected if it is here (decision 96) | Before you start |
 | ☐ | OI-02 | `deskadmin` (administrator) at first boot, then `owner` (standard); macOS updated | 1, 2 |
 | ☐ | — | Scripts copied to the mini; `00-preflight.sh` output saved | 3 |
@@ -19,7 +18,7 @@ Secrets go only on the paper sheet, never in a file or chat.
 | ☐ | — | `70-restore-test.sh` ends `restore test: pass` | 13 |
 | ☐ | — | `90-verify.sh` has no FAIL (power mode High where offered); the four manual checks pass, including pre-boot SSH unlock | 14 |
 | ☐ | OI-07 | AI builder session started with your account, evidence files shared | 14 |
-| ☐ | OI-08 | Phase 0a started the same day, keep-or-return record by 2026-12-05; note fan noise | After Phase 0 |
+| ☐ | OI-08 | Phase 0a started once Phase 0 passes (no return deadline, decision 208); note fan noise | After Phase 0 |
 
 Paper sheet, kept together in a safe place: FileVault recovery key · working drive password ·
 restic repository password.

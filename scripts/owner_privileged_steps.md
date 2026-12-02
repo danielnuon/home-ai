@@ -22,8 +22,6 @@ run on macOS 27 yet; the first run records the result in `INFRASTRUCTURE.md` (24
   working drive is optional on day one (decision 96).
 - A reserved LAN address for the mini in your router, for pre-boot SSH unlock (12.2).
 - Paper and a pen.
-- The dates: keep-or-return record due 2026-12-05, return window closes 2026-12-08, or
-  2027-01-08 if bought from Apple on or after 2026-11-06 (R-01).
 
 ## 1. First boot: create `deskadmin` (OI-02)
 
@@ -190,8 +188,8 @@ can be closed.
 
 ## After Phase 0
 
-- Phase 0a (25.4) starts the same day, inside the return window: `spec/hardware-acceptance/`.
-  It includes a 3-hour sustained run, so do not leave it to the last day.
+- Phase 0a (25.4) starts once Phase 0 passes: `spec/hardware-acceptance/`. It has no return
+  deadline (decision 208); its numbers set the first model plan, engine and power mode.
 - When the working drive arrives: step 11, then `sudo ./60-starter-backup.sh` and
   `sudo ./70-restore-test.sh` again; the backup switches to two-drive mode by itself.
 - If the drive reports no health data (USB 3.x), set `INTERVAL_HOURS=4` in

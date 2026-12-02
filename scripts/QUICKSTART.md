@@ -6,12 +6,6 @@ stops when it needs you. It needs you for an administrator password dialog, a si
 switches in the Tailscale website, and one step whose password only you may see. The full manual
 version is `owner_privileged_steps.md`.
 
-**Deadline first.** Phase 0 and then Phase 0a (hardware acceptance) must finish before the
-return window closes. The keep-or-return record is due **2026-12-05**, and the window closes
-**2026-12-08**. If you bought the Mac from Apple on or after 2026-11-06, Apple's holiday policy
-moves the close to **2027-01-08**. Tell Claude in the project thread where you bought it (open
-item R-01), because that sets which dates apply.
-
 Have ready: paper and a pen, the MacBook with Tailscale signed in, the phone with Tailscale
 signed in, and the mini on Ethernet and power. The working drive can wait (decision 96). A UPS
 is strongly recommended (4.2, decision 207). Plug the mini into it now if you have one. In your
@@ -124,8 +118,8 @@ Steps:
 
 Share `~/phase0-summary.md` in the project thread. The results then go into `INFRASTRUCTURE.md`,
 Phase 0 closes, and Phase 0a (hardware acceptance, `spec/hardware-acceptance/`) starts the same
-day. It includes a 3-hour sustained run and a full-budget memory run (25.4), so start it as soon
-as Phase 0 passes. It must finish, with its keep-or-return record, by the dates at the top. When the
+day. It includes a 3-hour sustained run and a full-budget memory run (25.4). There is no return
+deadline, because you are keeping the Mac (decision 208). Its numbers set the first model plan. When the
 working drive arrives, follow step 11 of `owner_privileged_steps.md`, then ask Claude to rerun
 `40-directories.sh`, `70-restore-test.sh` and `90-verify.sh`. The backup switches to two-drive
 mode by itself.
