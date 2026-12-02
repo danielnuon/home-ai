@@ -12,13 +12,15 @@
  * simply appears in its new place.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { usePlatform } from "../api/queries";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
+import { useRef } from "react";
+import { usePlatform, useToday } from "../api/queries";
 import type { StatusLabel } from "../api/types";
 import { inNavigation, ROUTES, TAB_PATHS, type PageRoute } from "../routes";
 import { useToast } from "../components/Toasts";
-import { m } from "../design/motion";
-import { scroller, scrollToTop } from "./scroll";
+import { AnimatePresence, EASE, FADE, m } from "../design/motion";
+import { scroller, scrollToTop, useStepBack } from "./scroll";
 import { StopControl } from "./StopControl";
 import { FROM_NAV } from "./trail";
 
@@ -66,7 +68,7 @@ function NavItem({ page, badges, bar, alsoActive }: NavItemProps) {
       to={page.path}
       state={FROM_NAV}
       end={page.path === "/"}
-      className="nav-item"
+      className={({ isActive }) => (isActive || elsewhere ? "nav-item active" : "nav-item")}
       onClick={reselect}
     >
       {({ isActive: here }) => {
@@ -125,30 +127,155 @@ export function Sidebar({ rail = false }: { rail?: boolean }) {
   );
 }
 
-/** Whether an address belongs to one of the four page tabs, rather than to More. */
-const underTab = (pathname: string) =>
-  TAB_PATHS.filter((path) => path !== "/more").some((path) =>
+/** The page tab an address belongs to, or More for every page More lists. */
+const tabFor = (pathname: string) =>
+  TAB_PATHS.filter((path) => path !== "/more").find((path) =>
     path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`),
-  );
+  ) ?? "/more";
+
+/** Whether an address belongs to one of the four page tabs, rather than to More. */
+const underTab = (pathname: string) => tabFor(pathname) !== "/more";
+
+/** How the strip comes and goes as a page shows or leaves it: the app's fade in and out (7.14). */
+const STRIP_FADE = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: FADE,
+  transition: { duration: 0.24, ease: EASE },
+} as const;
+
+interface WorkCount {
+  mark: string;
+  count: number;
+  words: string;
+  status: string;
+}
+
+/** The live work counts the phone's status strip shows, worded and marked as on Today's chips. */
+function useWorkCounts(): WorkCount[] {
+  const today = useToday().data;
+  if (!today) return [];
+  const running = today.tasks.filter((task) => task.session_state === "running").length;
+  const counts: WorkCount[] = [
+    { mark: "◐", count: running, words: "working", status: "in_progress" },
+    { mark: "■", count: today.blocked_threads, words: "blocked", status: "problem" },
+    { mark: "●", count: today.review_ready_threads, words: "to review", status: "healthy" },
+  ];
+  return counts.filter((part) => part.count > 0);
+}
+
+/** Pages where the strip would repeat what is on screen or crowd the message box. */
+const STRIP_HIDDEN = ["/work", "/chat"];
 
 /**
- * The phone's bottom bar: Today, Work, Chat, Directory and More. More stays marked on every page
- * it lists, so the bar always says where you are.
+ * The status strip (decision 205): one line of live work above the bar, opening Work. When the bar
+ * steps back it slides down into the bar's row, between the current tab and Wayfinder.
  */
-export function TabBar() {
+function StatusStrip({ back }: { back: boolean }) {
+  const parts = useWorkCounts();
+  const { pathname } = useLocation();
+  const hidden = STRIP_HIDDEN.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+  const show = parts.length > 0 && !hidden;
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <m.div key="strip" className="tab-strip" data-back={back || undefined} {...STRIP_FADE}>
+          <Link to="/work" state={FROM_NAV} className="tab-strip-link">
+            {/* Both wordings are always drawn, one over the other, and crossfade as the bar steps
+                back, so the line never changes in a single frame. */}
+            <span className="tab-strip-text" aria-hidden="true">
+              <span className="tab-strip-full">
+                {parts.map((part, index) => (
+                  <span key={part.status} className={`status-${part.status}`}>
+                    {index > 0 && <span className="muted"> · </span>}
+                    {part.mark} {part.count} {part.words}
+                  </span>
+                ))}
+              </span>
+              <span className="tab-strip-short">
+                {parts.map((part, index) => (
+                  <span key={part.status} className={`status-${part.status}`}>
+                    {index > 0 && <span className="muted"> · </span>}
+                    {part.mark} {part.count}
+                  </span>
+                ))}
+              </span>
+            </span>
+            <ChevronRight size={16} className="muted" aria-hidden="true" />
+            <span className="visually-hidden">
+              {parts.map((part) => `${part.count} ${part.words}`).join(", ")}, open Work
+            </span>
+          </Link>
+        </m.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * The bar's contents: the row of tabs, and over its start the current tab alone. Both are always
+ * drawn and crossfade as the bar steps back, so the pill keeps its place and nothing is rebuilt
+ * mid-motion; the island's narrowing is a CSS transition on the bar itself (shell.css).
+ */
+function BarContents({ bringBack }: { bringBack: () => void }) {
   const badges = useBadges();
   const tabs = ROUTES.filter((page) => TAB_PATHS.includes(page.path));
+  const { pathname } = useLocation();
+  const current = tabs.find((page) => page.path === tabFor(pathname));
+  const CurrentIcon = current?.icon;
+  const row = useRef<HTMLDivElement>(null);
   return (
-    <nav className="tab-bar" aria-label="Main">
-      {tabs.map((page) => (
-        <NavItem
-          key={page.path}
-          page={page}
-          badges={badges}
-          bar="tabs"
-          alsoActive={page.path === "/more" ? (pathname) => !underTab(pathname) : undefined}
-        />
-      ))}
-    </nav>
+    <>
+      <div className="tab-row" ref={row}>
+        {tabs.map((page) => (
+          <NavItem
+            key={page.path}
+            page={page}
+            badges={badges}
+            bar="tabs"
+            alsoActive={page.path === "/more" ? (path) => !underTab(path) : undefined}
+          />
+        ))}
+      </div>
+      {current && CurrentIcon && (
+        <button
+          type="button"
+          className="tab-current"
+          aria-label={`${current.label}, show all tabs`}
+          onClick={() => {
+            bringBack();
+            // The button fades away under the returning tabs; the current tab takes the focus.
+            requestAnimationFrame(() =>
+              row.current?.querySelector<HTMLElement>(".active")?.focus(),
+            );
+          }}
+        >
+          <CurrentIcon size={20} strokeWidth={2.5} aria-hidden="true" />
+        </button>
+      )}
+    </>
+  );
+}
+
+/**
+ * The phone's bottom bar (decision 205): a floating island with Today, Work, Chat, Directory and
+ * More, the Wayfinder button beside it in the same row, and the status strip above. More stays
+ * marked on every page it lists, so the bar always says where you are.
+ *
+ * While the Owner scrolls down a page the bar steps back to just the current tab, and the strip
+ * slides into the row; scrolling up, reaching the top or the end, or tapping the tab brings every
+ * tab back. While stepped back the hidden row is out of the focus order and the accessibility tree
+ * (visibility, after its fade), and the current tab is the bar's one button.
+ */
+export function TabBar() {
+  const [back, bringBack] = useStepBack();
+  return (
+    <>
+      <div className="tab-shade" aria-hidden="true" />
+      <StatusStrip back={back} />
+      <nav className="tab-bar" data-back={back || undefined} aria-label="Main">
+        <BarContents bringBack={bringBack} />
+      </nav>
+    </>
   );
 }

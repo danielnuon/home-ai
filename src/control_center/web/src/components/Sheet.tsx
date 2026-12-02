@@ -8,7 +8,7 @@
  * ancestor (a card rising in, a widget reflowing) can't carry the fixed panel with it. Inside the
  * app frame its head has a Wayfinder button beside Close that asks about what the sheet shows.
  */
-import { AnimatePresence, m, SETTLE, useLeaveWithOwner } from "../design/motion";
+import { AnimatePresence, EASE, m, SETTLE, useLeaveWithOwner } from "../design/motion";
 import { Compass, X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -98,9 +98,11 @@ export function Sheet({ open, title, onClose, children, variant, morphFrom }: Sh
   const movement = morphFrom
     ? {
         layoutId: morphFrom,
-        style: { borderRadius: MORPH_RADIUS },
+        // Closing shrinks and fades toward the opener's corner (bottom right) rather than
+        // following it back as a shared layout move.
+        style: { borderRadius: MORPH_RADIUS, transformOrigin: "100% 100%" },
         initial: false as const,
-        exit: { opacity: 0, transition: { duration: 0.12 } },
+        exit: { opacity: 0, scale: 0.4, transition: { duration: 0.2, ease: EASE } },
       }
     : { initial: offscreen, animate: { x: 0, y: 0, opacity: 1, scale: 1 }, exit: offscreen };
   return createPortal(
@@ -129,6 +131,9 @@ export function Sheet({ open, title, onClose, children, variant, morphFrom }: Sh
               className="sheet-inner"
               initial={morphFrom ? { opacity: 0 } : false}
               animate={{ opacity: 1, transition: { duration: 0.2, delay: 0.08 } }}
+              // Closing, the words fade first, so the panel shrinks into its button as a clean
+              // shape instead of squeezing its text on the way.
+              exit={morphFrom ? { opacity: 0, transition: { duration: 0.08 } } : undefined}
             >
               <SheetHead id={titleId} title={title} onClose={onClose} guide={variant !== "float"} />
               <div className="sheet-body">{children}</div>

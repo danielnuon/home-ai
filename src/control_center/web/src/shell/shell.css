@@ -217,16 +217,30 @@
 
 /* Phone: one column with the bottom bar */
 
+/*
+ * The phone's bar is a floating island (decision 205): 56px tall, resting 8px above the screen's
+ * safe edge, with the round Wayfinder button beside it in the same row. --tab-bar-height is the
+ * whole band the bar takes, gaps included, so the message box, toasts and page ends that sit
+ * above it keep one measure. The status strip, when shown, adds its own band.
+ */
 .shell-phone {
-  --tab-bar-height: 64px;
+  --tab-bar-height: 72px;
+  --tab-bar-size: 56px;
+  --tab-bar-gap: var(--space-2);
+  --tab-strip-height: 40px;
+  --fab-size: 56px;
 }
 
 .shell-phone .content {
   padding: var(--space-4) var(--space-4)
-    calc(
-      var(--tab-bar-height) + var(--fab-size) + var(--space-3) + var(--space-6) +
-        env(safe-area-inset-bottom)
-    );
+    calc(var(--tab-bar-height) + var(--space-6) + env(safe-area-inset-bottom));
+}
+
+.shell-phone:has(.tab-strip) .content {
+  padding-bottom: calc(
+    var(--tab-bar-height) + var(--tab-strip-height) + var(--tab-bar-gap) + var(--space-6) +
+      env(safe-area-inset-bottom)
+  );
 }
 
 /*
@@ -253,37 +267,173 @@
   font-size: 14px;
 }
 
-.tab-bar {
+/* The island and the strip share one glass: a crisp edge instead of a shadow (7.14). */
+.tab-bar,
+.tab-strip {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
   z-index: 40;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
-  border-top: 1px solid var(--line);
-  /* Frosted glass (7.14 "Depth and glass"); the dark shade above keeps
-     content from reading as a glow as it passes under (decision 134). */
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
 }
 
-/* The bar keeps a hard top edge, and content dims as it nears that edge,
-   as if slipping under the bar, and blurs as it goes. It only ever darkens: fading toward the
-   page colour lightened dark cards and read as a glow (decision 132). */
-.tab-bar::before {
-  content: "";
+/*
+ * Stepping back is plain CSS transitions on the bar and the strip themselves (decision 205): the
+ * island's width and the strip's sides and lift, which lay out only these small fixed boxes, and
+ * opacity for what crossfades. Nothing inside is rebuilt or rescaled as it moves, so the tabs keep
+ * their size and the glass its edge. The leaving side hides after its fade (visibility), so it
+ * drops out of the focus order without vanishing in one frame.
+ */
+.shell-phone {
+  --tab-bar-full: calc(
+    100vw - 2 * var(--space-4) - var(--fab-size) - var(--tab-bar-gap) - env(safe-area-inset-left) -
+      env(safe-area-inset-right)
+  );
+  --tab-glide: 340ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tab-bar {
+  left: calc(var(--space-4) + env(safe-area-inset-left));
+  bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
+  width: var(--tab-bar-full);
+  height: var(--tab-bar-size);
+  padding: 3px;
+  overflow: hidden;
+  contain: layout paint;
+  transition: width var(--tab-glide);
+}
+
+/* Stepped back: just the current tab, a circle the size of the Wayfinder button. */
+.tab-bar[data-back] {
+  width: var(--tab-bar-size);
+}
+
+/* The row keeps the island's full width as the island narrows, so its tabs never squeeze. */
+.tab-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: calc(var(--tab-bar-full) - 8px);
+  height: 100%;
+}
+
+.tab-current {
   position: absolute;
+  top: 3px;
+  left: 3px;
+  display: grid;
+  place-items: center;
+  width: calc(var(--tab-bar-size) - 8px);
+  height: calc(var(--tab-bar-size) - 8px);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--nav-pill);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.tab-row,
+.tab-current {
+  transition:
+    opacity 160ms ease-out,
+    visibility 0s linear 0s;
+}
+
+.tab-bar[data-back] .tab-row,
+.tab-bar:not([data-back]) .tab-current {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 160ms ease-out,
+    visibility 0s linear 160ms;
+}
+
+.tab-strip {
+  left: calc(var(--space-4) + env(safe-area-inset-left));
+  right: calc(var(--space-4) + env(safe-area-inset-right));
+  bottom: calc(
+    var(--tab-bar-gap) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-bottom)
+  );
+  height: var(--tab-strip-height);
+  contain: layout paint;
+  transition:
+    left var(--tab-glide),
+    right var(--tab-glide),
+    transform var(--tab-glide);
+}
+
+/* When the bar steps back the strip glides down into its row, centred between the tab and
+   Wayfinder. */
+.tab-strip[data-back] {
+  left: calc(var(--space-4) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-left));
+  right: calc(var(--space-4) + var(--fab-size) + var(--tab-bar-gap) + env(safe-area-inset-right));
+  transform: translateY(
+    calc(var(--tab-bar-gap) + (var(--tab-bar-size) + var(--tab-strip-height)) / 2)
+  );
+}
+
+.tab-strip-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 100%;
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border-radius: inherit;
+  color: var(--text);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* The full wording and the marks-only wording share one cell and crossfade. */
+.tab-strip-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.tab-strip-text > * {
+  grid-area: 1 / 1;
+  overflow: hidden;
+  transition: opacity 160ms ease-out;
+}
+
+.tab-strip[data-back] .tab-strip-full,
+.tab-strip:not([data-back]) .tab-strip-short {
+  opacity: 0;
+}
+
+.tab-strip-link > svg {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar,
+  .tab-strip {
+    transition: none;
+  }
+}
+
+.tab-strip-link:focus-visible,
+.tab-current:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* Content dims as it nears the bottom, as if slipping under the bar; it only ever darkens and
+   its blur builds with the shade, so nothing has a visible start (decisions 132, 133). */
+.tab-shade {
+  position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(100% + 1px); /* sits above the border, not over it */
-  height: 28px;
-  background: var(--edge-shade); /* the mask below ramps it in */
-  /* The blur builds with the shade: none at the top of the band, full at
-     the line, so nothing has a visible start (decision 133). */
+  bottom: 0;
+  z-index: 39;
+  height: calc(var(--tab-bar-height) + var(--space-6) + env(safe-area-inset-bottom));
+  background: var(--edge-shade);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   mask-image: linear-gradient(to bottom, transparent, #000);
@@ -292,13 +442,14 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .tab-bar {
+  .tab-bar,
+  .tab-strip {
     background: var(--bg);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 
-  .tab-bar::before {
+  .tab-shade {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -308,24 +459,20 @@
   position: relative;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
+  min-height: 0;
+  height: 100%;
   padding: 0;
   font-size: 11px;
-  border-radius: 0;
+  border-radius: 999px;
 }
 
-.tab-bar .nav-item.active {
-  color: var(--accent-text);
-}
+/* No accent label here: on the pill it would miss contrast. The label keeps the text colour and
+   turns bold, and the icon carries the accent, as in the sidebar (.nav-item.active). */
 
-/* On the tab bar the pill sits behind the icon only, as on iOS and Android bottom bars */
+/* The pill fills the whole tab, concentric with the island's rounded ends. */
 .tab-bar .nav-pill {
-  inset: auto;
-  top: 7px;
-  left: 50%;
-  width: 56px;
-  height: 30px;
-  margin-left: -28px;
+  inset: 0;
   border-radius: 999px;
   box-shadow: none;
 }
@@ -341,8 +488,8 @@
 
 .tab-bar .nav-badge {
   position: absolute;
-  top: 8px;
-  left: calc(50% + 8px);
+  top: 4px;
+  left: calc(50% + 6px);
   font-size: 10px;
 }
 
@@ -461,18 +608,13 @@
 }
 
 /* A round button on a phone, with its name kept for screen readers. */
+/* On a phone it sits at the end of the bar's row (decision 205), the same height as the island. */
 .shell-phone .wayfinder-fab {
   right: calc(var(--space-4) + env(safe-area-inset-right));
-  bottom: calc(var(--tab-bar-height) + var(--space-3) + env(safe-area-inset-bottom));
+  bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
   width: var(--fab-size);
   padding: 0;
   justify-content: center;
-}
-
-.shell-phone:has(.composer) .wayfinder-fab {
-  bottom: calc(
-    var(--tab-bar-height) + var(--composer-height) + var(--space-3) + env(safe-area-inset-bottom)
-  );
 }
 
 .shell-phone .wayfinder-fab-label {
@@ -496,9 +638,9 @@
 }
 
 /*
- * Toasts live outside the frame; on a phone they rise above the tab bar and the Wayfinder button
+ * Toasts live outside the frame; on a phone they rise above the bar's row and the status strip
  * rather than across them.
  */
 :root:has(.shell-phone) .toasts {
-  bottom: calc(64px + 56px + 2 * var(--space-3) + env(safe-area-inset-bottom));
+  bottom: calc(72px + 40px + 2 * var(--space-2) + env(safe-area-inset-bottom));
 }
