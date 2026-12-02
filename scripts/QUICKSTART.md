@@ -7,7 +7,10 @@ switches in the Tailscale website, and one step whose password only you may see.
 version is `owner_privileged_steps.md`.
 
 Have ready: paper and a pen, the MacBook with Tailscale signed in, the phone with Tailscale
-signed in, and the mini on Ethernet and power. The working drive can wait (decision 96).
+signed in, and the mini on Ethernet and power. The working drive can wait (decision 96). A UPS
+is strongly recommended (4.2, decision 207). Plug the mini into it now if you have one. In your
+router, give the mini a fixed (reserved) LAN address. Pre-boot SSH unlock after a power cut
+uses that address, because Tailscale is not running yet (12.2).
 
 **Three secrets go on paper and nowhere else:** the FileVault recovery key, the working drive's
 password, and the backup (restic) password. Never type them into Claude, a file or a photo.
@@ -54,7 +57,7 @@ Rules:
 
 Steps:
 1. Download the repository without git:
-   mkdir -p ~/home-ai-phase0 && curl -fsSL https://github.com/danielnuon/home-ai/archive/9e9e6afb5d92c76b128bddd253684a9824a4f45d.tar.gz | tar xz -C ~/home-ai-phase0 --strip-components 1
+   mkdir -p ~/home-ai-phase0 && curl -fsSL https://github.com/danielnuon/home-ai/archive/c300576de0c4a39930dee204552225eee2d22167.tar.gz | tar xz -C ~/home-ai-phase0 --strip-components 1
    This is pinned to one reviewed commit, so a later push to main cannot change what runs
    under sudo. Then cd ~/home-ai-phase0/scripts/phase0 and run `xattr -cr .` there.
 2. Run ./00-preflight.sh and summarize it in five lines: macOS build, chip and memory,
@@ -81,14 +84,19 @@ Steps:
 10. Ask me to run this in my own Terminal window and reply "done":
     cd ~/home-ai-phase0/scripts/phase0 && sudo ./60-starter-backup.sh
 11. Run 70-restore-test.sh with sudo -A. It must end with "restore test: pass".
-12. Run 90-verify.sh with sudo -A. Then walk me through its three MANUAL checks one at a time:
-    the LAN block test and the UPS check (if I have one) first, then the authrestart remote
-    login from my MacBook. `fdesetup authrestart` asks for a FileVault user's password, so I run
-    `sudo fdesetup authrestart` myself in my own Terminal. Before that, tell me this session will
-    end and that I should reopen Claude Code afterwards and say "continue Phase 0 from step 13".
+12. Run 90-verify.sh with sudo -A. Then walk me through its four MANUAL checks one at a time:
+    the LAN block test and the UPS check (if I have one) first. The last two restart the Mac,
+    so before them tell me this session will end and that I should reopen Claude Code
+    afterwards and say "continue Phase 0 from step 13". I run both restarts myself in my own
+    Terminal, because each asks for a password: (a) `sudo fdesetup authrestart`, then the
+    remote login from my MacBook over Tailscale; (b) `sudo shutdown -r now`, then after two
+    minutes, from my MacBook on the home network, `ssh deskadmin@<mini LAN IP>` with the
+    deskadmin password, which must unlock FileVault and finish booting (pre-boot SSH unlock,
+    spec 12.2).
 13. Write ~/phase0-summary.md: the commit the scripts came from (step 1), each step with ok,
-    changed, skipped or FAIL, the versions of
-    macOS, tailscale and restic, every [CHECK] line the scripts printed, and the paths of the
+    changed, skipped or FAIL, the four MANUAL results I reported, the versions of
+    macOS, tailscale and restic, the `powermode` line from `pmset -g` (or that there is none),
+    every [CHECK] line the scripts printed, and the paths of the
     newest verify-*.txt and restore-test-*.txt in /var/log/aiplatform/phase0/. It must not
     contain any secret. Tell me to share that file in my project thread, then to log out of
     deskadmin and log in as owner with the screen locked (spec 5.1 and 5.3: deskadmin is never
@@ -109,11 +117,12 @@ Steps:
 ## When it ends
 
 Share `~/phase0-summary.md` in the project thread. The results then go into `INFRASTRUCTURE.md`,
-Phase 0 closes, and Phase 0a (hardware acceptance) starts. Phase 0a must finish, with its
-keep-or-return record, before the return window closes; see the dates in decision 107. When the
+Phase 0 closes, and Phase 0a (hardware acceptance, `spec/hardware-acceptance/`) starts the same
+day. It includes a 3-hour sustained run and a full-budget memory run (25.4). There is no return
+deadline, because you are keeping the Mac (decision 208). Its numbers set the first model plan. When the
 working drive arrives, follow step 11 of `owner_privileged_steps.md`, then ask Claude to rerun
 `40-directories.sh`, `70-restore-test.sh` and `90-verify.sh`. The backup switches to two-drive
 mode by itself.
 
-Untested until the first run: `askpass.sh`, the Homebrew install through it, and every macOS
-command marked [CHECK] in the scripts.
+Untested until the first run: `askpass.sh`, the Homebrew install through it, the power-mode
+step, pre-boot SSH unlock, and every macOS command marked [CHECK] in the scripts.

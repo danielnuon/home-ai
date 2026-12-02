@@ -18,7 +18,9 @@ run on macOS 27 yet; the first run records the result in `INFRASTRUCTURE.md` (24
 - On the MacBook: an SSH key (`ls ~/.ssh/id_ed25519.pub`, or create one with
   `ssh-keygen -t ed25519`), and the Tailscale app installed and signed in.
 - On the phone: the Tailscale app installed and signed in with the same account (OI-05).
-- The mini on Ethernet and power. The working drive is optional on day one (decision 96).
+- The mini on Ethernet and power, through a UPS if you have one (strongly recommended, 4.2). The
+  working drive is optional on day one (decision 96).
+- A reserved LAN address for the mini in your router, for pre-boot SSH unlock (12.2).
 - Paper and a pen.
 
 ## 1. First boot: create `deskadmin` (OI-02)
@@ -87,8 +89,9 @@ first). Homebrew belongs to `deskadmin` because `owner` is a standard account.
 sudo ./10-os-settings.sh
 ```
 
-Sets `pmset sleep 0 disksleep 0 autorestart 1 womp 1`, the UPS cutoff at 30% if one is
-connected, the macOS firewall, updates to download only, and SSH to public keys only for
+Sets `pmset sleep 0 disksleep 0 autorestart 1 womp 1`, High Power mode where the Mac offers it
+(`pmset -a powermode 2`, decision 207; it skips if `pmset -g` lists no `powermode`), the UPS
+cutoff at 30% if one is connected, the macOS firewall, updates to download only, and SSH to public keys only for
 `deskadmin` and `owner`. It refuses to turn off SSH passwords until step 5's key is in place, so
 you cannot lock yourself out.
 
@@ -165,7 +168,7 @@ compares contents, owners and modes. It must end with `restore test: pass`.
 sudo ./90-verify.sh
 ```
 
-Then the three manual checks it prints:
+Then the four manual checks it prints:
 
 1. **Remote login from the login window:** `sudo fdesetup authrestart`. While the mini sits at the
    login window, from the MacBook over Tailscale: `ssh deskadmin@<mini MagicDNS name>`. It must
@@ -173,6 +176,11 @@ Then the three manual checks it prints:
 2. **LAN is blocked:** on the MacBook, turn Tailscale off, then `nc -vz -G 3 <mini LAN IP> 22` and
    the same for 5900. Both must time out. Turn Tailscale back on.
 3. **UPS**, only if one is used: unplug it from the wall and confirm a clean shutdown.
+4. **Pre-boot SSH unlock** (5.2, 12.2; decision 207): `sudo shutdown -r now`. The Mac stops at
+   the FileVault screen. After two minutes, from the MacBook on the home network (Tailscale is
+   not running yet): `ssh deskadmin@<mini LAN IP>` and type the `deskadmin` password. The Mac
+   must finish booting. This is how you bring it back after a power cut without going to the
+   desk. Record whether it worked [CHECK on macOS 27].
 
 Evidence lands in `/var/log/aiplatform/phase0/`. It holds no secrets. Share the latest
 `verify-*.txt` and `restore-test-*.txt` so the results go into `INFRASTRUCTURE.md` and Phase 0
@@ -180,7 +188,8 @@ can be closed.
 
 ## After Phase 0
 
-- Phase 0a (25.4) starts next, inside Apple's return window: `spec/hardware-acceptance/`.
+- Phase 0a (25.4) starts once Phase 0 passes: `spec/hardware-acceptance/`. It has no return
+  deadline (decision 208); its numbers set the first model plan, engine and power mode.
 - When the working drive arrives: step 11, then `sudo ./60-starter-backup.sh` and
   `sudo ./70-restore-test.sh` again; the backup switches to two-drive mode by itself.
 - If the drive reports no health data (USB 3.x), set `INTERVAL_HOURS=4` in
