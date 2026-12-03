@@ -7,7 +7,7 @@ a passkey; disconnecting and removing a secret tighten, so they take one tap.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -197,9 +197,27 @@ class SecurityOverview(ContractModel):
 
 
 class NewPasskey(ContractModel):
-    """A passkey to register, by the name the Owner gives the device."""
+    """A passkey to register, by the name the Owner gives the device.
+
+    With the real gate, `credential` is the browser's `navigator.credentials.create` answer as
+    JSON, and `desk_code` is the one-time code from `aigate desk-code`, needed only for the first
+    passkey (spec 24.1, Phase 4). The mock's virtual authenticator needs neither.
+    """
 
     name: str = Field(min_length=1, max_length=60)
+    credential: str | None = Field(default=None, max_length=16_000)
+    desk_code: str | None = Field(default=None, max_length=20)
+
+
+class PasskeyOptions(ContractModel):
+    """What the browser needs to register a passkey.
+
+    `public_key` holds WebAuthn creation options, or None for the mock's virtual authenticator;
+    `needs_desk_code` is true while no passkey exists yet.
+    """
+
+    public_key: dict[str, Any] | None = None
+    needs_desk_code: bool = False
 
 
 class SecurityResult(ContractModel):

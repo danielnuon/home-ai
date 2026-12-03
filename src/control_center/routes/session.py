@@ -10,7 +10,7 @@ from fastapi import APIRouter, Cookie, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, JsonValue
 
-from control_center.contract.gate import PlatformState, StepUpProof
+from control_center.contract.gate import PlatformState, StepUpChallenge, StepUpProof
 from control_center.contract.version import EVENTS_VERSION
 from control_center.events import Event, EventBus
 from control_center.routes import BackendsDep, StepUp
@@ -26,12 +26,6 @@ class SessionInfo(BaseModel):
     """The CSRF token the front end sends with every state-changing request."""
 
     csrf_token: str
-
-
-class StepUpChallenge(BaseModel):
-    """A challenge for the passkey to sign."""
-
-    challenge: str
 
 
 class StepUpAssertion(BaseModel):
@@ -58,7 +52,7 @@ def open_session(
 @router.post("/step-up/challenge")
 def step_up_challenge(backends: BackendsDep) -> StepUpChallenge:
     """Ask the gate for a passkey challenge."""
-    return StepUpChallenge(challenge=backends.gate.create_step_up_challenge())
+    return backends.gate.create_step_up_challenge()
 
 
 @router.post("/step-up/verify")

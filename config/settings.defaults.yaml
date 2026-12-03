@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "settings": [
+    {
+      "key": "models.review.independent",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": false
+    },
+    {
+      "key": "cloud.providers.anthropic",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "budget.anthropic",
+      "kind": "money",
+      "default": "0",
+      "ceiling": 100
+    },
+    {
+      "key": "cloud.providers.openai",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "budget.openai",
+      "kind": "money",
+      "default": "0",
+      "ceiling": 100
+    },
+    {
+      "key": "video.cloud",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "budget.video",
+      "kind": "money",
+      "default": "0",
+      "ceiling": 50
+    },
+    {
+      "key": "image.enabled",
+      "kind": "switch",
+      "default": "on",
+      "on_is_loosening": true
+    },
+    {
+      "key": "models.tokens.output_cap.CONVERSE",
+      "kind": "level",
+      "default": "1536",
+      "choices": [
+        "768",
+        "1536",
+        "3072"
+      ]
+    },
+    {
+      "key": "models.tokens.output_cap.EXTRACT",
+      "kind": "level",
+      "default": "1024",
+      "choices": [
+        "512",
+        "1024",
+        "2048"
+      ]
+    },
+    {
+      "key": "models.tokens.output_cap.WRITE",
+      "kind": "level",
+      "default": "4096",
+      "choices": [
+        "2048",
+        "4096",
+        "8192"
+      ]
+    },
+    {
+      "key": "models.tokens.output_cap.REASON",
+      "kind": "level",
+      "default": "4096",
+      "choices": [
+        "2048",
+        "4096",
+        "8192"
+      ]
+    },
+    {
+      "key": "models.tokens.output_cap.CODE",
+      "kind": "level",
+      "default": "8192",
+      "choices": [
+        "4096",
+        "8192",
+        "16384"
+      ]
+    },
+    {
+      "key": "models.tokens.output_cap.REVIEW",
+      "kind": "level",
+      "default": "3072",
+      "choices": [
+        "1536",
+        "3072",
+        "6144"
+      ]
+    },
+    {
+      "key": "models.tokens.reasoning.ceiling.CONVERSE",
+      "kind": "level",
+      "default": "1024",
+      "choices": [
+        "512",
+        "1024",
+        "2048"
+      ]
+    },
+    {
+      "key": "models.tokens.reasoning.ceiling.REASON",
+      "kind": "level",
+      "default": "8192",
+      "choices": [
+        "4096",
+        "8192",
+        "16384"
+      ]
+    },
+    {
+      "key": "models.tokens.reasoning.ceiling.CODE",
+      "kind": "level",
+      "default": "4096",
+      "choices": [
+        "2048",
+        "4096",
+        "8192"
+      ]
+    },
+    {
+      "key": "models.tokens.reasoning.ceiling.REVIEW",
+      "kind": "level",
+      "default": "4096",
+      "choices": [
+        "2048",
+        "4096",
+        "8192"
+      ]
+    },
+    {
+      "key": "models.tokens.tool_result_inline_max",
+      "kind": "level",
+      "default": "2000",
+      "choices": [
+        "1000",
+        "2000",
+        "4000"
+      ]
+    },
+    {
+      "key": "discord.detail.restricted",
+      "kind": "level",
+      "default": "summary",
+      "choices": [
+        "counts",
+        "summary",
+        "full"
+      ]
+    },
+    {
+      "key": "discord.detail.other",
+      "kind": "level",
+      "default": "full",
+      "choices": [
+        "counts",
+        "summary",
+        "full"
+      ]
+    },
+    {
+      "key": "stepup.restricted_views",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": false
+    },
+    {
+      "key": "voice.enabled",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "budget.voice",
+      "kind": "money",
+      "default": "0",
+      "ceiling": 20
+    },
+    {
+      "key": "voice.profile",
+      "kind": "choice",
+      "default": "twilio_default",
+      "choices": [
+        "twilio_default",
+        "heart",
+        "michael",
+        "my_voice",
+        "mom"
+      ]
+    },
+    {
+      "key": "voice.profiles.celebrity_clones",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "away_mode",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": false
+    },
+    {
+      "key": "quiet_hours",
+      "kind": "choice",
+      "default": "22:00\u201306:00",
+      "choices": [
+        "21:00\u201306:00",
+        "22:00\u201306:00",
+        "23:00\u201307:00"
+      ]
+    },
+    {
+      "key": "heartbeat.enabled",
+      "kind": "switch",
+      "default": "on",
+      "on_is_loosening": false
+    },
+    {
+      "key": "offsite.paid_storage",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "budget.offsite",
+      "kind": "money",
+      "default": "0",
+      "ceiling": 20
+    },
+    {
+      "key": "offline_pack",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "offline_library",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "outbound.mail_send",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
+      "key": "resources.desk_mode",
+      "kind": "choice",
+      "default": "off",
+      "choices": [
+        "off",
+        "on"
+      ]
+    },
+    {
+      "key": "maintenance.lease-reminders",
+      "kind": "level",
+      "default": "scan",
+      "choices": [
+        "scan",
+        "fix"
+      ]
+    },
+    {
+      "key": "maintenance.receipt-scanner",
+      "kind": "level",
+      "default": "scan",
+      "choices": [
+        "scan",
+        "fix"
+      ]
+    }
+  ]
+}

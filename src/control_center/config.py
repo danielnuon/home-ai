@@ -30,7 +30,8 @@ class Config:
     """Validated start-up settings.
 
     Attributes:
-        backends: Only "mock" exists until the real services are built (spec 24.1).
+        backends: "mock", or "gate" for the real approval gate with mocks for the rest
+            (spec 24.1, Phase 4).
         dev_identity: When true, requests need no Tailscale identity header. Allowed only with
             mock backends on the loopback address, for local development and tests.
         owner_login: The Owner's Tailscale login. Requests must carry it in the
@@ -38,6 +39,7 @@ class Config:
         host: Address to bind.
         port: Port to bind.
         web_dist: Directory of built front-end files.
+        gate_socket: The real approval gate's socket, used when `backends` is "gate".
     """
 
     backends: str
@@ -46,6 +48,7 @@ class Config:
     host: str
     port: int
     web_dist: Path
+    gate_socket: Path = Path("/var/aiplatform/run/gate.sock")
 
 
 def load_config(env: dict[str, str] | None = None) -> Config:
@@ -58,8 +61,8 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         The checked configuration.
 
     Raises:
-        ConfigError: Real backends were asked for (not built yet), the dev identity was asked for
-            outside the mock on loopback, or no Owner login was given without it.
+        ConfigError: A backend that is not built yet was asked for, the dev identity was asked
+            for outside the mock on loopback, or no Owner login was given without it.
     """
     env = dict(os.environ) if env is None else env
     config = Config(
@@ -69,13 +72,17 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         host=env.get("BRAIN_HOST", DEFAULT_HOST),
         port=int(env.get("BRAIN_PORT", str(DEFAULT_PORT))),
         web_dist=Path(env.get("BRAIN_WEB_DIST", str(WEB_DIST))),
+        gate_socket=Path(env.get("BRAIN_GATE_SOCKET", "/var/aiplatform/run/gate.sock")),
     )
-    if config.backends != "mock":
+    if config.backends not in ("mock", "gate"):
         raise ConfigError(
-            "Only mock backends exist so far. Real ones arrive with their build phases (24.1)."
+            "BRAIN_BACKENDS is mock, or gate for the real approval gate. Other real backends "
+            "arrive with their build phases (24.1)."
         )
     if config.dev_identity and config.host != DEFAULT_HOST:
         raise ConfigError("BRAIN_DEV_IDENTITY=1 is allowed only on 127.0.0.1.")
+    if config.dev_identity and config.backends != "mock":
+        raise ConfigError("BRAIN_DEV_IDENTITY=1 is allowed only with mock backends.")
     if not config.dev_identity and not config.owner_login:
         raise ConfigError("Set BRAIN_OWNER_LOGIN to the Owner's Tailscale login.")
     return config
