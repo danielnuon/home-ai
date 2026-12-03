@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Owner LaunchAgent (spec 5.4): the Colima VM with the rendered config (22.11). [CHECK] colima start with its foreground flag keeps the VM attached to launchd on the installed Colima version. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.colima</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/colima</string>
+    <string>start</string>
+    <string>--foreground</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>7</integer>
+  <key>StandardOutPath</key><string>/Users/owner/Library/Logs/aiplatform/colima/stdout.log</string>
+  <key>StandardErrorPath</key><string>/Users/owner/Library/Logs/aiplatform/colima/stderr.log</string>
+</dict>
+</plist>

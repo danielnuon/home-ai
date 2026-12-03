@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LaunchDaemon as aiegress (spec 5.4), 127.0.0.1:8405, which the Colima VM reaches as its host address [CHECK]. Installed after Phase 0a passes (R-30). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.egress-proxy</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.egress_proxy</string>
+  </array>
+  <key>UserName</key><string>aiegress</string>
+  <key>GroupName</key><string>aiegress</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>7</integer>
+  <key>StandardOutPath</key><string>/var/log/aiplatform/egress-proxy/stdout.log</string>
+  <key>StandardErrorPath</key><string>/var/log/aiplatform/egress-proxy/stderr.log</string>
+</dict>
+</plist>

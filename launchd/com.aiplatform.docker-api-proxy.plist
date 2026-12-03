@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Owner LaunchAgent (spec 5.4): /var/aiplatform/docker/docker.sock, owner:aidocker 660, forwarding to Colima's socket. Installed after Phase 0a passes (R-30). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.docker-api-proxy</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.docker_api_proxy</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>7</integer>
+  <key>StandardOutPath</key><string>/Users/owner/Library/Logs/aiplatform/docker-api-proxy/stdout.log</string>
+  <key>StandardErrorPath</key><string>/Users/owner/Library/Logs/aiplatform/docker-api-proxy/stderr.log</string>
+</dict>
+</plist>
