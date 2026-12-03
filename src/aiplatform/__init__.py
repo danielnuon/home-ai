@@ -1,7 +1,7 @@
 """The platform's core services (spec 24.1, Phase 1).
 
-These run as root LaunchDaemons on the Mac (spec 5.4) and use only the standard library, so the
-code that enforces the platform's controls has no third-party dependencies to audit:
+These run as LaunchDaemons on the Mac (spec 5.4) and use only the standard library (the gate,
+below, is the one exception), so the controls have almost no third-party code to audit:
 
 - `aiplatform.secrets_broker`: hands each secret only to its holder (spec 10.9, C10).
 - `aiplatform.audit_logger`: the hash-chained audit log and its query socket (spec 10.10, C11).
