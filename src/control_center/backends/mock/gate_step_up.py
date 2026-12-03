@@ -9,7 +9,7 @@ from datetime import timedelta
 
 from control_center.backends.errors import StepUpRequiredError
 from control_center.backends.mock.world import MockWorld
-from control_center.contract.gate import StepUpProof
+from control_center.contract.gate import StepUpChallenge, StepUpProof
 
 STEP_UP_LIFETIME = timedelta(minutes=2)
 """How long a step-up proof stays usable. Each proof is single-use as well."""
@@ -25,11 +25,11 @@ class StepUpDesk:
         """Use `world` for state and its bus for events."""
         self._world = world
 
-    def create_step_up_challenge(self) -> str:
-        """Return a fresh random challenge for the authenticator to sign."""
+    def create_step_up_challenge(self) -> StepUpChallenge:
+        """Return a fresh random challenge for the virtual authenticator to sign."""
         challenge = secrets.token_urlsafe(16)
         self._world.step_up_challenges.add(challenge)
-        return challenge
+        return StepUpChallenge(challenge=challenge)
 
     def verify_step_up(self, challenge: str, assertion: str) -> StepUpProof:
         """Check the mock assertion for a challenge this gate issued, and issue a proof.

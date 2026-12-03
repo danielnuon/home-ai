@@ -21,8 +21,10 @@ from control_center.contract.accounts import (
     ConnectionResult,
     ExportScope,
     ExportStarted,
+    NewPasskey,
     NewVoiceProfile,
     Passkey,
+    PasskeyOptions,
     RecoveryCodes,
     SecurityResult,
     TotpReset,
@@ -453,11 +455,15 @@ class AccountsControls(StepUpDesk):
         self._world.bus.changed(*SECURITY_PAGES)
         return SecurityResult(message=f"{device.name} is signed out")
 
-    def add_passkey(self, name: str, step_up: str | None) -> Passkey:
+    def passkey_options(self) -> PasskeyOptions:
+        """The virtual authenticator needs no options, and the mock always has a passkey."""
+        return PasskeyOptions()
+
+    def add_passkey(self, new: NewPasskey, step_up: str | None) -> Passkey:
         """Register a new passkey. It needs an existing one, so it needs a step-up.
 
         Args:
-            name: The device's name.
+            new: The device's name (the virtual authenticator sends no credential).
             step_up: A proof from `verify_step_up`.
 
         Returns:
@@ -466,6 +472,7 @@ class AccountsControls(StepUpDesk):
         Raises:
             ConflictError: The name is blank.
         """  # noqa: DOC503 StepUpRequiredError comes from self._require_step_up()
+        name = new.name
         if not name.strip():
             raise ConflictError("Name the device first.")
         self._require_step_up(step_up, "Adding a passkey needs one you already have.")

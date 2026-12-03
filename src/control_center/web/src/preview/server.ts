@@ -96,7 +96,7 @@ const GET: Record<string, Handler> = {
 };
 
 const POST: Record<string, Handler> = {
-  "/step-up/challenge": (w) => ({ challenge: gate.createChallenge(w) }),
+  "/step-up/challenge": (w) => ({ challenge: gate.createChallenge(w), public_key: null }),
   "/step-up/verify": (w, c) => gate.verifyStepUp(w, str(c.body.challenge), str(c.body.assertion)),
   "/platform/stop": (w) => {
     gate.stopAll(w);
@@ -236,6 +236,7 @@ const POST: Record<string, Handler> = {
   "/security/workspaces/:id/stop": (w, c) => accounts.stopWorkspace(w, p(c, "id")),
   "/security/workspaces/:id/resume": (w, c) => accounts.resumeWorkspace(w, p(c, "id"), c.stepUp),
   "/security/devices/:id/sign-out": (w, c) => accounts.signOutDevice(w, p(c, "id")),
+  "/security/passkeys/options": () => ({ public_key: null, needs_desk_code: false }),
   "/security/passkeys": (w, c) => accounts.addPasskey(w, str(c.body.name), c.stepUp),
   "/security/passkeys/:id/remove": (w, c) => accounts.removePasskey(w, p(c, "id"), c.stepUp),
   "/security/totp/reset": (w, c) => accounts.resetTotp(w, c.stepUp),

@@ -36,6 +36,7 @@ PREVIEW_DIR := $(WEB)/src/preview
 mock-data:  ## Re-export the mock world and re-record the server's answers for the preview.
 	uv run python scripts/export_mock_world.py $(PREVIEW_DIR)/mock-world.json
 	uv run python scripts/record_mock_parity.py $(PREVIEW_DIR)/parity.json
+	uv run python scripts/export_settings_defaults.py config/settings.defaults.yaml
 
 preview: mock-data  ## The in-browser preview: the app and its mock backend in one HTML file.
 	cd $(WEB) && pnpm build:preview
@@ -80,7 +81,8 @@ motion: preview  ## Nothing appears or flashes: every page and control in a real
 
 generated:  ## Fails if the generated API types or the preview's mock data are out of date.
 	$(MAKE) mock-data
-	git diff --exit-code -- $(PREVIEW_DIR)/mock-world.json $(PREVIEW_DIR)/parity.json
+	git diff --exit-code -- $(PREVIEW_DIR)/mock-world.json $(PREVIEW_DIR)/parity.json \
+		config/settings.defaults.yaml
 	mkdir -p build
 	uv run python scripts/export_openapi.py build/openapi.json
 	cd $(WEB) && pnpm types

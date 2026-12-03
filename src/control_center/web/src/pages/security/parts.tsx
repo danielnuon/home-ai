@@ -22,6 +22,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAction } from "../../api/actions";
 import { send } from "../../api/client";
+import { registerPasskey } from "../../api/passkey";
 import type {
   AuditExport,
   Device,
@@ -87,16 +88,26 @@ export function Workspaces({ workspaces }: { workspaces: Workspace[] }) {
 }
 
 /** Where a new passkey is named before the browser registers it. */
-function PasskeySheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+function PasskeySheet({
+  open,
+  first,
+  onClose,
+}: {
+  open: boolean;
+  first: boolean;
+  onClose: () => void;
+}) {
   const [name, setName] = useState("");
+  const [deskCode, setDeskCode] = useState("");
   const { run, busy } = useAction<Passkey>({
     refresh: ["security"],
     done: (key) => `Passkey ${key.name} added`,
   });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (await run((proof) => send<Passkey>("POST", "/security/passkeys", { name }, proof))) {
+    if (await run((proof) => registerPasskey(name, proof, first ? deskCode : undefined))) {
       setName("");
+      setDeskCode("");
       onClose();
     }
   };
@@ -110,10 +121,28 @@ function PasskeySheet({ open, onClose }: { open: boolean; onClose: () => void })
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <button type="submit" className="btn primary sheet-action" disabled={busy || !name.trim()}>
+        {first && (
+          <input
+            className="field"
+            aria-label="Desk code"
+            placeholder="Desk code, from sudo aigate desk-code"
+            autoComplete="one-time-code"
+            value={deskCode}
+            onChange={(event) => setDeskCode(event.target.value)}
+          />
+        )}
+        <button
+          type="submit"
+          className="btn primary sheet-action"
+          disabled={busy || !name.trim() || (first && !deskCode.trim())}
+        >
           Add passkey
         </button>
-        <p className="muted tiny">Adding a passkey needs one you already have.</p>
+        <p className="muted tiny">
+          {first
+            ? "Your first passkey needs the one-time code printed at the Mac."
+            : "Adding a passkey needs one you already have."}
+        </p>
       </form>
     </Sheet>
   );
@@ -234,7 +263,11 @@ export function SignIn({ security }: { security: SecurityOverview }) {
         })}
         <CredentialRows security={security} onShow={setShown} />
       </div>
-      <PasskeySheet open={adding} onClose={() => setAdding(false)} />
+      <PasskeySheet
+        open={adding}
+        first={security.passkeys.length === 0}
+        onClose={() => setAdding(false)}
+      />
       <OnceSheet shown={shown} onClose={() => setShown(null)} />
     </Section>
   );

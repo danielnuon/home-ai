@@ -73,8 +73,9 @@ class Health(BaseModel):
 
 
 def create_app(config: Config) -> FastAPI:
-    """Assemble Brain for `config`, with mock backends and the activity simulator."""
-    backends, world = build_mock_backends(config.engine)
+    """Assemble Brain for `config`, with its backends and the activity simulator."""
+    gate_socket = config.gate_socket if config.backends == "gate" else None
+    backends, world = build_mock_backends(gate_socket, config.engine)
     started_at = datetime.now(UTC)
 
     @asynccontextmanager
