@@ -91,6 +91,21 @@ def match(method: str, path: str) -> Match | None:
     return None
 
 
+_PLAIN_PATH = re.compile(r"^/[A-Za-z0-9_.:@/-]*$")
+
+
+def plain_target(target: str) -> bool:
+    """True for an origin-form target whose path Docker will read exactly as the proxy does.
+
+    The proxy matches the path and forwards the raw target, so anything Docker might normalize
+    differently (``..`` or ``.`` segments, ``//``, percent escapes, an absolute URL) is refused.
+    """
+    path = target.partition("?")[0]
+    if not _PLAIN_PATH.match(path) or "//" in path:
+        return False
+    return all(segment not in (".", "..") for segment in path.split("/"))
+
+
 def check_pull(query: dict[str, list[str]]) -> list[str]:
     """Problems with an image pull: it must name an image and be arm64 (10.5)."""
     problems = []
@@ -124,12 +139,20 @@ def check_network(body: dict[str, Any], subnet: str) -> list[str]:
 
 
 _HOST_NAMESPACE_KEYS = ("PidMode", "IpcMode", "UTSMode", "UsernsMode", "CgroupnsMode")
-_UNCONFINED = ("unconfined", "label=disable", "label:disable")
-_ROOT_USERS = ("", "0", "root")
+_SECURITY_OPTS = frozenset({"no-new-privileges", "no-new-privileges:true"})
+"""The only SecurityOpt entries allowed: a custom seccomp or AppArmor profile could undo the
+defaults (``seccomp={"defaultAction":"SCMP_ACT_ALLOW"}`` turns seccomp off)."""
 
 
 def _is_root(user: str) -> bool:
-    return user.split(":", 1)[0] in _ROOT_USERS
+    """True unless ``User`` is a numeric non-zero UID (and, if given, a numeric non-zero GID).
+
+    Names are refused because the image's ``/etc/passwd`` decides what they map to, and Docker
+    reads ``00`` as UID 0.
+    """
+    uid, _, gid = user.partition(":")
+    ids = [uid, gid] if gid else [uid]
+    return not all(part.isascii() and part.isdigit() and int(part) > 0 for part in ids)
 
 
 def _check_privilege(host: dict[str, Any]) -> list[str]:
@@ -149,13 +172,16 @@ def _check_privilege(host: dict[str, Any]) -> list[str]:
 
 def _check_security(host: dict[str, Any]) -> list[str]:
     problems = []
-    if "ALL" not in (host.get("CapDrop") or []):
+    cap_drop = host.get("CapDrop") or []
+    if not isinstance(cap_drop, list) or "ALL" not in cap_drop:
         problems.append("CapDrop must include ALL")
     security = host.get("SecurityOpt") or []
-    if not any(opt in ("no-new-privileges", "no-new-privileges:true") for opt in security):
+    if not isinstance(security, list) or not any(opt in _SECURITY_OPTS for opt in security):
         problems.append("SecurityOpt must include no-new-privileges")
-    if any(any(word in opt for word in _UNCONFINED) for opt in security):
-        problems.append("unconfined security profiles are refused")
+    elif any(opt not in _SECURITY_OPTS for opt in security):
+        problems.append("SecurityOpt may hold only no-new-privileges (no custom profiles)")
+    if host.get("MaskedPaths") is not None or host.get("ReadonlyPaths") is not None:
+        problems.append("MaskedPaths and ReadonlyPaths keep Docker's defaults")
     if host.get("Runtime") not in (None, "", "runc"):
         problems.append("only the runc runtime is allowed")
     if host.get("Sysctls") or host.get("OomKillDisable"):
@@ -248,7 +274,7 @@ def check_create(body: dict[str, Any], policy: Policy, data_root: DataRoot) -> l
     if not host.get("ReadonlyRootfs"):
         problems.append("the root filesystem must be read-only")
     if _is_root(str(body.get("User") or "")):
-        problems.append("containers must run as a non-root user")
+        problems.append("User must be a numeric non-root UID[:GID], such as 65532:65532")
     if labels.get(MANAGED_LABEL) != "1":
         problems.append(f"label {MANAGED_LABEL}=1 is required")
     return problems
