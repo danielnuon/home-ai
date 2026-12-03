@@ -4,7 +4,7 @@
 WEB := src/control_center/web
 export UV_SYSTEM_CERTS := 1
 
-.PHONY: install dev server web types mock-data preview lint test build a11y motion generated ci containment front-door standin
+.PHONY: install dev server web types mock-data preview lint test build a11y motion generated ci containment front-door standin install-dry-run
 
 install:  ## Install Python and front-end dependencies, and the browser `make a11y` drives.
 	uv sync
@@ -49,7 +49,7 @@ lint:  ## Every style, type, docstring, dead-code and duplication check, and she
 	uv run lint-imports
 	uv run pydoclint src
 	uv run vulture
-	uv run shellcheck -x -S warning scripts/phase0/*.sh scripts/phase3/*.sh scripts/hardware-acceptance/*.sh
+	uv run shellcheck -x -S warning scripts/phase0/*.sh scripts/phase3/*.sh scripts/install/*.sh scripts/hardware-acceptance/*.sh
 	cd $(WEB) && pnpm lint && pnpm exec tsc -b
 
 test:  ## Server and front-end tests.
@@ -89,6 +89,9 @@ generated:  ## Fails if the generated API types or the preview's mock data are o
 	git diff --exit-code -- $(WEB)/src/api/schema.d.ts
 
 ci: lint test a11y motion generated  ## Everything CI checks (a11y includes the build and bundle budget).
+
+install-dry-run:  ## Print every step the Phase 1-5 installer would take (scripts/install/RUNBOOK.md).
+	scripts/install/install.sh --dry-run
 
 containment:  ## On the Mac only, after the Phase 3 install: the containment suite (spec 25.1).
 	scripts/phase3/containment.sh

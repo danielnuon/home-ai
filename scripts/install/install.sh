@@ -1,0 +1,509 @@
+#!/bin/bash
+# One-step install of Phases 1 to 5 on the Mac mini (spec 24.1; R-27, R-28, R-30, R-35, R-48;
+# decision 219). Runbook: scripts/install/RUNBOOK.md.
+#
+# Run from deskadmin, in the repository checkout (the Owner's clone is fine; root reads it):
+#   scripts/install/install.sh --dry-run          # prints every step; changes nothing; no sudo
+#   sudo scripts/install/install.sh               # install Phases 1-5 in order, then check each
+#
+# Options:
+#   --dry-run          print what would change and run no command that changes anything
+#   --phases A-B|N     only these phases (default 1-5); phases always run in ascending order
+#   --checks-only      run each phase's checks against what is installed, install nothing
+#   --no-checks        install only
+#   --rollback         point /opt/aiplatform at the previous release and restart the services
+#   --uninstall N      unload and remove the services of phases N to 5 (newest first); keeps data
+#
+# Idempotent: every step checks the current state first, and a rerun after a failure continues.
+# A failed phase stops the run: later phases depend on it. Nothing here erases data: gate.db,
+# tasks.db, the audit log and the keychain items survive --rollback and --uninstall.
+# Environment: OWNER (default owner), BRAIN_OWNER_LOGIN (default: the Mac's Tailscale login),
+# ASSUME_YES=1 (skip the confirmation), AIP_POOL_FULL=1 (passed to the containment suite).
+set -Eeuo pipefail
+umask 022
+
+OWNER="${OWNER:-owner}"
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+BASE=/opt/aiplatform
+PY="$BASE/venv/bin/python"
+DAEMONS=/Library/LaunchDaemons
+BRAIN_PORT=8406
+STAMP="$(date +%Y%m%d-%H%M%S)"
+LOG_DIR=/var/log/aiplatform/install
+
+DRY_RUN=0; CHECKS=1; INSTALL=1; FIRST=1; LAST=5; ACTION=install; UNINSTALL_FROM=0
+while (($#)); do
+  case "$1" in
+    --dry-run) DRY_RUN=1 ;;
+    --checks-only) INSTALL=0 ;;
+    --no-checks) CHECKS=0 ;;
+    --phases) shift; FIRST="${1%-*}"; LAST="${1#*-}" ;;
+    --rollback) ACTION=rollback ;;
+    --uninstall) shift; ACTION=uninstall; UNINSTALL_FROM="$1" ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+[[ "$FIRST" =~ ^[1-5]$ && "$LAST" =~ ^[1-5]$ && "$FIRST" -le "$LAST" ]] || { echo "--phases takes 1-5, 3 or 2-4" >&2; exit 2; }
+export DRY_RUN OWNER REPO PY
+
+# --- output and the dry-run wrapper -----------------------------------------------------------
+ok()   { printf '  ok      %s\n' "$*"; }
+did()  { ((DRY_RUN)) || printf '  changed %s\n' "$*"; }
+warn() { printf '  WARN    %s\n' "$*" >&2; }
+fail() { printf '  FAIL    %s\n' "$*" >&2; }
+step() { printf '\n== %s\n' "$*"; }
+die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
+# Every command that changes the Mac goes through run: printed under --dry-run, run otherwise.
+run() {
+  if ((DRY_RUN)); then printf '  would   %s\n' "$*"; else "$@"; fi
+}
+# Read-only probes run even under --dry-run, but never fail it off the Mac.
+have() { command -v "$1" >/dev/null 2>&1; }
+on_mac() { [[ "$(uname -s)" == Darwin ]]; }
+
+# --- preconditions ----------------------------------------------------------------------------
+preflight() {
+  step "Preflight"
+  if ((DRY_RUN)); then
+    on_mac || warn "not a Mac: the dry run shows the plan only"
+  else
+    on_mac || die "run this on the Mac mini"
+    [[ $EUID -eq 0 ]] || die "run with sudo from deskadmin (or add --dry-run)"
+    [[ "${SUDO_USER:-root}" == deskadmin ]] || die "run from deskadmin, not ${SUDO_USER:-root}"
+  fi
+  [[ -f "$REPO/pyproject.toml" && -d "$REPO/src/aiplatform" ]] || die "not a home-ai checkout: $REPO"
+  # Phase 0a must have passed (R-27): its record is the hardware acceptance CDR in INFRASTRUCTURE.md.
+  if grep -qi 'phase 0a.*\(passed\|complete\)' "$REPO/docs/INFRASTRUCTURE.md" 2>/dev/null; then
+    ok "Phase 0a recorded as passed"
+  else
+    warn "INFRASTRUCTURE.md does not record Phase 0a as passed; install only once it has (R-27)"
+  fi
+  local missing=()
+  for tool in uv colima docker node pnpm tailscale; do
+    have "$tool" || [[ -x "/opt/homebrew/bin/$tool" ]] || missing+=("$tool")
+  done
+  python_bin >/dev/null || missing+=("python@3.13")
+  if ((${#missing[@]})); then
+    warn "missing: ${missing[*]}. As deskadmin, without sudo: brew install ${missing[*]}"
+    ((DRY_RUN)) || die "install the missing tools first"
+  else
+    ok "tools present: uv colima docker node pnpm tailscale python"
+  fi
+  if on_mac && ! launchctl print "gui/$(id -u "$OWNER" 2>/dev/null || echo 0)" >/dev/null 2>&1; then
+    warn "$OWNER is not logged in: Colima (Phase 3) runs in $OWNER's session. Log $OWNER in (Fast User Switching) first"
+  fi
+}
+
+python_bin() {
+  local p
+  for p in /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12; do
+    [[ -x "$p" ]] && { echo "$p"; return 0; }
+  done
+  return 1
+}
+
+# --- launchd helpers --------------------------------------------------------------------------
+# Install a property list (with @KEY@ style placeholders already filled) and load or restart it.
+load_daemon() {  # label source-plist [sed-expression]
+  local label="$1" src="$2" expr="${3:-}" dst="$DAEMONS/$1.plist" tmp
+  tmp="$(mktemp)"
+  if [[ -n "$expr" ]]; then sed "$expr" "$src" >"$tmp"; else cp "$src" "$tmp"; fi
+  if [[ -f "$dst" ]] && cmp -s "$tmp" "$dst"; then
+    ok "$dst unchanged"
+  else
+    run install -o root -g wheel -m 644 "$tmp" "$dst"; did "$dst"
+    run launchctl bootout "system/$label" 2>/dev/null || true
+  fi
+  rm -f "$tmp"
+  if launchctl print "system/$label" >/dev/null 2>&1; then
+    run launchctl kickstart -k "system/$label"; did "restarted $label (new code)"
+  else
+    run launchctl bootstrap system "$dst"; did "loaded $label"
+  fi
+}
+
+unload_daemon() {  # label
+  local dst="$DAEMONS/$1.plist"
+  run launchctl bootout "system/$1" 2>/dev/null || true
+  if [[ -f "$dst" ]]; then run mkdir -p "$BASE/removed/$STAMP"; run mv "$dst" "$BASE/removed/$STAMP/"; did "removed $1 (plist kept in $BASE/removed/$STAMP)"; fi
+}
+
+running() {  # label [domain]
+  local out
+  out="$(launchctl print "${2:-system}/$1" 2>/dev/null)" || return 1
+  grep -q 'state = running' <<<"$out"
+}
+
+check_running() {  # label [domain]
+  if ((DRY_RUN)); then printf '  would   check %s is running\n' "$1"; return 0; fi
+  if running "$@"; then ok "$1 running"; else fail "$1 not running (launchctl print ${2:-system}/$1)"; return 1; fi
+}
+
+ensure_dir() {  # path owner group mode
+  if [[ -d "$1" ]] && [[ "$(stat -f '%Su:%Sg:%Lp' "$1" 2>/dev/null)" == "$2:$3:${4: -3}" ]]; then
+    ok "$1"
+  else
+    run install -d -o "$2" -g "$3" -m "$4" "$1"; did "$1 $2:$3 $4"
+  fi
+}
+
+# Copy a config file into /etc/aiplatform; an edited copy there is kept, never overwritten.
+install_config() {  # source name
+  local dst="/etc/aiplatform/$2"
+  if [[ ! -f "$dst" ]]; then run install -o root -g wheel -m 644 "$1" "$dst"; did "$dst"
+  elif cmp -s "$1" "$dst"; then ok "$dst"
+  else warn "$dst differs from the repository copy; kept as is (diff $1 $dst)"; fi
+}
+
+# Run test files on the Mac as root, from a copy (tests need the repo layout, not the Owner's home).
+mac_tests() {  # test-file-glob...
+  local files=() f suite
+  for f in "$@"; do [[ -e "$CURRENT/src/$f" ]] && files+=("$f"); done
+  ((${#files[@]})) || { ok "no tests for this phase in this release"; return 0; }
+  if ((DRY_RUN)); then printf '  would   run pytest on the Mac as root: %s\n' "${files[*]}"; return 0; fi
+  suite="$(mktemp -d /tmp/aip-tests.XXXX)"
+  cp -R "$CURRENT/src/tests" "$CURRENT/src/config" "$CURRENT/src/pyproject.toml" "$suite/"
+  if (cd "$suite" && "$PY" -m pytest -q -p no:cacheprovider "${files[@]}") >"$suite.log" 2>&1; then
+    ok "tests passed: $(tail -1 "$suite.log")"
+    rm -rf "$suite" "$suite.log"
+  else
+    fail "tests failed; output in $suite.log"; tail -20 "$suite.log" >&2; rm -rf "$suite"; return 1
+  fi
+}
+
+# --- the release: code, venv and the built web front end, one folder per commit -----------------
+# /opt/aiplatform/{venv,web,current} are links into releases/<commit>, so --rollback is one relink.
+release_id() {
+  local id
+  id="$(git -c safe.directory="$REPO" -C "$REPO" rev-parse --short=12 HEAD)"
+  [[ -z "$(git -c safe.directory="$REPO" -C "$REPO" status --porcelain --untracked-files=no)" ]] || id="$id-dirty"
+  echo "$id"
+}
+
+build_release() {
+  step "Release $RELEASE"
+  local dir="$BASE/releases/$RELEASE"
+  if [[ "$RELEASE" == *-dirty ]]; then
+    warn "the checkout has uncommitted changes; the release is built from the last commit only"
+  fi
+  if [[ -f "$dir/.complete" ]]; then ok "$dir already built"; else
+    local py; py="$(python_bin || echo /opt/homebrew/bin/python3.13)"
+    # Built in place (a venv cannot be moved); .complete marks a finished build.
+    run rm -rf "$dir"
+    run install -d -o root -g wheel -m 755 "$dir/src" "$dir/web"
+    if ((DRY_RUN)); then
+      printf '  would   git archive HEAD | tar -x -C %s\n' "$dir/src"
+    else
+      git -c safe.directory="$REPO" -C "$REPO" archive HEAD | tar -x -C "$dir/src"
+    fi
+    # Locked, hashed dependencies from uv.lock (dev group included: the on-Mac tests need pytest).
+    run env UV_CACHE_DIR=/var/cache/aiplatform/uv UV_PYTHON_DOWNLOADS=never \
+      uv venv --quiet --python "$py" "$dir/venv"
+    if ((DRY_RUN)); then
+      printf '  would   uv export --frozen --no-emit-project | uv pip install --require-hashes\n'
+    else
+      (cd "$dir/src" && uv export --quiet --frozen --no-emit-project --format requirements-txt >"$dir/requirements.txt")
+      UV_CACHE_DIR=/var/cache/aiplatform/uv uv pip install --quiet --python "$dir/venv/bin/python" \
+        --require-hashes -r "$dir/requirements.txt"
+    fi
+    run env UV_CACHE_DIR=/var/cache/aiplatform/uv uv pip install --quiet \
+      --python "$dir/venv/bin/python" --no-deps "$dir/src"
+    build_web "$dir"
+    run touch "$dir/.complete"
+    did "built $dir"
+  fi
+  # Point the links at this release, keeping the old target as the rollback point.
+  local now=""; [[ -L "$BASE/current" ]] && now="$(readlink "$BASE/current")"
+  if [[ "$now" == "$dir" ]]; then ok "current -> $dir"; else
+    [[ -n "$now" ]] && run ln -sfn "$now" "$BASE/previous"
+    relink "$dir"
+  fi
+  CURRENT="$dir"
+}
+
+relink() {
+  [[ -e "$BASE/venv" && ! -L "$BASE/venv" ]] && die "$BASE/venv is a real folder; move it aside first"
+  run ln -sfn "$1/venv" "$BASE/venv"
+  run ln -sfn "$1/web" "$BASE/web"
+  run ln -sfn "$1" "$BASE/current"
+  did "current -> $1"
+}
+
+# The front end is built as the Owner in a scratch copy, so no npm script ever runs as root.
+build_web() {  # release-dir
+  local stage
+  if ((DRY_RUN)); then
+    printf '  would   build the web front end as %s (pnpm install --frozen-lockfile && pnpm build)\n' "$OWNER"
+    return 0
+  fi
+  stage="$(mktemp -d /tmp/aip-web.XXXX)"; chown "$OWNER" "$stage"
+  git -c safe.directory="$REPO" -C "$REPO" archive HEAD src/control_center/web | sudo -u "$OWNER" tar -x -C "$stage"
+  # shellcheck disable=SC2024  # the log is root's on purpose
+  sudo -u "$OWNER" -H env PATH="/opt/homebrew/bin:/usr/bin:/bin" bash -c \
+    "cd '$stage/src/control_center/web' && pnpm install --frozen-lockfile --silent && pnpm build" \
+    >"$stage.log" 2>&1 || { tail -20 "$stage.log" >&2; die "web build failed; log in $stage.log"; }
+  cp -R "$stage/src/control_center/web/dist/." "$1/web/"
+  chmod -R a+rX "$1/web"
+  rm -rf "$stage" "$stage.log"
+}
+
+# --- Phase 1: secrets broker, audit logger, watchdog, task store (R-27, R-16) -------------------
+P1_LABELS=(com.aiplatform.audit-logger com.aiplatform.secrets-broker com.aiplatform.watchdog)
+phase1_install() {
+  ensure_dir /etc/aiplatform root wheel 755
+  ensure_dir /var/aiplatform root wheel 755
+  ensure_dir /var/aiplatform/run root wheel 755
+  ensure_dir /var/lib/aiplatform root wheel 755
+  ensure_dir /var/lib/aiplatform/tasks root wheel 700
+  ensure_dir /var/log/aiplatform/audit root wheel 700
+  local svc
+  for svc in audit-logger secrets-broker watchdog; do ensure_dir "/var/log/aiplatform/$svc" root wheel 755; done
+  install_config "$CURRENT/src/config/watchdog.json" watchdog.json
+  # R-16: the starter backup now copies databases with SQLite's online backup.
+  if cmp -s "$CURRENT/src/scripts/phase0/starter-backup.sh" "$BASE/bin/starter-backup.sh" 2>/dev/null; then
+    ok "$BASE/bin/starter-backup.sh"
+  else
+    run install -o root -g wheel -m 755 "$CURRENT/src/scripts/phase0/starter-backup.sh" "$BASE/bin/starter-backup.sh"
+    did "$BASE/bin/starter-backup.sh (SQLite online copies, R-16)"
+  fi
+  load_daemon com.aiplatform.audit-logger "$CURRENT/src/launchd/com.aiplatform.audit-logger.plist"
+  load_daemon com.aiplatform.secrets-broker "$CURRENT/src/launchd/com.aiplatform.secrets-broker.plist" \
+    "s/OWNER_ACCOUNT/$OWNER/"
+  load_daemon com.aiplatform.watchdog "$CURRENT/src/launchd/com.aiplatform.watchdog.plist"
+}
+phase1_check() {
+  local rc=0 label
+  ((DRY_RUN)) || sleep 3
+  for label in "${P1_LABELS[@]}"; do check_running "$label" || rc=1; done
+  for s in audit secrets; do
+    ((DRY_RUN)) && { printf '  would   check /var/aiplatform/run/%s.sock\n' "$s"; continue; }
+    if [[ -S "/var/aiplatform/run/$s.sock" ]]; then ok "/var/aiplatform/run/$s.sock"; else fail "no $s.sock"; rc=1; fi
+  done
+  # The three [CHECK]s of R-27 (LOCAL_PEERCRED, security exit 44, launchctl print) are in these.
+  mac_tests tests/aiplatform/test_audit_logger.py tests/aiplatform/test_secrets_broker.py \
+    tests/aiplatform/test_watchdog.py tests/aiplatform/test_task_store.py \
+    tests/aiplatform/test_mount_wrapper.py || rc=1
+  return $rc
+}
+
+# --- Phase 2: inference layer (R-28) ----------------------------------------------------------
+# Nothing runs as a service yet: the engine adapter, the bench in mode B and the first plan wait
+# for the engine Phase 0a picks (R-28, AI-builder work). This phase checks the code on the Mac.
+phase2_install() { ok "inference code is in the release; R-28 (engine adapter, bench, first plan) is builder work after Phase 0a"; }
+phase2_check() {
+  mac_tests tests/aiplatform/test_inference_lock_arbiter.py tests/aiplatform/test_inference_selector.py \
+    tests/aiplatform/test_inference_worker_router.py
+}
+
+# --- Phase 3: isolation layer (R-30, R-31, R-33) ----------------------------------------------
+P3_LABELS=(com.aiplatform.egress-proxy com.aiplatform.tool-server)
+P3_AGENTS=(com.aiplatform.colima com.aiplatform.docker-api-proxy)
+phase3_install() {
+  run env OWNER="$OWNER" "$CURRENT/src/scripts/phase3/install-isolation.sh"
+  # install-isolation.sh loads new services; restart running ones so they pick up the release.
+  local label uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
+  for label in "${P3_LABELS[@]}"; do
+    running "$label" && { run launchctl kickstart -k "system/$label"; did "restarted $label"; }
+  done
+  for label in "${P3_AGENTS[@]}"; do
+    running "$label" "gui/$uid" && { run launchctl kickstart -k "gui/$uid/$label"; did "restarted $label"; }
+  done
+  return 0
+}
+phase3_check() {
+  local rc=0 label uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
+  for label in "${P3_LABELS[@]}"; do check_running "$label" || rc=1; done
+  for label in "${P3_AGENTS[@]}"; do check_running "$label" "gui/$uid" || rc=1; done
+  mac_tests tests/aiplatform/test_isolation_config.py tests/aiplatform/test_isolation_docker_proxy.py \
+    tests/aiplatform/test_isolation_egress.py tests/aiplatform/test_isolation_tool_server.py || rc=1
+  # make containment, as root: the VM part drops to the Owner (R-30, R-31's [CHECK]s).
+  if ((DRY_RUN)); then printf '  would   run scripts/phase3/containment.sh (make containment)\n'
+  elif env OWNER="$OWNER" AIP_POOL_FULL="${AIP_POOL_FULL:-0}" "$CURRENT/src/scripts/phase3/containment.sh"; then
+    ok "containment suite passed; evidence in /var/log/aiplatform/phase3"
+  else fail "containment suite failed"; rc=1; fi
+  return $rc
+}
+
+# --- Phase 4: approval gate and Brain on the real gate (R-35) ---------------------------------
+P4_LABELS=(com.aiplatform.approval-gate com.aiplatform.brain)
+tailnet_name() {  # Brain's tailnet host name, e.g. mini.tail1234.ts.net
+  tailscale status --json 2>/dev/null | /usr/bin/python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null
+}
+tailnet_login() {
+  tailscale status --json 2>/dev/null | /usr/bin/python3 -c \
+    'import json,sys; s=json.load(sys.stdin); print(s["User"][str(s["Self"]["UserID"])]["LoginName"])' 2>/dev/null
+}
+phase4_install() {
+  if [[ ! -d "$CURRENT/src/src/aiplatform/approval_gate" ]]; then
+    warn "this release has no approval gate (PR 63 not merged): Phase 4 skipped"; return 0
+  fi
+  local rp login
+  rp="$(tailnet_name || true)"; login="${BRAIN_OWNER_LOGIN:-$(tailnet_login || true)}"
+  if ((DRY_RUN)); then rp="${rp:-mini.TAILNET.ts.net}"; login="${login:-OWNER@LOGIN}"; fi
+  [[ -n "$rp" ]] || die "no tailnet name: is Tailscale up? (tailscale status)"
+  [[ -n "$login" ]] || die "no Tailscale login; set BRAIN_OWNER_LOGIN"
+  ok "relying party $rp, Owner login $login"
+  ensure_dir /var/aiplatform/gate aigate aigate 700
+  ensure_dir /var/aiplatform/gate/control aigate aigate 755
+  ensure_dir /var/log/aiplatform/approval-gate aigate aigate 700
+  ensure_dir /var/log/aiplatform/brain aiportal aiportal 700
+  install_config "$CURRENT/src/config/settings.defaults.yaml" settings.defaults.yaml
+  # The desk CLI: sudo aigate <command>.
+  local wrapper=/usr/local/bin/aigate
+  if [[ -x "$wrapper" ]] && grep -q aiplatform.approval_gate "$wrapper"; then ok "$wrapper"; else
+    run install -d -m 755 /usr/local/bin
+    if ((DRY_RUN)); then printf '  would   write %s\n' "$wrapper"; else
+      printf '#!/bin/sh\nexec %s -I -m aiplatform.approval_gate "$@"\n' "$PY" >"$wrapper"; chmod 755 "$wrapper"
+    fi
+    did "$wrapper"
+  fi
+  # The control-record signing key, once: keys-init replaces the key, so a rerun must skip it.
+  if [[ -f /etc/aiplatform/gate-signing.pub ]]; then ok "signing key exists"; else
+    run "$PY" -I -m aiplatform.approval_gate keys-init; did "signing key made (System keychain)"
+  fi
+  load_daemon com.aiplatform.approval-gate "$CURRENT/src/launchd/com.aiplatform.approval-gate.plist" "s/RP_ID/$rp/"
+  load_daemon com.aiplatform.brain "$CURRENT/src/launchd/com.aiplatform.brain.plist" "s/OWNER_LOGIN/$login/"
+  # Brain on the tailnet over HTTPS. An existing, different serve setup is left alone.
+  local serve; serve="$(tailscale serve status 2>/dev/null || true)"
+  if grep -q "127.0.0.1:$BRAIN_PORT" <<<"$serve"; then ok "tailscale serve -> Brain"
+  elif [[ -z "$serve" || "$serve" == *"No serve config"* ]]; then
+    run tailscale serve --bg --https=443 "http://127.0.0.1:$BRAIN_PORT"; did "tailscale serve https://$rp -> Brain"
+  else
+    warn "tailscale serve already serves something else; left as is. Brain: tailscale serve --bg --https=443 http://127.0.0.1:$BRAIN_PORT"
+  fi
+}
+phase4_check() {
+  [[ -d "$CURRENT/src/src/aiplatform/approval_gate" ]] || { ok "skipped (no gate in this release)"; return 0; }
+  local rc=0 label
+  ((DRY_RUN)) || sleep 3
+  for label in "${P4_LABELS[@]}"; do check_running "$label" || rc=1; done
+  if ((DRY_RUN)); then printf '  would   curl http://127.0.0.1:%s/health\n' "$BRAIN_PORT"
+  elif curl -sf "http://127.0.0.1:$BRAIN_PORT/health" >/dev/null; then ok "Brain answers /health"
+  else fail "Brain does not answer /health (see /var/log/aiplatform/brain/stderr.log)"; rc=1; fi
+  mac_tests tests/aiplatform/test_approval_gate_approvals.py tests/aiplatform/test_approval_gate_settings.py \
+    tests/aiplatform/test_approval_gate_step_up.py tests/aiplatform/test_control_records.py \
+    tests/control_center/test_gate_bridge.py || rc=1
+  return $rc
+}
+
+# --- Phase 5: hooks, filled in when Phase 5 has something to install (R-40) ---------------------
+phase5_install() {
+  local hook="$CURRENT/src/scripts/phase5/install.sh"
+  if [[ -x "$hook" ]]; then run env DRY_RUN="$DRY_RUN" OWNER="$OWNER" REPO="$CURRENT/src" PY="$PY" "$hook"
+  else ok "nothing to install: Phase 5 runs inside Brain until R-40 adds scripts/phase5/install.sh"; fi
+}
+phase5_check() {
+  local hook="$CURRENT/src/scripts/phase5/check.sh"
+  if [[ -x "$hook" ]]; then
+    if ((DRY_RUN)); then printf '  would   run %s\n' "$hook"; else env OWNER="$OWNER" PY="$PY" "$hook"; fi
+  else ok "no Phase 5 checks yet (R-40)"; fi
+}
+phase5_labels() { cat "$CURRENT/src/scripts/phase5/labels.txt" 2>/dev/null || true; }
+
+# --- rollback and uninstall -------------------------------------------------------------------
+do_rollback() {
+  step "Rollback"
+  local prev; prev="$(readlink "$BASE/previous" 2>/dev/null || true)"
+  [[ -n "$prev" && -d "$prev" ]] || die "no previous release to go back to"
+  local cur; cur="$(readlink "$BASE/current")"
+  relink "$prev"
+  run ln -sfn "$cur" "$BASE/previous"
+  local label uid; uid="$(id -u "$OWNER")"
+  for label in "${P1_LABELS[@]}" "${P3_LABELS[@]}" "${P4_LABELS[@]}"; do
+    running "$label" && { run launchctl kickstart -k "system/$label"; did "restarted $label"; }
+  done
+  running com.aiplatform.docker-api-proxy "gui/$uid" && run launchctl kickstart -k "gui/$uid/com.aiplatform.docker-api-proxy"
+  echo "Rolled back to $prev. Run with --checks-only to check it."
+}
+
+do_uninstall() {
+  [[ "$UNINSTALL_FROM" =~ ^[1-5]$ ]] || die "--uninstall takes a phase number, 1 to 5"
+  step "Uninstall phases $UNINSTALL_FROM to 5 (services only; data, keys and config stay)"
+  local p label uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
+  for ((p = 5; p >= UNINSTALL_FROM; p--)); do
+    case $p in
+      5) while read -r label; do [[ -n "$label" ]] && unload_daemon "$label"; done < <(phase5_labels) ;;
+      4) for label in com.aiplatform.brain com.aiplatform.approval-gate; do unload_daemon "$label"; done
+         run tailscale serve --https=443 off 2>/dev/null || true ;;
+      3) for label in "${P3_AGENTS[@]}"; do
+           run launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+           run rm -f "/Users/$OWNER/Library/LaunchAgents/$label.plist"; did "removed $label"
+         done
+         for label in "${P3_LABELS[@]}"; do unload_daemon "$label"; done ;;
+      2) ok "Phase 2 has no services" ;;
+      1) for label in com.aiplatform.watchdog com.aiplatform.secrets-broker com.aiplatform.audit-logger; do unload_daemon "$label"; done ;;
+    esac
+  done
+}
+
+# --- main -------------------------------------------------------------------------------------
+main() {
+  if ! ((DRY_RUN)); then
+    mkdir -p "$LOG_DIR"; exec > >(tee -a "$LOG_DIR/install-$STAMP.log") 2>&1
+  fi
+  echo "home-ai install: action=$ACTION phases=$FIRST-$LAST dry_run=$DRY_RUN repo=$REPO"
+  CURRENT="$(readlink "$BASE/current" 2>/dev/null || echo "$BASE/current")"
+  case $ACTION in
+    rollback) preflight; do_rollback; return ;;
+    uninstall) preflight; do_uninstall; return ;;
+  esac
+  preflight
+  if ((INSTALL)); then
+    RELEASE="$(release_id 2>/dev/null || echo unknown)"
+    if ! ((DRY_RUN)) && [[ "${ASSUME_YES:-0}" != 1 ]]; then
+      local answer
+      read -r -p "Install release $RELEASE, phases $FIRST-$LAST. Type yes to continue: " answer
+      [[ "$answer" == yes ]] || die "stopped; nothing was changed"
+    fi
+    build_release
+  fi
+  if [[ ! -d "$CURRENT/src" ]]; then
+    ((DRY_RUN)) || die "nothing is installed at $BASE/current yet; run without --checks-only"
+    CURRENT="$(mktemp -d)"; ln -s "$REPO" "$CURRENT/src"   # a dry run reads the checkout instead
+  fi
+
+  local results=() p status rc
+  for ((p = FIRST; p <= LAST; p++)); do
+    status=pass
+    # Each phase runs in a subshell with -e in force: inside `f || ...` bash would ignore -e and
+    # carry on past a failed step.
+    if ((INSTALL)); then
+      step "Phase $p: install"
+      set +e; (set -e; "phase${p}_install"); rc=$?; set -e
+      ((rc == 0)) || status="FAIL (install)"
+    fi
+    if [[ "$status" == pass ]] && ((CHECKS)); then
+      step "Phase $p: checks"
+      set +e; (set -e; "phase${p}_check"); rc=$?; set -e
+      ((rc == 0)) || status="FAIL (checks)"
+    fi
+    ((CHECKS)) || [[ "$status" != pass ]] || status="installed, not checked"
+    ((DRY_RUN)) && [[ "$status" != FAIL* ]] && status="planned"
+    results+=("Phase $p: $status")
+    [[ "$status" == FAIL* ]] && break
+  done
+
+  step "Summary"
+  printf '  %s\n' "${results[@]}"
+  if printf '%s\n' "${results[@]}" | grep -q FAIL; then
+    echo "  A phase failed; later phases were not run. Fix it and rerun (completed steps are skipped),"
+    echo "  or go back with: sudo $0 --rollback"
+    return 1
+  fi
+  if ((INSTALL)) && ((LAST >= 4)) && ! ((DRY_RUN)); then
+    cat <<EOF
+
+  Your steps now (R-35, OI-10), at the desk or over Screen Sharing:
+    1. sudo aigate desk-code         (prints a one-time code, valid 15 minutes)
+    2. On the phone: open https://$(tailnet_name || echo '<mini>.ts.net'), Security, Add a passkey, enter the code.
+  TOTP (sudo aigate totp-enroll) is only for Discord, which is deferred (R-29): skip it for now.
+EOF
+  fi
+  ((DRY_RUN)) && echo "  Dry run: nothing was changed."
+  return 0
+}
+
+main

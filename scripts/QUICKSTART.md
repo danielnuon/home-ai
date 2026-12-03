@@ -60,7 +60,7 @@ Rules:
 
 Steps:
 1. Download the repository without git:
-   mkdir -p ~/home-ai-phase0 && curl -fsSL https://github.com/danielnuon/home-ai/archive/632cdfdd3e60a76d11ca7bf9602840db01bc43ae.tar.gz | tar xz -C ~/home-ai-phase0 --strip-components 1
+   mkdir -p ~/home-ai-phase0 && curl -fsSL https://github.com/danielnuon/home-ai/archive/5a6ea3e92eeeee45b789b1bd92c4caa39481ac11.tar.gz | tar xz -C ~/home-ai-phase0 --strip-components 1
    This is pinned to one reviewed commit, so a later push to main cannot change what runs
    under sudo. Then cd ~/home-ai-phase0/scripts/phase0 and run `xattr -cr .` there.
 2. Run ./00-preflight.sh and summarize it in five lines: macOS build, chip and memory,
