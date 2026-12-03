@@ -1,0 +1,42 @@
+# One Hugging Face repo id per line (MLX format). Comment lines start with "#";
+# do not put a comment on the same line as an id.
+# Every id below was confirmed to exist through the Hugging Face API on 2026-11-14.
+# These are candidates for the model selector to measure, not decisions (spec 8.2).
+# Download them as soon as Phase 0 passes (the Mac arrived 2026-11-24, decision 107): to the
+# internal SSD while about 160GB stays free (decisions 108 and 210; no working drive). At
+# 4-bit the 30-35B models are roughly 17-22GB each (estimate from parameter count).
+
+# CONVERSE (resident; also REASON, WRITE, EXTRACT)
+mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit
+
+# CODE (swapped in for engineering batches; also REVIEW by default, decision 72)
+mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit
+# Dense 27B: slower decode than the MoEs (bandwidth-bound), measured against the CODE gate of 15 tok/s
+mlx-community/Qwen3.6-27B-OptiQ-4bit
+# Qwen3.8-27B (official Qwen release, August 2026; decision 106): dense 27B, hybrid attention,
+# about 17GB at 4-bit. Candidate for CODE, REASON and REVIEW, and for co-residency beside the
+# CONVERSE model (spec 8.2). Its vendor card reports higher coding scores than every other
+# candidate here; self-reported, so measured on this Mac like the rest. Repo found by web search
+# on 2026-11-24, not yet confirmed through the Hugging Face API [CHECK on download].
+mlx-community/Qwen3.8-27B-OptiQ-4bit
+
+# REVIEW, different family (only if models.review.independent is turned on, decision 72)
+mlx-community/gemma-4-26B-A4B-it-qat-4bit
+mlx-community/GLM-4.7-Flash-4bit
+mlx-community/gpt-oss-20b-MXFP4-Q8
+
+# VISION. Qwen3-VL needs mlx-vlm, not mlx-lm, so bench_models.py may record a load
+# error for it; that is a result, not a crash. The Qwen3.6 4-bit builds from
+# mlx-community are also tagged image-text-to-text, so the CONVERSE model may cover
+# VISION itself [CHECK with mlx-vlm on the Mac].
+mlx-community/Qwen3-VL-30B-A3B-Instruct-4bit
+
+# Not benchmarked here (listed for the token speed and embedding checks):
+# MTP build for token_speed.py --mtp: mlx-community/Qwen3.6-35B-A3B-MTP-4bit
+# EMBED (resident, small): mlx-community/Qwen3-Embedding-0.6B-4bit-DWQ
+# Left out as too large for the 42GB pool (inference from parameter counts, not measured):
+# gpt-oss-120b (about 60GB+), the full GLM-4.7 (hundreds of billions of parameters), and
+# Qwen3-Coder-Next (80B total, about 3B active: about 45GB at 4-bit, over the pool; about 35GB at
+# 3-bit, a later CODE candidate only if Qwen3.8-27B misses the CODE gate, decision 106).
+# Run Qwen3.8-27B through token_speed.py too: being dense, MTP or prompt lookup may decide
+# whether it clears 15 tok/s (spec 8.8.4).

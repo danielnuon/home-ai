@@ -200,7 +200,7 @@ can be closed, with any deferrals listed there.
 
 ## After Phase 0
 
-- Phase 0a (25.4) starts once Phase 0 passes: `spec/hardware-acceptance/`. It has no return
+- Phase 0a (25.4) starts once Phase 0 passes: `scripts/hardware-acceptance/`. It has no return
   deadline (decision 208); its numbers set the first model plan, engine and power mode.
 - If you add a working drive (optional, decision 210): step 11, then `sudo ./60-starter-backup.sh` and
   `sudo ./70-restore-test.sh` again; the backup switches to two-drive mode by itself.
