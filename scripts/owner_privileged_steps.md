@@ -15,11 +15,12 @@ run on macOS 27 yet; the first run records the result in `INFRASTRUCTURE.md` (24
 
 ## Before you start
 
-- On the MacBook: an SSH key (`ls ~/.ssh/id_ed25519.pub`, or create one with
-  `ssh-keygen -t ed25519`), and the Tailscale app installed and signed in.
-- On the phone: the Tailscale app installed and signed in with the same account (OI-05).
-- The mini on Ethernet and power, through a UPS if you have one (strongly recommended, 4.2). The
-  working drive is optional on day one (decision 96).
+- On the phone: the Tailscale app installed and signed in with the same account (OI-05), and an
+  SSH app (for example Termius). The phone does every manual check. The build starts with the
+  Mac mini alone (decision 210): a second computer and a working drive are optional additions.
+- The mini on power, on Wi-Fi or Ethernet (Ethernet is optional, decision 210; pre-boot SSH
+  unlock is most reliable over the cable), through a UPS if you have one (strongly recommended, 4.2). The
+  working drive is optional (decision 210).
 - A reserved LAN address for the mini in your router, for pre-boot SSH unlock (12.2).
 - Paper and a pen.
 
@@ -72,11 +73,18 @@ System Settings > General > Sharing:
 - **Remote Login** on, for **Only these users: deskadmin, owner**. Leave "Allow full disk access
   for remote users" off.
 
-From the MacBook, while both are on the same network:
+**SSH key (optional, decision 210).** Without one, step 7 keeps password login on (tailnet-only
+once pf is in place) and `90-verify.sh` reports it as DEFER. To switch to key-only SSH, add the
+public key of your phone's SSH app (Termius can create one) to `~/.ssh/authorized_keys`, or from
+any computer on the same network:
 
 ```sh
 ssh-copy-id deskadmin@<mini-name>.local
 ```
+
+If you add the key after Phase 0, rerun `sudo ./10-os-settings.sh` and `sudo ./90-verify.sh`,
+then repeat the pre-boot SSH unlock check (step 14), because it types a password and key-only
+SSH may refuse it [CHECK on macOS 27].
 
 ## 6. Homebrew (24.3 step 6)
 
@@ -129,7 +137,7 @@ sudo ./20-pf-anchor.sh
 Ports 22 and 5900 now accept only tailnet addresses. If something goes wrong at the desk:
 `sudo launchctl bootout system/com.aiplatform.pf && sudo pfctl -f /etc/pf.conf`.
 
-## 11. Working drive (OI-04) — only when it is here; erases the drive
+## 11. Working drive (OI-04) — optional (decision 210); erases the drive
 
 Skip this on day one without the drive (decision 96) and come back when it arrives.
 
@@ -170,27 +178,31 @@ sudo ./90-verify.sh
 
 Then the four manual checks it prints:
 
+The second device is the phone (Tailscale app and an SSH app).
+
 1. **Remote login from the login window:** `sudo fdesetup authrestart`. While the mini sits at the
-   login window, from the MacBook over Tailscale: `ssh deskadmin@<mini MagicDNS name>`. It must
+   login window, from the phone over Tailscale: `ssh deskadmin@<mini MagicDNS name>`. It must
    connect. Then log in as `owner` at the desk (or over Screen Sharing) and lock the screen.
-2. **LAN is blocked:** on the MacBook, turn Tailscale off, then `nc -vz -G 3 <mini LAN IP> 22` and
-   the same for 5900. Both must time out. Turn Tailscale back on.
+2. **LAN is blocked:** on the phone, on the home Wi-Fi, turn Tailscale off and connect to
+   `<mini LAN IP>` port 22, then 5900. Each must hang with no prompt (on a Mac:
+   `nc -vz -G 3 <mini LAN IP> 22`). Turn Tailscale back on.
 3. **UPS**, only if one is used: unplug it from the wall and confirm a clean shutdown.
-4. **Pre-boot SSH unlock** (5.2, 12.2; decision 207): `sudo shutdown -r now`. The Mac stops at
-   the FileVault screen. After two minutes, from the MacBook on the home network (Tailscale is
-   not running yet): `ssh deskadmin@<mini LAN IP>` and type the `deskadmin` password. The Mac
-   must finish booting. This is how you bring it back after a power cut without going to the
+4. **Pre-boot SSH unlock** (5.2, 12.2; decision 207): `sudo shutdown -r now`, then do not touch
+   the mini. It stops at the FileVault screen. After two minutes, from the phone on the home
+   Wi-Fi with Tailscale off: `ssh deskadmin@<mini LAN IP>` and type the `deskadmin` password.
+   The Mac must finish booting. It counts only if the mini's MagicDNS name stayed unreachable
+   until then; a touched keyboard or mouse voids the try. Ethernet may be needed. This is how you bring it back after a power cut without going to the
    desk. Record whether it worked [CHECK on macOS 27].
 
 Evidence lands in `/var/log/aiplatform/phase0/`. It holds no secrets. Share the latest
-`verify-*.txt` and `restore-test-*.txt` so the results go into `INFRASTRUCTURE.md` and Phase 0
-can be closed.
+`verify-*.txt` and `restore-test-*.txt` so the results go into `docs/INFRASTRUCTURE.md` and Phase 0
+can be closed, with any deferrals listed there.
 
 ## After Phase 0
 
 - Phase 0a (25.4) starts once Phase 0 passes: `spec/hardware-acceptance/`. It has no return
   deadline (decision 208); its numbers set the first model plan, engine and power mode.
-- When the working drive arrives: step 11, then `sudo ./60-starter-backup.sh` and
+- If you add a working drive (optional, decision 210): step 11, then `sudo ./60-starter-backup.sh` and
   `sudo ./70-restore-test.sh` again; the backup switches to two-drive mode by itself.
 - If the drive reports no health data (USB 3.x), set `INTERVAL_HOURS=4` in
   `/etc/aiplatform/starter-backup.conf` (13.1, 4.2).
