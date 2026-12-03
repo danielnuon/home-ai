@@ -62,7 +62,7 @@ What it does, in order:
 | 2 (R-28) | Nothing to install: the engine adapter, the bench in mode B and the first plan are builder work once Phase 0a picks an engine | The Phase 2 tests on the Mac |
 | 3 (R-30, R-31) | `scripts/phase3/install-isolation.sh` (folders, `policy.yaml`, Colima config, four services) | Four services running, the Phase 3 tests, then the containment suite (`make containment`), evidence in `/var/log/aiplatform/phase3` |
 | 4 (R-35) | Only if the release has the approval gate (PR 63). Gate folders, `settings.defaults.yaml`, `/usr/local/bin/aigate`, the signing key (`aigate keys-init`, once only), the gate and Brain LaunchDaemons (`RP_ID` and the Owner login from `tailscale status`), and `tailscale serve` to Brain over HTTPS unless serve already points elsewhere | Gate and Brain running, Brain's `/health`, the Phase 4 tests |
-| 5 | Runs `scripts/phase5/install.sh` and `check.sh` if they exist. Phase 5 (PR 64) runs inside Brain until R-40 makes it a service, so today there is nothing to install | |
+| 5 | Runs `scripts/phase5/install.sh` and `check.sh` if they exist. Phase 5 (PR 64) runs inside Brain on the stand-in engine (`BRAIN_ENGINE=standin` in Brain's property list) until R-40 makes it a service, so today there is nothing more to install | |
 
 A failed phase stops the run, because later phases build on it.
 

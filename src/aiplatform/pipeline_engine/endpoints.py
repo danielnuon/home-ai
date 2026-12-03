@@ -1,0 +1,311 @@
+"""The engine's chat endpoints: how web chat and the Discord adapter reach the leads (spec 6.2).
+
+Requests are JSON objects, one per line on the engine's Unix socket (``aiplatform.ipc``), and the
+caller is known by the user ID the kernel reports. Brain's user may call the ``chat.*``
+operations, after Brain has checked the Owner's session; the Assistant bot adapter's user may
+call ``discord.turn`` and ``work.threads``. Anyone else is refused, so there is no way to reach a
+lead without an Owner session or the adapter (25.1, Control Center suite). Brain in its stand-in
+mode calls ``handle`` in-process with its own user ID, through the same checks.
+"""
+
+import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from aiplatform.audit_logger.client import AuditSink
+from aiplatform.pipeline_engine.detail import thread_label
+from aiplatform.pipeline_engine.front_door import DiscordMessage, FrontDoor
+from aiplatform.pipeline_engine.lead_loop import LeadLoop, TurnRequest
+from aiplatform.pipeline_engine.store import Turn, WorkStore
+from aiplatform.pipeline_engine.tools import LEADS
+
+type Json = dict[str, Any]
+
+STATE_ORDER = (
+    "blocked",
+    "needs_owner",
+    "paused",
+    "working",
+    "review_ready",
+    "waiting",
+    "idle",
+    "resolved",
+)
+"""Thread states in the order boards and ``/threads`` list them (15.8.3)."""
+
+TITLE_WORDS = 6
+CARRIED_TURNS = 2
+"""Turns a branched thread starts with, after the source's summary (15.8.7, 15.9.8)."""
+
+
+class EndpointError(ValueError):
+    """A request the engine refuses; the message is safe to show the Owner."""
+
+
+@dataclass(frozen=True)
+class Callers:
+    """The user IDs allowed to call: Brain's for chat, the adapter's for Discord."""
+
+    brain: frozenset[int]
+    adapter: frozenset[int]
+
+
+def title_from(text: str) -> str:
+    """A new conversation's title: its first words, with an ellipsis when cut."""
+    words = text.split()
+    title = " ".join(words[:TITLE_WORDS])
+    return f"{title}…" if len(words) > TITLE_WORDS else title
+
+
+class ChatEndpoints:
+    """Dispatches requests to the lead loop and the store."""
+
+    def __init__(self, loop: LeadLoop, callers: Callers, audit: AuditSink,
+                 front_door: FrontDoor | None = None) -> None:  # fmt: skip
+        """Serve ``loop``; ``front_door`` is None until Discord is set up (decision 214)."""
+        self.loop = loop
+        self.store: WorkStore = loop.store
+        self.callers = callers
+        self.audit = audit
+        self.front_door = front_door
+        self._ops: dict[str, tuple[str, Callable[[Json], Json]]] = {
+            "chat.threads": ("brain", self._threads),
+            "chat.thread": ("brain", self._thread),
+            "chat.send": ("brain", self._send),
+            "chat.edit": ("brain", self._edit),
+            "chat.regenerate": ("brain", self._regenerate),
+            "chat.switch": ("brain", self._switch),
+            "chat.branch": ("brain", self._branch),
+            "chat.stop": ("brain", self._stop),
+            "chat.set": ("brain", self._set),
+            "discord.turn": ("adapter", self._discord),
+            "work.threads": ("adapter", self._threads_command),
+        }
+
+    def handle(self, uid: int, request: Json) -> Json:
+        """Answer one request from the caller with user ID ``uid``."""
+        entry = self._ops.get(str(request.get("op", "")))
+        if entry is None:
+            return {"ok": False, "error": "unknown_op"}
+        who, op = entry
+        allowed = self.callers.brain if who == "brain" else self.callers.adapter
+        if uid not in allowed:
+            self.audit.emit({"event": "engine.refused", "op": request.get("op"), "uid": uid})
+            return {"ok": False, "error": "forbidden"}
+        try:
+            return {"ok": True} | op(request)
+        except (EndpointError, KeyError) as exc:
+            return {"ok": False, "error": "refused", "reason": str(exc).strip("'")}
+
+    # Views
+
+    def _lead_thread(self, request: Json) -> dict[str, Any]:
+        lead = str(request.get("lead", ""))
+        if lead not in LEADS:
+            raise EndpointError("Brain can chat only with the five leads.")
+        thread = self.store.thread(str(request.get("thread", "")))
+        if thread is None or thread["lead"] != lead:
+            raise EndpointError(f"{LEADS[lead].name} has no such thread.")
+        return thread
+
+    def thread_view(self, thread: dict[str, Any]) -> Json:
+        """A thread as Brain lists it, with its lead sessions' states."""
+        sessions = [s for s in self.store.sessions(thread["id"]) if s["state"] != "ended"]
+        return {
+            "id": thread["id"],
+            "title": thread["title"] or thread["id"],
+            "lead": thread["lead"],
+            "kind": thread["kind"],
+            "state": thread["state"],
+            "data_class": thread["data_class"],
+            "temporary": bool(thread["temporary"]),
+            "learn": bool(thread["learn"]),
+            "parent_thread": thread["parent_thread"],
+            "created": thread["created"],
+            "last_activity": thread["last_activity"],
+            "outcome": thread["outcome"],
+            "sessions": [
+                {"id": s["id"], "state": s["state"], "detail_level": s["detail_level"]}
+                for s in sessions
+            ],
+        }
+
+    def turn_view(self, turn: Turn, siblings: list[str]) -> Json:
+        """A turn as Brain shows it; ``siblings`` are the branches at its point, oldest first."""
+        return {
+            "id": turn.id,
+            "parent_id": turn.parent_id,
+            "author": turn.author,
+            "text": turn.text,
+            "time": turn.time,
+            "front_end": turn.front_end,
+            "streaming": turn.state == "streaming",
+            "stopped": turn.state == "stopped",
+            "siblings": siblings if len(siblings) > 1 else [],
+            "branch": siblings.index(turn.id) + 1 if turn.id in siblings else 1,
+        }
+
+    def _branch_on_show(self, thread: dict[str, Any]) -> list[Json]:
+        turns = self.store.turns(thread["id"])
+        out = []
+        for turn in self.store.path(thread["id"], thread["head_turn"]):
+            if turn.author == "tool":
+                continue
+            siblings = [
+                t.id for t in turns if t.parent_id == turn.parent_id and t.author == turn.author
+            ]
+            out.append(self.turn_view(turn, siblings))
+        return out
+
+    def _threads(self, request: Json) -> Json:
+        lead = str(request.get("lead", ""))
+        if lead not in LEADS:
+            raise EndpointError("Brain can chat only with the five leads.")
+        return {"threads": [self.thread_view(t) for t in self.store.threads(lead)]}
+
+    def _thread(self, request: Json) -> Json:
+        thread = self._lead_thread(request)
+        return {
+            "thread": self.thread_view(thread),
+            "turns": self._branch_on_show(thread),
+            "busy": self.loop.busy(thread["id"]),
+        }
+
+    # Changes
+
+    def _send(self, request: Json) -> Json:
+        text = str(request.get("text", "")).strip()
+        if not text:
+            raise EndpointError("Write a message first.")
+        if request.get("thread"):
+            thread_id = self._lead_thread(request)["id"]
+        else:
+            lead = str(request.get("lead", ""))
+            if lead not in LEADS:
+                raise EndpointError("Brain can chat only with the five leads.")
+            temporary = bool(request.get("temporary", False))
+            thread_id = self.store.open_thread(lead, title_from(text), temporary=temporary)
+        self.loop.submit(TurnRequest(thread_id, text))
+        return {"thread_id": thread_id}
+
+    def _edit(self, request: Json) -> Json:
+        thread = self._lead_thread(request)
+        original = self.store.turn(str(request.get("turn", "")))
+        if original is None or original.thread_id != thread["id"]:
+            raise EndpointError("That message isn't in this conversation.")
+        if original.author != "owner":
+            raise EndpointError("Only your own messages can be edited. Regenerate a reply instead.")
+        text = str(request.get("text", "")).strip()
+        if not text:
+            raise EndpointError("Write the new message first.")
+        at_root = original.parent_id is None
+        self.loop.submit(TurnRequest(thread["id"], text, "web", original.parent_id, at_root))
+        return {"thread_id": thread["id"]}
+
+    def _regenerate(self, request: Json) -> Json:
+        thread = self._lead_thread(request)
+        reply = self.store.turn(str(request.get("turn", "")))
+        if reply is None or reply.thread_id != thread["id"] or reply.author != "lead":
+            raise EndpointError(
+                "Only a lead's reply can be regenerated. Edit your message instead."
+            )
+        request_ = TurnRequest(thread["id"], "", parent_id=reply.parent_id, regenerate=True)
+        self.loop.submit(request_)
+        return {"thread_id": thread["id"]}
+
+    def _switch(self, request: Json) -> Json:
+        thread = self._lead_thread(request)
+        turn = self.store.turn(str(request.get("turn", "")))
+        if turn is None or turn.thread_id != thread["id"]:
+            raise EndpointError("That message isn't in this conversation.")
+        self.store.set_thread(thread["id"], head_turn=self.store.leaf(thread["id"], turn.id))
+        return {"thread_id": thread["id"]}
+
+    def _branch(self, request: Json) -> Json:
+        """A new thread from the branch on show: the source's summary plus its last turns."""
+        source = self._lead_thread(request)
+        upto = str(request.get("turn", ""))
+        path = [t for t in self.store.path(source["id"], upto) if t.author != "tool"]
+        if not path:
+            raise EndpointError("That message isn't in this conversation.")
+        new_id = self.store.open_thread(
+            source["lead"], f"{source['title']} (branch)", parent_thread=source["id"]
+        )
+        session = self.store.lead_session(new_id, "full", "web")
+        parent = None
+        for turn in path[-CARRIED_TURNS:]:
+            parent = self.store.add_turn(session, parent, turn.author, turn.text).id
+        self.store.set_thread(new_id, head_turn=parent)
+        label = thread_label(source, "full")
+        self.store.save_summary(new_id, "full", f"Branched from {label}.", parent)
+        self.store.rederive(new_id, session["id"], "branched", "owner")
+        return {"thread_id": new_id}
+
+    def _stop(self, request: Json) -> Json:
+        thread = self._lead_thread(request)
+        if not self.loop.halt(thread["id"]):
+            raise EndpointError("Nothing is being written right now.")
+        return {"thread_id": thread["id"]}
+
+    def _set(self, request: Json) -> Json:
+        """Keep a temporary chat, or turn learning off or on (15.9.6)."""
+        thread = self._lead_thread(request)
+        if request.get("keep"):
+            if not thread["temporary"]:
+                raise EndpointError("This chat is already kept.")
+            self.store.set_thread(thread["id"], temporary=0)
+        if "learn" in request:
+            if thread["temporary"] and not request.get("keep"):
+                raise EndpointError("A temporary chat never learns. Keep it first.")
+            self.store.set_thread(thread["id"], learn=int(bool(request["learn"])))
+        return {"thread_id": thread["id"]}
+
+    # Discord
+
+    def _discord(self, request: Json) -> Json:
+        """A message the adapter received, admitted again here before any lead sees it."""
+        if self.front_door is None:
+            raise EndpointError("Discord is not set up yet.")
+        message = DiscordMessage(**request["message"])
+        lead, reason = self.front_door.admit(message)
+        digest = hashlib.sha256(message.text.encode()).hexdigest()
+        self.audit.emit({"event": "front_door.message", "result": reason, "message_sha256": digest})
+        if lead is None:
+            return {"ignored": True, "reason": reason}
+        thread = self._discord_thread(lead, message)
+        reply = self.loop.run(TurnRequest(thread["id"], message.text, front_end="discord"))
+        return {"thread_id": thread["id"], "reply": reply.text}
+
+    def _discord_thread(self, lead: str, message: DiscordMessage) -> dict[str, Any]:
+        if message.discord_thread_id is not None:
+            found = [
+                t
+                for t in self.store.threads(lead)
+                if t["discord_thread_id"] == message.discord_thread_id
+            ]
+            if found:
+                return found[0]
+        thread_id = self.store.open_thread(lead, title_from(message.text), opened_via="discord")
+        if message.discord_thread_id is not None:
+            self.store.set_thread(thread_id, discord_thread_id=message.discord_thread_id)
+        thread = self.store.thread(thread_id)
+        if thread is None:
+            raise KeyError(thread_id)
+        return thread
+
+    def _threads_command(self, request: Json) -> Json:
+        """``/threads [state or lead]``: open threads by state, with lead sessions' states."""
+        wanted = str(request.get("filter", "")).lower()
+        lines = []
+        for state in STATE_ORDER[:-1]:
+            for thread in self.store.threads():
+                lead = LEADS[thread["lead"]]
+                if thread["state"] != state or wanted not in ("", state, lead.id):
+                    continue
+                level = self.loop.level_for(thread, "discord")
+                sessions = [s for s in self.store.sessions(thread["id"]) if s["state"] != "ended"]
+                states = ", ".join(s["state"] for s in sessions) or "no session"
+                label = thread_label(thread, level)
+                lines.append(f"{state} · {lead.name} · {label} · lead session {states}")
+        return {"lines": lines or ["No open threads."]}

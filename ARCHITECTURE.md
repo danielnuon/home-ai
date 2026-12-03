@@ -203,6 +203,29 @@ action still spends a real proof there; pages whose services come in later phase
 data. `api/passkey.ts` uses WebAuthn when the gate sends options and the virtual authenticator
 otherwise, so the preview and development are unchanged.
 
+## Front door: `src/aiplatform/pipeline_engine/` (Phase 5, spec 24.1, decision 217)
+
+The part of the pipeline engine (C1) the Owner talks to. Standard library only. Every Owner
+message becomes a turn of one thread; the lead answers in the engine's own loop with platform
+tools only, and every tool call goes through the Phase 3 tool server.
+
+| Path | What it is |
+| --- | --- |
+| `store.py` | Spec 15.8. Threads, lead sessions, the transcript (`turns`, a tree for edit and regenerate) and the summaries sessions wake from, in `tasks.db` (migration 2). Each session change re-derives the thread's state in the 15.8.3 order and records it in `thread_events` |
+| `lead_loop.py` | Spec 10.3, 15.8.2, 15.8.8. One turn: pick the thread's lead session for the front end's detail level, build the prompt from that thread's branch only, call the model, run its tool calls (a tool not offered is answered "no such tool" and audited), stream the reply, and stop on the Owner's word. Turns of one thread queue; different threads run side by side. Idle sessions hibernate after `hibernate_after_minutes` or past the live-session cap and wake from the summary plus recent turns |
+| `detail.py` | Spec 7.9, 15.8.8. Discord detail levels: a restricted thread's Discord turns run in a second session at `summary`, which never sees web turns or titles, only a summary written at its level |
+| `tools.py` | Spec 10.3, 14.2. `LEAD_TOOLS` (read-only platform tools plus `work.propose_resolution`), each lead's identity (profile cut down to those tools), and the handlers registered on the tool server, answering from test data |
+| `model.py` | Spec 8.8.3. The lead prompt, most stable section first; `RoutedModel` sends each call through the Phase 2 router (pool, tiers, ledger); `StandInModel` is the deterministic stand-in for the words until R-28 |
+| `front_door.py` | Spec 10.3, 22.4, 22.10. The sender and channel checks, repeated inside the engine: the Owner's numeric ID only, no bots, webhooks or direct messages, only channels in `config/channels.yaml` |
+| `endpoints.py` | Spec 6.2. The chat endpoints as one-line JSON requests (`aiplatform.ipc`): `chat.*` for Brain's user, `discord.turn` and `work.threads` (`/threads`) for the adapter's; anyone else is refused |
+| `standin.py` | The whole engine on the Phase 2 stand-in, for tests and for Brain's `BRAIN_ENGINE=standin` mode (`make standin`) |
+
+In Brain, `backends/engine/chat.py` implements `LeadChat` by calling the endpoints and relaying the
+streamed reply onto the event bus, and `backends/engine/status.py` reads the Models page from the
+arbiter, `models.lock` and the ledger. The preview and `make dev` stay on the mocks, so the UI and
+its mock data are unchanged. `tests/aiplatform/test_front_door.py` is the front-door suite
+(`make front-door`).
+
 ## What is not built yet
 
 - From Phase 4: the Gatekeeper bot, its commands and the `#status` card (Discord is deferred,
@@ -213,9 +236,14 @@ otherwise, so the preview and development are unchanged.
 - Statement uploads, connection flows and adding contacts or principals, which need services
   that do not exist yet. Their buttons are present and disabled or link to where they will live.
 - Persistent sessions (sessions are in memory; a restart costs one extra request).
+- Phase 5 leaves for later: the Assistant bot adapter and its Discord library (OI-13,
+  decision 214); the engine as its own daemon with Brain calling its socket and a streaming
+  subscription; real model words through the worker (R-28); summaries written by the model;
+  routing through Atlas, handoff, the idle check and the work sweep (Phase 9); conversation
+  memory in chat (Phase 9); restricted transcripts in the restricted database (Phase 10).
 - Phase 3 leaves for later phases: the other tool handlers (Git, web research, browser,
   personal tools) in their phases; the browser profile's TLS termination (6.3); the change-surface
-  scanner (10.6); session registration by the pipeline engine (Phase 5); role files replacing
+  scanner (10.6); token registration for lead sessions (Phase 5 calls the server in-process); role files replacing
   the profile table (Phase 11); and the measured parts on the Mac (R-30 to R-34).
 - Phase 1 leaves for later phases: alerts through the gate and the heartbeat ping with its fail
   signal (Phase 8), and restarting drive-dependent services in dependency order once a working

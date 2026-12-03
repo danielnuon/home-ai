@@ -186,5 +186,35 @@ _VOCABULARY = {
     "end_reasons": _END_REASONS,
 }
 
-MIGRATIONS: tuple[str, ...] = ((_V1_THREADS + _V1_WORK + _V1_LIVE) % _VOCABULARY,)
+_V2_FRONT_DOOR = """
+DROP INDEX one_open_lead_per_thread;
+CREATE UNIQUE INDEX one_open_lead_per_thread ON sessions(thread_id, detail_level)
+  WHERE kind = 'lead' AND state <> 'ended';
+ALTER TABLE threads ADD COLUMN title TEXT;
+ALTER TABLE threads ADD COLUMN head_turn TEXT;
+CREATE TABLE turns (
+  id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id),
+  session_id TEXT REFERENCES sessions(id), parent_id TEXT REFERENCES turns(id),
+  author TEXT NOT NULL CHECK (author IN ('owner','lead','tool')),
+  front_end TEXT NOT NULL CHECK (front_end IN ('discord','web')),
+  detail_level TEXT NOT NULL CHECK (detail_level IN ('full','summary','counts')),
+  text TEXT NOT NULL, tool TEXT,
+  state TEXT NOT NULL DEFAULT 'done' CHECK (state IN ('streaming','done','stopped')),
+  time TEXT NOT NULL,
+  CHECK ((author = 'tool') = (tool IS NOT NULL))
+);
+CREATE INDEX turns_by_thread ON turns(thread_id, time);
+CREATE TABLE thread_summaries (
+  thread_id TEXT NOT NULL REFERENCES threads(id),
+  detail_level TEXT NOT NULL CHECK (detail_level IN ('full','summary','counts')),
+  text TEXT NOT NULL, upto_turn TEXT REFERENCES turns(id), time TEXT NOT NULL,
+  PRIMARY KEY (thread_id, detail_level)
+);
+"""
+"""Phase 5 (decision 217): a thread's lead may hold a second session for Discord turns below
+``full`` (15.8.8), so the one-open-lead rule is per detail level; the transcript (``turns``, a
+tree for edit and regenerate, 15.9.8) and the summaries a session wakes from (15.8.2) move in.
+"""
+
+MIGRATIONS: tuple[str, ...] = ((_V1_THREADS + _V1_WORK + _V1_LIVE) % _VOCABULARY, _V2_FRONT_DOOR)
 """Each entry moves the schema up one version; entry 0 creates version 1."""

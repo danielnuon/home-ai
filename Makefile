@@ -4,7 +4,7 @@
 WEB := src/control_center/web
 export UV_SYSTEM_CERTS := 1
 
-.PHONY: install dev server web types mock-data preview lint test build a11y motion generated ci containment install-dry-run
+.PHONY: install dev server web types mock-data preview lint test build a11y motion generated ci containment front-door standin install-dry-run
 
 install:  ## Install Python and front-end dependencies, and the browser `make a11y` drives.
 	uv sync
@@ -19,6 +19,12 @@ server:
 
 web:
 	cd $(WEB) && pnpm dev
+
+standin:  ## Like `make dev`, with web chat and Models on the pipeline engine's stand-in (Phase 5).
+	BRAIN_ENGINE=standin $(MAKE) -j2 server web
+
+front-door:  ## The front-door suite (spec 25.1): run on every change to the lead loop or channels.yaml.
+	uv run pytest tests/aiplatform/test_front_door.py tests/control_center/test_engine_chat.py
 
 types:  ## Regenerate the front end's API types from the server's models.
 	mkdir -p build

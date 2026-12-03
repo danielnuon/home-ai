@@ -1,0 +1,155 @@
+"""The leads' tools: platform tools only, each call through the tool server (spec 10.3, 14.4).
+
+A lead's loop offers exactly the tools in ``LEAD_TOOLS`` that its profile and the policy ceiling
+also allow, so there is no shell, file, browser, scheduler or skill-marketplace tool to disable:
+a name outside that list is answered "no such tool" by the loop and never reaches the tool server.
+Every offered call goes through ``ToolServer.call``, which decides, audits and runs it, exactly as
+for a sub-agent. In Phase 5 the leads answer on test data with read-only platform tools (24),
+plus ``work.propose_resolution``, which the engine checks before it resolves anything (15.8.7).
+"""
+
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from aiplatform.pipeline_engine.detail import render_threads, thread_label
+from aiplatform.pipeline_engine.store import WorkStore
+from aiplatform.tool_server.identity import DataClass, Identity
+from aiplatform.tool_server.server import ToolServer
+
+LEAD_TOOLS = frozenset(
+    {
+        "platform.describe",
+        "platform.status",
+        "directory.search",
+        "directory.profile",
+        "work.status",
+        "pipeline.status",
+        "cost.status",
+        "work.propose_resolution",
+    }
+)
+"""Everything a lead may call in Phase 5. File, Git, exec, web and personal tools are absent."""
+
+
+@dataclass(frozen=True)
+class Lead:
+    """A lead the Owner talks to: its id in Chat, name, title and permission profile (14.2)."""
+
+    id: str
+    name: str
+    title: str
+    profile: str
+
+
+LEADS: dict[str, Lead] = {
+    lead.id: lead
+    for lead in (
+        Lead("atlas", "Atlas", "Chief of Staff", "P01"),
+        Lead("spark", "Spark", "Ideation Lead", "P02"),
+        Lead("foreman", "Foreman", "Development Lead", "P03"),
+        Lead("custodian", "Custodian", "Maintenance Lead", "P04"),
+        Lead("wayfinder", "Wayfinder", "Platform Guide", "P05"),
+    )
+}
+
+PLATFORM_FACTS = {
+    "pool": "The model pool holds the conversation model and embeddings; 42GB at most (8.3).",
+    "cloud": "Every call runs locally; cloud providers are off and spend is $0 (3.6, 9.3).",
+    "discord": "Discord is kept, and its setup is deferred; Brain is the front end for now.",
+    "phase": "Phases 1 to 5 are written in the repository; installing waits for Phase 0a.",
+}
+"""Test data for ``platform.describe`` until the local index of the spec is built (Phase 9)."""
+
+
+def identity_for(lead: Lead, session: dict[str, Any], thread: dict[str, Any]) -> Identity:
+    """The tool server identity of a lead session: its profile, cut down to platform tools."""
+    restricted = thread["data_class"] == "restricted"
+    return Identity(
+        agent=lead.name,
+        profile=lead.profile,
+        workspace="/var/aiplatform/data/work/.leads",
+        workspace_class=DataClass.RESTRICTED if restricted else DataClass.INTERNAL,
+        clearance=DataClass.RESTRICTED if lead.id == "atlas" else DataClass.INTERNAL,
+        principals=frozenset({"owner"}),
+        tools=LEAD_TOOLS,
+        task=session["id"],
+        lane="operations",
+        seen_restricted=restricted,
+        extra={"thread": thread["id"], "detail_level": session["detail_level"]},
+    )
+
+
+class PlatformTools:
+    """The handlers for ``LEAD_TOOLS``, registered on the tool server, answering from test data.
+
+    Each result is rendered at the calling session's detail level before the lead sees it, so a
+    session whose replies go to Discord never receives content above its level (15.8.8).
+    """
+
+    def __init__(self, store: WorkStore, status: Callable[[], dict[str, Any]]) -> None:
+        """Answer from ``store`` and from ``status``, which reads the pool and services now."""
+        self.store = store
+        self.status = status
+
+    def register(self, server: ToolServer) -> None:
+        """Add the handlers to ``server``; it still decides and audits every call."""
+        server.handlers.update(
+            {
+                "platform.describe": self._describe,
+                "platform.status": self._status,
+                "directory.search": self._directory,
+                "directory.profile": self._profile,
+                "work.status": self._work_status,
+                "pipeline.status": self._work_status,
+                "cost.status": self._cost,
+                "work.propose_resolution": self._propose,
+            }
+        )
+
+    @staticmethod
+    def _level(who: Identity) -> str:
+        return who.extra.get("detail_level", "full")
+
+    def _describe(self, _who: Identity, args: dict[str, Any]) -> dict[str, Any]:
+        topic = str(args.get("topic", "")).lower()
+        hits = {k: v for k, v in PLATFORM_FACTS.items() if not topic or k in topic}
+        return {"facts": list(hits.values()) or list(PLATFORM_FACTS.values())}
+
+    def _status(self, _who: Identity, _args: dict[str, Any]) -> dict[str, Any]:
+        return self.status()
+
+    def _directory(self, _who: Identity, args: dict[str, Any]) -> dict[str, Any]:
+        query = str(args.get("query", "")).lower()
+        found = [
+            {"name": lead.name, "title": lead.title}
+            for lead in LEADS.values()
+            if not query or query in f"{lead.name} {lead.title}".lower()
+        ]
+        return {"employees": found}
+
+    def _profile(self, _who: Identity, args: dict[str, Any]) -> dict[str, Any]:
+        lead = LEADS.get(str(args.get("id", "")).lower())
+        if lead is None:
+            raise ValueError("no such employee")
+        return {"name": lead.name, "title": lead.title, "profile": lead.profile}
+
+    def _work_status(self, who: Identity, _args: dict[str, Any]) -> dict[str, Any]:
+        level = self._level(who)
+        threads = [t for t in self.store.threads() if t["state"] not in ("resolved", "archived")]
+        counts = Counter(t["state"] for t in threads)
+        return {"counts": dict(counts), "threads": render_threads(threads, level)}
+
+    def _cost(self, _who: Identity, _args: dict[str, Any]) -> dict[str, Any]:
+        return {"month_usd": 0, "cap_usd": 0, "cloud": "off"}
+
+    def _propose(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
+        """Record the lead's proposal; the engine applies it after the turn (15.8.7)."""
+        thread = self.store.thread(who.extra["thread"])
+        if thread is None:
+            raise ValueError("no such thread")
+        outcome = str(args.get("outcome", "answered"))
+        if outcome not in ("answered", "lapsed", "promoted"):
+            raise ValueError(f"{outcome} is not an outcome of a conversation thread")
+        return {"proposed": outcome, "thread": thread_label(thread, self._level(who))}
