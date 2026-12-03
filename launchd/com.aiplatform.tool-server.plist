@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LaunchDaemon as aitools (spec 5.4), 127.0.0.1:8403. Installed after Phase 0a passes (R-30). Standard priority class (8.11.3). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.tool-server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.tool_server</string>
+  </array>
+  <key>UserName</key><string>aitools</string>
+  <key>GroupName</key><string>aitools</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>7</integer>
+  <key>StandardOutPath</key><string>/var/log/aiplatform/tool-server/stdout.log</string>
+  <key>StandardErrorPath</key><string>/var/log/aiplatform/tool-server/stderr.log</string>
+</dict>
+</plist>

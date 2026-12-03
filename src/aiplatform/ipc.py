@@ -80,7 +80,7 @@ class JsonLineServer(socketserver.ThreadingUnixStreamServer):
 
     def __init__(self, path: Path, handler: Handler, *, mode: int = 0o666) -> None:
         """Bind the socket, replacing a stale one left by a previous run."""
-        _remove_stale_socket(path)
+        remove_stale_socket(path)
         self.handler = handler
         super().__init__(str(path), _Connection)
         os.chmod(path, mode)
@@ -92,7 +92,8 @@ class JsonLineServer(socketserver.ThreadingUnixStreamServer):
         return thread
 
 
-def _remove_stale_socket(path: Path) -> None:
+def remove_stale_socket(path: Path) -> None:
+    """Remove a socket file left by a previous run; refuse to remove anything else."""
     try:
         mode = path.lstat().st_mode
     except FileNotFoundError:

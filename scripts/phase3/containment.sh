@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The containment suite on the Mac (spec 25.1, 24.1 Phase 3). Run as the Owner, from the repo.
+# The proxy part runs as aitools (the only user the Docker API proxy and egress control accept);
+# the VM part runs as the Owner. Set AIP_POOL_FULL=1 with the model pool full (Phase 2 installed)
+# to include the memory part of the Development reservation suite.
+set -euo pipefail
+# The venv needs pytest for this run: /opt/aiplatform/venv/bin/pip install pytest (R-30).
+cd "$(dirname "$0")/../.."
+PY=/opt/aiplatform/venv/bin/python
+evidence=/var/log/aiplatform/phase3
+sudo install -d -o root -g wheel -m 755 "$evidence"
+stamp="$(date +%Y%m%d-%H%M%S)"
+# aitools cannot read the Owner's home, so the suite runs from a copy under work/ (group aiwork).
+root=/var/aiplatform/data; [[ -d /Volumes/Data/work ]] && root=/Volumes/Data
+suite="$(mktemp -d "$root/work/.containment-XXXX")"
+trap 'rm -rf "$suite"' EXIT
+cp -R tests config pyproject.toml "$suite/"
+chmod -R g+rX "$suite"
+cd "$suite"
+AIP_CONTAINMENT=1 "$PY" -m pytest -q tests/containment/test_as_owner.py | tee "/tmp/containment-owner-$stamp.txt"
+sudo -u aitools env AIP_CONTAINMENT=1 AIP_POOL_FULL="${AIP_POOL_FULL:-0}" AIP_OWNER_HOME="$HOME" \
+  "$PY" -m pytest -q -p no:cacheprovider tests/containment/test_as_aitools.py | tee "/tmp/containment-aitools-$stamp.txt"
+sudo cp "/tmp/containment-owner-$stamp.txt" "/tmp/containment-aitools-$stamp.txt" "$evidence/"
+echo "Evidence saved in $evidence"

@@ -9,4 +9,12 @@ code that enforces the platform's controls has no third-party dependencies to au
 - `aiplatform.task_store`: the `tasks.db` schema, threads and sessions included (spec 23.1, 15.8).
 - `aiplatform.mount_wrapper`: waits for the working drive instead of crash-looping (spec 5.5).
 - `aiplatform.inference`: arbiter, MLX worker, model router and model selector (spec 8, Phase 2).
+
+Phase 3, the isolation layer (written and tested, installed after Phase 0a):
+
+- `aiplatform.policy`: ``policy.yaml``, the hard limits (spec 22.2).
+- `aiplatform.isolation`: the data root, held paths and the Colima config (spec 10.5, 22.11).
+- `aiplatform.docker_api_proxy`: the filtering Docker API proxy (spec C13).
+- `aiplatform.egress_proxy`: per-profile outbound allowlists (spec C9).
+- `aiplatform.tool_server`: the tool server, policy engine, lanes and scratch folders (spec C2).
 """
