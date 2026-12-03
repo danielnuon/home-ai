@@ -40,6 +40,8 @@ class Config:
         port: Port to bind.
         web_dist: Directory of built front-end files.
         gate_socket: The real approval gate's socket, used when `backends` is "gate".
+        engine: "mock", or "standin" to run web chat and the Models page on the pipeline
+            engine in-process on the Phase 2 stand-in model (Phase 5, decision 217).
     """
 
     backends: str
@@ -49,6 +51,10 @@ class Config:
     port: int
     web_dist: Path
     gate_socket: Path = Path("/var/aiplatform/run/gate.sock")
+    engine: str = "mock"
+
+
+ENGINES = ("mock", "standin")
 
 
 def load_config(env: dict[str, str] | None = None) -> Config:
@@ -61,8 +67,9 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         The checked configuration.
 
     Raises:
-        ConfigError: A backend that is not built yet was asked for, the dev identity was asked
-            for outside the mock on loopback, or no Owner login was given without it.
+        ConfigError: A backend that is not built yet or an unknown engine was asked for, the
+            dev identity was asked for outside the mock on loopback, or no Owner login was given
+            without it.
     """
     env = dict(os.environ) if env is None else env
     config = Config(
@@ -73,7 +80,10 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         port=int(env.get("BRAIN_PORT", str(DEFAULT_PORT))),
         web_dist=Path(env.get("BRAIN_WEB_DIST", str(WEB_DIST))),
         gate_socket=Path(env.get("BRAIN_GATE_SOCKET", "/var/aiplatform/run/gate.sock")),
+        engine=env.get("BRAIN_ENGINE", "mock"),
     )
+    if config.engine not in ENGINES:
+        raise ConfigError(f"BRAIN_ENGINE must be one of {', '.join(ENGINES)}.")
     if config.backends not in ("mock", "gate"):
         raise ConfigError(
             "BRAIN_BACKENDS is mock, or gate for the real approval gate. Other real backends "

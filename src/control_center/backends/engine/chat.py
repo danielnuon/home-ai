@@ -1,0 +1,208 @@
+"""Web chat through the engine's chat endpoints (spec 6.2, 15.8.8). Implements `LeadChat`.
+
+Each call is one request to `ChatEndpoints.handle`, which checks that Brain's user may call it.
+The engine owns the threads, sessions and the message tree; this module turns its answers into
+Brain's contract and relays the reply as it streams, from the lead loop's threads onto the event
+bus on the server's event loop.
+"""
+
+import asyncio
+import os
+from datetime import datetime, timedelta
+from typing import Any
+
+from aiplatform.pipeline_engine.endpoints import ChatEndpoints
+from aiplatform.pipeline_engine.store import Turn
+from control_center.backends.errors import ConflictError, NotFoundError
+from control_center.backends.mock.fixtures import chat as chat_fixtures
+from control_center.backends.mock.fixtures import threads as thread_fixtures
+from control_center.contract.today import ChatLead, ChatMessage, ChatThread
+from control_center.contract.work import Thread
+from control_center.events import EventBus
+
+TEMPORARY_RETAIN_HOURS = 24
+REPLY_NOTE = "Stand-in model · local · nothing sent anywhere"
+SESSION_WORDS = {
+    "hibernated": "asleep; wakes with its summary",
+    "idle": "idle",
+    "running": "writing",
+    "queued": "queued for the model",
+    "waiting": "waiting",
+}
+
+
+class EngineLeadChat:
+    """Brain's web chat on the engine."""
+
+    def __init__(self, endpoints: ChatEndpoints, bus: EventBus) -> None:
+        """Call `endpoints` as this process's user, and publish streamed words on `bus`."""
+        self._endpoints = endpoints
+        self._bus = bus
+        self._uid = os.getuid()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        endpoints.loop.listeners.append(self._on_turn)
+
+    def _call(self, op: str, **fields: Any) -> dict[str, Any]:
+        answer = self._endpoints.handle(self._uid, {"op": op} | fields)
+        if answer.get("ok"):
+            return answer
+        reason = str(answer.get("reason") or answer.get("error"))
+        if "no such thread" in reason or "five leads" in reason or "isn't in" in reason:
+            raise NotFoundError(reason)
+        raise ConflictError(reason)
+
+    def _remember_loop(self) -> None:
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+
+    # Contract
+
+    def _lead(self, lead_id: str) -> ChatLead:
+        lead = next((lead for lead in chat_fixtures.LEADS if lead.id == lead_id), None)
+        if lead is None:
+            raise NotFoundError("Brain can chat only with the five leads.")
+        return lead
+
+    def _thread_contract(self, view: dict[str, Any]) -> Thread:
+        name, department, pipeline = thread_fixtures.LEADS[view["lead"]]
+        sessions = view["sessions"]
+        detail = (
+            f"{name}'s session "
+            + ", ".join(SESSION_WORDS.get(s["state"], s["state"]) for s in sessions)
+            if sessions
+            else f"{name} has no session open"
+        )
+        created = datetime.fromisoformat(view["created"])
+        until = created + timedelta(hours=TEMPORARY_RETAIN_HOURS) if view["temporary"] else None
+        return Thread(
+            id=view["id"],
+            title=view["title"],
+            kind=view["kind"],
+            unit_id=None,
+            lead_id=view["lead"],
+            lead_name=name,
+            lead_department=department,
+            pipeline=pipeline,
+            principal="owner",
+            state=view["state"],
+            detail=detail,
+            since=created.strftime("%H:%M"),
+            closing_summary=f"Resolved: {view['outcome']}" if view["outcome"] else None,
+            branched_from=view["parent_thread"],
+            temporary_until=until,
+            learning=view["learn"],
+        )
+
+    @staticmethod
+    def _message(lead_id: str, thread_id: str, turn: dict[str, Any]) -> ChatMessage:
+        return ChatMessage(
+            id=turn["id"],
+            lead_id=lead_id,
+            thread_id=thread_id,
+            parent_id=turn["parent_id"],
+            author="owner" if turn["author"] == "owner" else "lead",
+            text=turn["text"],
+            at=datetime.fromisoformat(turn["time"]),
+            note=REPLY_NOTE if turn["author"] == "lead" else None,
+            streaming=turn["streaming"],
+            stopped=turn["stopped"],
+            branch=turn["branch"],
+            sibling_ids=turn["siblings"],
+        )
+
+    # LeadChat
+
+    def thread(self, lead_id: str, thread_id: str | None = None) -> ChatThread:
+        """The lead, its threads from the engine, and the branch on show of the one picked."""
+        lead = self._lead(lead_id)
+        views = self._call("chat.threads", lead=lead_id)["threads"]
+        threads = [self._thread_contract(v) for v in views]
+        picked, messages = None, []
+        if thread_id is not None:
+            answer = self._call("chat.thread", lead=lead_id, thread=thread_id)
+            picked = self._thread_contract(answer["thread"])
+            messages = [self._message(lead_id, thread_id, t) for t in answer["turns"]]
+        return ChatThread(
+            lead=lead,
+            leads=list(chat_fixtures.LEADS),
+            threads=threads,
+            thread=picked,
+            messages=messages,
+        )
+
+    def send(
+        self, lead_id: str, text: str, thread_id: str | None = None, temporary: bool = False
+    ) -> ChatThread:
+        """Send the Owner's message; the engine starts a thread if none is given."""
+        self._remember_loop()
+        fields: dict[str, Any] = {"lead": lead_id, "text": text, "temporary": temporary}
+        if thread_id is not None:
+            fields["thread"] = thread_id
+        answer = self._call("chat.send", **fields)
+        self._bus.changed("chat")
+        return self.thread(lead_id, answer["thread_id"])
+
+    def keep(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Keep a temporary chat."""
+        self._call("chat.set", lead=lead_id, thread=thread_id, keep=True)
+        return self.thread(lead_id, thread_id)
+
+    def set_learning(self, lead_id: str, thread_id: str, learning: bool) -> ChatThread:
+        """Turn "Don't learn from this chat" off or on."""
+        self._call("chat.set", lead=lead_id, thread=thread_id, learn=learning)
+        return self.thread(lead_id, thread_id)
+
+    def edit(self, lead_id: str, thread_id: str, message_id: str, text: str) -> ChatThread:
+        """Re-run the turn from an edited message, as a new branch."""
+        self._remember_loop()
+        self._call("chat.edit", lead=lead_id, thread=thread_id, turn=message_id, text=text)
+        return self.thread(lead_id, thread_id)
+
+    def regenerate(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
+        """Write the reply again, as a new branch."""
+        self._remember_loop()
+        self._call("chat.regenerate", lead=lead_id, thread=thread_id, turn=message_id)
+        return self.thread(lead_id, thread_id)
+
+    def switch(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
+        """Show the branch through a message."""
+        self._call("chat.switch", lead=lead_id, thread=thread_id, turn=message_id)
+        return self.thread(lead_id, thread_id)
+
+    def branch(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
+        """Start a new thread from the source's summary and its last turns."""
+        answer = self._call("chat.branch", lead=lead_id, thread=thread_id, turn=message_id)
+        self._bus.changed("chat")
+        return self.thread(lead_id, answer["thread_id"])
+
+    def stop(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Stop the reply being written."""
+        self._call("chat.stop", lead=lead_id, thread=thread_id)
+        return self.thread(lead_id, thread_id)
+
+    def remember(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
+        """Conversation memory arrives in Phase 9 (15.9); refused with the reason until then."""  # noqa: DOC201, DOC501
+        self._call("chat.thread", lead=lead_id, thread=thread_id)
+        raise ConflictError(f"Memory arrives in Phase 9; {message_id} was not saved.")
+
+    # Streaming
+
+    def _on_turn(self, turn: Turn) -> None:
+        """A turn changed on a lead-loop thread: publish it on the server's event loop."""
+        loop = self._loop
+        if loop is None or loop.is_closed() or turn.author == "tool":
+            return
+        thread = self._endpoints.store.thread(turn.thread_id)
+        if thread is None:
+            return
+        view = self._endpoints.turn_view(turn, [])
+        message = self._message(thread["lead"], turn.thread_id, view)
+        done = turn.state != "streaming"
+        loop.call_soon_threadsafe(self._publish, message, done)
+
+    def _publish(self, message: ChatMessage, done: bool) -> None:
+        self._bus.publish("chat.message", message.model_dump(mode="json"))
+        if done:
+            self._bus.changed("chat")
