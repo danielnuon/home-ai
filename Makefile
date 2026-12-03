@@ -35,14 +35,14 @@ preview: mock-data  ## The in-browser preview: the app and its mock backend in o
 	cd $(WEB) && pnpm build:preview
 	@echo "Preview: $(WEB)/dist-preview/brain-preview.html"
 
-lint:  ## Every style, type, docstring, dead-code and duplication check, and shellcheck on scripts/phase0.
+lint:  ## Every style, type, docstring, dead-code and duplication check, and shellcheck on the Mac scripts.
 	uv run ruff format --check .
 	uv run ruff check .
 	uv run mypy
 	uv run lint-imports
 	uv run pydoclint src
 	uv run vulture
-	uv run shellcheck -x -S warning scripts/phase0/*.sh
+	uv run shellcheck -x -S warning scripts/phase0/*.sh scripts/hardware-acceptance/*.sh
 	cd $(WEB) && pnpm lint && pnpm exec tsc -b
 
 test:  ## Server and front-end tests.

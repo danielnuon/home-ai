@@ -123,7 +123,7 @@ Steps:
 ## When it ends
 
 Share `~/phase0-summary.md` in the project thread. The results then go into
-`docs/INFRASTRUCTURE.md`, Phase 0 closes (with any deferrals listed there), and Phase 0a (hardware acceptance, `spec/hardware-acceptance/`) starts the same
+`docs/INFRASTRUCTURE.md`, Phase 0 closes (with any deferrals listed there), and Phase 0a (hardware acceptance, `scripts/hardware-acceptance/`) starts the same
 day. It includes a 3-hour sustained run and a full-budget memory run (25.4). There is no return
 deadline, because you are keeping the Mac (decision 208). Its numbers set the first model plan. If you ever
 add a working drive (optional, decision 210), follow step 11 of `owner_privileged_steps.md`, then ask Claude to rerun

@@ -37,7 +37,8 @@ exclude = ["src/control_center/web"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
-extend-exclude = ["src/control_center/web"]
+# scripts/hardware-acceptance runs on stock MLX on the Mac (Phase 0a, spec 25.4), not in the app.
+extend-exclude = ["src/control_center/web", "scripts/hardware-acceptance"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "D", "C90", "PLR", "ERA", "FIX", "TD", "T20", "BLE", "SIM", "RUF"]
