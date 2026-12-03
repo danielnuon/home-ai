@@ -12,6 +12,7 @@ The transport is MCP's JSON-RPC (``tools/list`` and ``tools/call``) over HTTP PO
 """
 
 import json
+import os
 import re
 import secrets
 import threading
@@ -23,7 +24,7 @@ from typing import Any
 
 from aiplatform import ipc
 from aiplatform.audit_logger.client import AuditSink
-from aiplatform.isolation.paths import contain
+from aiplatform.isolation.paths import contain, open_inside
 from aiplatform.policy import Policy
 from aiplatform.tool_server.containers import ContainerRunner, Mount, RunSpec, git_guard_mounts
 from aiplatform.tool_server.identity import PROFILES, Identity
@@ -180,11 +181,12 @@ class ToolServer:
         return contain(Path(who.workspace), str(args.get("path", ".")))
 
     def _fs_read(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
-        path = self._path(who, args)
-        if path.stat().st_size > MAX_READ_BYTES:
-            msg = f"file is larger than {MAX_READ_BYTES} bytes"
-            raise ToolError(msg)
-        return {"text": path.read_text(errors="replace")}
+        fd = open_inside(Path(who.workspace), str(args.get("path", ".")), os.O_RDONLY)
+        with os.fdopen(fd, "rb") as file:
+            if os.fstat(file.fileno()).st_size > MAX_READ_BYTES:
+                msg = f"file is larger than {MAX_READ_BYTES} bytes"
+                raise ToolError(msg)
+            return {"text": file.read(MAX_READ_BYTES).decode(errors="replace")}
 
     def _fs_list(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
         path = self._path(who, args)
@@ -197,9 +199,12 @@ class ToolServer:
             msg = "writing through a link is refused"
             raise ToolError(msg)
         path.parent.mkdir(parents=True, exist_ok=True)
-        data = str(args.get("text", ""))
-        path.write_text(data)
-        return {"bytes": len(data.encode())}
+        data = str(args.get("text", "")).encode()
+        fd = open_inside(Path(who.workspace), path, os.O_WRONLY | os.O_CREAT)
+        with os.fdopen(fd, "wb") as file:
+            file.truncate(0)
+            file.write(data)
+        return {"bytes": len(data)}
 
     def _exec_run(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
         if self.runner is None:

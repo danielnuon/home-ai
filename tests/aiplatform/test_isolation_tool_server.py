@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from aiplatform.docker_api_proxy.proxy import DockerApiProxy, ProxyServer
+from aiplatform.isolation import paths
 from aiplatform.isolation.paths import DataRoot, PathEscapeError
 from aiplatform.tool_server.containers import ContainerRunner, DockerClient
 from aiplatform.tool_server.identity import DataClass, Identity
@@ -62,8 +63,13 @@ def test_coder_may_write_src_on_an_agent_branch(worktree: Path) -> None:
     [
         ("../../../etc/passwd", "outside"),
         ("/Users/owner/.ssh/id_ed25519", "outside"),
-        (".git/hooks/pre-commit", "protected Git surface"),
-        (".git/config", "protected Git surface"),
+        (".git/hooks/pre-commit", "Git's own files"),
+        (".git/config", "Git's own files"),
+        (".GIT/Hooks/pre-commit", "Git's own files"),
+        (".git/Config", "Git's own files"),
+        (".git", "Git's own files"),
+        ("src/.git", "Git's own files"),
+        ("src/Policy.YAML", "policy file"),
         ("config/policy.yaml", "policy file"),
         ("tests/test_x.py", "may not write"),
     ],
@@ -284,3 +290,37 @@ def test_exec_run_end_to_end(
     binds = create["HostConfig"]["Binds"]
     assert any(b.endswith("/.git/hooks:ro") for b in binds)
     assert container_runner.lanes.used_mb("development") == 0
+
+
+def test_a_folder_swapped_for_a_link_after_the_check_is_not_followed(
+    worktree: Path, tmp_path: Path
+) -> None:
+    """A file opened through a link swapped in after the path check is refused (TOCTOU)."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "app.py").write_text("secret\n")
+    real_contain = paths.contain
+
+    def contain_then_swap(base: Path, candidate: str | Path) -> Path:
+        checked = real_contain(base, candidate)
+        (worktree / "src").rename(worktree / "src-old")
+        os.symlink(outside, worktree / "src")
+        return checked
+
+    paths.contain = contain_then_swap  # type: ignore[assignment]
+    try:
+        with pytest.raises(PathEscapeError):
+            paths.open_inside(worktree, "src/app.py", os.O_RDONLY)
+    finally:
+        paths.contain = real_contain
+    with pytest.raises(PathEscapeError):
+        paths.open_inside(worktree, "src/app.py", os.O_RDONLY)
+
+
+def test_fs_write_replaces_content(worktree: Path, audit: RecordingAudit) -> None:
+    """A write through the checked descriptor replaces the old text; a read returns it."""
+    server = ToolServer(policy=POLICY, audit=audit)
+    who = coder(worktree)
+    assert server.call(who, "fs.write", {"path": "src/app.py", "text": "x"})["status"] == "ok"
+    assert (worktree / "src" / "app.py").read_text() == "x"
+    assert server.call(who, "fs.read", {"path": "src/app.py"})["result"] == {"text": "x"}

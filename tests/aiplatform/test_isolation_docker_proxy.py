@@ -1,6 +1,7 @@
 """Phase 3: the Docker API proxy refuses what 10.5 forbids (spec C13, 24.1 exit criteria)."""
 
 import os
+import socket
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -60,7 +61,14 @@ def test_the_tool_servers_own_body_passes(root: DataRoot) -> None:
         ({"PidMode": "host"}, "PidMode=host"),
         ({"Devices": [{"PathOnHost": "/dev/kvm"}]}, "device"),
         ({"CapAdd": ["SYS_ADMIN"]}, "capabilities"),
-        ({"SecurityOpt": ["no-new-privileges", "seccomp=unconfined"]}, "unconfined"),
+        ({"SecurityOpt": ["no-new-privileges", "seccomp=unconfined"]}, "custom profiles"),
+        (
+            {"SecurityOpt": ["no-new-privileges", 'seccomp={"defaultAction":"SCMP_ACT_ALLOW"}']},
+            "custom profiles",
+        ),
+        ({"SecurityOpt": ["no-new-privileges", "apparmor=unconfined"]}, "custom profiles"),
+        ({"MaskedPaths": []}, "MaskedPaths"),
+        ({"ReadonlyPaths": []}, "ReadonlyPaths"),
         ({"ReadonlyRootfs": False}, "read-only"),
         ({"Memory": 0}, "Memory"),
         ({"CgroupParent": ""}, "CgroupParent"),
@@ -86,6 +94,35 @@ def test_root_user_and_missing_labels_are_refused(root: DataRoot) -> None:
     problems = rules.check_create(body, POLICY, root)
     assert any("non-root" in p for p in problems)
     assert any("class and a lane" in p for p in problems)
+
+
+@pytest.mark.parametrize("user", ["00", "0", "root", "toor", "1000:0", "", "65532:x"])
+def test_user_must_be_a_numeric_non_root_id(root: DataRoot, user: str) -> None:
+    """Names (mapped by the image) and zero in any spelling are refused."""
+    body = good_body(root)
+    body["User"] = user
+    assert any("non-root" in p for p in rules.check_create(body, POLICY, root))
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/images/x/../../containers/other/json",
+        "/containers/./create",
+        "//containers/create",
+        "/containers/abc%2Fexec/json",
+        "http://docker/containers/create",
+    ],
+)
+def test_targets_docker_could_read_differently_are_refused(target: str) -> None:
+    """Dot segments, escapes and absolute URLs never reach Docker."""
+    assert not rules.plain_target(target)
+
+
+def test_ordinary_targets_are_plain() -> None:
+    """The tool server's own targets pass."""
+    for target in ("/v1.43/containers/create?name=aip-t1-abc", "/images/ghcr.io/a/b:1.0/json"):
+        assert rules.plain_target(target)
 
 
 def test_a_symlink_in_work_cannot_mount_the_home_folder(root: DataRoot, tmp_path: Path) -> None:
@@ -192,3 +229,19 @@ def test_only_the_egress_network_can_be_created() -> None:
     assert rules.check_network(egress_network_body(), EGRESS_SUBNET) == []
     other = egress_network_body() | {"Name": "open", "Options": {}}
     assert len(rules.check_network(other, EGRESS_SUBNET)) == 2
+
+
+def test_a_header_hidden_behind_a_bare_line_feed_is_refused(
+    proxied: tuple[DockerClient, FakeDocker], sock_dir: Path
+) -> None:
+    """A header hidden after a bare line feed would be a second header to Docker: refused."""
+    head = (
+        b"GET /_ping HTTP/1.1\r\nHost: docker\r\n"
+        b"X-Pad: y\nTransfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n"
+    )
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(5)
+        sock.connect(str(sock_dir / "proxy.sock"))
+        sock.sendall(head)
+        reply = sock.recv(65536)
+    assert reply.startswith(b"HTTP/1.1 400"), reply
