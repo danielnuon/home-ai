@@ -9,6 +9,10 @@ in-memory world with the same data as the design mockup, a simulated team that k
 the real safety rules (step-up for loosening, hard limits, undo windows). Swapping in the real
 services means writing four classes; nothing in the routes or the front end changes.
 
+The platform's core services (Phase 1: secrets broker, audit logger, watchdog, task store and
+mount wrapper) are in `src/aiplatform/`, written and tested here and installed on the Mac only
+after the Phase 0a hardware tests pass. See ARCHITECTURE.md.
+
 ## Run it
 
 ```sh
