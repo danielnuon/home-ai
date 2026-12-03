@@ -3031,6 +3031,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/security/passkeys/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Passkey Options
+     * @description Options for registering a passkey, and whether the desk code is needed.
+     */
+    post: operations["passkey_options_api_v1_security_passkeys_options_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/security/passkeys": {
     parameters: {
       query?: never;
@@ -5372,10 +5392,18 @@ export interface components {
     /**
      * NewPasskey
      * @description A passkey to register, by the name the Owner gives the device.
+     *
+     *     With the real gate, `credential` is the browser's `navigator.credentials.create` answer as
+     *     JSON, and `desk_code` is the one-time code from `aigate desk-code`, needed only for the first
+     *     passkey (spec 24.1, Phase 4). The mock's virtual authenticator needs neither.
      */
     NewPasskey: {
       /** Name */
       name: string;
+      /** Credential */
+      credential?: string | null;
+      /** Desk Code */
+      desk_code?: string | null;
     };
     /**
      * NewVoiceProfile
@@ -5540,6 +5568,24 @@ export interface components {
       name: string;
       /** Meta */
       meta: string;
+    };
+    /**
+     * PasskeyOptions
+     * @description What the browser needs to register a passkey.
+     *
+     *     `public_key` holds WebAuthn creation options, or None for the mock's virtual authenticator;
+     *     `needs_desk_code` is true while no passkey exists yet.
+     */
+    PasskeyOptions: {
+      /** Public Key */
+      public_key: {
+        [key: string]: unknown;
+      } | null;
+      /**
+       * Needs Desk Code
+       * @default false
+       */
+      needs_desk_code: boolean;
     };
     /**
      * PausedChange
@@ -6541,10 +6587,17 @@ export interface components {
     /**
      * StepUpChallenge
      * @description A challenge for the passkey to sign.
+     *
+     *     With the real gate, `public_key` holds the WebAuthn request options for
+     *     `navigator.credentials.get`; the mock's virtual authenticator needs only the challenge.
      */
     StepUpChallenge: {
       /** Challenge */
       challenge: string;
+      /** Public Key */
+      public_key: {
+        [key: string]: unknown;
+      } | null;
     };
     /**
      * StepUpProof
@@ -13035,6 +13088,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SecurityResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  passkey_options_api_v1_security_passkeys_options_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyOptions"];
         };
       };
       /** @description Validation Error */

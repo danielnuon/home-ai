@@ -1,7 +1,7 @@
 """Objects the approval gate owns: approvals, critical decisions, settings and the kill switch."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, computed_field
 
@@ -215,6 +215,17 @@ class PlatformState(ContractModel):
     overall: StatusLabel
     badges: dict[str, StatusLabel]
     features_on: list[str]
+
+
+class StepUpChallenge(ContractModel):
+    """A challenge for the passkey to sign.
+
+    With the real gate, `public_key` holds the WebAuthn request options for
+    `navigator.credentials.get`; the mock's virtual authenticator needs only the challenge.
+    """
+
+    challenge: str
+    public_key: dict[str, Any] | None = None
 
 
 class StepUpProof(ContractModel):

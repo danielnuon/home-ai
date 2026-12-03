@@ -30,8 +30,10 @@ from control_center.contract.accounts import (
     ConnectionsOverview,
     ExportScope,
     ExportStarted,
+    NewPasskey,
     NewVoiceProfile,
     Passkey,
+    PasskeyOptions,
     RecoveryCodes,
     SecurityOverview,
     SecurityResult,
@@ -53,6 +55,7 @@ from control_center.contract.gate import (
     PlatformState,
     Setting,
     SettingsIndex,
+    StepUpChallenge,
     StepUpProof,
 )
 from control_center.contract.memory import MemoryKind, MemoryOverview
@@ -308,8 +311,8 @@ class ApprovalGate(Protocol):
         """Save a Setup step's secret to the Keychain (spec 24.5). Always needs a step-up."""
         ...
 
-    def create_step_up_challenge(self) -> str:
-        """Start a passkey step-up and return the challenge the authenticator signs."""
+    def create_step_up_challenge(self) -> StepUpChallenge:
+        """Start a passkey step-up: the challenge, and WebAuthn options with the real gate."""
         ...
 
     def verify_step_up(self, challenge: str, assertion: str) -> StepUpProof:
@@ -368,8 +371,12 @@ class ApprovalGate(Protocol):
         """End a device's session at once."""
         ...
 
-    def add_passkey(self, name: str, step_up: str | None) -> Passkey:
-        """Register a passkey (step-up)."""
+    def passkey_options(self) -> PasskeyOptions:
+        """Options for registering a passkey, and whether the desk code is needed."""
+        ...
+
+    def add_passkey(self, new: NewPasskey, step_up: str | None) -> Passkey:
+        """Register a passkey: a step-up, or the desk code for the first one."""
         ...
 
     def remove_passkey(self, passkey_id: str, step_up: str | None) -> SecurityResult:

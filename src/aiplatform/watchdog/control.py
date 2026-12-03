@@ -70,14 +70,20 @@ class LaunchctlControl:
         return parse_print(result.stdout) if result.returncode == 0 else None
 
     def restart(self, label: str) -> None:
-        """``launchctl kickstart -k``."""
+        """Enable and bootstrap the service (harmless when already so), then kickstart it.
+
+        So a service the breaker stopped comes back too.
+        """
+        self._run("enable", f"{self.domain}/{label}")
+        self._run("bootstrap", self.domain, f"/Library/LaunchDaemons/{label}.plist")
         self._run("kickstart", "-k", f"{self.domain}/{label}")
 
     def stop(self, label: str) -> None:
         """``launchctl disable`` (survives reboots), then ``bootout``.
 
         Clearing it is the Owner's: ``launchctl enable system/<label>`` and ``launchctl bootstrap
-        system /Library/LaunchDaemons/<label>.plist``; from Phase 4, a signed control record.
+        system /Library/LaunchDaemons/<label>.plist``; from Phase 4, a gate-signed
+        ``restart_service`` record, which `restart` carries out.
         """
         self._run("disable", f"{self.domain}/{label}")
         self._run("bootout", f"{self.domain}/{label}")
