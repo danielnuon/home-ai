@@ -8,4 +8,5 @@ code that enforces the platform's controls has no third-party dependencies to au
 - `aiplatform.watchdog`: service checks and the crash-loop breaker (spec 12.4).
 - `aiplatform.task_store`: the `tasks.db` schema, threads and sessions included (spec 23.1, 15.8).
 - `aiplatform.mount_wrapper`: waits for the working drive instead of crash-looping (spec 5.5).
+- `aiplatform.inference`: arbiter, MLX worker, model router and model selector (spec 8, Phase 2).
 """

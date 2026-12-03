@@ -136,6 +136,27 @@ the watchdog starts with. None of this is installed on the Mac until Phase 0a pa
 the tests in `tests/aiplatform/` run the Phase 1 exit criteria on real sockets and real processes,
 including a second account when the tests run as root.
 
+## Inference: `src/aiplatform/inference/` (Phase 2, spec 24.1, decision 213)
+
+The platform's own layer over a replaceable inference engine (spec 8). Standard library only, like
+Phase 1. Until Phase 0a picks an engine and measures this Mac, everything runs on `MockEngine`, a
+deterministic stand-in with the sizes and speeds it is given, and the first plan is a placeholder.
+
+| Path | What it is |
+| --- | --- |
+| `families.py` | Spec 8.2, 8.8.2. The task families with their decode gates, context floors, answer caps and reasoning ceilings; the 42GB pool and the wired-limit values (8.4) |
+| `lock.py` | Spec 22.5. `models.lock` written as JSON (a YAML subset). `check()` holds the rules of 8.2 step 5 and 8.3: CONVERSE and EMBED resident, the resident set and every mode S set within 42GB with KV and prompt-cache budgets, REVIEW reusing CODE unless `models.review.independent` is on (then a different family), fallback within 10GB. A lock that fails is refused on load |
+| `engine.py` | Spec 8.5. The `Engine` protocol the worker calls (memory limit, load, unload, prefill, generate) and `MockEngine`, which records peak memory |
+| `arbiter.py` | Spec 8.3 to 8.5. One mode at a time (L, S, I, B, F). Every target set is sized before anything unloads and refused over 42GB; the engine is also capped at 42GB. Switches into S, I or B are capped per hour (2 by default, hard limit 6); returns to L or F never are. In S, if the resident set does not fit beside the specialist, `fallback` comes too, so Owner chat always has a model. Past `interactive_max_wait_s` the Owner's wait ends the batch window |
+| `worker.py` | Spec 8.5, 8.8. Per call: answer cap and reasoning ceiling (stop reason `cap`), the loop guard with one retry (`loop`), cancel and preemption, the context cap and one stream above 32k. Owner chat makes batch streams pause at their next token; batch streams are limited to the plan's count |
+| `ledger.py` | Spec 23.3, 8.8.1. `ledger.db` with `entries`, `budgets` and `calls`; a call row has counts and timings only, and `top_signals` takes only signal names |
+| `router.py` | Spec 8.5, 9.3, 8.10. Role to family to model (pins first), the five 9.3 cloud rules (rule 1 refuses while cloud is off), and the difficulty router's deterministic rules on local tiers; every attempt is written to `calls` with its nominated and served tier |
+| `tokens.py` | Spec 8.8.3, 8.8.6. The prompt prefix order check and the learned task budget |
+| `selector/` | Spec 8.2, 8.6. `candidates.py` admission (sources, remote code, format, license, template checksums); `suites.py` deterministic family scorers and pass@k; `bench.py` the benchmark card and `StubBench`; `plan.py` the assignment rules, single-model plan first, the different-family REVIEW alternative, co-residency only after Phase 0a's check, the token settings, and the plan's decision-record body |
+
+Still to do after Phase 0a (spec 27.3, R-28): the real engine adapter, the bench in mode B on
+the Mac, the full suite item sets, the first plan and its `models.lock`, and the install.
+
 ## What is not built yet
 
 - Real WebAuthn (the server runs a virtual authenticator; see `api/passkey.ts`).
