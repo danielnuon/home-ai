@@ -1,6 +1,9 @@
 # CI runs the same checks as `make ci`, split into jobs that run side by side. The motion check
 # (every control on every page, about 28 minutes on one machine) is dealt across eight machines.
-# The final `ci` job passes only when every other job passed, so it is the one check to require.
+# The web app checks (generated files, build and a11y, motion) run only when a pull request changes
+# the app or what builds it; docs, spec and Mac-script changes run lint and test alone. Pushes to
+# main always run everything. The final `ci` job passes only when every job that ran passed, so it
+# is the one check to require, and a skipped web check does not block a merge.
 name: CI
 
 on:
@@ -17,6 +20,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        name: Does this change touch the web app?
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then echo web=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          git diff --name-only "$BASE" HEAD | tee changed.txt
+          # The app is the server and front end under src/, plus what builds, records or checks it.
+          if grep -qE '^(src/|scripts/(export_mock_world|export_openapi|record_mock_parity)\.py$|pyproject\.toml$|uv\.lock$|Makefile$|\.github/)' changed.txt; then
+            echo web=true >> "$GITHUB_OUTPUT"
+          else
+            echo web=false >> "$GITHUB_OUTPUT"
+          fi
+
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -35,6 +63,8 @@ jobs:
 
   generated:
     name: generated files current
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -44,6 +74,8 @@ jobs:
 
   a11y:
     name: build and a11y
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -55,6 +87,8 @@ jobs:
 
   motion:
     name: motion (${{ matrix.shard }}/8)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -72,10 +106,21 @@ jobs:
 
   ci:
     if: always()
-    needs: [lint, test, generated, a11y, motion]
+    needs: [changes, lint, test, generated, a11y, motion]
     runs-on: ubuntu-latest
     steps:
-      - name: Every check passed
+      - name: Every check that ran passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+          WEB: ${{ needs.changes.outputs.web }}
+          WEB_RESULTS: ${{ needs.generated.result }} ${{ needs.a11y.result }} ${{ needs.motion.result }}
         run: |
-          echo '${{ toJSON(needs.*.result) }}'
-          [ '${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}' = false ]
+          echo "$RESULTS"
+          echo "Web app changed: ${WEB:-unknown}"
+          # Nothing may fail or be cancelled. A skipped web check is fine only when the change left
+          # the app alone; any other skip (for example the change detector failing) is a failure.
+          [ '${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}' = false ]
+          [ '${{ needs.changes.result }}' = success ] && [ '${{ needs.lint.result }}' = success ] && [ '${{ needs.test.result }}' = success ]
+          if [ "$WEB" = true ]; then
+            [ "$WEB_RESULTS" = "success success success" ]
+          fi
