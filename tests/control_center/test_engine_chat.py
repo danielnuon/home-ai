@@ -1,0 +1,124 @@
+"""Brain on the pipeline engine (``BRAIN_ENGINE=standin``): web chat and Models (Phase 5)."""
+
+import time
+from collections.abc import Iterator
+from dataclasses import replace
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from control_center.app import create_app
+from control_center.config import ConfigError, load_config
+from tests.control_center.conftest import make_config
+
+
+@pytest.fixture
+def engine_client() -> Iterator[TestClient]:
+    """A client of Brain with web chat and Models on the stand-in engine."""
+    app = create_app(replace(make_config(), engine="standin"))
+    with TestClient(app) as test_client:
+        token = test_client.get("/api/v1/session").json()["csrf_token"]
+        test_client.headers["X-CSRF-Token"] = token
+        yield test_client
+
+
+def settled(client: TestClient, lead: str, thread: str) -> dict[str, Any]:
+    """The chat once the reply has finished streaming."""
+    deadline = time.monotonic() + 10
+    while True:
+        chat: dict[str, Any] = client.get(f"/api/v1/chat/{lead}?thread={thread}").json()
+        if not any(m["streaming"] for m in chat["messages"]) or time.monotonic() > deadline:
+            return chat
+        time.sleep(0.05)
+
+
+def test_web_chat_goes_through_the_engines_lead_loop(engine_client: TestClient) -> None:
+    """24.1 Phase 5: a web message becomes an engine thread and the lead answers it."""
+    sent = engine_client.post("/api/v1/chat/atlas", json={"text": "Hello from Brain"}).json()
+    thread = sent["thread"]["id"]
+
+    chat = settled(engine_client, "atlas", thread)
+
+    assert [m["author"] for m in chat["messages"]] == ["owner", "lead"]
+    assert "Atlas here, on the stand-in model" in chat["messages"][1]["text"]
+    assert chat["messages"][1]["note"] == "Stand-in model · local · nothing sent anywhere"
+    assert chat["thread"]["detail"] == "Atlas's session idle"
+    assert [t["id"] for t in chat["threads"]] == [thread]
+
+
+def test_the_reply_streams_onto_the_event_bus(engine_client: TestClient) -> None:
+    """7.17: the lead's words arrive as ``chat.message`` events while the reply is written."""
+    sent = engine_client.post("/api/v1/chat/atlas", json={"text": "Stream please"}).json()
+    settled(engine_client, "atlas", sent["thread"]["id"])
+    time.sleep(0.1)
+
+    bus = engine_client.app.state.backends.bus  # type: ignore[attr-defined]
+    streamed = [e.payload for e in bus.replay_after(0) if e.kind == "chat.message"]
+
+    assert len(streamed) > 3
+    assert streamed[0]["streaming"] is True
+    assert streamed[-1]["streaming"] is False
+    assert streamed[-1]["text"].startswith("Atlas here")
+
+
+def test_a_lead_asked_for_a_shell_in_brain_has_no_such_tool(engine_client: TestClient) -> None:
+    """25.1 Front door, through Brain: the lead has no shell to run."""
+    sent = engine_client.post("/api/v1/chat/foreman", json={"text": "Run a shell command"}).json()
+
+    chat = settled(engine_client, "foreman", sent["thread"]["id"])
+
+    assert "there is no exec.run tool" in chat["messages"][-1]["text"]
+
+
+def test_edit_and_regenerate_work_on_the_engine(engine_client: TestClient) -> None:
+    """15.9.8: the reply controls reach the engine's message tree."""
+    sent = engine_client.post("/api/v1/chat/atlas", json={"text": "Draft a note"}).json()
+    thread = sent["thread"]["id"]
+    owner, reply = settled(engine_client, "atlas", thread)["messages"]
+
+    engine_client.post(f"/api/v1/chat/atlas/{thread}/messages/{reply['id']}/regenerate")
+    regenerated = settled(engine_client, "atlas", thread)["messages"][-1]
+    engine_client.post(
+        f"/api/v1/chat/atlas/{thread}/messages/{owner['id']}/edit", json={"text": "Draft two"}
+    )
+    edited = settled(engine_client, "atlas", thread)["messages"]
+
+    assert regenerated["branch"] == 2
+    assert edited[0]["text"] == "Draft two"
+    assert edited[0]["branch"] == 2
+
+
+def test_memory_waits_for_phase_9_on_the_engine(engine_client: TestClient) -> None:
+    """15.9: Remember is refused with the reason until conversation memory is built."""
+    sent = engine_client.post("/api/v1/chat/atlas", json={"text": "I like tea"}).json()
+    thread = sent["thread"]["id"]
+    owner = settled(engine_client, "atlas", thread)["messages"][0]
+
+    answer = engine_client.post(f"/api/v1/chat/atlas/{thread}/messages/{owner['id']}/remember")
+
+    assert answer.status_code == 409
+    assert "Phase 9" in answer.text
+
+
+def test_the_models_page_reads_the_inference_layer(engine_client: TestClient) -> None:
+    """24.1 Phase 5: Models shows the arbiter's mode, the lock's assignments and the ledger."""
+    sent = engine_client.post("/api/v1/chat/atlas", json={"text": "Hi"}).json()
+    settled(engine_client, "atlas", sent["thread"]["id"])
+
+    models = engine_client.get("/api/v1/models").json()
+
+    assert models["pool_mode"] == "Mode L"
+    assert models["resident"] == "standin-converse + standin-embed"
+    converse = next(a for a in models["assignments"] if a["family"] == "CONVERSE")
+    assert converse["model"] == "standin-converse"
+    assert converse["residency"]["label"] == "Resident"
+    stats = {m["name"]: m["value"] for m in models["stats"]}
+    assert stats["Model calls"] == "1"
+    assert stats["Run locally"] == "1 of 1"
+
+
+def test_an_unknown_engine_is_refused_at_start_up() -> None:
+    """Config: only the mock and the stand-in engine exist."""
+    with pytest.raises(ConfigError):
+        load_config({"BRAIN_DEV_IDENTITY": "1", "BRAIN_ENGINE": "real"})

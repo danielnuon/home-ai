@@ -1,0 +1,11 @@
+{
+  "_comment": "The lead channels (spec 22.4). JSON syntax, which is valid YAML 1.2 (decision 215). Installed root-owned at /etc/aiplatform/channels.yaml. Each id is the channel's numeric Discord ID, filled in when Discord is set up (OI-13, decision 214); an empty id matches nothing, so no Discord message reaches a lead until then. Threads inside a listed channel belong to that channel's lead.",
+  "version": 1,
+  "channels": {
+    "assistant": {"id": "", "lead": "atlas"},
+    "ideas": {"id": "", "lead": "spark"},
+    "dev": {"id": "", "lead": "foreman"},
+    "maintenance": {"id": "", "lead": "custodian"},
+    "guide": {"id": "", "lead": "wayfinder"}
+  }
+}

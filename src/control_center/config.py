@@ -38,6 +38,8 @@ class Config:
         host: Address to bind.
         port: Port to bind.
         web_dist: Directory of built front-end files.
+        engine: "mock", or "standin" to run web chat and the Models page on the pipeline
+            engine in-process on the Phase 2 stand-in model (Phase 5, decision 217).
     """
 
     backends: str
@@ -46,6 +48,10 @@ class Config:
     host: str
     port: int
     web_dist: Path
+    engine: str = "mock"
+
+
+ENGINES = ("mock", "standin")
 
 
 def load_config(env: dict[str, str] | None = None) -> Config:
@@ -58,8 +64,8 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         The checked configuration.
 
     Raises:
-        ConfigError: Real backends were asked for (not built yet), the dev identity was asked for
-            outside the mock on loopback, or no Owner login was given without it.
+        ConfigError: Real backends or an unknown engine were asked for, the dev identity was
+            asked for outside the mock on loopback, or no Owner login was given without it.
     """
     env = dict(os.environ) if env is None else env
     config = Config(
@@ -69,7 +75,10 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         host=env.get("BRAIN_HOST", DEFAULT_HOST),
         port=int(env.get("BRAIN_PORT", str(DEFAULT_PORT))),
         web_dist=Path(env.get("BRAIN_WEB_DIST", str(WEB_DIST))),
+        engine=env.get("BRAIN_ENGINE", "mock"),
     )
+    if config.engine not in ENGINES:
+        raise ConfigError(f"BRAIN_ENGINE must be one of {', '.join(ENGINES)}.")
     if config.backends != "mock":
         raise ConfigError(
             "Only mock backends exist so far. Real ones arrive with their build phases (24.1)."
