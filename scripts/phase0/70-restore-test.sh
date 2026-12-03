@@ -46,6 +46,9 @@ printf '%s\n' "${STAMP}" > "${CANARY}/run-stamp.txt"; chown aitools:aitools "${C
 expected="$(manifest "${CANARY}")"
 ok "$(wc -l <<<"${expected}" | tr -d ' ') entries"
 
+# Scratch folders left by a run that stopped early (only this script creates them).
+find /var/backups/aiplatform -maxdepth 1 -type d -name 'restore-test-*' -exec rm -rf {} + 2>/dev/null || true
+
 step "Backup now"
 /opt/aiplatform/bin/starter-backup.sh --now
 
@@ -58,7 +61,14 @@ for repo in "${repos[@]}"; do
   "${RESTIC_BIN}" -r "${repo}" check --read-data || { fail "restic check"; result=fail; continue; }
   ok "restic check --read-data"
   scratch="/var/backups/aiplatform/restore-test-${STAMP}"
-  "${RESTIC_BIN}" -r "${repo}" restore latest --target "${scratch}" --include "${CANARY}"
+  # The snapshot's parent folders (/var on macOS) carry com.apple.rootless, which SIP lets no
+  # process set, so restoring it made restic exit 1 (first Phase 0 run, 2026-12-03; spec
+  # decision 209). The canary's own files never carry it. A failed restore is a FAIL that still
+  # cleans up, not a set -e exit.
+  if ! "${RESTIC_BIN}" -r "${repo}" restore latest --target "${scratch}" --include "${CANARY}" \
+       --exclude-xattr com.apple.rootless; then
+    fail "restic restore"; result=fail; rm -rf "${scratch}"; continue
+  fi
   # The restored copy must be a real folder inside the scratch folder. If restic ever restored
   # /var (a symlink to /private/var on macOS) as a link, the path would lead back to the live
   # canary and the comparison would pass against itself.
