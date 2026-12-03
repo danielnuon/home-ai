@@ -1,0 +1,58 @@
+{
+  "_comment": "Hard limits (spec 22.2). JSON syntax, which is valid YAML 1.2, so the standard library reads it (decision 215). Root-owned at /etc/aiplatform/policy.yaml; changed only at the desk. Settings (22.13) can never exceed these.",
+  "version": 1,
+  "owner": {"discord_user_id": "secret://owner_discord_id", "tailscale_login": "secret://owner_tailnet_login"},
+  "ceiling": {
+    "tools": ["fs.read", "fs.list", "fs.search", "fs.write", "fs.patch", "git.status", "git.diff", "git.log",
+              "git.worktree_create", "git.commit", "git.merge_integration", "git.merge_main", "git.push",
+              "exec.run", "web.research", "browser.task", "docs.create", "docs.validate", "knowledge.search",
+              "pipeline.start", "pipeline.status", "pipeline.submit_artifact", "pipeline.request_gate",
+              "gate.request", "cost.status", "image.generate", "video.generate", "notify.owner",
+              "repo.create", "repo.archive", "forge.sync",
+              "calendar.list", "calendar.freebusy", "calendar.upsert_own", "calendar.invite",
+              "mail.search", "mail.read", "mail.draft", "mail.send", "contacts.read", "docs.intake",
+              "finance.import", "analysis.run", "records.read", "records.write", "records.history",
+              "records.revert", "reminder.schedule", "market.quotes",
+              "platform.describe", "platform.status", "directory.search", "directory.profile",
+              "transcript.read", "settings.propose", "messages.send", "shortcut.run",
+              "work.route", "work.handoff", "work.propose_resolution", "work.status"],
+    "never": ["payments", "transfers", "trades", "document_signing", "credential_changes", "financial_site_forms"],
+    "host_execution": "deny",
+    "max_recursion_depth": 1
+  },
+  "network_profiles": {
+    "none": [],
+    "registries": ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "static.crates.io", "github.com", "objects.githubusercontent.com"],
+    "docs": ["docs.python.org", "developer.mozilla.org"],
+    "research": ["*"],
+    "research_exclude": ["linkedin.com"],
+    "market": [],
+    "models": ["huggingface.co", "*.hf.co"],
+    "forge": ["github.com", "api.github.com"]
+  },
+  "forge": {"provider": "github", "github_org": ""},
+  "model_sources": ["Qwen", "google", "zai-org", "openai", "mlx-community"],
+  "cloud_providers_allowed": ["anthropic", "openai", "openai_compatible"],
+  "video_providers_allowed": ["google", "kling", "runway", "luma", "lightricks", "minimax"],
+  "mac_bridge_operations": ["calendar", "reminders", "contacts", "mail_read", "mail_draft", "mail_send", "messages_send", "messages_read", "shortcuts"],
+  "containers": {
+    "classes": {"tool": {"cpus": 1, "mem_mb": 256}, "test": {"cpus": 2, "mem_mb": 1024}, "build": {"cpus": 4, "mem_mb": 3072},
+                "browser": {"cpus": 2, "mem_mb": 1536}, "media": {"cpus": 2, "mem_mb": 1536}, "service": {"cpus": 2, "mem_mb": 1024}},
+    "vm": {"cpus": 8, "mem_gb": 8},
+    "lanes": {
+      "development": {"mem_mb": 6144, "cpu_weight": 300, "released_services_max_mb": 2048},
+      "operations": {"mem_mb": 1536, "cpu_weight": 100, "cpus_max": 2}
+    }
+  },
+  "limits": {"subagents_per_round": 6, "rounds_before_checkin": 3, "local_concurrency": 6, "cloud_concurrency": 4,
+             "difficulty_cloud_share_max": 0.10, "difficulty_budget_share_max": 0.5, "wip_per_product": 2, "wip_global": 3,
+             "rework_cycles_per_gate": 3, "approvals_per_task_per_hour": 5, "discord_card_edit_min_seconds": 10},
+  "work": {"max_live_lead_sessions": 6, "routing_confirm_min": 0.7, "review_window_min_hours": 4, "archive_after_min_days": 1},
+  "approvals": {"runtime_ttl_minutes": 120, "pipeline_ttl_days": 7, "execute_window_minutes": 15, "batch_max_messages": 10,
+                "totp": {"digits": 6, "period_seconds": 30, "max_failures": 5, "lockout_minutes": 15}},
+  "spend_ceiling_usd_monthly": {"cloud": 100, "voice": 20, "offsite_storage": 20, "video": 50, "media": 0, "other": 0, "global": 190},
+  "discord_detail_max": "full",
+  "chat_memory": {"tokens_per_turn_max": 1500, "temporary_retain_max_hours": 72, "max_learned_per_turn_max": 4, "pinned_max_max": 20, "item_max_chars_max": 500},
+  "memory": {"pool_gb": 42, "max_switches_per_hour_max": 6, "headroom_gb": 3,
+             "pressure_actions": {"warn": "pause_background_then_ops_batch", "critical": "end_image_mode_then_stop_lowest"}}
+}

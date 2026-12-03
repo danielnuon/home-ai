@@ -157,6 +157,25 @@ deterministic stand-in with the sizes and speeds it is given, and the first plan
 Still to do after Phase 0a (spec 27.3, R-28): the real engine adapter, the bench in mode B on
 the Mac, the full suite item sets, the first plan and its `models.lock`, and the install.
 
+## Isolation layer: `src/aiplatform/` (Phase 3, spec 24.1)
+
+Everything an agent runs goes through these, and nothing else reaches Docker or the internet.
+Standard library only, like Phase 1. Written and tested here; installed on the Mac with
+`scripts/phase3/install-isolation.sh` only after Phase 0a passes and Phase 1 is installed (R-30).
+
+| Path | What it is |
+| --- | --- |
+| `policy/` | Spec 22.2. Loads `policy.yaml` (JSON syntax, which is YAML) and refuses one whose lanes exceed the VM, whose `none` profile allows anything, or that does not deny host execution. `config/policy.yaml` is the template. The gate's settings store takes its ceilings from here |
+| `isolation/paths.py` | The data root (`/Volumes/Data` once a drive exists, `/var/aiplatform/data` until then, decision 215) and `contain()`, which canonicalizes a path and refuses `..`, links and mounts that leave a folder |
+| `isolation/colima.py` | Renders `colima.yaml` (22.11): mounts only `work/` and `cache/`, never the home folder; a provision script creates the two lane slices with their memory ceilings and CPU weights (8.11.2) and the egress guard (the egress bridge reaches only the proxy on the host; the default bridge reaches nothing). `python -m aiplatform.isolation check` catches drift |
+| `docker_api_proxy/` | C13. An allowlist of Docker API calls; `rules.check_create` refuses privileged containers, host namespaces, devices, added capabilities, unconfined profiles, mounts outside `work/` and `cache/` (after resolving links), root users, writable root filesystems and any container without its class's memory, CPUs and lane cgroup. It acts only on containers it created, and refuses exec, attach, archive, build and volumes |
+| `egress_proxy/` | C9. CONNECT to 443, or GET and HEAD to 80, only for hosts in the caller's network profile; the name is resolved here and refused if any answer is not a public address; IP literals are refused. Callers prove their profile with a per-container token the tool server registers on the control socket. Every connection is logged with destination, bytes and profile |
+| `tool_server/` | C2. `policy_engine.py` (ceiling, never-list, profile, the employee's own list, workspace containment, protected Git and policy paths, agent branches, data class and principals, no network for restricted work, the gate for external actions); `lanes.py` (admission per lane, Owner and interactive first, no lending, the released-services cap); `scratch.py` (per-task copies for personal data, always deleted); `containers.py` (the create body and the runner); `server.py` (MCP over HTTP on 127.0.0.1:8403, every call audited with secrets masked; `fs.*` and `exec.run` are carried out now, other tools answer `not_built`) |
+
+`tests/aiplatform/test_isolation_*.py` run the logic and the three exit criteria against a
+stand-in Docker engine and a local echo host. `tests/containment/` is the on-device suite (25.1):
+it is skipped here and run on the Mac with `make containment`.
+
 ## Approval gate: `src/aiplatform/approval_gate/` (Phase 4, spec 24.1)
 
 The gate (spec 11, C8) runs as `aigate` and keeps `gate.db` (23.2). It is R3 code: its only
@@ -170,7 +189,7 @@ because hand-written crypto is the larger risk (decision 216).
 | `webauthn.py`, `cbor.py` | Passkey registration and assertion checks done by the gate itself: origin, RP ID hash, user present and verified, signature, forward-moving sign count |
 | `step_up.py` | Challenges, single-use two-minute proofs (stored hashed), the one-time desk code that enrolls the first passkey, and the desk reset |
 | `totp.py` | RFC 6238 codes for Discord step-ups: each code once, five failures in 15 minutes lock for 15 minutes and alert |
-| `settings.py` | The settings store and history: tighten in one tap, loosen with a step-up, never past a hard limit; revert one step. Specs come from `config/settings.defaults.yaml`, generated from Brain's fixtures so mock and gate agree |
+| `settings.py` | The settings store and history: tighten in one tap, loosen with a step-up, never past a hard limit; revert one step. Specs come from `config/settings.defaults.yaml`, generated from Brain's fixtures so mock and gate agree; the spend ceilings come from `policy.yaml` through Phase 3's loader |
 | `gate.py` | Everything above behind one lock, every request and decision audited; the kill switch; signed control records |
 | `server.py`, `client.py` | The socket and its per-account op table: `aiportal` (Brain) decides, changes settings and resumes with a passkey; `aitools` only requests, redeems and stops; root is the desk |
 | `__main__.py` | `aigate serve`, and the desk commands `desk-code`, `step-up-reset`, `totp-enroll`, `keys-init`, `stop-all`, `resume-all`, `approve`, `deny` |
@@ -194,6 +213,10 @@ otherwise, so the preview and development are unchanged.
 - Statement uploads, connection flows and adding contacts or principals, which need services
   that do not exist yet. Their buttons are present and disabled or link to where they will live.
 - Persistent sessions (sessions are in memory; a restart costs one extra request).
+- Phase 3 leaves for later phases: the other tool handlers (Git, web research, browser,
+  personal tools) in their phases; the browser profile's TLS termination (6.3); the change-surface
+  scanner (10.6); session registration by the pipeline engine (Phase 5); role files replacing
+  the profile table (Phase 11); and the measured parts on the Mac (R-30 to R-34).
 - Phase 1 leaves for later phases: alerts through the gate and the heartbeat ping with its fail
   signal (Phase 8), and restarting drive-dependent services in dependency order once a working
   drive exists (spec 27.3, R-26).

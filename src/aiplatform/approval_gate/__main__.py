@@ -20,12 +20,14 @@ from aiplatform.approval_gate import totp
 from aiplatform.approval_gate.client import DEFAULT_SOCKET, GateClient, GateRefusedError
 from aiplatform.approval_gate.gate import SIGNING_KEY_NAME, Gate, GateParts
 from aiplatform.approval_gate.server import GateServer
-from aiplatform.approval_gate.settings import load_specs
+from aiplatform.approval_gate.settings import HardLimits, load_specs
 from aiplatform.approval_gate.store import open_db
 from aiplatform.approval_gate.webauthn import RelyingParty
 from aiplatform.audit_logger.client import DEFAULT_SOCKET as AUDIT_SOCKET
 from aiplatform.audit_logger.client import AuditClient
 from aiplatform.ipc import JsonLineServer
+from aiplatform.policy import DEFAULT_PATH as POLICY_PATH
+from aiplatform.policy import load_policy
 from aiplatform.secrets_broker.client import SecretUnavailableError, get_secret
 from aiplatform.secrets_broker.store import KeychainStore
 
@@ -48,6 +50,7 @@ def _serve(args: argparse.Namespace) -> int:
         db=open_db(args.db),
         rp=RelyingParty(rp_id=args.rp_id, origin=f"https://{args.rp_id}"),
         specs=load_specs(args.settings),
+        limits=HardLimits.from_policy(load_policy(args.policy).raw),
         secrets=BrokerSecrets(),
         audit=AuditClient(AUDIT_SOCKET),
         control_dir=args.control_dir,
@@ -102,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument(
         "--settings", type=Path, default=Path("/etc/aiplatform/settings.defaults.yaml")
     )
+    serve.add_argument("--policy", type=Path, default=POLICY_PATH)
     serve.add_argument("--control-dir", type=Path, default=Path("/var/aiplatform/gate/control"))
     serve.add_argument("--rp-id", required=True, help="Brain's tailnet host name")
     for name in (

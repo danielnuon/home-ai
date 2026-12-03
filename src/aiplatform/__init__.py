@@ -9,7 +9,18 @@ below, is the one exception), so the controls have almost no third-party code to
 - `aiplatform.task_store`: the `tasks.db` schema, threads and sessions included (spec 23.1, 15.8).
 - `aiplatform.mount_wrapper`: waits for the working drive instead of crash-looping (spec 5.5).
 - `aiplatform.inference`: arbiter, MLX worker, model router and model selector (spec 8, Phase 2).
-- `aiplatform.approval_gate` (Phase 4): approvals, passkeys, TOTP, settings and the kill switch
+
+Phase 3, the isolation layer (written and tested, installed after Phase 0a):
+
+- `aiplatform.policy`: ``policy.yaml``, the hard limits (spec 22.2).
+- `aiplatform.isolation`: the data root, held paths and the Colima config (spec 10.5, 22.11).
+- `aiplatform.docker_api_proxy`: the filtering Docker API proxy (spec C13).
+- `aiplatform.egress_proxy`: per-profile outbound allowlists (spec C9).
+- `aiplatform.tool_server`: the tool server, policy engine, lanes and scratch folders (spec C2).
+
+Phase 4, the approval gate (written and tested, installed after Phase 0a):
+
+- `aiplatform.approval_gate`: approvals, passkeys, TOTP, settings and the kill switch
   (spec 11, C8). It is the one package with a third-party dependency, `cryptography`, for its
   signature checks (decision 216).
 - `aiplatform.control_records`: gate-signed instructions for the watchdog (spec 12.4).

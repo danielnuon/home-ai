@@ -13,7 +13,9 @@ The platform's core services (Phase 1: secrets broker, audit logger, watchdog, t
 mount wrapper) are in `src/aiplatform/`, written and tested here and installed on the Mac only
 after the Phase 0a hardware tests pass. Phase 2's inference layer (arbiter, MLX worker, model
 router and model selector) is in `src/aiplatform/inference/`, tested on a stand-in engine until
-Phase 0a has measured the Mac. See ARCHITECTURE.md.
+Phase 0a has measured the Mac. The Phase 3 isolation layer (policy engine, tool server,
+Docker API and egress proxies, Colima config) is there too, with an on-Mac containment suite
+(`make containment`). See ARCHITECTURE.md.
 
 ## Run it
 

@@ -39,15 +39,42 @@ class SettingSpec:
     """For money: the `policy.yaml` ceiling in whole dollars a month."""
 
 
+POLICY_SPEND_KEYS = {
+    "budget.anthropic": "cloud",
+    "budget.openai": "cloud",
+    "budget.video": "video",
+    "budget.voice": "voice",
+    "budget.offsite": "offsite_storage",
+}
+"""Which `spend_ceiling_usd_monthly` entry in `policy.yaml` caps each money setting."""
+
+
 @dataclass(frozen=True)
 class HardLimits:
     """The `policy.yaml` ceilings the store enforces (spec 22.2), set at the desk.
 
-    Built from the Phase 3 policy loader once it is installed; a spec's own ceiling is used
-    when it is lower.
+    A spec's own ceiling is used when it is lower.
     """
 
     spend_ceiling_usd_monthly: int | None = None
+    """The global cap, which no single setting may pass."""
+    spend_ceilings: dict[str, int] = field(default_factory=dict)
+    """Per setting key, from the category in `POLICY_SPEND_KEYS`."""
+
+    @classmethod
+    def from_policy(cls, raw: dict[str, object]) -> "HardLimits":
+        """Read the ceilings from a loaded `policy.yaml` (Phase 3's `Policy.raw`).
+
+        Args:
+            raw: Every section of the policy, as loaded.
+
+        Returns:
+            The limits.
+        """
+        spend = raw.get("spend_ceiling_usd_monthly")
+        caps = {str(k): int(v) for k, v in spend.items()} if isinstance(spend, dict) else {}
+        per_key = {key: caps[cat] for key, cat in POLICY_SPEND_KEYS.items() if cat in caps}
+        return cls(spend_ceiling_usd_monthly=caps.get("global"), spend_ceilings=per_key)
 
 
 @dataclass(frozen=True)
@@ -106,7 +133,8 @@ def validate(spec: SettingSpec, value: str, limits: HardLimits) -> None:
     if spec.kind == "money":
         if not (value.isascii() and value.isdigit()):
             raise SettingError("A cap is a whole number of dollars.")
-        ceilings = [c for c in (spec.ceiling, limits.spend_ceiling_usd_monthly) if c is not None]
+        caps = (spec.ceiling, limits.spend_ceiling_usd_monthly, limits.spend_ceilings.get(spec.key))
+        ceilings = [c for c in caps if c is not None]
         if ceilings and int(value) > min(ceilings):
             raise SettingError(
                 f"${value} is above the hard limit of ${min(ceilings)} a month, which only "

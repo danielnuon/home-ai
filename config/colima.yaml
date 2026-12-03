@@ -1,0 +1,49 @@
+# Rendered by aiplatform.isolation.colima from policy.yaml (spec 22.11). Do not edit:
+# check_config refuses any difference. The default home-folder mount MUST NOT be used.
+vmType: vz
+mountType: virtiofs
+arch: aarch64
+runtime: docker
+cpu: 8
+memory: 8
+disk: 100
+mounts:
+  - location: /var/aiplatform/data/work
+    writable: true
+  - location: /var/aiplatform/data/cache
+    writable: true
+docker:
+  no-new-privileges: true
+  icc: false
+  userland-proxy: false
+provision:
+  - mode: system
+    script: |
+        set -eu
+        cat > /etc/systemd/system/aip-development.slice <<'UNIT'
+        [Unit]
+        Description=home-ai development lane (spec 8.11.2)
+        [Slice]
+        MemoryMax=6144M
+        MemorySwapMax=0
+        CPUWeight=300
+        UNIT
+        cat > /etc/systemd/system/aip-operations.slice <<'UNIT'
+        [Unit]
+        Description=home-ai operations lane (spec 8.11.2)
+        [Slice]
+        MemoryMax=1536M
+        MemorySwapMax=0
+        CPUWeight=100
+        CPUQuota=200%
+        UNIT
+        systemctl daemon-reload
+        systemctl start aip-development.slice
+        systemctl start aip-operations.slice
+        iptables -N AIP-GUARD 2>/dev/null || iptables -F AIP-GUARD
+        iptables -A AIP-GUARD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+        iptables -A AIP-GUARD -i aip-egress0 -d 192.168.5.2 -p tcp --dport 8405 -j RETURN
+        iptables -A AIP-GUARD -i aip-egress0 -j DROP
+        iptables -A AIP-GUARD -i docker0 -j DROP
+        iptables -N DOCKER-USER 2>/dev/null || true
+        iptables -C DOCKER-USER -j AIP-GUARD 2>/dev/null || iptables -I DOCKER-USER 1 -j AIP-GUARD

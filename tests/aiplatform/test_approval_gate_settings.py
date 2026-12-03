@@ -15,6 +15,7 @@ from aiplatform.approval_gate.settings import (
     load_specs,
     validate,
 )
+from aiplatform.policy import load_policy
 from control_center.backends.errors import RefusedError
 from control_center.backends.mock import setting_rules
 from control_center.backends.mock.fixtures import settings as fixtures
@@ -121,3 +122,14 @@ def test_gate_and_mock_agree_on_every_setting_and_value() -> None:
             continue
         gate_loosens = direction(spec, setting.value, value) == "loosen"
         assert gate_loosens == setting_rules.is_loosening(setting, value), (setting.key, value)
+
+
+def test_policy_ceilings_cap_each_budget() -> None:
+    """The template `policy.yaml` caps each budget by its category and the global cap."""
+    limits = HardLimits.from_policy(load_policy(Path("config/policy.yaml")).raw)
+    assert limits.spend_ceilings["budget.voice"] == 20
+    assert limits.spend_ceiling_usd_monthly == 190
+    voice = SettingSpec(key="budget.voice", kind="money", default="0")
+    validate(voice, "20", limits)
+    with pytest.raises(SettingError):
+        validate(voice, "21", limits)
