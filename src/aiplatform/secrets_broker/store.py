@@ -59,6 +59,33 @@ class KeychainStore:
             raise StoreUnavailableError(msg)
         return result.stdout.removesuffix("\n")
 
+    def put(self, name: str, value: str) -> None:
+        """Add or replace a secret (the desk CLI, as root).
+
+        The value goes to ``security -i`` on its standard input, so it never appears in a process
+        list [CHECK the quoting rules of ``security -i`` on macOS 27].
+
+        Args:
+            name: The secret's name.
+            value: The new value.
+
+        Raises:
+            StoreUnavailableError: ``security`` failed, or the value has characters the
+                interactive command line cannot carry safely.
+        """
+        if any(c in value for c in '"\n\r\\'):
+            msg = "secret contains a quote, backslash or line break"
+            raise StoreUnavailableError(msg)
+        line = (
+            f'add-generic-password -U -s {self.service} -a "{name}" -w "{value}" {self.keychain}\n'
+        )
+        result = subprocess.run(
+            [SECURITY, "-i"], input=line, capture_output=True, text=True, check=False, timeout=10
+        )
+        if result.returncode != 0:
+            msg = f"security exited {result.returncode}"
+            raise StoreUnavailableError(msg)
+
 
 class MemoryStore:
     """An in-memory store for tests."""
@@ -70,3 +97,12 @@ class MemoryStore:
     def get(self, name: str) -> str | None:
         """The secret, if held."""
         return self._secrets.get(name)
+
+    def put(self, name: str, value: str) -> None:
+        """Hold a new secret.
+
+        Args:
+            name: The secret's name.
+            value: The new value.
+        """
+        self._secrets[name] = value

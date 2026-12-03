@@ -8401,7 +8401,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id1"
+    "challenge": "id1",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -8954,7 +8955,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id3"
+    "challenge": "id3",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -10032,7 +10034,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id5"
+    "challenge": "id5",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -10076,7 +10079,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id7"
+    "challenge": "id7",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -11851,7 +11855,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id11"
+    "challenge": "id11",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -16943,7 +16948,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id20"
+    "challenge": "id20",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -17013,7 +17019,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id22"
+    "challenge": "id22",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -17483,7 +17490,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id24"
+    "challenge": "id24",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -17708,7 +17716,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id27"
+    "challenge": "id27",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -18346,7 +18355,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id32"
+    "challenge": "id32",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -18472,7 +18482,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id35"
+    "challenge": "id35",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -18533,7 +18544,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id37"
+    "challenge": "id37",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -18587,7 +18599,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id39"
+    "challenge": "id39",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -18690,7 +18703,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id41"
+    "challenge": "id41",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -19101,7 +19115,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id43"
+    "challenge": "id43",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -25616,7 +25631,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id65"
+    "challenge": "id65",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -25706,7 +25722,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id67"
+    "challenge": "id67",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -34795,7 +34812,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id71"
+    "challenge": "id71",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -35300,7 +35318,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id74"
+    "challenge": "id74",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -35848,7 +35867,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id76"
+    "challenge": "id76",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -36007,7 +36027,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id78"
+    "challenge": "id78",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -36287,7 +36308,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id80"
+    "challenge": "id80",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -36357,7 +36379,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id82"
+    "challenge": "id82",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -37045,7 +37068,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id84"
+    "challenge": "id84",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -37107,7 +37131,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id86"
+    "challenge": "id86",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -37325,7 +37350,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id88"
+    "challenge": "id88",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -38388,7 +38414,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id90"
+    "challenge": "id90",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -38493,7 +38520,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id92"
+    "challenge": "id92",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -38591,7 +38619,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id94"
+    "challenge": "id94",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -38665,7 +38694,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id97"
+    "challenge": "id97",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -38712,7 +38742,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id100"
+    "challenge": "id100",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -39020,7 +39051,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id110"
+    "challenge": "id110",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -39800,7 +39832,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id112"
+    "challenge": "id112",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
@@ -39870,7 +39903,8 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id114"
+    "challenge": "id114",
+    "public_key": null
    },
    "status": 200,
    "step_up": null

@@ -7,8 +7,10 @@ checks in a row. Every restart goes to the crash-loop breaker, and when it trips
 stopped for good, the stop is persisted in the status file (so a restarted watchdog keeps it
 stopped) and an alert is raised.
 
-Phase 1 raises alerts into the audit log and the status file. The gate's alert path, the
-heartbeat's fail signal and signed control records arrive with Phases 4 and 8.
+Phase 1 raises alerts into the audit log and the status file. From Phase 4 the watchdog also
+acts on gate-signed control records (`records.py`): a `restart_service` record restarts a watched
+service, and on a service the breaker stopped it is the Owner's way to clear the stop. The gate's
+alert path and the heartbeat arrive with Phase 8.
 """
 
 import json
@@ -24,6 +26,7 @@ from aiplatform.audit_logger.client import AuditSink
 from aiplatform.audit_logger.log import utc_now
 from aiplatform.watchdog.breaker import CrashLoopBreaker
 from aiplatform.watchdog.control import ServiceControl, ServiceState
+from aiplatform.watchdog.records import RecordInbox
 
 HEALTH_FAILURES_BEFORE_RESTART = 3
 
@@ -70,6 +73,8 @@ class WatchdogParts:
     breaker: CrashLoopBreaker = field(default_factory=CrashLoopBreaker)
     clock: Callable[[], float] = time.monotonic
     probe: Callable[[str], bool] = http_health
+    inbox: RecordInbox | None = None
+    wall_clock: Callable[[], float] = time.time
 
 
 class Watchdog:
@@ -91,11 +96,44 @@ class Watchdog:
         return status if isinstance(status, dict) else {}
 
     def tick(self) -> None:
-        """Check every service once and write the status file."""
+        """Act on signed control records, check every service once, and write the status file."""
+        self._apply_records()
         for service in self.services:
             if service.name not in self.tripped:
                 self._check(service)
         self._write_status()
+
+    def _apply_records(self) -> None:
+        if self.parts.inbox is None:
+            return
+        accepted, rejected = self.parts.inbox.take(self.parts.wall_clock())
+        for refused in rejected:
+            self.parts.audit.emit(
+                {
+                    "event": "control_record",
+                    "component": "watchdog",
+                    "target": refused.name,
+                    "result": "rejected",
+                    "detail": {"reason": refused.reason},
+                }
+            )
+        by_name = {s.name: s for s in self.services}
+        for record in accepted:
+            service = by_name.get(record.target)
+            if service is None:
+                self.parts.audit.emit(
+                    {
+                        "event": "control_record",
+                        "component": "watchdog",
+                        "target": record.target,
+                        "result": "unknown_service",
+                    }
+                )
+                continue
+            self.tripped.discard(service.name)
+            self._seen[service.name] = _Seen()
+            self.parts.control.restart(service.label)
+            self._emit("service_restart", service, f"control_record:{record.id}")
 
     def _check(self, service: WatchedService) -> None:
         state = self.parts.control.state(service.label)
