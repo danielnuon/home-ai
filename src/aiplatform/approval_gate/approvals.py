@@ -57,17 +57,29 @@ def requirement(approval_class: str, data_class: str) -> Requirement:
     return Requirement(control_center="none", discord="none")
 
 
+def _one_line(value: Any) -> str:
+    """A requester-supplied value as one line.
+
+    Control characters (line breaks) are escaped, so the value cannot add a line to the card,
+    such as a second "Exact action".
+    """
+    text = str(value)
+    if any(ord(ch) < 32 or 0x7F <= ord(ch) < 0xA0 or ch in "\u2028\u2029" for ch in text):
+        return json.dumps(text)[1:-1]
+    return text
+
+
 def render_card(action: dict[str, Any]) -> str:
     """The card's text, written by the gate from the structured action (spec 11.3 step 3)."""
     lines = [
-        f"{action['requested_by']} asks to run {action['tool']}",
-        f"Workspace: {action['workspace']} ({action['data_class']})",
+        f"{_one_line(action['requested_by'])} asks to run {_one_line(action['tool'])}",
+        f"Workspace: {_one_line(action['workspace'])} ({_one_line(action['data_class'])})",
     ]
     if action.get("principal"):
-        lines.append(f"On behalf of: {action['principal']}")
+        lines.append(f"On behalf of: {_one_line(action['principal'])}")
     lines.append("Exact action: " + json.dumps(action["args"], sort_keys=True))
     if action.get("description"):
-        lines.append(f'The agent says: "{action["description"]}"')
+        lines.append(f'The agent says: "{_one_line(action["description"])}"')
     return "\n".join(lines)
 
 

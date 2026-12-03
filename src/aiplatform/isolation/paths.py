@@ -7,7 +7,10 @@ that drive (decision 210), so until one is connected they live on the internal S
 moving to the drive later is one setting and a re-render of the Colima config.
 """
 
+import errno
+import fcntl
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,3 +100,56 @@ def inside_any(path: str | Path, roots: tuple[Path, ...]) -> bool:
             continue
         return True
     return False
+
+
+def _fd_path(fd: int) -> str:
+    """The path the kernel has for an open file (macOS ``F_GETPATH``, Linux ``/proc``)."""
+    if sys.platform == "darwin":
+        raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))  # type: ignore[attr-defined,unused-ignore]
+        return os.fsdecode(raw.split(b"\0", 1)[0])
+    return os.readlink(f"/proc/self/fd/{fd}")
+
+
+def _within(base: str, path: str) -> bool:
+    if (
+        sys.platform == "darwin"
+    ):  # APFS is case-insensitive by default; F_GETPATH may differ in case
+        base, path = base.casefold(), path.casefold()
+    return path == base or path.startswith(base.rstrip("/") + "/")
+
+
+def open_inside(base: Path, candidate: str | Path, flags: int, mode: int = 0o644) -> int:
+    """Open a path proven inside ``base`` and prove again, on the open file, that it still is.
+
+    `contain` checks a path, but a folder in it can be swapped for a link between the check and
+    the open (a container sharing the folder can do this). This opens the checked path without
+    following a final link, then asks the kernel where the open file really is, and refuses it
+    when that is outside ``base``.
+
+    Args:
+        base: The folder the file must be in.
+        candidate: The path, as for `contain`.
+        flags: ``os.open`` flags; ``O_NOFOLLOW`` is added. Do not pass ``O_TRUNC``: truncate the
+            returned descriptor instead, once it is proven inside.
+        mode: The mode for a created file.
+
+    Returns:
+        An open file descriptor the caller must close.
+
+    Raises:
+        PathEscapeError: The path, or the file actually opened, is outside ``base``.
+        OSError: The file could not be opened (missing, or no permission).
+    """
+    path = contain(base, candidate)
+    try:
+        fd = os.open(path, flags | os.O_NOFOLLOW, mode)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            msg = f"{candidate} is a link"
+            raise PathEscapeError(msg) from None
+        raise
+    if not _within(os.path.realpath(base), _fd_path(fd)):
+        os.close(fd)
+        msg = f"{candidate} moved outside {base} while it was being opened"
+        raise PathEscapeError(msg)
+    return fd
