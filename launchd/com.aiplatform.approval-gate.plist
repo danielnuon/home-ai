@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The approval gate (spec C8, 5.4), as the `aigate` service user. Installed to
+     /Library/LaunchDaemons by the Owner (24.3 step 5) after Phase 0a passes. RP_ID is Brain's
+     tailnet host name, the one `tailscale serve` publishes (for example mini.tailXXXX.ts.net). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.approval-gate</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.approval_gate</string>
+    <string>serve</string>
+    <string>--rp-id</string>
+    <string>RP_ID</string>
+  </array>
+  <key>UserName</key><string>aigate</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/var/log/aiplatform/approval-gate/stdout.log</string>
+  <key>StandardErrorPath</key><string>/var/log/aiplatform/approval-gate/stderr.log</string>
+</dict>
+</plist>

@@ -157,14 +157,43 @@ deterministic stand-in with the sizes and speeds it is given, and the first plan
 Still to do after Phase 0a (spec 27.3, R-28): the real engine adapter, the bench in mode B on
 the Mac, the full suite item sets, the first plan and its `models.lock`, and the install.
 
+## Approval gate: `src/aiplatform/approval_gate/` (Phase 4, spec 24.1)
+
+The gate (spec 11, C8) runs as `aigate` and keeps `gate.db` (23.2). It is R3 code: its only
+third-party dependency is `cryptography` (pinned), for Ed25519 and the passkey signature checks,
+because hand-written crypto is the larger risk (decision 216).
+
+| Path | What it is |
+| --- | --- |
+| `canonical.py` | Canonical JSON and the SHA-256 action hash an approval and its token are bound to |
+| `approvals.py` | Requests rendered into cards by the gate; the proof each class needs (11.7); single-use tokens redeemed with a re-hash; the 8 s undo hold, 2 h expiry, 15 min execution window, the 5-an-hour fatigue limit and the no-unchanged-re-request rule |
+| `webauthn.py`, `cbor.py` | Passkey registration and assertion checks done by the gate itself: origin, RP ID hash, user present and verified, signature, forward-moving sign count |
+| `step_up.py` | Challenges, single-use two-minute proofs (stored hashed), the one-time desk code that enrolls the first passkey, and the desk reset |
+| `totp.py` | RFC 6238 codes for Discord step-ups: each code once, five failures in 15 minutes lock for 15 minutes and alert |
+| `settings.py` | The settings store and history: tighten in one tap, loosen with a step-up, never past a hard limit; revert one step. Specs come from `config/settings.defaults.yaml`, generated from Brain's fixtures so mock and gate agree |
+| `gate.py` | Everything above behind one lock, every request and decision audited; the kill switch; signed control records |
+| `server.py`, `client.py` | The socket and its per-account op table: `aiportal` (Brain) decides, changes settings and resumes with a passkey; `aitools` only requests, redeems and stops; root is the desk |
+| `__main__.py` | `aigate serve`, and the desk commands `desk-code`, `step-up-reset`, `totp-enroll`, `keys-init`, `stop-all`, `resume-all`, `approve`, `deny` |
+
+`aiplatform/control_records.py` signs and verifies the records; `watchdog/records.py` is the
+watchdog's inbox, which accepts only `restart_service` and never the same record twice.
+
+Brain uses the real gate with `BRAIN_BACKENDS=gate` (`backends/gate/bridge.py`): the passkey
+step-up, passkeys, settings, the kill switch and restarts go to the gate, and every other gated
+action still spends a real proof there; pages whose services come in later phases keep their mock
+data. `api/passkey.ts` uses WebAuthn when the gate sends options and the virtual authenticator
+otherwise, so the preview and development are unchanged.
+
 ## What is not built yet
 
-- Real WebAuthn (the server runs a virtual authenticator; see `api/passkey.ts`).
+- From Phase 4: the Gatekeeper bot, its commands and the `#status` card (Discord is deferred,
+  decision 214), the config applier and installer (C18), recovery codes, the secret form's path
+  to the broker, and approval cards from real requesters (the tool server and engine send them
+  from Phases 3 and 5). See spec 27.3.
 - GSAP morphs and the WebGPU renderer from 7.14; motion uses Motion for React and three.js WebGL.
 - Statement uploads, connection flows and adding contacts or principals, which need services
   that do not exist yet. Their buttons are present and disabled or link to where they will live.
 - Persistent sessions (sessions are in memory; a restart costs one extra request).
-- Phase 1 leaves for later phases: signed control records for the watchdog and alerts through
-  the gate (Phase 4), the heartbeat ping and its fail signal (Phase 8), writing new secrets
-  through the gate (Phase 4), and restarting drive-dependent services in dependency order once a
-  working drive exists (spec 27.3, R-26).
+- Phase 1 leaves for later phases: alerts through the gate and the heartbeat ping with its fail
+  signal (Phase 8), and restarting drive-dependent services in dependency order once a working
+  drive exists (spec 27.3, R-26).

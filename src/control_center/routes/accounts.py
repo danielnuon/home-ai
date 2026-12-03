@@ -13,6 +13,7 @@ from control_center.contract.accounts import (
     NewPasskey,
     NewVoiceProfile,
     Passkey,
+    PasskeyOptions,
     RecoveryCodes,
     SecretEntry,
     SecurityResult,
@@ -110,10 +111,16 @@ def sign_out_device(device_id: str, backends: BackendsDep) -> SecurityResult:
     return backends.gate.sign_out_device(device_id)
 
 
+@router.post("/security/passkeys/options")
+def passkey_options(backends: BackendsDep) -> PasskeyOptions:
+    """Options for registering a passkey, and whether the desk code is needed."""
+    return backends.gate.passkey_options()
+
+
 @router.post("/security/passkeys")
 def add_passkey(body: NewPasskey, backends: BackendsDep, step_up: StepUp = None) -> Passkey:
     """Register a passkey. Needs a step-up."""
-    return backends.gate.add_passkey(body.name, step_up)
+    return backends.gate.add_passkey(body, step_up)
 
 
 @router.post("/security/passkeys/{passkey_id}/remove")

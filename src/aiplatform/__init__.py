@@ -9,4 +9,8 @@ code that enforces the platform's controls has no third-party dependencies to au
 - `aiplatform.task_store`: the `tasks.db` schema, threads and sessions included (spec 23.1, 15.8).
 - `aiplatform.mount_wrapper`: waits for the working drive instead of crash-looping (spec 5.5).
 - `aiplatform.inference`: arbiter, MLX worker, model router and model selector (spec 8, Phase 2).
+- `aiplatform.approval_gate` (Phase 4): approvals, passkeys, TOTP, settings and the kill switch
+  (spec 11, C8). It is the one package with a third-party dependency, `cryptography`, for its
+  signature checks (decision 216).
+- `aiplatform.control_records`: gate-signed instructions for the watchdog (spec 12.4).
 """
