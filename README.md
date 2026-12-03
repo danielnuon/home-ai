@@ -11,7 +11,9 @@ services means writing four classes; nothing in the routes or the front end chan
 
 The platform's core services (Phase 1: secrets broker, audit logger, watchdog, task store and
 mount wrapper) are in `src/aiplatform/`, written and tested here and installed on the Mac only
-after the Phase 0a hardware tests pass. See ARCHITECTURE.md.
+after the Phase 0a hardware tests pass. Phase 2's inference layer (arbiter, MLX worker, model
+router and model selector) is in `src/aiplatform/inference/`, tested on a stand-in engine until
+Phase 0a has measured the Mac. See ARCHITECTURE.md.
 
 ## Run it
 
