@@ -27,12 +27,28 @@ CRITICAL_SET_LIMIT_GB=100  # 13.1: repositories are included only while the set 
 export RESTIC_PASSWORD_COMMAND="/usr/bin/security find-generic-password -s aiplatform.restic.starter -w /Library/Keychains/System.keychain"
 export RESTIC_CACHE_DIR=/var/backups/aiplatform/cache
 
-# Internal platform state (13.1, 13.2). metrics.db is rebuilt, so it is excluded.
-# Phase 1 adds SQLite online copies (13.2) before these paths are read; Phase 0 has no databases.
-INTERNAL_SET=(/etc/aiplatform /var/lib/aiplatform /var/log/aiplatform/audit)
-EXCLUDES=(--exclude /var/lib/aiplatform/portal/metrics.db --exclude '*.db-wal' --exclude '*.db-shm')
+# Internal platform state (13.1, 13.2). Live SQLite files are never read directly (R-16): each
+# database is first copied with SQLite's online backup into SQLITE_COPIES, and the live files are
+# excluded. metrics.db is rebuilt, so it is not copied.
+SQLITE_DIRS=(/var/lib/aiplatform /var/aiplatform/gate)
+SQLITE_COPIES=/var/backups/aiplatform/sqlite
+INTERNAL_SET=(/etc/aiplatform /var/lib/aiplatform /var/aiplatform/gate /var/log/aiplatform/audit "${SQLITE_COPIES}")
+EXCLUDES=(--exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' --exclude '*.db-journal')
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
+
+# Online copy of every database (13.2): consistent even while a service writes it.
+copy_databases() {
+  mkdir -p "${SQLITE_COPIES}"; chmod 700 "${SQLITE_COPIES}"
+  local db out
+  while IFS= read -r -d '' db; do
+    [[ "$(basename "${db}")" == metrics.db ]] && continue
+    out="${SQLITE_COPIES}${db}.copy"
+    mkdir -p "$(dirname "${out}")"
+    /usr/bin/sqlite3 "${db}" ".backup '${out}.tmp'" && mv "${out}.tmp" "${out}"
+    /usr/bin/sqlite3 "${out}" 'PRAGMA quick_check;' | grep -qx ok || { log "WARN ${db}: copy failed its check"; return 1; }
+  done < <(find "${SQLITE_DIRS[@]}" -name '*.db' -type f -print0 2>/dev/null)
+}
 
 data_mounted() { mount | grep -q " on ${DATA} "; }
 
@@ -73,6 +89,7 @@ main() {
   data_mounted && mode=two-drive
   trap 'write_status "${mode}" failed' ERR
   log "starter backup, mode ${mode}"
+  copy_databases
 
   if [[ "${mode}" == same-disk ]]; then
     backup "${REPO_SAME_DISK}" same-disk "${INTERNAL_SET[@]}"

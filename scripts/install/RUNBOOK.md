@@ -1,0 +1,111 @@
+# Install Phases 1 to 5 on the Mac mini (one step)
+
+`scripts/install/install.sh` installs Phases 1 to 5 in order, checks each phase on the Mac, and
+prints a pass or fail summary (spec 24.1; R-27, R-28, R-30, R-35, R-48; decision 219). It is
+idempotent: a rerun skips what is already in place and continues from a failure.
+
+**When:** only after Phase 0a (hardware acceptance) passes and its result is recorded in
+`docs/INFRASTRUCTURE.md`. The mini works alone: 64GB, Wi-Fi, no external drive (decision 210).
+With no working drive, `work/` and `cache/` live at `/var/aiplatform/data` (decision 215).
+
+## Who runs what
+
+| Step | Account | Why |
+| --- | --- | --- |
+| 1. `brew install` the tools | **deskadmin**, no sudo | Homebrew belongs to deskadmin |
+| 2. Log `owner` in (Fast User Switching) and leave the session open | owner | Colima runs in owner's session (Phase 3) |
+| 3. Dry run | **deskadmin** or owner, no sudo | Reads only |
+| 4. Install | **deskadmin**, with `sudo` | Root-owned code, LaunchDaemons, keychain |
+| 5. First passkey | **deskadmin** for `sudo aigate desk-code`, then the phone | OI-10 |
+
+Claude Code runs as `owner`, which cannot use sudo. Claude prepares and reads the output; Danny
+runs steps 1, 4 and 5 in a deskadmin Terminal (or over Screen Sharing). Every **deskadmin** step is
+marked as such below.
+
+## 1. Tools (deskadmin, once)
+
+```sh
+brew install uv python@3.13 colima docker node pnpm
+```
+
+Tailscale is already installed by Phase 0. Record the versions in `INFRASTRUCTURE.md`
+(`brew list --versions uv python@3.13 colima docker node pnpm`).
+
+## 2. Get the code (owner)
+
+```sh
+cd ~/home-ai && git pull --ff-only && git status   # must be clean: a release is built from HEAD
+```
+
+## 3. Dry run (any account, no sudo)
+
+```sh
+/Users/owner/home-ai/scripts/install/install.sh --dry-run      # or: make install-dry-run
+```
+
+It prints every command it would run (`would ...`) and ends with `Phase N: planned` for 1 to 5.
+
+## 4. Install (deskadmin)
+
+```sh
+sudo /Users/owner/home-ai/scripts/install/install.sh
+```
+
+Type `yes` at the prompt. The full log is kept in `/var/log/aiplatform/install/`.
+
+What it does, in order:
+
+| Phase | Install | Checks |
+| --- | --- | --- |
+| Release | Builds `/opt/aiplatform/releases/<commit>`: the code from `git archive HEAD`, a venv with the hashed dependencies from `uv.lock` (Homebrew Python 3.13), and Brain's web build (built as `owner`, never as root). Links `/opt/aiplatform/{venv,web,current}` to it and keeps the old target as `previous` | |
+| 1 (R-27, R-16) | Folders under `/etc`, `/var/aiplatform`, `/var/lib/aiplatform`, `/var/log/aiplatform`; `watchdog.json`; the starter backup with SQLite online copies; the audit logger, secrets broker and watchdog LaunchDaemons | Each service running, both sockets present, the Phase 1 tests as root (covers R-27's three [CHECK]s) |
+| 2 (R-28) | Nothing to install: the engine adapter, the bench in mode B and the first plan are builder work once Phase 0a picks an engine | The Phase 2 tests on the Mac |
+| 3 (R-30, R-31) | `scripts/phase3/install-isolation.sh` (folders, `policy.yaml`, Colima config, four services) | Four services running, the Phase 3 tests, then the containment suite (`make containment`), evidence in `/var/log/aiplatform/phase3` |
+| 4 (R-35) | Only if the release has the approval gate (PR 63). Gate folders, `settings.defaults.yaml`, `/usr/local/bin/aigate`, the signing key (`aigate keys-init`, once only), the gate and Brain LaunchDaemons (`RP_ID` and the Owner login from `tailscale status`), and `tailscale serve` to Brain over HTTPS unless serve already points elsewhere | Gate and Brain running, Brain's `/health`, the Phase 4 tests |
+| 5 | Runs `scripts/phase5/install.sh` and `check.sh` if they exist. Phase 5 (PR 64) runs inside Brain until R-40 makes it a service, so today there is nothing to install | |
+
+A failed phase stops the run, because later phases build on it.
+
+Options: `--phases 3` or `--phases 1-3`; `--checks-only` (rerun the checks, install nothing);
+`--no-checks`; `AIP_POOL_FULL=1` adds the memory part of the containment suite (R-32, after R-28).
+`BRAIN_OWNER_LOGIN=you@example.com` overrides the login read from Tailscale.
+
+## 5. First passkey (R-35, OI-10)
+
+```sh
+sudo aigate desk-code          # deskadmin: one-time code, 15 minutes
+```
+
+On the phone, open `https://<mini>.<tailnet>.ts.net`, go to Security, Add a passkey, and enter the
+code. Skip `sudo aigate totp-enroll`: TOTP is only for Discord, which is deferred (R-29).
+
+## Rollback
+
+```sh
+sudo /Users/owner/home-ai/scripts/install/install.sh --rollback       # previous release, services restarted
+sudo /Users/owner/home-ai/scripts/install/install.sh --uninstall 3    # unload phases 3-5, newest first
+```
+
+`--rollback` relinks `/opt/aiplatform` to the previous release; on the first install there is none,
+so use `--uninstall 1`. `--uninstall N` unloads that phase's services and later ones and moves their
+property lists to `/opt/aiplatform/removed/<time>/`. Neither deletes data: `gate.db`, `tasks.db`,
+the audit log, keychain items and `/etc/aiplatform` stay. Edited files in `/etc/aiplatform` are
+never overwritten by an install; it warns instead.
+
+## Not part of this install
+
+| Item | Why | When |
+| --- | --- | --- |
+| R-28 engine adapter, bench, first plan | Needs the engine Phase 0a picks | After Phase 0a, builder work |
+| R-31 [CHECK]s beyond the suite, R-33 image digest | Recorded from the containment run | With the Phase 3 install |
+| R-36 Gatekeeper bot, R-39 `discord_detail_max` | Discord is deferred (decision 214) | With R-29 |
+| R-37 config applier (C18) | Not built yet | Before Phase 5 becomes a service |
+| R-38 recovery codes, secret form, sessions | Phase 6 | With Phase 6 |
+| R-40 Phase 5 as a service | Not built yet | After this install |
+
+## [CHECK] on the first run
+
+- `tailscale serve --bg --https=443 http://127.0.0.1:8406` and `tailscale serve --https=443 off`
+  match the installed Tailscale's syntax.
+- `launchctl print` shows `state = running` for a running daemon on macOS 27 (also R-27).
+- Brain as `aiportal` can read `/opt/aiplatform/web` and reach `gate.sock`.
