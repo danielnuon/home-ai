@@ -24,3 +24,4 @@ You need Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 22 and pnpm 10.
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit, and where the real backends plug in.
 - [docs/engineering/onboarding.md](docs/engineering/onboarding.md): your first hour in the code.
 - [docs/architecture/adr/](docs/architecture/adr/): the decisions behind the stack.
+- [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md): how the Mac mini was set up, Phase 0 results and what is deferred.

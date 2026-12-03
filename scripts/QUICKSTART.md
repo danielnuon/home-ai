@@ -6,8 +6,10 @@ stops when it needs you. It needs you for an administrator password dialog, a si
 switches in the Tailscale website, and one step whose password only you may see. The full manual
 version is `owner_privileged_steps.md`.
 
-Have ready: paper and a pen, the MacBook with Tailscale signed in, the phone with Tailscale
-signed in, and the mini on Ethernet and power. The working drive can wait (decision 96). A UPS
+Have ready: paper and a pen, the phone with Tailscale signed in and an SSH app (for example
+Termius), and the mini on power, on Ethernet if you can (Wi-Fi works for Phase 0; Phase 0a's
+network test and pre-boot SSH unlock want the cable). No second computer is needed on Day 1: the
+phone does every manual check, and the SSH key from the MacBook is a later-phase step. The working drive can wait (decision 96). A UPS
 is strongly recommended (4.2, decision 207). Plug the mini into it now if you have one. In your
 router, give the mini a fixed (reserved) LAN address. Pre-boot SSH unlock after a power cut
 uses that address, because Tailscale is not running yet (12.2).
@@ -57,7 +59,7 @@ Rules:
 
 Steps:
 1. Download the repository without git:
-   mkdir -p ~/home-ai-phase0 && curl -fsSL https://github.com/danielnuon/home-ai/archive/c300576de0c4a39930dee204552225eee2d22167.tar.gz | tar xz -C ~/home-ai-phase0 --strip-components 1
+   mkdir -p ~/home-ai-phase0 && curl -fsSL https://github.com/danielnuon/home-ai/archive/bd8bf1771b148d9e0954f3b2ba0d7db7df85f0d2.tar.gz | tar xz -C ~/home-ai-phase0 --strip-components 1
    This is pinned to one reviewed commit, so a later push to main cannot change what runs
    under sudo. Then cd ~/home-ai-phase0/scripts/phase0 and run `xattr -cr .` there.
 2. Run ./00-preflight.sh and summarize it in five lines: macOS build, chip and memory,
@@ -65,9 +67,9 @@ Steps:
    /Volumes/Data is mounted.
 3. Check that `sudo fdesetup list` (through askpass) shows both deskadmin and owner. If owner
    is missing, stop and tell me to add it in System Settings > Privacy & Security > FileVault.
-4. Ask me to run this on my MacBook, then wait for my "done":
-   ssh-copy-id deskadmin@<this Mac's name>.local
-   Confirm that ~/.ssh/authorized_keys is no longer empty.
+4. SSH key: skip on Day 1 (a later-phase step, decision 209). Note in the summary that
+   10-os-settings.sh will WARN and keep password login on, and that 90-verify.sh will show one
+   expected FAIL, "SSH public keys only", until a key is added.
 5. Run with sudo -A: 10-os-settings.sh, 30-users-groups.sh, then 40-directories.sh.
 6. Install Homebrew non-interactively, using the askpass helper:
    NONINTERACTIVE=1 SUDO_ASKPASS=<askpass path> /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
@@ -84,15 +86,18 @@ Steps:
 10. Ask me to run this in my own Terminal window and reply "done":
     cd ~/home-ai-phase0/scripts/phase0 && sudo ./60-starter-backup.sh
 11. Run 70-restore-test.sh with sudo -A. It must end with "restore test: pass".
-12. Run 90-verify.sh with sudo -A. Then walk me through its four MANUAL checks one at a time:
-    the LAN block test and the UPS check (if I have one) first. The last two restart the Mac,
-    so before them tell me this session will end and that I should reopen Claude Code
-    afterwards and say "continue Phase 0 from step 13". I run both restarts myself in my own
-    Terminal, because each asks for a password: (a) `sudo fdesetup authrestart`, then the
-    remote login from my MacBook over Tailscale; (b) `sudo shutdown -r now`, then after two
-    minutes, from my MacBook on the home network, `ssh deskadmin@<mini LAN IP>` with the
+12. Run 90-verify.sh with sudo -A. Then walk me through its four MANUAL checks one at a time.
+    I do them from my phone (Tailscale app and an SSH app such as Termius). First the LAN block
+    test: phone on the home Wi-Fi with Tailscale OFF, connect to <mini LAN IP> port 22; it must
+    hang with no prompt. Then the UPS check, if I have one. The last two restart the Mac, so
+    before them tell me this session will end and that I should reopen Claude Code afterwards
+    and say "continue Phase 0 from step 13". I run both restarts myself in my own Terminal,
+    because each asks for a password: (a) `sudo fdesetup authrestart`, then from the phone over
+    Tailscale, while the mini shows the login window, `ssh deskadmin@<mini MagicDNS name>`;
+    (b) `sudo shutdown -r now`, then without touching the mini, after two minutes, from the
+    phone on the home Wi-Fi with Tailscale OFF, `ssh deskadmin@<mini LAN IP>` with the
     deskadmin password, which must unlock FileVault and finish booting (pre-boot SSH unlock,
-    spec 12.2).
+    spec 12.2). It counts only if the mini's MagicDNS name stayed unreachable until then.
 13. Write ~/phase0-summary.md: the commit the scripts came from (step 1), each step with ok,
     changed, skipped or FAIL, the four MANUAL results I reported, the versions of
     macOS, tailscale and restic, the `powermode` line from `pmset -g` (or that there is none),
@@ -116,13 +121,24 @@ Steps:
 
 ## When it ends
 
-Share `~/phase0-summary.md` in the project thread. The results then go into `INFRASTRUCTURE.md`,
-Phase 0 closes, and Phase 0a (hardware acceptance, `spec/hardware-acceptance/`) starts the same
+Share `~/phase0-summary.md` in the project thread. The results then go into
+`docs/INFRASTRUCTURE.md`, Phase 0 closes (with any deferrals listed there), and Phase 0a (hardware acceptance, `spec/hardware-acceptance/`) starts the same
 day. It includes a 3-hour sustained run and a full-budget memory run (25.4). There is no return
 deadline, because you are keeping the Mac (decision 208). Its numbers set the first model plan. When the
 working drive arrives, follow step 11 of `owner_privileged_steps.md`, then ask Claude to rerun
 `40-directories.sh`, `70-restore-test.sh` and `90-verify.sh`. The backup switches to two-drive
 mode by itself.
 
-Untested until the first run: `askpass.sh`, the Homebrew install through it, the power-mode
-step, pre-boot SSH unlock, and every macOS command marked [CHECK] in the scripts.
+## The pinned commit
+
+Step 1 pins the newest commit that changed `scripts/phase0/`. This file always sits in a later
+commit, because a commit cannot contain its own hash, so the tarball's own copy of this file
+names an older pin. That is expected. What matters is that the scripts match: `git diff <pin>
+main -- scripts/phase0` must be empty, and the pin moves whenever a script changes.
+
+Run on 2026-12-03 (decision 209) from c300576, whose `scripts/phase0/` is identical to the
+reviewed 85e0433: `askpass.sh`, High Power mode (`powermode 2`), the LAN block and remote login
+after `authrestart` all worked. The restore test needed the `com.apple.rootless` fix now in
+the pin. Still untested: the Homebrew install through askpass (Homebrew was already there),
+pre-boot SSH unlock (inconclusive), `tailscale serve` with HTTPS (no certificate issued) and
+the working-drive steps. `docs/INFRASTRUCTURE.md` has the full record.
