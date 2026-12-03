@@ -16,11 +16,11 @@ run on macOS 27 yet; the first run records the result in `INFRASTRUCTURE.md` (24
 ## Before you start
 
 - On the phone: the Tailscale app installed and signed in with the same account (OI-05), and an
-  SSH app (for example Termius). The phone does every manual check; no second computer is
-  needed on Day 1. The MacBook's SSH key is a later-phase step (step 5, decision 209).
+  SSH app (for example Termius). The phone does every manual check. The build starts with the
+  Mac mini alone (decision 210): a second computer and a working drive are optional additions.
 - The mini on power, on Ethernet if you can (Wi-Fi works for Phase 0; Phase 0a's network test
   and pre-boot SSH unlock want the cable), through a UPS if you have one (strongly recommended, 4.2). The
-  working drive is optional on day one (decision 96).
+  working drive is optional (decision 210).
 - A reserved LAN address for the mini in your router, for pre-boot SSH unlock (12.2).
 - Paper and a pen.
 
@@ -73,9 +73,10 @@ System Settings > General > Sharing:
 - **Remote Login** on, for **Only these users: deskadmin, owner**. Leave "Allow full disk access
   for remote users" off.
 
-**SSH key (may wait for a later phase, decision 209).** Until a key is added, step 7 keeps
-password login on and `90-verify.sh` shows one expected FAIL, "SSH public keys only". When you
-are ready, from the MacBook (or any device whose key you want), on the same network:
+**SSH key (optional, decision 210).** Without one, step 7 keeps password login on (tailnet-only
+once pf is in place) and `90-verify.sh` reports it as DEFER. To switch to key-only SSH, add the
+public key of your phone's SSH app (Termius can create one) to `~/.ssh/authorized_keys`, or from
+any computer on the same network:
 
 ```sh
 ssh-copy-id deskadmin@<mini-name>.local
@@ -136,7 +137,7 @@ sudo ./20-pf-anchor.sh
 Ports 22 and 5900 now accept only tailnet addresses. If something goes wrong at the desk:
 `sudo launchctl bootout system/com.aiplatform.pf && sudo pfctl -f /etc/pf.conf`.
 
-## 11. Working drive (OI-04) — only when it is here; erases the drive
+## 11. Working drive (OI-04) — optional (decision 210); erases the drive
 
 Skip this on day one without the drive (decision 96) and come back when it arrives.
 
@@ -177,7 +178,7 @@ sudo ./90-verify.sh
 
 Then the four manual checks it prints:
 
-The second device is the phone (Tailscale app and an SSH app) or the MacBook.
+The second device is the phone (Tailscale app and an SSH app).
 
 1. **Remote login from the login window:** `sudo fdesetup authrestart`. While the mini sits at the
    login window, from the phone over Tailscale: `ssh deskadmin@<mini MagicDNS name>`. It must
@@ -201,7 +202,7 @@ can be closed, with any deferrals listed there.
 
 - Phase 0a (25.4) starts once Phase 0 passes: `spec/hardware-acceptance/`. It has no return
   deadline (decision 208); its numbers set the first model plan, engine and power mode.
-- When the working drive arrives: step 11, then `sudo ./60-starter-backup.sh` and
+- If you add a working drive (optional, decision 210): step 11, then `sudo ./60-starter-backup.sh` and
   `sudo ./70-restore-test.sh` again; the backup switches to two-drive mode by itself.
 - If the drive reports no health data (USB 3.x), set `INTERVAL_HOURS=4` in
   `/etc/aiplatform/starter-backup.conf` (13.1, 4.2).

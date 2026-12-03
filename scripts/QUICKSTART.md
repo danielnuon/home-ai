@@ -8,8 +8,9 @@ version is `owner_privileged_steps.md`.
 
 Have ready: paper and a pen, the phone with Tailscale signed in and an SSH app (for example
 Termius), and the mini on power, on Ethernet if you can (Wi-Fi works for Phase 0; Phase 0a's
-network test and pre-boot SSH unlock want the cable). No second computer is needed on Day 1: the
-phone does every manual check, and the SSH key from the MacBook is a later-phase step. The working drive can wait (decision 96). A UPS
+network test and pre-boot SSH unlock want the cable). The build starts with the Mac mini alone
+(decision 210): the phone does every manual check, and no second computer or external working
+drive is needed. Both are optional future additions. A UPS
 is strongly recommended (4.2, decision 207). Plug the mini into it now if you have one. In your
 router, give the mini a fixed (reserved) LAN address. Pre-boot SSH unlock after a power cut
 uses that address, because Tailscale is not running yet (12.2).
@@ -59,7 +60,7 @@ Rules:
 
 Steps:
 1. Download the repository without git:
-   mkdir -p ~/home-ai-phase0 && curl -fsSL https://github.com/danielnuon/home-ai/archive/bd8bf1771b148d9e0954f3b2ba0d7db7df85f0d2.tar.gz | tar xz -C ~/home-ai-phase0 --strip-components 1
+   mkdir -p ~/home-ai-phase0 && curl -fsSL https://github.com/danielnuon/home-ai/archive/632cdfdd3e60a76d11ca7bf9602840db01bc43ae.tar.gz | tar xz -C ~/home-ai-phase0 --strip-components 1
    This is pinned to one reviewed commit, so a later push to main cannot change what runs
    under sudo. Then cd ~/home-ai-phase0/scripts/phase0 and run `xattr -cr .` there.
 2. Run ./00-preflight.sh and summarize it in five lines: macOS build, chip and memory,
@@ -67,9 +68,9 @@ Steps:
    /Volumes/Data is mounted.
 3. Check that `sudo fdesetup list` (through askpass) shows both deskadmin and owner. If owner
    is missing, stop and tell me to add it in System Settings > Privacy & Security > FileVault.
-4. SSH key: skip on Day 1 (a later-phase step, decision 209). Note in the summary that
-   10-os-settings.sh will WARN and keep password login on, and that 90-verify.sh will show one
-   expected FAIL, "SSH public keys only", until a key is added.
+4. SSH key: skip it (optional, decision 210). Note in the summary that 10-os-settings.sh will
+   WARN and keep password login on (reachable only over the tailnet once pf is in place), and
+   that 90-verify.sh reports it as DEFER.
 5. Run with sudo -A: 10-os-settings.sh, 30-users-groups.sh, then 40-directories.sh.
 6. Install Homebrew non-interactively, using the askpass helper:
    NONINTERACTIVE=1 SUDO_ASKPASS=<askpass path> /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
@@ -80,7 +81,7 @@ Steps:
    Certificates, and choose Disable key expiry for this Mac only. Phones and other devices keep
    their default expiry (decisions 102 and 104). Then run ./50-tailscale.sh --serve-check.
 8. Run 20-pf-anchor.sh with sudo -A.
-9. If /Volumes/Data is not mounted, tell me the working drive is skipped for now (decision 96).
+9. If /Volumes/Data is not mounted, tell me the working drive is skipped (optional, decision 210).
    If a new external drive is attached but not set up, do not touch it. Tell me to follow step 11
    of owner_privileged_steps.md, which erases the drive, and wait.
 10. Ask me to run this in my own Terminal window and reply "done":
@@ -124,8 +125,8 @@ Steps:
 Share `~/phase0-summary.md` in the project thread. The results then go into
 `docs/INFRASTRUCTURE.md`, Phase 0 closes (with any deferrals listed there), and Phase 0a (hardware acceptance, `spec/hardware-acceptance/`) starts the same
 day. It includes a 3-hour sustained run and a full-budget memory run (25.4). There is no return
-deadline, because you are keeping the Mac (decision 208). Its numbers set the first model plan. When the
-working drive arrives, follow step 11 of `owner_privileged_steps.md`, then ask Claude to rerun
+deadline, because you are keeping the Mac (decision 208). Its numbers set the first model plan. If you ever
+add a working drive (optional, decision 210), follow step 11 of `owner_privileged_steps.md`, then ask Claude to rerun
 `40-directories.sh`, `70-restore-test.sh` and `90-verify.sh`. The backup switches to two-drive
 mode by itself.
 
@@ -141,4 +142,4 @@ reviewed 85e0433: `askpass.sh`, High Power mode (`powermode 2`), the LAN block a
 after `authrestart` all worked. The restore test needed the `com.apple.rootless` fix now in
 the pin. Still untested: the Homebrew install through askpass (Homebrew was already there),
 pre-boot SSH unlock (inconclusive), `tailscale serve` with HTTPS (no certificate issued) and
-the working-drive steps. `docs/INFRASTRUCTURE.md` has the full record.
+the optional working-drive steps. `docs/INFRASTRUCTURE.md` has the full record.

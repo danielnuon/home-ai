@@ -53,17 +53,17 @@ step. Phase 0a (hardware acceptance, 25.4) can start.
 | --- | --- |
 | Preflight | ok: FileVault on; `deskadmin` administrator, `owner` standard; `/Volumes/Data` not mounted |
 | `fdesetup list` | ok: both `deskadmin` and `owner` |
-| SSH key from the MacBook | skipped by the Owner's choice; a later-phase step |
+| SSH key | skipped: optional (decision 210) |
 | `10-os-settings.sh` | changed: power, High Power mode, firewall. SSH key-only skipped with WARN (no key) |
 | `30-users-groups.sh` | changed: six service users (461–466), four shared groups (471–474) |
-| `40-directories.sh` | changed: internal SSD folders. Working drive skipped (not attached) |
+| `40-directories.sh` | changed: internal SSD folders. Working drive skipped (none; optional, decision 210) |
 | `50-tailscale.sh` | changed: installed, daemon, signed in, MagicDNS resolver on Wi-Fi |
 | Admin console | ok: MagicDNS on, HTTPS certificates on, key expiry off for this Mac (verify confirms) |
 | `50-tailscale.sh --serve-check` | FAIL three times: no HTTPS certificate issued (deferred) |
 | `20-pf-anchor.sh` | changed: anchor, guard and LaunchDaemon installed; pf enabled |
 | `60-starter-backup.sh` | ok, run by the Owner in their own Terminal: restic, keychain entry, LaunchDaemon |
 | `70-restore-test.sh` | first run FAIL (restic exit 1, see below); after the fix: **pass**, same-disk |
-| `90-verify.sh` | one FAIL, "SSH public keys only", expected while the key waits; working drive DEFER; all else ok |
+| `90-verify.sh` | one FAIL, "SSH public keys only", because no key was added; working drive DEFER; all else ok. The repository version reports a missing key as DEFER too (decision 210) |
 
 ### Manual checks (from the phone: Tailscale and Termius)
 
@@ -109,8 +109,8 @@ next run of `70-restore-test.sh` removes it. Its incomplete evidence file
 1. Commit c300576 was used while its own `QUICKSTART.md` pinned 85e0433. Expected: a commit
    cannot name its own hash. The scripts are identical, so nothing unreviewed ran. The pin rule
    is now written in `scripts/QUICKSTART.md` (The pinned commit).
-2. The SSH key step was skipped; SSH password login stays on (reachable only over the tailnet,
-   because pf drops the LAN) until a key is added.
+2. The SSH key step was skipped; SSH password login stays on, reachable only over the tailnet,
+   because pf drops the LAN. Key-only SSH is now optional (decision 210).
 3. The Homebrew installer was not run; Homebrew was already installed.
 4. The Mac stays on Wi-Fi, not Ethernet.
 5. Extra read-only diagnostics for the Tailscale certificate: status JSON, a request to Let's
@@ -123,15 +123,23 @@ next run of `70-restore-test.sh` removes it. Its incomplete evidence file
 
 ### Deferred items
 
+The build starts with the Mac mini alone (decision 210): no second computer and no external
+working drive. These are the open items for that setup.
+
 | Item | Next step | Needed by |
 | --- | --- | --- |
-| SSH key | Add a key (`ssh-copy-id` from the MacBook, or the phone's SSH app key), rerun `10-os-settings.sh` and `90-verify.sh`, then repeat the pre-boot unlock check, since key-only SSH may refuse its password | Before Phase 4 opens Brain on the tailnet |
-| Tailscale HTTPS certificate | See below, then `./50-tailscale.sh --serve-check` | Phase 4 (Brain over HTTPS, passkeys need it, 27.2 #11) |
-| Working drive | `owner_privileged_steps.md` step 11, then `40-directories.sh`, `60-starter-backup.sh`, `70-restore-test.sh`, `90-verify.sh` | When the drive arrives (decision 96) |
-| Pre-boot SSH unlock | Redo without touching the mini; the MagicDNS name must stay unreachable until the LAN unlock. Try Ethernet if Wi-Fi fails | Before relying on it after a power cut |
-| Ethernet | Plug in the cable; check that Tailscale reconnects and pf still matches | Phase 0a (its network test pulls the cable) |
-| UPS | Optional but strongly recommended (4.2, decision 207); then the pull-the-plug check | Any time |
+| Tailscale HTTPS certificate | See below, then `./50-tailscale.sh --serve-check` | Phase 4 (Brain over HTTPS; passkeys need it, 27.2 #11) |
 | Router DNS | The router hands out DNS server `192.152.0.1`, which is outside the LAN subnet `192.168.88.x` and is not a private address. Probably a typo for a router address; check the router's DHCP DNS setting | Before Phase 0a downloads models |
+| Ethernet | Plug in the cable; check that Tailscale reconnects and pf still matches | Phase 0a (its network test pulls the cable) |
+| Pre-boot SSH unlock | Redo without touching the mini; the MagicDNS name must stay unreachable until the LAN unlock. Try Ethernet if Wi-Fi fails | Before relying on it after a power cut |
+| UPS | Optional but strongly recommended (4.2, decision 207); then the pull-the-plug check | Any time |
+
+### Optional additions (decision 210)
+
+| Item | What it adds | How |
+| --- | --- | --- |
+| SSH key | Key-only SSH instead of password SSH (password SSH is already tailnet-only) | Add the phone SSH app's public key, rerun `10-os-settings.sh` and `90-verify.sh`, then repeat the pre-boot unlock check, since key-only SSH may refuse its password |
+| Working drive | A second copy of the backup on another disk (today's backup is same-disk: it undoes deleted and bad files, not an SSD failure), and room for models beyond the internal SSD | `owner_privileged_steps.md` step 11, then `40-directories.sh`, `60-starter-backup.sh`, `70-restore-test.sh`, `90-verify.sh` |
 
 ### Tailscale HTTPS: what failed and the likely fix
 
