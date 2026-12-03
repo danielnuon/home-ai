@@ -1,3 +1,20 @@
+---
+id: RUNBOOK-0001
+title: "Infrastructure record"
+type: runbook
+status: approved
+owner_role: ENG-2
+approver: owner
+created: 2026-12-03
+last_reviewed: 2026-12-03
+review_cadence_days: 90
+risk_class: R1
+work_item: null      # built before the work-item system exists
+supersedes: []
+covers: [scripts/phase0/**, scripts/QUICKSTART.md, scripts/owner_privileged_steps.md, scripts/bootstrap.md]
+data_class: internal
+---
+
 # Infrastructure record
 
 The runbook record that spec 24.2 asks for: every [CHECK] result, restore-drill results, the
