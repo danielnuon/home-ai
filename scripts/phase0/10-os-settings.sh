@@ -50,7 +50,7 @@ step "SSH (4.4): public keys only, deskadmin and owner only"
 KEYS="/Users/deskadmin/.ssh/authorized_keys"
 DROPIN="/etc/ssh/sshd_config.d/100-aiplatform.conf"
 if [[ ! -s "${KEYS}" ]]; then
-  warn "${KEYS} is empty: add your MacBook's public key first (runbook step 5), then rerun"
+  warn "${KEYS} is empty: add a public key (runbook step 5; may wait for a later phase), then rerun"
   warn "password login stays on until then, so you cannot be locked out"
 else
   cat > "${DROPIN}.new" <<'EOF'

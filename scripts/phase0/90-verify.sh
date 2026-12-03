@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Phase 0 acceptance (24.1): checks every item it can and saves the evidence. Changes nothing.
 # Run as: sudo ./90-verify.sh   (from deskadmin). Exit code 0 only when nothing FAILs.
-# Four criteria need a person and a second device; they are listed at the end as MANUAL.
+# Four criteria need a person and a second device (the phone is enough); they are listed at
+# the end as MANUAL.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 require_root
@@ -115,14 +116,18 @@ check "latest restore test passed"          grep -q 'restore test: pass' "${late
 
 step "Manual criteria (need a person and a second device)"
 cat <<'EOF'
-  MANUAL  Remote login after authrestart: sudo fdesetup authrestart, then from the MacBook over
-          Tailscale, while the mini shows the login window: ssh deskadmin@<mini MagicDNS name>
-  MANUAL  pf blocks the LAN: from the MacBook with Tailscale OFF, on the same Wi-Fi:
-          nc -vz -G 3 <mini LAN IP> 22   (expect timeout)   and the same for 5900
+  MANUAL  Remote login after authrestart: sudo fdesetup authrestart, then from the phone (or
+          MacBook) over Tailscale, while the mini shows the login window:
+          ssh deskadmin@<mini MagicDNS name>   (an SSH app such as Termius on the phone)
+  MANUAL  pf blocks the LAN: from the phone (or MacBook) with Tailscale OFF, on the home Wi-Fi:
+          connect to <mini LAN IP> port 22, then 5900; each must hang with no prompt
+          (on a Mac: nc -vz -G 3 <mini LAN IP> 22)
   MANUAL  UPS, only if one is used: pull its plug and confirm a clean shutdown at 30%
-  MANUAL  Pre-boot SSH unlock (5.2, 12.2): sudo shutdown -r now, wait two minutes, then from the
-          MacBook on the home network (Tailscale does not run yet): ssh deskadmin@<mini LAN IP>
-          and type the deskadmin password; the Mac must finish booting [CHECK on macOS 27]
+  MANUAL  Pre-boot SSH unlock (5.2, 12.2): sudo shutdown -r now and do not touch the mini. After
+          two minutes, from the phone (or MacBook) on the home network with Tailscale OFF:
+          ssh deskadmin@<mini LAN IP> and type the deskadmin password; the Mac must finish
+          booting. It counts only if the mini's MagicDNS name was unreachable until then
+          [CHECK on macOS 27; Ethernet may be needed]
 EOF
 
 step "Result"
