@@ -1,0 +1,11 @@
+"""The platform's core services (spec 24.1, Phase 1).
+
+These run as root LaunchDaemons on the Mac (spec 5.4) and use only the standard library, so the
+code that enforces the platform's controls has no third-party dependencies to audit:
+
+- `aiplatform.secrets_broker`: hands each secret only to its holder (spec 10.9, C10).
+- `aiplatform.audit_logger`: the hash-chained audit log and its query socket (spec 10.10, C11).
+- `aiplatform.watchdog`: service checks and the crash-loop breaker (spec 12.4).
+- `aiplatform.task_store`: the `tasks.db` schema, threads and sessions included (spec 23.1, 15.8).
+- `aiplatform.mount_wrapper`: waits for the working drive instead of crash-looping (spec 5.5).
+"""

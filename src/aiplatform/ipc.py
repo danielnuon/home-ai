@@ -1,0 +1,135 @@
+"""Unix-socket plumbing shared by the root daemons (spec 5.4, 10.9).
+
+Each root daemon listens on a Unix socket under ``/var/aiplatform/run/`` and decides what a caller
+may do from the caller's user ID, which the kernel reports for the connection and the caller
+cannot forge. A request and its answer are each one JSON object on one line; a client may send
+several requests on one connection.
+"""
+
+import json
+import os
+import socket
+import socketserver
+import stat
+import struct
+import sys
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+type Json = dict[str, Any]
+type Handler = Callable[[int, Json], Json]
+
+MAX_LINE = 64 * 1024
+"""The longest request line accepted, in bytes; a longer one closes the connection."""
+
+# macOS: getsockopt(SOL_LOCAL, LOCAL_PEERCRED) returns struct xucred
+# (cr_version, cr_uid, cr_ngroups, two bytes of padding, cr_groups[16]).
+_SOL_LOCAL = 0
+_LOCAL_PEERCRED = 0x001
+_XUCRED = struct.Struct("=IIh2x16I")
+# Linux: SO_PEERCRED returns struct ucred (pid, uid, gid). Used by CI, which runs on Linux.
+_UCRED = struct.Struct("3i")
+
+
+def peer_uid(sock: socket.socket) -> int:
+    """The user ID of the process at the other end of a connected Unix socket."""
+    if sys.platform == "darwin":
+        raw = sock.getsockopt(_SOL_LOCAL, _LOCAL_PEERCRED, _XUCRED.size)
+        _version, uid = struct.unpack_from("=II", raw)
+        return int(uid)
+    raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _UCRED.size)
+    _pid, uid, _gid = _UCRED.unpack(raw)
+    return int(uid)
+
+
+def _answer(handler: Handler, uid: int, line: bytes) -> Json:
+    try:
+        request = json.loads(line)
+    except ValueError:
+        return {"ok": False, "error": "bad_request"}
+    if not isinstance(request, dict):
+        return {"ok": False, "error": "bad_request"}
+    return handler(uid, request)
+
+
+class _Connection(socketserver.StreamRequestHandler):
+    server: "JsonLineServer"
+
+    def handle(self) -> None:
+        uid = peer_uid(self.request)
+        while line := self.rfile.readline(MAX_LINE + 1):
+            if len(line) > MAX_LINE or not line.endswith(b"\n"):
+                self._send({"ok": False, "error": "too_long"})
+                return
+            self._send(_answer(self.server.handler, uid, line))
+
+    def _send(self, answer: Json) -> None:
+        self.wfile.write(json.dumps(answer, separators=(",", ":")).encode() + b"\n")
+
+
+class JsonLineServer(socketserver.ThreadingUnixStreamServer):
+    """A threaded Unix-socket server that passes each request line, with its caller, to a handler.
+
+    The socket file is world-connectable (mode 666 by default) on purpose: the handler, not the
+    file mode, decides what each caller may do, from the peer user ID.
+    """
+
+    daemon_threads = True
+
+    def __init__(self, path: Path, handler: Handler, *, mode: int = 0o666) -> None:
+        """Bind the socket, replacing a stale one left by a previous run."""
+        _remove_stale_socket(path)
+        self.handler = handler
+        super().__init__(str(path), _Connection)
+        os.chmod(path, mode)
+
+    def start_in_thread(self) -> threading.Thread:
+        """Serve in a background thread (used by tests and by daemons with two sockets)."""
+        thread = threading.Thread(target=self.serve_forever, daemon=True)
+        thread.start()
+        return thread
+
+
+def _remove_stale_socket(path: Path) -> None:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return
+    if not stat.S_ISSOCK(mode):
+        msg = f"{path} exists and is not a socket; refusing to replace it"
+        raise FileExistsError(msg)
+    path.unlink()
+
+
+def call(path: Path, request: Json, *, timeout: float = 5.0) -> Json:
+    """Send one request to a daemon's socket and return its answer.
+
+    Args:
+        path: The daemon's socket.
+        request: The request object.
+        timeout: Seconds to wait for connecting and for each read.
+
+    Returns:
+        The daemon's answer object.
+
+    Raises:
+        ConnectionError: The daemon closed without answering, or answered with a non-object.
+    """
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        sock.connect(str(path))
+        sock.sendall(json.dumps(request, separators=(",", ":")).encode() + b"\n")
+        reply = b""
+        while not reply.endswith(b"\n"):
+            chunk = sock.recv(65536)
+            if not chunk:
+                msg = f"{path} closed the connection without an answer"
+                raise ConnectionError(msg)
+            reply += chunk
+    answer = json.loads(reply)
+    if not isinstance(answer, dict):
+        msg = f"{path} answered with something other than an object"
+        raise ConnectionError(msg)
+    return answer

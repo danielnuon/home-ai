@@ -1,0 +1,6 @@
+{
+  "services": [
+    {"name": "secrets-broker", "label": "com.aiplatform.secrets-broker"},
+    {"name": "audit-logger", "label": "com.aiplatform.audit-logger"}
+  ]
+}

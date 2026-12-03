@@ -28,7 +28,7 @@ requires = ["hatchling==1.32.4"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/control_center"]
+packages = ["src/control_center", "src/aiplatform"]
 # The front end lives beside the Python package but is built by Vite, not packaged by hatch.
 exclude = ["src/control_center/web"]
 
@@ -73,7 +73,7 @@ convention = "google"
 strict = true
 python_version = "3.12"
 mypy_path = "src"
-packages = ["control_center"]
+packages = ["control_center", "aiplatform"]
 
 [tool.pydoclint]
 style = "google"
@@ -89,13 +89,13 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.vulture]
-paths = ["src/control_center", "tests/vulture_allowlist.py"]
+paths = ["src/control_center", "src/aiplatform", "tests/vulture_allowlist.py"]
 exclude = ["src/control_center/web/"]
 min_confidence = 80
 
 # One seam per dependency (spec 17.18, design practice 8). `make lint` runs these contracts.
 [tool.importlinter]
-root_package = "control_center"
+root_packages = ["control_center", "aiplatform"]
 
 [[tool.importlinter.contracts]]
 name = "Backends are reached only through their protocols; only start-up wiring names the mocks"
@@ -115,3 +115,9 @@ name = "The contract is plain data: nothing from the backends, routes or app ins
 type = "forbidden"
 source_modules = ["control_center.contract"]
 forbidden_modules = ["control_center.backends", "control_center.routes", "control_center.app"]
+
+[[tool.importlinter.contracts]]
+name = "The platform's root daemons stand alone: nothing from Brain inside them"
+type = "forbidden"
+source_modules = ["aiplatform"]
+forbidden_modules = ["control_center"]

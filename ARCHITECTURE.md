@@ -11,7 +11,7 @@ review_cadence_days: 180
 risk_class: R1
 work_item: null      # built before the work-item system exists
 supersedes: []
-covers: [src/control_center/**]
+covers: [src/control_center/**, src/aiplatform/**, launchd/**, config/**]
 data_class: internal
 ---
 
@@ -115,6 +115,27 @@ Live, which keeps the initial JavaScript at about 160 KB gzipped against a 250 K
 (`pnpm size` enforces it). The animation engine is in that initial bundle on purpose: the passkey
 and veto sheets must not depend on a second request.
 
+## Platform core: `src/aiplatform/` (Phase 1, spec 24.1)
+
+The root daemons that every later service relies on. They use only the Python standard library,
+so the code that enforces controls (all R3, spec 15.4) has no third-party dependency to audit.
+Each listens on a Unix socket under `/var/aiplatform/run/` and decides what a caller may do from
+the caller's user ID, which the kernel reports and the caller cannot forge (`ipc.peer_uid`).
+
+| Path | What it is |
+| --- | --- |
+| `ipc.py` | One-JSON-object-per-line Unix-socket server and client, and the peer user ID on macOS (`LOCAL_PEERCRED`) and Linux (`SO_PEERCRED`, for CI) |
+| `secrets_broker/` | Spec 10.9, C10. `policy.py` is the whole holder table: a secret named `<namespace>.<name>` goes only to that namespace's accounts. The policy is checked before the keychain is read, so a non-holder cannot tell whether a secret exists. Every read and refusal is audited by name, never by value. `client.py` resolves `secret://` references in memory |
+| `audit_logger/` | Spec 10.10, C11. `chain.py` seals each record with the previous record's hash and verifies a log, optionally against an anchor kept off the Mac (a cut tail otherwise verifies clean). `log.py` refuses to extend a chain that does not verify. The write socket names the record's `service` from the peer, not from the caller; the query socket answers only `aiportal` and root, without `args_masked` and `detail`. `python -m aiplatform.audit_logger verify <log> [--anchor SEQ:SHA]` is the daily check |
+| `watchdog/` | Spec 12.4. Restarts are read from launchd's run count, so KeepAlive restarts count too; three failed health checks restart a service. Five restarts in ten minutes stop it with `launchctl disable` and `bootout`, record the stop in the status file so a restarted watchdog keeps it stopped, and raise an alert (the audit log and the status file until the gate exists) |
+| `task_store/` | Spec 23.1, 23.7, 15.8. The `tasks.db` schema as numbered migrations, with CHECK constraints for the session and thread vocabularies and the 15.8 invariants (one open lead session per thread, thread or run but not both, a sub-agent has a task and never idles). `backup()` is SQLite's online backup |
+| `mount_wrapper/` | Spec 5.5. Waits up to 120 s for `/Volumes/Data`, then records the degraded mode and keeps waiting instead of crash-looping; becomes the service once the drive mounts. Minimal while the Mac has no working drive (decision 210) |
+
+`launchd/` holds the three root daemons' property lists and `config/watchdog.json` the services
+the watchdog starts with. None of this is installed on the Mac until Phase 0a passes (spec 24.1);
+the tests in `tests/aiplatform/` run the Phase 1 exit criteria on real sockets and real processes,
+including a second account when the tests run as root.
+
 ## What is not built yet
 
 - Real WebAuthn (the server runs a virtual authenticator; see `api/passkey.ts`).
@@ -122,3 +143,7 @@ and veto sheets must not depend on a second request.
 - Statement uploads, connection flows and adding contacts or principals, which need services
   that do not exist yet. Their buttons are present and disabled or link to where they will live.
 - Persistent sessions (sessions are in memory; a restart costs one extra request).
+- Phase 1 leaves for later phases: signed control records for the watchdog and alerts through
+  the gate (Phase 4), the heartbeat ping and its fail signal (Phase 8), writing new secrets
+  through the gate (Phase 4), and restarting drive-dependent services in dependency order once a
+  working drive exists (spec 27.3, R-26).

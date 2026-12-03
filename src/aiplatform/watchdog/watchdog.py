@@ -1,0 +1,167 @@
+"""The watchdog's service loop (spec 12.4).
+
+Each tick reads every watched service's launchd run count. launchd's KeepAlive restarts a
+crashed service by itself (spec 5.4), so a rise in the count is a restart, even one the watchdog
+did not order; the watchdog also restarts a running service whose health endpoint fails three
+checks in a row. Every restart goes to the crash-loop breaker, and when it trips the service is
+stopped for good, the stop is persisted in the status file (so a restarted watchdog keeps it
+stopped) and an alert is raised.
+
+Phase 1 raises alerts into the audit log and the status file. The gate's alert path, the
+heartbeat's fail signal and signed control records arrive with Phases 4 and 8.
+"""
+
+import json
+import os
+import time
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from aiplatform.audit_logger.chain import Json
+from aiplatform.audit_logger.client import AuditSink
+from aiplatform.audit_logger.log import utc_now
+from aiplatform.watchdog.breaker import CrashLoopBreaker
+from aiplatform.watchdog.control import ServiceControl, ServiceState
+
+HEALTH_FAILURES_BEFORE_RESTART = 3
+
+
+@dataclass(frozen=True)
+class WatchedService:
+    """One service the watchdog looks after."""
+
+    name: str
+    label: str
+    health_url: str | None = None
+
+
+def load_services(path: Path) -> list[WatchedService]:
+    """Read ``{"services": [{"name", "label", "health_url"?}, ...]}``."""
+    data = json.loads(path.read_text())
+    return [WatchedService(**entry) for entry in data["services"]]
+
+
+def http_health(url: str) -> bool:
+    """True when ``GET url`` answers 200 within 5 seconds (loopback only, spec 7.3)."""
+    if not url.startswith("http://127.0.0.1:"):
+        return False
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            return bool(response.status == 200)
+    except OSError:
+        return False
+
+
+@dataclass
+class _Seen:
+    runs: int | None = None
+    health_failures: int = 0
+
+
+@dataclass
+class WatchdogParts:
+    """What the watchdog acts through; tests swap these for fakes."""
+
+    control: ServiceControl
+    audit: AuditSink
+    status_path: Path
+    breaker: CrashLoopBreaker = field(default_factory=CrashLoopBreaker)
+    clock: Callable[[], float] = time.monotonic
+    probe: Callable[[str], bool] = http_health
+
+
+class Watchdog:
+    """Watches services and trips the crash-loop breaker."""
+
+    def __init__(self, services: list[WatchedService], parts: WatchdogParts) -> None:
+        """Watch ``services``; services stopped by an earlier run stay stopped."""
+        self.services = services
+        self.parts = parts
+        self.tripped: set[str] = set(self._previous_status().get("tripped", []))
+        self._seen = {s.name: _Seen() for s in services}
+        self._states: dict[str, ServiceState | None] = {}
+
+    def _previous_status(self) -> Json:
+        try:
+            status = json.loads(self.parts.status_path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return status if isinstance(status, dict) else {}
+
+    def tick(self) -> None:
+        """Check every service once and write the status file."""
+        for service in self.services:
+            if service.name not in self.tripped:
+                self._check(service)
+        self._write_status()
+
+    def _check(self, service: WatchedService) -> None:
+        state = self.parts.control.state(service.label)
+        self._states[service.name] = state
+        if state is None:
+            return
+        seen = self._seen[service.name]
+        restarts = 0 if seen.runs is None else max(0, state.runs - seen.runs)
+        seen.runs = state.runs
+        for _ in range(restarts):
+            if self._count_restart(service):
+                return
+        if state.running and service.health_url:
+            self._check_health(service, seen)
+
+    def _check_health(self, service: WatchedService, seen: _Seen) -> None:
+        if self.parts.probe(service.health_url or ""):
+            seen.health_failures = 0
+            return
+        seen.health_failures += 1
+        if seen.health_failures >= HEALTH_FAILURES_BEFORE_RESTART:
+            seen.health_failures = 0
+            self.parts.control.restart(service.label)
+            self._emit("service_restart", service, "health_failed")
+
+    def _count_restart(self, service: WatchedService) -> bool:
+        if not self.parts.breaker.record_restart(service.name, self.parts.clock()):
+            return False
+        self.parts.control.stop(service.label)
+        self.tripped.add(service.name)
+        self._emit("alert", service, "crash_loop_stopped")
+        return True
+
+    def _emit(self, event: str, service: WatchedService, result: str) -> None:
+        self.parts.audit.emit(
+            {
+                "event": event,
+                "component": "watchdog",
+                "target": service.name,
+                "result": result,
+                "detail": {"restarts_in_window": self.parts.breaker.recent(service.name)},
+            }
+        )
+
+    def _service_status(self, service: WatchedService) -> Json:
+        state = self._states.get(service.name)
+        if service.name in self.tripped:
+            label = "stopped_crash_loop"
+        elif state is None:
+            label = "not_loaded"
+        else:
+            label = "running" if state.running else "not_running"
+        return {
+            "state": label,
+            "pid": state.pid if state else None,
+            "restarts_in_window": self.parts.breaker.recent(service.name),
+        }
+
+    def _write_status(self) -> None:
+        status = {
+            "time": utc_now(),
+            "tripped": sorted(self.tripped),
+            "services": {s.name: self._service_status(s) for s in self.services},
+        }
+        path = self.parts.status_path
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(status, indent=2) + "\n")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
