@@ -7,8 +7,8 @@ switches in the Tailscale website, and one step whose password only you may see.
 version is `owner_privileged_steps.md`.
 
 Have ready: paper and a pen, the phone with Tailscale signed in and an SSH app (for example
-Termius), and the mini on power, on Ethernet if you can (Wi-Fi works for Phase 0; Phase 0a's
-network test and pre-boot SSH unlock want the cable). The build starts with the Mac mini alone
+Termius), and the mini on power, on Wi-Fi or Ethernet (Ethernet is optional, decision 210;
+pre-boot SSH unlock is most reliable over the cable). The build starts with the Mac mini alone
 (decision 210): the phone does every manual check, and no second computer or external working
 drive is needed. Both are optional future additions. A UPS
 is strongly recommended (4.2, decision 207). Plug the mini into it now if you have one. In your

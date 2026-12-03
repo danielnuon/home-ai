@@ -5,7 +5,7 @@ Secrets go only on the paper sheet, never in a file or chat.
 
 | Done | ID | What | Step |
 | --- | --- | --- | --- |
-| ☐ | OI-01 | Mac on power and Ethernet, on a UPS if you have one; reserved LAN address; working drive only if you add one (optional, decision 210) | Before you start |
+| ☐ | OI-01 | Mac on power and the network (Wi-Fi, or Ethernet, optional), on a UPS if you have one; reserved LAN address; working drive only if you add one (optional, decision 210) | Before you start |
 | ☐ | OI-02 | `deskadmin` (administrator) at first boot, then `owner` (standard); macOS updated | 1, 2 |
 | ☐ | — | Scripts copied to the mini; `00-preflight.sh` output saved | 3 |
 | ☐ | OI-03 | FileVault on for both accounts; **recovery key on paper** | 4 |

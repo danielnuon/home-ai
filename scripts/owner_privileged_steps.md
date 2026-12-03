@@ -18,8 +18,8 @@ run on macOS 27 yet; the first run records the result in `INFRASTRUCTURE.md` (24
 - On the phone: the Tailscale app installed and signed in with the same account (OI-05), and an
   SSH app (for example Termius). The phone does every manual check. The build starts with the
   Mac mini alone (decision 210): a second computer and a working drive are optional additions.
-- The mini on power, on Ethernet if you can (Wi-Fi works for Phase 0; Phase 0a's network test
-  and pre-boot SSH unlock want the cable), through a UPS if you have one (strongly recommended, 4.2). The
+- The mini on power, on Wi-Fi or Ethernet (Ethernet is optional, decision 210; pre-boot SSH
+  unlock is most reliable over the cable), through a UPS if you have one (strongly recommended, 4.2). The
   working drive is optional (decision 210).
 - A reserved LAN address for the mini in your router, for pre-boot SSH unlock (12.2).
 - Paper and a pen.
