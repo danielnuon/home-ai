@@ -70,11 +70,17 @@ def _parse_head(head: str) -> tuple[str, str, dict[str, str]]:
         raise BadRequestError("malformed request line") from exc
     if version not in ("HTTP/1.0", "HTTP/1.1"):
         raise BadRequestError("unsupported HTTP version")
+    if any(ch in line for line in lines for ch in "\r\n\x00"):
+        # A bare CR or LF would end a header line for Docker but not here, letting a caller
+        # slip a header (Transfer-Encoding, a second request) past the checks.
+        raise BadRequestError("bare CR, LF or NUL in the request head")
     headers = {}
     for raw in lines[1:]:
         if raw:
             name, _, value = raw.partition(":")
-            headers[name.strip().lower()] = value.strip()
+            if not name or name != name.strip() or " " in name or "\t" in name:
+                raise BadRequestError("malformed header name")
+            headers[name.lower()] = value.strip()
     return method, target, headers
 
 
@@ -158,6 +164,8 @@ class DockerApiProxy:
         """The reason to refuse ``request`` from ``uid``, or None to forward it."""
         if uid not in self.allowed_uids:
             return f"user {uid} may not use the Docker API proxy"
+        if not rules.plain_target(request.target):
+            return "the request target must be a plain path (no dot segments, escapes or host)"
         found = rules.match(request.method, request.path)
         if found is None:
             return f"{request.method} {request.path} is not an allowed Docker API call"

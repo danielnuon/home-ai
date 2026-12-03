@@ -10,7 +10,7 @@ import pytest
 from aiplatform import ipc
 from aiplatform.audit_logger.__main__ import main as audit_main
 from aiplatform.audit_logger.chain import Anchor, check_event, seal, verify_file
-from aiplatform.audit_logger.client import AuditClient
+from aiplatform.audit_logger.client import AuditClient, conform
 from aiplatform.audit_logger.log import AuditLog, ChainBrokenError
 from aiplatform.audit_logger.server import AuditQuery, AuditWriter
 from aiplatform.ipc import JsonLineServer
@@ -177,3 +177,22 @@ def test_the_log_file_is_readable_by_root_only(tmp_path: Path) -> None:
     _log_with(path, 1).close()
 
     assert os.stat(path).st_mode & 0o777 == 0o600
+
+
+def test_every_service_event_shape_is_accepted_by_the_logger(tmp_path: Path) -> None:
+    """Events with service-specific fields are folded into detail, not refused (and lost)."""
+    samples = [
+        {"event": "docker_proxy.refused", "uid": 501, "request": "POST /x", "reason": "r" * 900},
+        {"event": "docker_proxy.create", "uid": 501, "args": {"image": "img", "class": "test"}},
+        {"event": "egress.connection", "profile": "registries", "task": "T1", "bytes_out": 3},
+        {"event": "tool.call", "agent": "Bolt", "tool": "fs.read", "args_masked": {"path": "a"}},
+        {"event": "scratch.swept", "folder": "f", "detail": "already a string"},
+    ]
+    for sample in samples:
+        assert check_event(sample) is not None
+        fitted = conform(sample)
+        assert check_event(fitted) is None, (sample, check_event(fitted))
+    assert conform(samples[0])["detail"]["uid"] == 501
+    log = AuditLog(tmp_path / "audit.jsonl")
+    writer = AuditWriter(log, user_of=lambda _uid: "aitools")
+    assert writer.handle(0, {"op": "append", "event": conform(samples[2])})["ok"]

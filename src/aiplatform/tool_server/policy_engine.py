@@ -35,7 +35,8 @@ ENGINE_ONLY = frozenset({"git.push", "forge.sync", "repo.create"})
 FS_TOOLS = frozenset({"fs.read", "fs.list", "fs.search", "fs.write", "fs.patch"})
 FS_WRITES = frozenset({"fs.write", "fs.patch"})
 PROTECTED_PARTS = (".git/hooks", ".git/config", ".git/info", ".gitmodules")
-"""Executable or configuration surfaces an agent may never write (10.6)."""
+"""Executable or configuration surfaces an agent may never write (10.6). Writes refuse any path
+through ``.git`` (a folder, or a linked worktree's pointer file), which covers all of these."""
 PROTECTED_NAMES = frozenset({"policy.yaml", "workspaces.yaml", "colima.yaml", "models.lock"})
 AGENT_BRANCHES = ("agent/", "maint/")
 
@@ -142,14 +143,17 @@ class PolicyEngine:
     @staticmethod
     def _write_refusal(who: Identity, target: Path) -> str | None:
         rel = target.relative_to(Path(who.workspace).resolve()).as_posix()
+        # Compare case-folded: APFS is case-insensitive, so .GIT/Hooks is .git/hooks on the Mac.
+        folded = rel.casefold()
+        parts = folded.split("/")
         globs = PROFILES[who.profile].write_globs
         checks = (
             (
-                any(rel == p or rel.startswith(p + "/") for p in PROTECTED_PARTS),
-                f"{rel} is a protected Git surface (10.6)",
+                ".git" in parts or ".gitmodules" in parts,
+                f"{rel} is inside Git's own files (10.6); Git tools change those",
             ),
             (
-                target.name in PROTECTED_NAMES or "org/profiles" in rel,
+                parts[-1] in PROTECTED_NAMES or "org/profiles" in folded,
                 f"{rel} is a policy file only the Owner changes (10.4)",
             ),
             (
