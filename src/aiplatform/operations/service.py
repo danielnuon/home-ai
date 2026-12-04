@@ -28,6 +28,7 @@ BRAIN_OPS = frozenset(
         "schedule.run",
         "schedule.time",
         "operations.status",
+        "watchdog.services",
         "backups.overview",
         "prune.plan",
         "prune.discard",
@@ -138,6 +139,8 @@ class OpsService:
             self.scheduler.set_time(job, str(request.get("at", "")), now)
         elif op == "operations.status":
             return self.status()
+        elif op == "watchdog.services":
+            return read_json(self.watchdog_status).get("services", {})
         elif op == "backups.overview":
             return self.backups()
         elif op == "prune.plan":

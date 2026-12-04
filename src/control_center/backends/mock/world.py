@@ -126,6 +126,10 @@ class MockWorld:
     (`engine_shell.send_to_trash`). The fixtures' items hold nothing."""
     ops: OpsState = field(default_factory=OpsState)
     """Pool mode, memory pressure, pins, drills, prunes and findings (`ops_state.py`)."""
+    degraded_banners: Callable[[], list[str]] | None = None
+    """The real degraded modes' banners, when Brain reads the operations daemon (Phase 8)."""
+    prune_by_hand: bool = True
+    """False while prune plans come from the scheduler, which has no step-up path yet (R-53)."""
 
     def setting(self, key: str) -> str:
         """The current value of a setting. Raises KeyError for an unknown key."""

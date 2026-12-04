@@ -26,6 +26,11 @@ class OpsControls(StepUpDesk):
             ConflictError: There is no plan, or it is not the one shown, or everything is stopped.
         """  # noqa: DOC503 StepUpRequiredError is raised by self._require_step_up()
         ops = self._world.ops
+        if not self._world.prune_by_hand:
+            raise ConflictError(
+                "Pruning by hand from Brain isn't built yet. The weekly job prunes on Sunday at "
+                "04:00, and at once when a drive passes 75%."
+            )
         if ops.prune_plan is None or ops.prune_plan.id != plan_id:
             raise ConflictError("That prune plan has changed. Look at the new plan first.")
         if self._world.stopped:
