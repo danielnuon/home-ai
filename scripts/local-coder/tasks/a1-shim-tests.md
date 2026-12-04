@@ -62,6 +62,18 @@ Tests, each with a one-line docstring:
     `POST /v1/chat/completions` with the header and a small valid body gives 200 and a tool call;
     the same POST with `"stream": true` gives 400. Use a key of 40 `"k"` characters.
 
+## How to work
+- Read only what you need: `cat scripts/local-coder/worker_shim.py`, then
+  `sed -n 60,110p src/aiplatform/pipeline_engine/engine_model.py` and
+  `grep -n "class CallRecord" -A20 src/aiplatform/inference/ledger.py`. The imports you need are
+  `Token` from `aiplatform.inference.engine`, `CallRecord` from `aiplatform.inference.ledger`,
+  `Family` from `aiplatform.inference.families` and `Priority` from `aiplatform.inference.worker`.
+  Do not read other source files.
+- Write the file in three parts, each one short tool call: first the imports, loader, helpers and
+  tests 1-3 (`cat <<'EOF' > file`); then tests 4-8 (`cat <<'EOF' >> file`); then tests 9-10
+  (`>>`). Run pytest on the file after each part and fix failures before the next part.
+- Keep every tool call under about 120 lines.
+
 ## Do not
 Change any file other than the new test file. Do not change `worker_shim.py`. No network beyond
 127.0.0.1.

@@ -42,6 +42,10 @@ CHARS_PER_TOKEN = 3
 
 MAX_BODY = 4 * 1024 * 1024
 
+REASONING_BUDGET = int(os.environ.get("LOCAL_CODER_REASONING", "12000"))
+"""Thinking tokens per call. The CODE family's 4,096 ceiling ends a call with no answer once a
+long task context makes the model think longer (the first A1 run); the agent needs an answer."""
+
 
 def to_call(body: dict[str, Any]) -> Call:
     """One worker call from a chat-completions request.
@@ -71,6 +75,7 @@ def to_call(body: dict[str, Any]) -> Call:
         prompt_tokens=size // CHARS_PER_TOKEN,
         priority=Priority.BATCH,
         think=True,
+        reasoning_budget=REASONING_BUDGET,
         task_id=ROLE,
         messages=tuple(messages),
         tools=tuple(tools),
@@ -150,7 +155,15 @@ class Shim:
 
         call.on_token = sink
         records = self.worker.run(call)
-        return to_completion("".join(words), records, str(body.get("model", "")))
+        text = "".join(words)
+        completion = to_completion(text, records, str(body.get("model", "")))
+        message = completion["choices"][0]["message"]
+        calls = message.get("tool_calls") or []
+        if not calls or "command" not in json.loads(calls[0]["function"]["arguments"]):
+            # Kept for review: the agent's trajectory does not save replies it could not parse.
+            stop = records[-1].stop_reason if records else "?"
+            sys.stderr.write(f"shim: unparsed reply (stop {stop}, {len(text)} chars):\n{text}\n")
+        return completion
 
 
 class _Handler(BaseHTTPRequestHandler):
