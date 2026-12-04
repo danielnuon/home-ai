@@ -28,10 +28,18 @@ from aiplatform.pipeline_engine.lead_loop import LeadLoop, LoopSettings
 from aiplatform.pipeline_engine.model import LeadModel, RoutedModel, StandInModel
 from aiplatform.pipeline_engine.store import WorkStore
 from aiplatform.pipeline_engine.tools import LEADS, PlatformTools
+from aiplatform.policy import DEFAULT_PATH as POLICY_DEFAULT_PATH
 from aiplatform.policy import load_policy
 from aiplatform.tool_server.server import ToolServer
 
 POLICY_TEMPLATE = Path(__file__).resolve().parents[3] / "config" / "policy.yaml"
+"""The template beside the source tree; an installed release has no ``config/`` there."""
+
+
+def standin_policy_path() -> Path:
+    """The template in a checkout, else the installed ``/etc/aiplatform/policy.yaml``."""
+    return POLICY_TEMPLATE if POLICY_TEMPLATE.exists() else POLICY_DEFAULT_PATH
+
 
 STANDIN_MODELS = {
     "standin-converse": (20.0, "qwen"),
@@ -131,7 +139,7 @@ def build_standin(options: StandInOptions | None = None) -> StandInEngine:
     roles = {lead.name: Family.CONVERSE for lead in LEADS.values()}
     router = Router(Worker(arbiter), ledger, roles)
     audit = AuditList()
-    tools = ToolServer(policy=load_policy(POLICY_TEMPLATE), audit=audit)
+    tools = ToolServer(policy=load_policy(standin_policy_path()), audit=audit)
     conn = sqlite3.connect(opts.db_path, check_same_thread=False, isolation_level=None)
     store = WorkStore(conn, opts.clock)
     words = StandInModel()
