@@ -51,7 +51,10 @@ load_job() {  # domain source-plist installed-plist owner group
   fi
   install -o "$4" -g "$5" -m 644 "$2" "$3"
   launchctl bootout "$1/$label" 2>/dev/null || true
-  launchctl bootstrap "$1" "$3"
+  # bootout returns before the job is gone; bootstrapping too soon fails with error 5.
+  for _ in $(seq 20); do launchctl print "$1/$label" >/dev/null 2>&1 || break; sleep 0.5; done
+  for _ in 1 2 3 4; do launchctl bootstrap "$1" "$3" 2>/dev/null && break; sleep 2; done
+  launchctl print "$1/$label" >/dev/null 2>&1 || launchctl bootstrap "$1" "$3"
   echo "loaded $label"
 }
 for daemon in egress-proxy tool-server; do
