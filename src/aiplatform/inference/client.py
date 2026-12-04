@@ -21,7 +21,13 @@ from aiplatform.inference.engine import Token
 from aiplatform.inference.ledger import CallRecord
 from aiplatform.inference.lock import ModelsLock
 from aiplatform.inference.service import PORT, call_to_json
-from aiplatform.inference.worker import Call, ContextTooLong, EngineUnavailable, NotLoaded
+from aiplatform.inference.worker import (
+    Call,
+    ContextTooLong,
+    EngineFailed,
+    EngineUnavailable,
+    NotLoaded,
+)
 
 STATUS_TTL_S = 5.0
 """How long a ``/v1/status`` answer is reused."""
@@ -171,5 +177,5 @@ class RemoteWorker:
             error = ERRORS.get(line.get("error", ""))
             if error is not None:
                 raise error(line.get("message", ""))
-            raise EngineUnavailable(f"the MLX worker failed: {line.get('message', 'unknown')}")
+            raise EngineFailed(line.get("message", "unknown error"))
         raise EngineUnavailable("the MLX worker broke off the answer")

@@ -61,6 +61,10 @@ class EngineUnavailable(ConnectionError):
     """The worker service is not answering (the Owner is logged out, or it is restarting)."""
 
 
+class EngineFailed(RuntimeError):
+    """The worker service answered, but the engine raised while serving the call."""
+
+
 type TokenSink = Callable[[Token, int], None]
 """Receives each token the worker lets through, with the attempt number (0, or 1 after a loop)."""
 

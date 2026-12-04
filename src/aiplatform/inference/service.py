@@ -221,7 +221,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._line({"error": "not_loaded", "message": str(exc)}, call)
         except Exception as exc:  # the engine failed; the caller hears it, the worker lives on
             log.exception("call failed")
-            self._line({"error": "engine_error", "message": type(exc).__name__}, call)
+            message = f"{type(exc).__name__}: {exc}"[:300]
+            self._line({"error": "engine_error", "message": message}, call)
         else:
             self._line({"records": [asdict(r) for r in records]}, call)
 

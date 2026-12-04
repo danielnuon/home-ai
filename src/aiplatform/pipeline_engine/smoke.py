@@ -26,13 +26,13 @@ from aiplatform.pipeline_engine.standin import LEAD_ROLES
 from aiplatform.pipeline_engine.tools import LEAD_TOOLS
 
 
-def _prompt(text: str) -> Prompt:
+def _prompt(session: str, turns: list[tuple[str, str]]) -> Prompt:
     return Prompt(
         lead="Atlas",
-        session_id=f"smoke-{time.time_ns()}",
+        session_id=session,
         role_prompt=role_prompt("Atlas", "Chief of Staff"),
         tools=sorted(LEAD_TOOLS),
-        recent_turns=[("owner", text)],
+        recent_turns=turns,
     )
 
 
@@ -40,15 +40,18 @@ def check(model: EngineModel) -> list[str]:
     """Problems found; empty when chat works end to end."""
     problems = []
     start = time.monotonic()
-    words = model.reply(_prompt("Say hello in one short sentence."))
+    # Both calls share one session, so the second reuses the first's prompt cache from another
+    # request thread, as a real chat's second turn does.
+    session = f"smoke-{time.time_ns()}"
+    hello = "Say hello in one short sentence."
+    words = model.reply(_prompt(session, [("owner", hello)]))
     seconds = time.monotonic() - start
     if words.tool is not None or not words.text.strip():
         problems.append(f"a plain question got no words back ({words})")
     else:
         sys.stdout.write(f"  words in {seconds:.1f} s: {words.text[:80]!r}\n")
-    tool = model.reply(
-        _prompt("Which conversation threads are open right now? Check, don't guess.")
-    )
+    ask = "Which conversation threads are open right now? Check, don't guess."
+    tool = model.reply(_prompt(session, [("owner", hello), ("lead", words.text), ("owner", ask)]))
     if tool.tool != "work.status":
         problems.append(f"a question that needs work.status got {tool.tool or tool.text[:80]!r}")
     else:
