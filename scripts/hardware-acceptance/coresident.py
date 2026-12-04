@@ -14,7 +14,7 @@ import time
 import mlx.core as mx
 from mlx_lm import load, stream_generate
 
-from common import record, synthetic_prompt
+from common import generation_fields, record, reset_peak, synthetic_prompt
 
 ap = argparse.ArgumentParser()
 ap.add_argument("model_a")
@@ -38,6 +38,7 @@ record("coresident", {"models": [args.model_a, args.model_b], "resident_weights_
 for repo, (model, tokenizer) in loaded.items():
     for ctx in args.contexts:
         last = None
+        reset_peak()
         try:
             for last in stream_generate(model, tokenizer, synthetic_prompt(tokenizer, ctx), max_tokens=args.gen, **kv_kwargs):
                 pass
@@ -46,6 +47,7 @@ for repo, (model, tokenizer) in loaded.items():
                 "kv_bits": args.kv_bits, "prompt_tps": round(last.prompt_tps, 1),
                 "generation_tps": round(last.generation_tps, 1),
                 "peak_memory_gb": round(last.peak_memory, 2),
+                **generation_fields(last, args.gen),
                 "fits_pool": last.peak_memory <= args.pool_gb,
             })
         except Exception as e:  # out-of-memory is a result, not a crash

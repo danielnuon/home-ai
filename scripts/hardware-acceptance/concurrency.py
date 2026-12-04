@@ -12,7 +12,7 @@ mlx-lm server options enable batching on the version installed].
 Pass (spec 25.4): interactive time to first token under 2 s at 4k context while a batch stream runs.
 Recorded at each stream count: per-stream and aggregate decode tokens/s, time to first token, and
 peak system memory in use (from vm_stat; approximate, because unified memory has no per-process GPU figure).
-Tokens are counted as streamed content chunks, which mlx_lm.server sends about one per token [CHECK].
+Tokens are counted as streamed content and reasoning chunks, which mlx_lm.server sends about one per token [CHECK].
 """
 import argparse
 import json
@@ -106,7 +106,10 @@ def stream_request(prompt, max_tokens, result):
                     break
                 chunk = json.loads(data)
                 delta = chunk.get("choices", [{}])[0].get("delta", {})
-                if delta.get("content"):
+                # Thinking models (Qwen3.6) stream their reasoning in a separate field before any
+                # content; both are decoded tokens, so both count (first run counted content only).
+                piece = delta.get("content") or delta.get("reasoning") or delta.get("reasoning_content")
+                if piece:
                     tokens += 1
                     if first is None:
                         first = time.time()

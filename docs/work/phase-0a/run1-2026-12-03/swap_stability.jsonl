@@ -1,0 +1,2 @@
+{"time": "2026-12-03T16:35:12", "host": "deskadmins-Mac-Mini.local", "macos": "27.2.1", "mlx": "0.32.5", "cycles_requested": 50, "cycles_ok": 50, "load_s_min": 1.2, "load_s_max": 4.5, "pass_so_far": true, "next": "check `last reboot` and Console > Crash Reports before marking pass"}
+{"time": "2026-12-03T20:20:32", "host": "deskadmins-Mac-Mini.local", "macos": "27.2.1", "mlx": "0.32.5", "cycles_requested": 20, "cycles_ok": 20, "load_s_min": 3.2, "load_s_max": 4.6, "pass_so_far": true, "next": "check `last reboot` and Console > Crash Reports before marking pass"}

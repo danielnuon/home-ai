@@ -1,0 +1,28 @@
+=== Thu Dec  3 13:42:30 PST 2026 mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit try 1
+OK mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit
+/dev/disk3s1s1   460Gi    13Gi   366Gi     4%    487k  3.8G    0%   /
+=== Thu Dec  3 13:45:33 PST 2026 mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit try 1
+OK mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit
+/dev/disk3s1s1   460Gi    13Gi   350Gi     4%    487k  3.7G    0%   /
+=== Thu Dec  3 13:47:45 PST 2026 mlx-community/Qwen3.6-27B-OptiQ-4bit try 1
+OK mlx-community/Qwen3.6-27B-OptiQ-4bit
+/dev/disk3s1s1   460Gi    13Gi   331Gi     4%    487k  3.5G    0%   /
+=== Thu Dec  3 13:50:22 PST 2026 mlx-community/Qwen3.8-27B-OptiQ-4bit try 1
+OK mlx-community/Qwen3.8-27B-OptiQ-4bit
+/dev/disk3s1s1   460Gi    13Gi   312Gi     4%    487k  3.3G    0%   /
+=== Thu Dec  3 13:53:04 PST 2026 mlx-community/gemma-4-26B-A4B-it-qat-4bit try 1
+OK mlx-community/gemma-4-26B-A4B-it-qat-4bit
+/dev/disk3s1s1   460Gi    13Gi   297Gi     5%    487k  3.1G    0%   /
+=== Thu Dec  3 13:55:05 PST 2026 mlx-community/GLM-4.7-Flash-4bit try 1
+OK mlx-community/GLM-4.7-Flash-4bit
+/dev/disk3s1s1   460Gi    13Gi   282Gi     5%    487k  3.0G    0%   /
+=== Thu Dec  3 13:57:19 PST 2026 mlx-community/gpt-oss-20b-MXFP4-Q8 try 1
+OK mlx-community/gpt-oss-20b-MXFP4-Q8
+/dev/disk3s1s1   460Gi    13Gi   270Gi     5%    487k  2.8G    0%   /
+=== Thu Dec  3 13:58:54 PST 2026 mlx-community/Qwen3-VL-30B-A3B-Instruct-4bit try 1
+OK mlx-community/Qwen3-VL-30B-A3B-Instruct-4bit
+/dev/disk3s1s1   460Gi    13Gi   253Gi     5%    487k  2.7G    0%   /
+=== Thu Dec  3 14:01:15 PST 2026 mlx-community/Qwen3.6-35B-A3B-MTP-4bit try 1
+OK mlx-community/Qwen3.6-35B-A3B-MTP-4bit
+/dev/disk3s1s1   460Gi    13Gi   253Gi     5%    487k  2.7G    0%   /
+DONE Thu Dec 3 14:01:21 PST 2026
