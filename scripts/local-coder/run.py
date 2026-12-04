@@ -258,7 +258,7 @@ def main() -> None:
     ap.add_argument("--spec", type=Path, required=True)
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--class", dest="cls", choices=sorted(CLASSES), default="test")
-    ap.add_argument("--steps", type=int, default=40)
+    ap.add_argument("--steps", type=int, default=60)
     ap.add_argument("--minutes", type=int, default=30)
     args = ap.parse_args()
 
