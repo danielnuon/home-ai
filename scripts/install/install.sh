@@ -292,13 +292,77 @@ phase1_check() {
   return $rc
 }
 
-# --- Phase 2: inference layer (R-28) ----------------------------------------------------------
-# Nothing runs as a service yet: the engine adapter, the bench in mode B and the first plan wait
-# for the engine Phase 0a picks (R-28, AI-builder work). This phase checks the code on the Mac.
-phase2_install() { ok "inference code is in the release; R-28 (engine adapter, bench, first plan) is builder work after Phase 0a"; }
+# --- Phase 2: inference layer and the MLX worker (R-28, decision 224) ---------------------------------------
+# The worker is an Owner LaunchAgent (MLX needs the GUI session's GPU, spec 5.3). The first
+# models.lock is written from config/models.plan.json (CDR-0002) and the models in the Owner's
+# Hugging Face cache; any plan model not there yet is downloaded as the Owner first.
+P2_AGENT=com.aiplatform.mlx-worker
+ENGINE_DIR=/var/lib/aiplatform/portal   # Brain's data (Phase 0): tasks.db, ledger.db, the token
+OWNER_HF="/Users/$OWNER/hf"
+owner_support() { echo "/Users/$OWNER/Library/Application Support/aiplatform"; }
+
+phase2_token() {  # one token, two copies: the worker's (Owner) and the router's (Brain's user)
+  local support; support="$(owner_support)"
+  if ((DRY_RUN)); then printf '  would   write the worker token to %s and %s\n' "$support" "$ENGINE_DIR"; return 0; fi
+  if [[ -s "$ENGINE_DIR/worker.token" ]] && cmp -s "$ENGINE_DIR/worker.token" "$support/worker.token"; then
+    ok "worker token"; return 0
+  fi
+  local token; token="$(openssl rand -hex 32)"
+  (umask 077; printf '%s\n' "$token" >"$support/worker.token"; printf '%s\n' "$token" >"$ENGINE_DIR/worker.token")
+  chown "$OWNER":staff "$support/worker.token"; chown aiportal:aiportal "$ENGINE_DIR/worker.token"
+  did "worker token (new)"
+}
+
+phase2_models() {  # download any plan model missing from the Owner's cache, as the Owner
+  local repo hf="$BASE/venv/bin/hf"
+  while read -r repo; do
+    if [[ -f "$OWNER_HF/hub/models--${repo//\//--}/refs/main" ]]; then ok "$repo"; continue; fi
+    if ((DRY_RUN)); then printf '  would   hf download %s (as %s)\n' "$repo" "$OWNER"; continue; fi
+    sudo -u "$OWNER" -H env HF_HOME="$OWNER_HF" "$hf" download "$repo" >/dev/null \
+      || { fail "could not download $repo"; return 1; }
+    did "downloaded $repo"
+  done < <(grep -o '"repo": *"[^"]*"' "$CURRENT/src/config/models.plan.json" | sed 's/.*"\([^"]*\)"$/\1/')
+}
+
+phase2_install() {
+  ensure_dir "$ENGINE_DIR" aiportal aiportal 700
+  ensure_dir "/Users/$OWNER/Library/Application Support/aiplatform" "$OWNER" staff 700
+  ensure_dir "/Users/$OWNER/Library/Logs/aiplatform/mlx-worker" "$OWNER" staff 755
+  ensure_dir "/Users/$OWNER/Library/LaunchAgents" "$OWNER" staff 755
+  phase2_token
+  phase2_models
+  if ((DRY_RUN)); then printf '  would   write /etc/aiplatform/models.lock from config/models.plan.json\n'
+  else
+    local tmp; tmp="$(mktemp)"
+    "$PY" -I -m aiplatform.inference.seed --plan "$CURRENT/src/config/models.plan.json" \
+      --hf-home "$OWNER_HF" --out "$tmp"
+    if cmp -s "$tmp" /etc/aiplatform/models.lock; then ok "/etc/aiplatform/models.lock"; rm -f "$tmp"
+    else run install -o root -g wheel -m 644 "$tmp" /etc/aiplatform/models.lock; rm -f "$tmp"; did "/etc/aiplatform/models.lock"; fi
+  fi
+  local uid src dst; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
+  src="$CURRENT/src/launchd/$P2_AGENT.plist"; dst="/Users/$OWNER/Library/LaunchAgents/$P2_AGENT.plist"
+  if [[ -f "$dst" ]] && cmp -s "$src" "$dst"; then
+    ok "$dst unchanged"
+    # New code or a new lock: restart, so the worker loads them.
+    if running "$P2_AGENT" "gui/$uid"; then run launchctl kickstart -k "gui/$uid/$P2_AGENT"; did "restarted $P2_AGENT"
+    else run launchctl bootstrap "gui/$uid" "$dst"; did "loaded $P2_AGENT"; fi
+  else
+    run install -o "$OWNER" -g staff -m 644 "$src" "$dst"; did "$dst"
+    run launchctl bootout "gui/$uid/$P2_AGENT" 2>/dev/null || true
+    run launchctl bootstrap "gui/$uid" "$dst"; did "loaded $P2_AGENT"
+  fi
+}
 phase2_check() {
+  local rc=0 uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
   mac_tests tests/aiplatform/test_inference_lock_arbiter.py tests/aiplatform/test_inference_selector.py \
-    tests/aiplatform/test_inference_worker_router.py
+    tests/aiplatform/test_inference_worker_router.py tests/aiplatform/test_inference_engine_service.py || rc=1
+  check_running "$P2_AGENT" "gui/$uid" || rc=1
+  # One plain answer and one parsed tool call from the real model, through Brain's own path.
+  if ((DRY_RUN)); then printf '  would   run python -m aiplatform.pipeline_engine.smoke\n'
+  elif "$PY" -I -m aiplatform.pipeline_engine.smoke --token-file "$ENGINE_DIR/worker.token"; then
+    ok "chat reaches the local model (words and a tool call)"
+  else fail "the local model check failed; log in /Users/$OWNER/Library/Logs/aiplatform/mlx-worker"; rc=1; fi
+  return $rc
 }
 
 # --- Phase 3: isolation layer (R-30, R-31, R-33) ----------------------------------------------
@@ -471,6 +535,7 @@ do_rollback() {
     running "$label" && { run launchctl kickstart -k "system/$label"; did "restarted $label"; }
   done
   running com.aiplatform.docker-api-proxy "gui/$uid" && run launchctl kickstart -k "gui/$uid/com.aiplatform.docker-api-proxy"
+  running "$P2_AGENT" "gui/$uid" && run launchctl kickstart -k "gui/$uid/$P2_AGENT"
   echo "Rolled back to $prev. Run with --checks-only to check it."
 }
 
@@ -492,7 +557,8 @@ do_uninstall() {
            run rm -f "/Users/$OWNER/Library/LaunchAgents/$label.plist"; did "removed $label"
          done
          for label in "${P3_LABELS[@]}"; do unload_daemon "$label"; done ;;
-      2) ok "Phase 2 has no services" ;;
+      2) run launchctl bootout "gui/$uid/$P2_AGENT" 2>/dev/null || true
+         run rm -f "/Users/$OWNER/Library/LaunchAgents/$P2_AGENT.plist"; did "removed $P2_AGENT" ;;
       1) for label in com.aiplatform.watchdog com.aiplatform.secrets-broker com.aiplatform.audit-logger; do unload_daemon "$label"; done ;;
     esac
   done

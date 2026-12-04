@@ -9,6 +9,10 @@ dependencies = [
     "uvicorn==0.54.0",
     "pydantic==2.14.0",
     "cryptography==50.0.2",
+    # The MLX worker's engine (R-28, CDR-0002): mlx-lm as measured in Phase 0a. Apple silicon only;
+    # CI on Linux tests the adapter against a stand-in for these two modules.
+    "mlx-lm==0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx==0.32.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 [dependency-groups]

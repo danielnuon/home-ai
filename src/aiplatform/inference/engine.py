@@ -1,31 +1,40 @@
 """The one interface the MLX worker uses to reach an inference engine (spec 8.5, decision 207).
 
 The platform layer (modes, caps, pause, accounting) stays its own; the engine behind it is a
-measured choice among mlx-lm, vllm-metal and oMLX that Phase 0a and the selector make. Until
-then the worker runs on `MockEngine`, a deterministic stand-in with the sizes and speeds it is
-given, so every rule above the engine can be tested on any machine (decision 213).
+measured choice among mlx-lm, vllm-metal and oMLX. Phase 0a picked mlx-lm (CDR-0002), and
+``mlx_engine.MlxLmEngine`` is its adapter. `MockEngine` stays as a deterministic stand-in with the
+sizes and speeds it is given, so every rule above the engine can be tested on any machine
+(decision 213).
 """
 
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from aiplatform.inference.families import GB
 
 
 @dataclass(frozen=True)
 class Token:
-    """One generated token, and whether it is inside the thinking block."""
+    """One generated token, and whether it is inside the thinking block.
+
+    A real engine prefills inside its first step, so it reports the measured prefill time and
+    the prompt's real length on the first token it yields; later tokens leave both at 0.
+    """
 
     text: str
     reasoning: bool = False
     eos: bool = False
+    prefill_ms: float = 0.0
+    prompt_tokens: int = 0
 
 
 @dataclass(frozen=True)
 class EngineRequest:
     """What the worker asks the engine to generate; content stays inside the worker.
+
+    The messages and tools reach the engine and nothing else: the ledger records sizes only.
 
     Attributes:
         prompt_tokens: The prompt's length in tokens.
@@ -35,6 +44,10 @@ class EngineRequest:
             stops a stream that passes it, in case a chat template ignores the budget.
         speculative: ``off``, ``prompt_lookup`` or ``mtp`` (8.8.4).
         seed: Sampling seed; attempts vary it (8.9.1).
+        messages: The chat, as ``{"role", "content"}`` objects, for the model's chat template.
+        tools: Tool definitions in the template's ``tools`` form.
+        max_tokens: Where the engine stops on its own; the worker stops earlier at its caps.
+        cache_key: Which prompt cache to reuse (a lead session); empty for none.
     """
 
     prompt_tokens: int
@@ -43,6 +56,10 @@ class EngineRequest:
     reasoning_budget: int = 0
     speculative: str = "off"
     seed: int = 0
+    messages: tuple[dict[str, Any], ...] = ()
+    tools: tuple[dict[str, Any], ...] = ()
+    max_tokens: int = 0
+    cache_key: str = ""
 
 
 class Engine(Protocol):

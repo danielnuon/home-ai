@@ -2,13 +2,17 @@
 
 The engine builds every lead prompt itself, most stable section first (8.8.3): role prompt,
 tools, the thread's summary, the recent turns of the branch on show, then this turn's tool
-results. ``RoutedModel`` sends each call through the Phase 2 router, so the call is routed by
-family, served from the pool and written to the ledger like any other. Until the worker has a
-real engine (R-28), the words come from ``StandInModel``: a deterministic script that reads the
-Owner's last message and answers or calls a tool, enough to exercise every path of the loop.
+results. On the Mac the words come from the real model through the MLX worker
+(``engine_model.EngineModel``, R-28 and R-42). ``RoutedModel`` and ``StandInModel`` remain for
+tests and local development: the call still goes through the Phase 2 router, so it is routed by
+family, served from the pool and written to the ledger like any other, and a deterministic script
+that reads the Owner's last message answers or calls a tool, enough to exercise every path of the
+loop.
 """
 
 import json
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -37,6 +41,8 @@ class Prompt:
     summary: str = ""
     recent_turns: list[tuple[str, str]] = field(default_factory=list)
     tool_results: list[tuple[str, str]] = field(default_factory=list)
+    tool_args: list[dict[str, Any]] = field(default_factory=list)
+    """The arguments of each call in ``tool_results``, in the same order."""
 
     def tokens(self) -> int:
         """An estimate of the prompt's length in tokens (four characters a token)."""
@@ -51,18 +57,32 @@ class Prompt:
 
 @dataclass(frozen=True)
 class ModelReply:
-    """The model's answer: words for the Owner, or one tool call."""
+    """The model's answer: words for the Owner, or one tool call.
+
+    ``streamed`` says the words already reached the reply turn as they were written, and
+    ``stopped`` that the Owner's Stop ended them.
+    """
 
     text: str = ""
     tool: str | None = None
     args: dict[str, Any] = field(default_factory=dict)
+    streamed: bool = False
+    stopped: bool = False
+
+
+@dataclass
+class Stream:
+    """Where a model that streams sends its words, and the Owner's Stop."""
+
+    on_text: Callable[[str], None]
+    cancel: threading.Event = field(default_factory=threading.Event)
 
 
 class LeadModel(Protocol):
     """Anything that answers a lead prompt."""
 
-    def reply(self, prompt: Prompt) -> ModelReply:
-        """One model call."""
+    def reply(self, prompt: Prompt, stream: Stream | None = None) -> ModelReply:
+        """One model call; a streaming model sends its visible words to ``stream`` as it goes."""
         ...
 
 
@@ -103,8 +123,9 @@ class StandInModel:
 
     prompts: list[Prompt] = field(default_factory=list)
 
-    def reply(self, prompt: Prompt) -> ModelReply:
+    def reply(self, prompt: Prompt, stream: Stream | None = None) -> ModelReply:
         """Call a tool the Owner's words ask for, or answer, using any tool result."""
+        del stream  # the stand-in answers at once; the loop streams it word by word
         self.prompts.append(prompt)
         if prompt.tool_results:
             tool, result = prompt.tool_results[-1]
@@ -129,7 +150,7 @@ class RoutedModel:
     words: LeadModel
     calls: int = 0
 
-    def reply(self, prompt: Prompt) -> ModelReply:
+    def reply(self, prompt: Prompt, stream: Stream | None = None) -> ModelReply:
         """Route and record the call as the lead's role, then answer it."""
         self.router.route(
             Request(
@@ -140,6 +161,7 @@ class RoutedModel:
             )
         )
         self.calls += 1
+        del stream  # scripted words arrive at once; the loop writes them word by word
         return self.words.reply(prompt)
 
 

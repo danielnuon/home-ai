@@ -4,7 +4,8 @@ Everything is real except the model's words and the GPU: a ``models.lock`` with 
 shape, the arbiter holding the pool in mode L, the worker on ``MockEngine``, the router writing
 every call to a ledger, the tool server enforcing the ``config/policy.yaml`` template, and
 ``tasks.db`` (in memory unless a path is given). Nothing is installed and nothing leaves the
-process. On the Mac the same pieces are built from the installed lock, policy and engine (R-40).
+process. On the Mac the same pieces are built by ``local.build_local`` from the installed lock
+and policy, with the MLX worker service as the engine (R-28); `assemble` is shared by both.
 """
 
 import os
@@ -20,7 +21,7 @@ from aiplatform.inference.engine import MockEngine, MockModel
 from aiplatform.inference.families import GB, Family
 from aiplatform.inference.ledger import Ledger
 from aiplatform.inference.lock import Assignment, CatalogEntry, ModelsLock, PlanInfo
-from aiplatform.inference.router import Router
+from aiplatform.inference.router import PoolView, Router
 from aiplatform.inference.worker import Worker
 from aiplatform.pipeline_engine.endpoints import Callers, ChatEndpoints
 from aiplatform.pipeline_engine.front_door import FrontDoor
@@ -64,18 +65,23 @@ class AuditList:
 
 
 @dataclass
-class StandInEngine:
+class EngineParts:
     """The pieces, so tests and Brain can look inside."""
 
     store: WorkStore
     loop: LeadLoop
     endpoints: ChatEndpoints
     router: Router
-    arbiter: Arbiter
+    arbiter: PoolView
     ledger: Ledger
     tools: ToolServer
     audit: AuditList
-    words: StandInModel
+    words: LeadModel
+    engine_name: str = "mock"
+
+
+StandInEngine = EngineParts
+"""The name the stand-in's callers and tests use."""
 
 
 def standin_lock() -> ModelsLock:
@@ -127,7 +133,50 @@ class StandInOptions:
     clock: Callable[[], datetime] | None = None
 
 
-def build_standin(options: StandInOptions | None = None) -> StandInEngine:
+LEAD_ROLES = {lead.name: Family.CONVERSE for lead in LEADS.values()}
+"""Every lead talks to the Owner, so every lead's calls are CONVERSE calls (14.3)."""
+
+
+@dataclass(frozen=True)
+class Core:
+    """What differs between the stand-in and the Mac: the router, its pool and the words."""
+
+    router: Router
+    ledger: Ledger
+    words: LeadModel
+    model: LeadModel
+    policy_path: Path
+    engine_name: str
+
+
+def assemble(core: Core, opts: StandInOptions) -> EngineParts:
+    """The store, tool server, lead loop and endpoints around ``core``."""
+    pool = core.router.worker.arbiter
+    audit = AuditList()
+    tools = ToolServer(policy=load_policy(core.policy_path), audit=audit)
+    conn = sqlite3.connect(opts.db_path, check_same_thread=False, isolation_level=None)
+    store = WorkStore(conn, opts.clock)
+
+    def status() -> dict[str, Any]:
+        return {
+            "pool_mode": pool.mode.value,
+            "loaded": sorted(pool.state.loaded),
+            "switches_last_hour": pool.switches_last_hour(),
+            "cloud": "off",
+            "engine": core.engine_name,
+        }
+
+    PlatformTools(store, status).register(tools)
+    loop = LeadLoop(store, tools, core.model, audit, opts.settings)
+    callers = opts.callers or Callers(brain=frozenset({os.getuid()}), adapter=frozenset())
+    endpoints = ChatEndpoints(loop, callers, audit, opts.front_door)
+    return EngineParts(
+        store, loop, endpoints, core.router, pool, core.ledger, tools, audit, core.words,
+        core.engine_name,
+    )  # fmt: skip
+
+
+def build_standin(options: StandInOptions | None = None) -> EngineParts:
     """Assemble the engine on the stand-in; Brain's own user ID may call the chat endpoints."""
     opts = options or StandInOptions()
     engine = MockEngine(
@@ -136,26 +185,7 @@ def build_standin(options: StandInOptions | None = None) -> StandInEngine:
     arbiter = Arbiter(standin_lock(), engine)
     arbiter.start()
     ledger = Ledger(opts.ledger_path)
-    roles = {lead.name: Family.CONVERSE for lead in LEADS.values()}
-    router = Router(Worker(arbiter), ledger, roles)
-    audit = AuditList()
-    tools = ToolServer(policy=load_policy(standin_policy_path()), audit=audit)
-    conn = sqlite3.connect(opts.db_path, check_same_thread=False, isolation_level=None)
-    store = WorkStore(conn, opts.clock)
-    words = StandInModel()
-    model = RoutedModel(router, opts.words or words)
-
-    def status() -> dict[str, Any]:
-        return {
-            "pool_mode": arbiter.mode.value,
-            "loaded": sorted(arbiter.state.loaded),
-            "switches_last_hour": arbiter.switches_last_hour(),
-            "cloud": "off",
-            "engine": engine.name,
-        }
-
-    PlatformTools(store, status).register(tools)
-    loop = LeadLoop(store, tools, model, audit, opts.settings)
-    callers = opts.callers or Callers(brain=frozenset({os.getuid()}), adapter=frozenset())
-    endpoints = ChatEndpoints(loop, callers, audit, opts.front_door)
-    return StandInEngine(store, loop, endpoints, router, arbiter, ledger, tools, audit, words)
+    router = Router(Worker(arbiter), ledger, LEAD_ROLES)
+    words = opts.words or StandInModel()
+    model = RoutedModel(router, words)
+    return assemble(Core(router, ledger, words, model, standin_policy_path(), engine.name), opts)

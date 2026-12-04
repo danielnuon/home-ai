@@ -11,15 +11,17 @@ It serves one call at a time per stream and enforces, per call:
   ``cancelled``.
 
 Each call returns a `CallRecord` with counts and timings only; the router writes it to the
-ledger (8.8.1).
+ledger (8.8.1). The words go to the caller's ``on_token`` as they stream, never to the ledger.
 """
 
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import IntEnum
+from typing import Any
 
 from aiplatform.inference.arbiter import Arbiter
 from aiplatform.inference.engine import EngineRequest, Token
@@ -55,9 +57,17 @@ class NotLoaded(RuntimeError):
     """The family's model is not in the pool; the call waits for its batch window."""
 
 
+class EngineUnavailable(ConnectionError):
+    """The worker service is not answering (the Owner is logged out, or it is restarting)."""
+
+
+type TokenSink = Callable[[Token, int], None]
+"""Receives each token the worker lets through, with the attempt number (0, or 1 after a loop)."""
+
+
 @dataclass
 class Call:
-    """One request to the worker; it carries sizes, never the prompt text.
+    """One request to the worker. The ledger gets its sizes; only the engine sees its messages.
 
     Attributes:
         family: The caller's task family.
@@ -71,6 +81,9 @@ class Call:
         seed: Sampling seed.
         cancel: Set to stop the stream.
         model: A loaded model to use instead of the family's (the difficulty router's T2).
+        messages: The chat for the model's template; empty on the stand-in.
+        tools: Tool definitions for the template.
+        on_token: Called with each token the worker lets through.
     """
 
     family: Family
@@ -84,6 +97,9 @@ class Call:
     seed: int = 0
     cancel: threading.Event = field(default_factory=threading.Event)
     model: str = ""
+    messages: tuple[dict[str, Any], ...] = ()
+    tools: tuple[dict[str, Any], ...] = ()
+    on_token: TokenSink | None = None
 
 
 @dataclass
@@ -93,6 +109,8 @@ class _Counts:
     reasoning: int = 0
     answer: int = 0
     paused_ms: float = 0.0
+    prefill_ms: float = 0.0
+    prompt_tokens: int = 0
     recent: deque[str] = field(default_factory=lambda: deque(maxlen=LOOP_SPAN * LOOP_REPEATS))
 
 
@@ -161,7 +179,17 @@ class Worker:
         spec = SPECS[call.family]
         budget = spec.reasoning_ceiling if call.reasoning_budget is None else call.reasoning_budget
         think = call.think and budget > 0
-        request = EngineRequest(call.prompt_tokens, call.cached_tokens, think, budget, seed=seed)
+        request = EngineRequest(
+            call.prompt_tokens,
+            call.cached_tokens,
+            think,
+            budget,
+            seed=seed,
+            messages=call.messages,
+            tools=call.tools,
+            max_tokens=spec.output_cap + (budget if think else 0) + 1,
+            cache_key=call.task_id or "",
+        )
         prefill_tokens = max(call.prompt_tokens - call.cached_tokens, 0)
         prefill_ms = self.engine.prefill_ms(model, prefill_tokens)
         with self.cond:
@@ -174,13 +202,17 @@ class Worker:
             with self.cond:
                 self.active -= 1
         decode_ms = (time.perf_counter() - start) * 1000 - counts.paused_ms
+        if counts.prompt_tokens:  # a real engine measured its own prefill (Token docstring)
+            prefill_tokens = counts.prompt_tokens
+            prefill_ms = counts.prefill_ms
+            decode_ms -= prefill_ms
         return CallRecord(
             time=datetime.now(UTC).isoformat(timespec="seconds"),
             model=model,
             family=str(call.family),
             role=call.role,
             task_id=call.task_id,
-            prompt_tokens=call.prompt_tokens,
+            prompt_tokens=counts.prompt_tokens or call.prompt_tokens,
             cached_tokens=call.cached_tokens,
             prefill_tokens=prefill_tokens,
             reasoning_tokens=counts.reasoning,
@@ -198,7 +230,10 @@ class Worker:
     ) -> str:
         """Read tokens until a stop rule fires; returns the stop reason."""
         budget, cap, counts = limits
+        attempt = request.seed - call.seed
         for token in self.engine.generate(model, request):
+            if token.prompt_tokens:
+                counts.prompt_tokens, counts.prefill_ms = token.prompt_tokens, token.prefill_ms
             if token.eos:
                 return "finished"
             reason = self._interrupted(call, model, counts)
@@ -207,6 +242,8 @@ class Worker:
             reason = _count(token, counts, budget, cap)
             if reason:
                 return reason
+            if call.on_token is not None:
+                call.on_token(token, attempt)
         return "finished"
 
     def _interrupted(self, call: Call, model: str, counts: _Counts) -> str:

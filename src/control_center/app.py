@@ -80,7 +80,11 @@ def create_app(config: Config) -> FastAPI:
     live = config.data == "live"
     ops_socket = config.ops_socket if config.ops == "socket" else None
     backends, world = build_mock_backends(
-        gate_socket, config.engine, live=live, ops_socket=ops_socket
+        gate_socket,
+        config.engine,
+        live=live,
+        ops_socket=ops_socket,
+        engine_dir=config.engine_dir,
     )
     started_at = datetime.now(UTC)
 

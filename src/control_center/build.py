@@ -72,10 +72,10 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/chat",
         "Chat",
-        "partial",
+        "built",
         "Phase 2 (R-28)",
-        "Chat runs on the real lead loop, but replies come from a stand-in model until the "
-        "engine adapter is installed. Memory and past-chat search arrive with Phase 9.",
+        "Chat runs on the lead loop and the local model on this Mac; nothing is sent anywhere. "
+        "Saving to memory and past-chat search arrive with Phase 9.",
         ("/chat",),
     ),
     Area(
