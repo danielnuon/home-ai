@@ -1,14 +1,14 @@
 /**
  * @file Global states shown on every page (spec 7.16, rule 6), each with its way out.
  *
- * One calm banner per state, never flashing (7.12, "Status"): stopped, away mode, a degraded mode
- * or quiet hours.
+ * One calm banner per state, never flashing (7.12, "Status"): stopped, away mode, a degraded mode,
+ * quiet hours, or an update ready to install (decision 225).
  */
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useAction } from "../api/actions";
 import { send } from "../api/client";
-import { usePlatform } from "../api/queries";
+import { usePlatform, useUpdates } from "../api/queries";
 import { Reflow, ReflowItem } from "../components/Reflow";
 
 /** One banner: what is going on, and its way out. */
@@ -41,6 +41,7 @@ function GoTo({ to, label }: { to: string; label: string }) {
 /** The banners for whatever global states are active right now; each one slides in and out. */
 export function Banners() {
   const platform = usePlatform().data;
+  const update = useUpdates().data;
   const action = useAction({ refresh: ["platform"] });
   if (!platform) return null;
 
@@ -77,6 +78,17 @@ export function Banners() {
             </Banner>
           </ReflowItem>
         ))}
+        {update?.available && !update.busy && (
+          <ReflowItem key="update">
+            <Banner tone="info" action={<GoTo to="/updates" label="See update" />}>
+              ↑ Update ready:{" "}
+              {update.available.changes.length === 1
+                ? "1 change"
+                : `${update.available.changes.length} changes`}{" "}
+              to install.
+            </Banner>
+          </ReflowItem>
+        )}
         {platform.quiet_hours && (
           <ReflowItem key="quiet">
             <Banner tone="info" action={<GoTo to="/schedule" label="Schedule" />}>

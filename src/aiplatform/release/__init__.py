@@ -1,4 +1,4 @@
-"""Platform releases installed from Brain with the Owner's passkey (spec C18, 10.11; decision 223).
+"""Platform releases installed from Brain with the Owner's passkey (spec C18, 10.11; decision 225).
 
 The path from a merged pull request to the running platform:
 

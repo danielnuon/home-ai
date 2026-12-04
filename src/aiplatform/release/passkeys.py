@@ -4,7 +4,7 @@ The gate keeps passkeys in `gate.db`, which the `aigate` account can write. If t
 trusted that table, a compromised gate could add a key of its own and approve any release. So
 the public keys the applier accepts are copied at the desk, as root, into
 `/etc/aiplatform/release-passkeys.json` (root:wheel 644), with the relying party they belong to
-(decision 223). A passkey added later in Brain works for everything else at once, and for
+(decision 225). A passkey added later in Brain works for everything else at once, and for
 installs after `sudo aiapply pin-passkeys`.
 """
 

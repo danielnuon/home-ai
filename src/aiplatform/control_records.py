@@ -26,7 +26,7 @@ RECORD_LIFETIME = 10 * 60
 """Seconds a record stays actionable: long enough for the watchdog's next tick, no longer."""
 ACTIONS = frozenset({"restart_service", "end_image_mode", "install_release"})
 """What the gate signs today (spec 7.4); 12.4's other watchdog actions arrive with Phase 8.
-`install_release` goes to the config applier (C18), never to the watchdog (decision 223)."""
+`install_release` goes to the config applier (C18), never to the watchdog (decision 225)."""
 
 
 class RecordError(ValueError):

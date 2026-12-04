@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Owner LaunchAgent (decision 225): fetches origin/main into the Owner's clone every 15 minutes,
+     with the Owner's GitHub sign-in, and writes /var/aiplatform/updates/available.json for Brain's
+     "Update ready". It never changes the working tree or installs anything. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.release-watcher</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.release</string>
+    <string>watch</string>
+    <string>--repo</string>
+    <string>/Users/owner/home-ai/repo</string>
+    <string>--interval</string>
+    <string>900</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>/Users/owner/Library/Logs/aiplatform/release-watcher/stdout.log</string>
+  <key>StandardErrorPath</key><string>/Users/owner/Library/Logs/aiplatform/release-watcher/stderr.log</string>
+</dict>
+</plist>

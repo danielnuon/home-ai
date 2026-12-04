@@ -80,7 +80,7 @@ UPDATES_POLL_SECONDS = 5.0
 
 
 async def watch_updates(backends: Backends) -> None:
-    """Publish `changed: updates` when the watcher's or applier's file changes (decision 223)."""
+    """Publish `changed: updates` when the watcher's or applier's file changes (decision 225)."""
     last = backends.releases.fingerprint()
     while True:
         await asyncio.sleep(UPDATES_POLL_SECONDS)

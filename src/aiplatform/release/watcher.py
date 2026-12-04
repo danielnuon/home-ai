@@ -1,4 +1,4 @@
-"""The update watcher: what is waiting on `main`, for Brain's "Update ready" (decision 223).
+"""The update watcher: what is waiting on `main`, for Brain's "Update ready" (decision 225).
 
 Runs as the Owner, as a LaunchAgent in the Owner's session, because the GitHub sign-in lives in
 the Owner's keychain. Every `interval` seconds it fetches `origin/main` into the Owner's clone

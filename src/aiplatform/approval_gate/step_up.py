@@ -166,7 +166,7 @@ class StepUpDesk:
             (count, self._clock(), credential_id),
         )
 
-    # Release approvals (decision 223) -----------------------------------------------------
+    # Release approvals (decision 225) -----------------------------------------------------
 
     def release_options(self, descriptor: ReleaseDescriptor) -> dict[str, Any]:
         """Request options whose challenge is the release descriptor's hash.

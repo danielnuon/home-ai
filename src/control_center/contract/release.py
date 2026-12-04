@@ -1,4 +1,4 @@
-"""Platform updates as Brain shows them (C18; decision 223): what is waiting, and how it went."""
+"""Platform updates as Brain shows them (C18; decision 225): what is waiting, and how it went."""
 
 from datetime import datetime
 from typing import Any, Literal
@@ -62,7 +62,7 @@ class UpdatesOverview(ContractModel):
 class UpdateChallenge(ContractModel):
     """A passkey challenge that approves installing exactly `commit`.
 
-    With the real gate the challenge is the hash of the release descriptor (decision 223), and
+    With the real gate the challenge is the hash of the release descriptor (decision 225), and
     `public_key` holds the WebAuthn request options; the mock's virtual authenticator needs only
     the challenge.
     """

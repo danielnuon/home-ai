@@ -11,7 +11,7 @@
  * instead. Nothing that calls these functions needs to know which.
  */
 import { send } from "./client";
-import type { Passkey, StepUpProof } from "./types";
+import type { Passkey, StepUpProof, UpdateChallenge, UpdatesOverview } from "./types";
 
 /** Matches `MOCK_ASSERTION_PREFIX` in the server's mock gate. */
 const VIRTUAL_AUTHENTICATOR_PREFIX = "virtual:";
@@ -68,6 +68,19 @@ async function signChallenge(challenge: string, publicKey: Json | null): Promise
   });
   if (!credential) throw new Error("No passkey was used.");
   return encodeCredential(credential as PublicKeyCredential);
+}
+
+/**
+ * Approves installing one platform update (decision 225). The gate's challenge is the hash of the
+ * release, so the passkey's answer can only install that commit; the gate and the config applier
+ * each check it.
+ */
+export async function approveUpdate(commit: string): Promise<UpdatesOverview> {
+  const { challenge, public_key } = await send<UpdateChallenge>("POST", "/updates/challenge", {
+    commit,
+  });
+  const assertion = await signChallenge(challenge, public_key ?? null);
+  return send<UpdatesOverview>("POST", "/updates/install", { commit, assertion });
 }
 
 /** Runs one challenge-and-verify round and returns the proof for the next gated request. */

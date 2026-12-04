@@ -205,7 +205,7 @@ AREAS: tuple[Area, ...] = (
         "Updates",
         "built",
         "Phase 4 (R-37)",
-        "Merged changes waiting to install, installed with your passkey (decision 223).",
+        "Merged changes waiting to install, installed with your passkey (decision 225).",
         ("/updates",),
     ),
     Area("/voice", "Voice", "not_built", "Phase 7", "Voice profiles.", ("/voice",)),

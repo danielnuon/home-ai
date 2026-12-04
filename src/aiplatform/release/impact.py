@@ -1,6 +1,6 @@
 """What a release changes: the services to restart, and the changes that need the desk.
 
-"Restart only the affected services" (decision 223) is worked out from the code, not from a
+"Restart only the affected services" (decision 225) is worked out from the code, not from a
 hand-kept list: each service's entry module is followed through its imports in the new tree,
 and a service is affected when a changed file is one of the modules it loads. A few non-Python
 files map to services by rule (Brain's web front end, the lockfile, a service's config).

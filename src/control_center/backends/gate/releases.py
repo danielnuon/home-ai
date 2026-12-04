@@ -1,4 +1,4 @@
-"""Platform updates on the installed Brain (C18, R-37; decision 223).
+"""Platform updates on the installed Brain (C18, R-37; decision 225).
 
 What is waiting comes from the update watcher's file, and how the latest install went from the
 config applier's status file; both are plain JSON that Brain only reads. Approving goes to the

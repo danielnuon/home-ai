@@ -27,6 +27,8 @@ function useResource<Data>(key: readonly unknown[], path: string, enabled = true
 export const usePlatform = () => useResource<T.PlatformState>(["platform"], "/platform");
 /** Which pages are built on the installed Brain (decision 222); never changes while it runs. */
 export const useBuild = () => useResource<T.BuildStatus>(["build"], "/build");
+/** Platform updates: what is waiting on main and how the last install went (decision 225). */
+export const useUpdates = () => useResource<T.UpdatesOverview>(["updates"], "/updates");
 /** Everything on Today. */
 export const useToday = () => useResource<T.TodayOverview>(["today"], "/today");
 /** Approval cards. */

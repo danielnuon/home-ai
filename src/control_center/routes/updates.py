@@ -1,4 +1,4 @@
-"""Platform updates (C18; decision 223): see what is waiting, approve it with a passkey."""
+"""Platform updates (C18; decision 225): see what is waiting, approve it with a passkey."""
 
 from fastapi import APIRouter
 

@@ -12,6 +12,9 @@
 #   --checks-only      run each phase's checks against what is installed, install nothing
 #   --no-checks        install only
 #   --rollback         point /opt/aiplatform at the previous release and restart the services
+#   --apply-release    used by the config applier (decision 225), never by hand: build this
+#                      checkout's release, switch to it, install and check only the phases in
+#                      AIP_PHASES, and restart only the labels in AIP_RESTART
 #   --uninstall N      unload and remove the services of phases N to 5 (newest first); keeps data
 #
 # Idempotent: every step checks the current state first, and a rerun after a failure continues.
@@ -19,6 +22,7 @@
 # tasks.db, the audit log and the keychain items survive --rollback and --uninstall.
 # Environment: OWNER (default owner), BRAIN_OWNER_LOGIN (default: the Mac's Tailscale login),
 # ASSUME_YES=1 (skip the confirmation), AIP_POOL_FULL=1 (passed to the containment suite).
+# Set by the config applier only: AIP_APPLIER=1, AIP_PHASES ("1 4"), AIP_RESTART (labels).
 set -Eeuo pipefail
 umask 022
 
@@ -39,13 +43,19 @@ while (($#)); do
     --no-checks) CHECKS=0 ;;
     --phases) shift; FIRST="${1%-*}"; LAST="${1#*-}" ;;
     --rollback) ACTION=rollback ;;
+    --apply-release) ACTION=apply ;;
     --uninstall) shift; ACTION=uninstall; UNINSTALL_FROM="$1" ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
 done
 [[ "$FIRST" =~ ^[1-5]$ && "$LAST" =~ ^[1-5]$ && "$FIRST" -le "$LAST" ]] || { echo "--phases takes 1-5, 3 or 2-4" >&2; exit 2; }
+APPLIER="${AIP_APPLIER:-0}"
+RESTART_ONLY="${AIP_RESTART-__all__}"
+if [[ "$ACTION" == apply || "$APPLIER" == 1 ]]; then
+  [[ "$ACTION" =~ ^(apply|rollback)$ && "$APPLIER" == 1 ]] || { echo "--apply-release is the config applier's (AIP_APPLIER=1)" >&2; exit 2; }
+fi
 export DRY_RUN OWNER REPO PY
 
 # --- output and the dry-run wrapper -----------------------------------------------------------
@@ -59,6 +69,9 @@ die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 run() {
   if ((DRY_RUN)); then printf '  would   %s\n' "$*"; else "$@"; fi
 }
+# Whether an update may restart this label: always at the desk; from the applier only when the
+# release touched it (decision 225).
+may_restart() { [[ "$RESTART_ONLY" == __all__ || " $RESTART_ONLY " == *" $1 "* ]]; }
 # Read-only probes run even under --dry-run, but never fail it off the Mac.
 have() { command -v "$1" >/dev/null 2>&1; }
 on_mac() { [[ "$(uname -s)" == Darwin ]]; }
@@ -71,7 +84,8 @@ preflight() {
   else
     on_mac || die "run this on the Mac mini"
     [[ $EUID -eq 0 ]] || die "run with sudo from deskadmin (or add --dry-run)"
-    [[ "${SUDO_USER:-root}" == deskadmin ]] || die "run from deskadmin, not ${SUDO_USER:-root}"
+    # The config applier is root already (a LaunchDaemon), with no sudo in between.
+    [[ "$APPLIER" == 1 || "${SUDO_USER:-root}" == deskadmin ]] || die "run from deskadmin, not ${SUDO_USER:-root}"
   fi
   [[ -f "$REPO/pyproject.toml" && -d "$REPO/src/aiplatform" ]] || die "not a home-ai checkout: $REPO"
   # Phase 0a must have passed (R-27): its record is the hardware acceptance CDR in INFRASTRUCTURE.md.
@@ -114,15 +128,21 @@ load_daemon() {  # label source-plist [sed-expression]
   if grep -qE '<string>(OWNER_ACCOUNT|RP_ID|OWNER_LOGIN)</string>' "$tmp"; then
     die "$label: a placeholder was left unfilled in $src"
   fi
+  local changed=0
   if [[ -f "$dst" ]] && cmp -s "$tmp" "$dst"; then
     ok "$dst unchanged"
   else
     run install -o root -g wheel -m 644 "$tmp" "$dst"; did "$dst"
     run launchctl bootout "system/$label" 2>/dev/null || true
+    changed=1
   fi
   rm -f "$tmp"
   if launchctl print "system/$label" >/dev/null 2>&1; then
-    run launchctl kickstart -k "system/$label"; did "restarted $label (new code)"
+    if ((changed)) || may_restart "$label"; then
+      run launchctl kickstart -k "system/$label"; did "restarted $label (new code)"
+    else
+      ok "$label left running (this release does not change it)"
+    fi
   else
     run launchctl bootstrap system "$dst"; did "loaded $label"
   fi
@@ -192,7 +212,7 @@ build_release() {
   if [[ "$RELEASE" == *-dirty ]]; then
     warn "the checkout has uncommitted changes; the release is built from the last commit only"
   fi
-  if [[ -f "$dir/.complete" ]]; then ok "$dir already built"; else
+  if [[ -f "$dir/.complete" ]]; then ok "$dir already built"; write_commit "$dir"; else
     local py; py="$(python_bin || echo /opt/homebrew/bin/python3.13)"
     # Built in place (a venv cannot be moved); .complete marks a finished build.
     run rm -rf "$dir"
@@ -215,6 +235,7 @@ build_release() {
     run env UV_CACHE_DIR=/var/cache/aiplatform/uv uv pip install --quiet \
       --python "$dir/venv/bin/python" --no-deps "$dir/src"
     build_web "$dir"
+    write_commit "$dir"
     run touch "$dir/.complete"
     did "built $dir"
   fi
@@ -225,6 +246,13 @@ build_release() {
     relink "$dir"
   fi
   CURRENT="$dir"
+}
+
+# The full commit id, read by the update watcher and the config applier (decision 225).
+write_commit() {  # release-dir
+  [[ -f "$1/COMMIT" ]] && return 0
+  if ((DRY_RUN)); then printf '  would   write %s/COMMIT\n' "$1"; return 0; fi
+  git -c safe.directory="$REPO" -C "$REPO" rev-parse HEAD >"$1/COMMIT"; chmod 644 "$1/COMMIT"
 }
 
 relink() {
@@ -309,9 +337,11 @@ phase3_install() {
   # install-isolation.sh loads new services; restart running ones so they pick up the release.
   local label uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
   for label in "${P3_LABELS[@]}"; do
+    may_restart "$label" || continue
     running "$label" && { run launchctl kickstart -k "system/$label"; did "restarted $label"; }
   done
   for label in "${P3_AGENTS[@]}"; do
+    may_restart "$label" || continue
     running "$label" "gui/$uid" && { run launchctl kickstart -k "gui/$uid/$label"; did "restarted $label"; }
   done
   return 0
@@ -331,7 +361,8 @@ phase3_check() {
 }
 
 # --- Phase 4: approval gate and Brain on the real gate (R-35) ---------------------------------
-P4_LABELS=(com.aiplatform.approval-gate com.aiplatform.brain)
+P4_LABELS=(com.aiplatform.approval-gate com.aiplatform.brain com.aiplatform.config-applier)
+P4_AGENTS=(com.aiplatform.release-watcher)
 tailnet_name() {  # Brain's tailnet host name, e.g. mini.tail1234.ts.net
   tailscale status --json 2>/dev/null | /usr/bin/python3 -c \
     'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null
@@ -357,6 +388,12 @@ phase4_install() {
   ensure_dir /var/aiplatform/run/gate aigate aigate 755
   ensure_dir /var/log/aiplatform/approval-gate aigate aigate 700
   ensure_dir /var/log/aiplatform/brain aiportal aiportal 700
+  # Passkey-approved updates (C18, R-37; decision 225): the applier's inbox, its own state and
+  # repository, and the folder the Owner's update watcher writes for Brain.
+  ensure_dir /var/aiplatform/gate/control/release aigate aigate 755
+  ensure_dir /var/aiplatform/release root wheel 755
+  ensure_dir /var/aiplatform/updates "$OWNER" staff 755
+  ensure_dir /var/log/aiplatform/config-applier root wheel 755
   install_config "$CURRENT/src/config/settings.defaults.yaml" settings.defaults.yaml
   # The desk CLI: sudo aigate <command>.
   local wrapper=/usr/local/bin/aigate
@@ -373,6 +410,7 @@ phase4_install() {
   fi
   load_daemon com.aiplatform.approval-gate "$CURRENT/src/launchd/com.aiplatform.approval-gate.plist" "s|<string>RP_ID</string>|<string>$rp</string>|"
   load_daemon com.aiplatform.brain "$CURRENT/src/launchd/com.aiplatform.brain.plist" "s|<string>OWNER_LOGIN</string>|<string>$login</string>|"
+  install_updates "$rp"
   # Brain on the tailnet over HTTPS. An existing, different serve setup is left alone.
   local serve; serve="$(tailscale serve status 2>/dev/null || true)"
   if grep -q "127.0.0.1:$BRAIN_PORT" <<<"$serve"; then ok "tailscale serve -> Brain"
@@ -382,11 +420,46 @@ phase4_install() {
     warn "tailscale serve already serves something else; left as is. Brain: tailscale serve --bg --https=443 http://127.0.0.1:$BRAIN_PORT"
   fi
 }
+# The config applier, its desk command, the pinned passkeys and the Owner's update watcher.
+install_updates() {  # relying-party
+  local wrapper=/usr/local/bin/aiapply
+  if [[ -x "$wrapper" ]] && grep -q aiplatform.release "$wrapper"; then ok "$wrapper"; else
+    if ((DRY_RUN)); then printf '  would   write %s\n' "$wrapper"; else
+      printf '#!/bin/sh\nexec %s -I -m aiplatform.release "$@"\n' "$PY" >"$wrapper"; chmod 755 "$wrapper"
+    fi
+    did "$wrapper"
+  fi
+  # Pinning happens at the desk only: an update run by the applier must never widen the keys
+  # that approve updates (decision 225). Rerun after adding a passkey: sudo aiapply pin-passkeys.
+  if [[ "$APPLIER" == 1 ]]; then ok "passkeys stay as pinned at the desk"
+  else run "$PY" -I -m aiplatform.release pin-passkeys --rp-id "$1"; did "pinned the gate's passkeys for installs"; fi
+  load_daemon com.aiplatform.config-applier "$CURRENT/src/launchd/com.aiplatform.config-applier.plist" \
+    "s|<string>OWNER_ACCOUNT</string>|<string>$OWNER</string>|"
+  local uid agents label dst
+  uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"; agents="/Users/$OWNER/Library/LaunchAgents"
+  run install -d -o "$OWNER" -g staff -m 755 "$agents" "/Users/$OWNER/Library/Logs/aiplatform/release-watcher"
+  for label in "${P4_AGENTS[@]}"; do
+    dst="$agents/$label.plist"
+    if [[ -f "$dst" ]] && cmp -s "$CURRENT/src/launchd/$label.plist" "$dst"; then
+      if running "$label" "gui/$uid"; then
+        if may_restart "$label"; then run launchctl kickstart -k "gui/$uid/$label"; did "restarted $label"; fi
+      else run launchctl bootstrap "gui/$uid" "$dst" 2>/dev/null || true; fi
+    else
+      run install -o "$OWNER" -g staff -m 644 "$CURRENT/src/launchd/$label.plist" "$dst"
+      run launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+      run launchctl bootstrap "gui/$uid" "$dst" || warn "$label: log $OWNER in, then rerun"
+      did "loaded $label"
+    fi
+  done
+}
+
 phase4_check() {
   [[ -d "$CURRENT/src/src/aiplatform/approval_gate" ]] || { ok "skipped (no gate in this release)"; return 0; }
   local rc=0 label
   ((DRY_RUN)) || sleep 3
   for label in "${P4_LABELS[@]}"; do check_running "$label" || rc=1; done
+  local uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
+  for label in "${P4_AGENTS[@]}"; do check_running "$label" "gui/$uid" || rc=1; done
   if ((DRY_RUN)); then printf '  would   check /var/aiplatform/run/gate/gate.sock\n'
   elif [[ -S /var/aiplatform/run/gate/gate.sock ]]; then ok "/var/aiplatform/run/gate/gate.sock"
   else fail "no gate.sock (see /var/log/aiplatform/approval-gate/stderr.log)"; rc=1; fi
@@ -396,7 +469,7 @@ phase4_check() {
   else fail "Brain does not answer /health (see /var/log/aiplatform/brain/stderr.log)"; rc=1; fi
   mac_tests tests/aiplatform/test_approval_gate_approvals.py tests/aiplatform/test_approval_gate_settings.py \
     tests/aiplatform/test_approval_gate_step_up.py tests/aiplatform/test_control_records.py \
-    tests/control_center/test_gate_bridge.py || rc=1
+    tests/control_center/test_gate_bridge.py tests/aiplatform/test_release.py || rc=1
   return $rc
 }
 
@@ -424,9 +497,15 @@ do_rollback() {
   run ln -sfn "$cur" "$BASE/previous"
   local label uid; uid="$(id -u "$OWNER")"
   for label in "${P1_LABELS[@]}" "${P3_LABELS[@]}" "${P4_LABELS[@]}"; do
+    # The applier restarts itself after the rollback, once its status is written.
+    [[ "$APPLIER" == 1 && "$label" == com.aiplatform.config-applier ]] && continue
+    may_restart "$label" || continue
     running "$label" && { run launchctl kickstart -k "system/$label"; did "restarted $label"; }
   done
-  running com.aiplatform.docker-api-proxy "gui/$uid" && run launchctl kickstart -k "gui/$uid/com.aiplatform.docker-api-proxy"
+  for label in com.aiplatform.docker-api-proxy "${P4_AGENTS[@]}"; do
+    may_restart "$label" || continue
+    running "$label" "gui/$uid" && run launchctl kickstart -k "gui/$uid/$label"
+  done
   echo "Rolled back to $prev. Run with --checks-only to check it."
 }
 
@@ -437,7 +516,11 @@ do_uninstall() {
   for ((p = 5; p >= UNINSTALL_FROM; p--)); do
     case $p in
       5) while read -r label; do [[ -n "$label" ]] && unload_daemon "$label"; done < <(phase5_labels) ;;
-      4) for label in com.aiplatform.brain com.aiplatform.approval-gate; do unload_daemon "$label"; done
+      4) for label in "${P4_AGENTS[@]}"; do
+           run launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+           run rm -f "/Users/$OWNER/Library/LaunchAgents/$label.plist"; did "removed $label"
+         done
+         for label in com.aiplatform.config-applier com.aiplatform.brain com.aiplatform.approval-gate; do unload_daemon "$label"; done
          run tailscale serve --https=443 off 2>/dev/null || true ;;
       3) for label in "${P3_AGENTS[@]}"; do
            run launchctl bootout "gui/$uid/$label" 2>/dev/null || true
@@ -450,6 +533,23 @@ do_uninstall() {
   done
 }
 
+# --- an approved update, run by the config applier (decision 225) ---------------------------
+# Build and switch to this checkout's release, then install and check only the phases the
+# release touches. Any failure exits non-zero, and the applier runs --rollback.
+do_apply() {
+  RELEASE="$(release_id)"
+  [[ "$RELEASE" != *-dirty ]] || die "the applier's checkout is not clean"
+  build_release
+  local p
+  for p in ${AIP_PHASES:-}; do
+    [[ "$p" =~ ^[1-5]$ ]] || die "AIP_PHASES holds $p"
+    step "Phase $p: install"; "phase${p}_install"
+    step "Phase $p: checks"; "phase${p}_check"
+  done
+  [[ -n "${AIP_PHASES:-}" ]] || ok "no service changes; the release is switched in"
+  echo "Applied release $RELEASE."
+}
+
 # --- main -------------------------------------------------------------------------------------
 main() {
   if ! ((DRY_RUN)); then
@@ -459,6 +559,7 @@ main() {
   CURRENT="$(readlink "$BASE/current" 2>/dev/null || echo "$BASE/current")"
   case $ACTION in
     rollback) preflight; do_rollback; return ;;
+    apply) preflight; do_apply; return ;;
     uninstall) preflight; do_uninstall; return ;;
   esac
   preflight

@@ -1,4 +1,4 @@
-"""The release descriptor: what the Owner's passkey signs to install a release (decision 223).
+"""The release descriptor: what the Owner's passkey signs to install a release (decision 225).
 
 The WebAuthn challenge for an install is not random: it is the SHA-256 of the descriptor's
 canonical JSON, so the assertion itself says which commit the Owner approved, over which

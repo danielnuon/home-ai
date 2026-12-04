@@ -1,4 +1,4 @@
-"""Passkey-approved releases (C18, R-37; decision 223): the gate, the applier and the watcher.
+"""Passkey-approved releases (C18, R-37; decision 225): the gate, the applier and the watcher.
 
 25.1, Config applier suite rows covered here: a release without a valid passkey assertion is
 refused; valid releases are applied and audited; a release beyond what Brain may install (one

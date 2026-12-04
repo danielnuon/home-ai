@@ -1,4 +1,4 @@
-"""The config applier's release path (C18, R-37; decision 223): install what the Owner approved.
+"""The config applier's release path (C18, R-37; decision 225): install what the Owner approved.
 
 Runs as root. Each tick it takes the gate's `install_release` records from its own inbox
 (`/var/aiplatform/gate/control/release/`, a folder the watchdog never reads) and, for each:

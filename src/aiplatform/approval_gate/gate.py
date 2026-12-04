@@ -567,7 +567,7 @@ class Gate:
             )
             return str(path)
 
-    # Platform releases (C18; decision 223) ------------------------------------------------
+    # Platform releases (C18; decision 225) ------------------------------------------------
 
     def release_options(self, commit: str, from_commit: str) -> dict[str, Any]:
         """Passkey request options that approve installing exactly `commit` over `from_commit`.

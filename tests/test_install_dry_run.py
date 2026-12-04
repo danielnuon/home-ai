@@ -25,3 +25,12 @@ def test_bad_phase_range_is_refused() -> None:
         ["bash", str(SCRIPT), "--dry-run", "--phases", "4-2"], capture_output=True, check=False
     )
     assert result.returncode == 2
+
+
+def test_apply_release_is_only_for_the_config_applier() -> None:
+    """`--apply-release` without the applier's flag is a usage error (decision 225)."""
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--dry-run", "--apply-release"], capture_output=True, check=False
+    )
+    assert result.returncode == 2
+    assert b"config applier" in result.stderr

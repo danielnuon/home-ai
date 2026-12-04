@@ -1,4 +1,4 @@
-"""Mock platform updates for development, tests and the preview (decision 223).
+"""Mock platform updates for development, tests and the preview (decision 225).
 
 With mock data one update is waiting, so the Updates page and its banner can be seen and used:
 Install asks the virtual authenticator, then the install "runs" and ends installed. With live

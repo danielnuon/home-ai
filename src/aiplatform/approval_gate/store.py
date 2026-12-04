@@ -1,7 +1,7 @@
 """`gate.db` (spec 23.2): the gate's own database, written only by the gate (user `aigate`).
 
 The tables follow 23.2. Five more hold the gate's short-lived working state: `challenges` and
-`proofs` for step-ups, `release_challenges` for installs (decision 223; a table of its
+`proofs` for step-ups, `release_challenges` for installs (decision 225; a table of its
 own, so an existing `gate.db` needs no migration), `desk_codes` for the first passkey, and
 `request_log` for the approval-fatigue limit (spec 11.4). Tokens, proofs and desk codes are
 stored as SHA-256 hashes only, so a copy of the database grants nothing.
