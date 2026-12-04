@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { createBrowserRouter, RouterProvider, type RouteObject } from "react-router-dom";
 import { useLiveEvents } from "./api/events";
+import { BuildGate } from "./components/BuildGate";
 import { StepUpProvider } from "./components/StepUp";
 import { ToastProvider } from "./components/Toasts";
 import { LazyMotion, MotionConfig, motionFeatures } from "./design/motion";
@@ -30,7 +31,14 @@ export const ROUTE_TREE: RouteObject[] = [
   {
     element: <AppShell />,
     children: [
-      ...ROUTES.map(({ path, page: Page }) => ({ path, element: <Page /> })),
+      ...ROUTES.map(({ path, page: Page }) => ({
+        path,
+        element: (
+          <BuildGate path={path}>
+            <Page />
+          </BuildGate>
+        ),
+      })),
       { path: "*", element: <NotFound /> },
     ],
   },

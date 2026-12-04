@@ -42,6 +42,8 @@ class Config:
         gate_socket: The real approval gate's socket, used when `backends` is "gate".
         engine: "mock", or "standin" to run web chat and the Models page on the pipeline
             engine in-process on the Phase 2 stand-in model (Phase 5, decision 217).
+        data: "mock" for the fixture world (development, tests, the preview), or "live" for the
+            installed Brain, which shows no fixture data and flags unbuilt pages (decision 222).
     """
 
     backends: str
@@ -52,6 +54,7 @@ class Config:
     web_dist: Path
     gate_socket: Path = Path("/var/aiplatform/run/gate/gate.sock")
     engine: str = "mock"
+    data: str = "mock"
 
 
 ENGINES = ("mock", "standin")
@@ -81,7 +84,12 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         web_dist=Path(env.get("BRAIN_WEB_DIST", str(WEB_DIST))),
         gate_socket=Path(env.get("BRAIN_GATE_SOCKET", "/var/aiplatform/run/gate/gate.sock")),
         engine=env.get("BRAIN_ENGINE", "mock"),
+        data=env.get("BRAIN_DATA", "mock"),
     )
+    if config.data not in ("mock", "live"):
+        raise ConfigError("BRAIN_DATA is mock, or live for the installed Brain.")
+    if config.data == "live" and config.dev_identity:
+        raise ConfigError("BRAIN_DEV_IDENTITY=1 is allowed only with mock data.")
     if config.engine not in ENGINES:
         raise ConfigError(f"BRAIN_ENGINE must be one of {', '.join(ENGINES)}.")
     if config.backends not in ("mock", "gate"):

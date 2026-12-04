@@ -22,7 +22,7 @@ STANDIN_WORD_DELAY_SECONDS = 0.06
 
 
 def build_mock_backends(
-    gate_socket: Path | None = None, engine: str = "mock"
+    gate_socket: Path | None = None, engine: str = "mock", *, live: bool = False
 ) -> tuple[Backends, MockWorld]:
     """Build the backends over one fresh world. The world is returned for the activity loop.
 
@@ -30,12 +30,13 @@ def build_mock_backends(
         gate_socket: The real gate's socket (`BRAIN_BACKENDS=gate`); None for the mock gate.
         engine: "standin" runs web chat and the Models page on the pipeline engine in-process,
             on the Phase 2 stand-in model (decision 217); "mock" keeps them on the mocks.
+        live: Start from an empty world with no fixture data (decision 222).
 
     Returns:
         The backends and their world.
     """
     bus = EventBus()
-    world = build_world(bus)
+    world = build_world(bus, live=live)
     gate = (
         MockApprovalGate(world)
         if gate_socket is None

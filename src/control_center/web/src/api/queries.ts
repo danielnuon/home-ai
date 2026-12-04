@@ -25,6 +25,8 @@ function useResource<Data>(key: readonly unknown[], path: string, enabled = true
 
 /** Global banners and navigation badges. */
 export const usePlatform = () => useResource<T.PlatformState>(["platform"], "/platform");
+/** Which pages are built on the installed Brain (decision 222); never changes while it runs. */
+export const useBuild = () => useResource<T.BuildStatus>(["build"], "/build");
 /** Everything on Today. */
 export const useToday = () => useResource<T.TodayOverview>(["today"], "/today");
 /** Approval cards. */

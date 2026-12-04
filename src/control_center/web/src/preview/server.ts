@@ -49,6 +49,8 @@ const platform = (world: MockWorld) => gate.platformState(world, running(world))
 
 const GET: Record<string, Handler> = {
   "/session": () => ({ csrf_token: "preview" }),
+  // The preview runs on mock data, where every page counts as built (decision 222).
+  "/build": () => ({ live: false, areas: [] }),
   "/platform": platform,
   "/approvals": (w) => gate.listApprovals(w),
   "/decisions": (w) => gate.listDecisions(w),

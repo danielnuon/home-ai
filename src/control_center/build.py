@@ -1,0 +1,260 @@
+"""What the installed Brain has built, page by page (decision 222).
+
+The installed Brain (`BRAIN_DATA=live`) shows no fixture data. A page whose backend is not built
+yet shows a "Not built yet" panel naming the phase that brings it (spec 24.1), and its API
+answers 404 `not_built`, so nothing made up can reach the Owner by another path. A partly built
+page opens with a note on what is still a stand-in. Local development, tests and the preview
+keep the mock world (`BRAIN_DATA=mock`), where every page counts as built.
+
+Update this table when a phase connects a page to its real backend.
+"""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from control_center.contract.base import ContractModel
+
+Status = Literal["built", "partial", "not_built"]
+
+
+@dataclass(frozen=True)
+class Area:
+    """One page of Brain and the API paths behind it."""
+
+    path: str
+    name: str
+    status: Status
+    phase: str
+    note: str
+    api: tuple[str, ...] = ()
+
+
+AREAS: tuple[Area, ...] = (
+    Area(
+        "/",
+        "Today",
+        "not_built",
+        "Phases 8 to 11",
+        "Today gathers the brief, work and team from the pages below as each is built.",
+        ("/today",),
+    ),
+    Area(
+        "/approvals",
+        "Approvals",
+        "built",
+        "Phase 4",
+        "Cards appear here when a built feature asks for your approval.",
+        ("/approvals",),
+    ),
+    Area(
+        "/decisions",
+        "Decisions",
+        "not_built",
+        "Phase 8",
+        "The critical decision records load from the decision log.",
+        ("/decisions",),
+    ),
+    Area("/live", "Live", "not_built", "Phase 9", "Running work and its transcripts.", ("/live",)),
+    Area(
+        "/work",
+        "Work",
+        "not_built",
+        "Phases 9 and 11",
+        "Threads, ideas, work items and products.",
+        ("/work", "/work-items", "/ideas", "/products", "/threads", "/proposals"),
+    ),
+    Area(
+        "/chat",
+        "Chat",
+        "partial",
+        "Phase 2 (R-28)",
+        "Chat runs on the real lead loop, but replies come from a stand-in model until the "
+        "engine adapter is installed. Memory and past-chat search arrive with Phase 9.",
+        ("/chat",),
+    ),
+    Area(
+        "/personal",
+        "Personal",
+        "not_built",
+        "Phase 9",
+        "Cases, obligations, domain records and rules.",
+        (
+            "/personal",
+            "/domains",
+            "/cases",
+            "/changes",
+            "/obligations",
+            "/records",
+            "/rules",
+            "/checklist",
+            "/principals",
+        ),
+    ),
+    Area(
+        "/finance",
+        "Finance",
+        "not_built",
+        "Phase 10",
+        "Statements, accounts and figures for each principal.",
+        ("/finance",),
+    ),
+    Area(
+        "/contacts",
+        "Contacts",
+        "not_built",
+        "Phase 9",
+        "Contacts and household from the Mac bridge.",
+        ("/contacts",),
+    ),
+    Area(
+        "/directory",
+        "Directory",
+        "not_built",
+        "Phase 11",
+        "The AI team, their roles and proposals.",
+        ("/directory",),
+    ),
+    Area(
+        "/system",
+        "System",
+        "not_built",
+        "Phase 8",
+        "Health, memory pressure and pool mode from the watchdog and scheduler.",
+        ("/system",),
+    ),
+    Area(
+        "/models",
+        "Models",
+        "not_built",
+        "Phase 2 (R-28)",
+        "Model assignments and measurements once the engine adapter and first plan are in.",
+        ("/models",),
+    ),
+    Area(
+        "/spend",
+        "Spend",
+        "not_built",
+        "Phase 6",
+        "Paid features and the spend ledger.",
+        ("/spend",),
+    ),
+    Area(
+        "/services",
+        "Services",
+        "not_built",
+        "Phase 8",
+        "Service health and logs from the watchdog.",
+        ("/services",),
+    ),
+    Area(
+        "/connections",
+        "Connections",
+        "not_built",
+        "Phases 6 and 9",
+        "Accounts and connectors.",
+        ("/connections",),
+    ),
+    Area("/schedule", "Schedule", "not_built", "Phase 8", "Scheduled jobs.", ("/schedule",)),
+    Area(
+        "/backups",
+        "Backups",
+        "not_built",
+        "Phase 8",
+        "Backup targets, drills and pruning. The starter backup already runs nightly.",
+        ("/backups",),
+    ),
+    Area(
+        "/maintenance",
+        "Maintenance",
+        "not_built",
+        "Phase 14",
+        "Maintenance findings and fixes.",
+        ("/maintenance",),
+    ),
+    Area(
+        "/security",
+        "Security",
+        "partial",
+        "Phases 4 and 6",
+        "Passkeys, the kill switch and workspaces are live. Recovery codes, devices, denied "
+        "calls and the audit view arrive with later phases.",
+        ("/security",),
+    ),
+    Area("/docs", "Docs", "not_built", "Phase 9", "The document reader.", ("/docs",)),
+    Area(
+        "/library",
+        "Library",
+        "not_built",
+        "Phase 17",
+        "The offline library.",
+        ("/library", "/offline-pack"),
+    ),
+    Area(
+        "/setup", "Setup", "not_built", "Phase 9", "Profile interview and setup steps.", ("/setup",)
+    ),
+    Area(
+        "/settings",
+        "Settings",
+        "built",
+        "Phase 4",
+        "Settings are read from and changed at the approval gate.",
+        ("/settings",),
+    ),
+    Area("/voice", "Voice", "not_built", "Phase 7", "Voice profiles.", ("/voice",)),
+    Area(
+        "/search",
+        "Search",
+        "not_built",
+        "Phase 9",
+        "Search across records and chats.",
+        ("/search", "/guide"),
+    ),
+    Area("/trash", "Recently deleted", "not_built", "Phase 9", "The 30-day trash.", ("/trash",)),
+    Area("/offline", "Offline pack", "not_built", "Phase 17", "The phone's offline pack.", ()),
+    Area("/memory", "Memory", "not_built", "Phase 9", "Conversation memory.", ("/memory",)),
+)
+
+
+class AreaStatus(ContractModel):
+    """One page's build status, for the front end's panel and navigation."""
+
+    path: str
+    name: str
+    status: Status
+    phase: str
+    note: str
+
+
+class BuildStatus(ContractModel):
+    """Whether Brain shows live data, and each page's status there."""
+
+    live: bool
+    areas: list[AreaStatus]
+
+
+def build_status(live: bool) -> BuildStatus:
+    """Every page's status; with mock data every page counts as built."""
+    return BuildStatus(
+        live=live,
+        areas=[
+            AreaStatus(
+                path=a.path,
+                name=a.name,
+                status=a.status if live else "built",
+                phase=a.phase,
+                note=a.note,
+            )
+            for a in AREAS
+        ],
+    )
+
+
+def blocked_prefix(api_path: str) -> Area | None:
+    """The unbuilt area that owns `api_path` (after the API prefix), if any."""
+    for area in AREAS:
+        if area.status != "not_built":
+            continue
+        for prefix in area.api:
+            if api_path == prefix or api_path.startswith(prefix + "/"):
+                return area
+    return None

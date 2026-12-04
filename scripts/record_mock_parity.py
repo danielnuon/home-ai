@@ -858,7 +858,7 @@ def counter_ids() -> Callable[[int], str]:
 
 def deterministic_app(clock: FakeClock) -> tuple[TestClient, EventBus]:
     """The app on mock backends with the fake clock and counter ids, and its event bus."""
-    wiring.build_world = lambda bus: build_world(bus, clock)  # type: ignore[assignment]
+    wiring.build_world = lambda bus, live=False: build_world(bus, clock, live=live)  # type: ignore[assignment]
 
     class FrozenDatetime(datetime):
         @classmethod

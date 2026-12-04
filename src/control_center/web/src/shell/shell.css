@@ -185,6 +185,17 @@
   font-weight: var(--weight-medium);
 }
 
+/* A page that is not built yet on the installed Brain (decision 222). */
+.nav-soon {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.rail .nav-soon,
+.tab-bar .nav-soon {
+  display: none;
+}
+
 .rail .nav-item {
   position: relative;
   flex-direction: column;

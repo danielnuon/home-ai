@@ -9,6 +9,8 @@ import type { components } from "./schema";
 type Schemas = components["schemas"];
 
 export type Approval = Schemas["Approval"];
+export type AreaStatus = Schemas["AreaStatus"];
+export type BuildStatus = Schemas["BuildStatus"];
 export type Alert = Schemas["Alert"];
 export type ArkDriveStarted = Schemas["ArkDriveStarted"];
 export type DocChangeRequested = Schemas["DocChangeRequested"];

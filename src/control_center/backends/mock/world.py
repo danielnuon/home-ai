@@ -110,6 +110,8 @@ class MockWorld:
     """Connections, voice profiles, workspaces, devices and passkeys (`fixtures/accounts.py`)."""
     sampled_at: datetime
     """When the simulated status aggregator last collected health and metrics."""
+    live: bool = False
+    """The installed Brain (`BRAIN_DATA=live`): no fixture data, only what real backends hold."""
     stopped: bool = False
     maintenance_running: bool = True
     samples: int = 0
@@ -148,9 +150,15 @@ def by_id[T: HasId](items: list[T]) -> dict[str, T]:
     return {item.id: item for item in items}
 
 
-def build_world(bus: EventBus, clock: Clock = system_clock) -> MockWorld:
-    """Build a fresh world from the fixtures, with times relative to `clock()`."""
+def build_world(bus: EventBus, clock: Clock = system_clock, *, live: bool = False) -> MockWorld:
+    """Build a fresh world from the fixtures, with times relative to `clock()`.
+
+    With `live`, the world holds no fixture data (decision 222): only the settings' defaults,
+    which are the real registry, and empty collections that real backends fill as they arrive.
+    """
     now = clock()
+    if live:
+        return empty_world(bus, clock, now)
     return MockWorld(
         bus=bus,
         clock=clock,
@@ -187,4 +195,55 @@ def build_world(bus: EventBus, clock: Clock = system_clock) -> MockWorld:
         unmapped=by_id(records.unmapped_accounts()),
         accounts=accounts.accounts_state(now),
         sampled_at=now,
+    )
+
+
+def empty_world(bus: EventBus, clock: Clock, now: datetime) -> MockWorld:
+    """The installed Brain's world: settings and nothing else (decision 222)."""
+    return MockWorld(
+        bus=bus,
+        clock=clock,
+        approvals={},
+        decisions={},
+        settings={setting.key: setting for setting in settings.settings(now)},
+        contacts={},
+        household={},
+        contact_history={},
+        tasks={},
+        transcripts={},
+        threads={},
+        work_items=[],
+        ideas={},
+        products={},
+        employees={},
+        proposals={},
+        cases={},
+        changes={},
+        setup={},
+        jobs={},
+        fixes={},
+        chats={},
+        chat_heads={},
+        memories={},
+        alerts={},
+        trash={},
+        obligations={},
+        records={},
+        rules={},
+        checklist={},
+        transactions={p: [] for p in records.PRINCIPALS},
+        imports={p: {} for p in records.PRINCIPALS},
+        unmapped={},
+        accounts=accounts.AccountsState(
+            connections={},
+            voices={},
+            workspaces={},
+            devices={},
+            passkeys={},
+            totp="Not set up: TOTP is only for Discord, which is deferred",
+            recovery="Recovery codes arrive with Phase 6",
+        ),
+        sampled_at=now,
+        live=True,
+        maintenance_running=False,
     )

@@ -16,6 +16,7 @@
   <key>EnvironmentVariables</key>
   <dict>
     <key>BRAIN_BACKENDS</key><string>gate</string>
+    <key>BRAIN_DATA</key><string>live</string>
     <key>BRAIN_ENGINE</key><string>standin</string>
     <key>BRAIN_OWNER_LOGIN</key><string>OWNER_LOGIN</string>
     <key>BRAIN_HOST</key><string>127.0.0.1</string>
