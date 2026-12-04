@@ -47,6 +47,9 @@ class Config:
             installed Brain, which shows no fixture data and flags unbuilt pages (decision 222).
         engine_dir: Where the "local" engine keeps ``tasks.db``, ``ledger.db`` and the worker
             token.
+        ops: "mock", or "socket" to read Schedule, Services, System and Backups from the
+            scheduler daemon and the watchdog (Phase 8, decision 223).
+        ops_socket: The scheduler daemon's socket, used when `ops` is "socket".
     """
 
     backends: str
@@ -59,6 +62,8 @@ class Config:
     engine: str = "mock"
     data: str = "mock"
     engine_dir: Path = Path("/var/lib/aiplatform/portal")
+    ops: str = "mock"
+    ops_socket: Path = Path("/var/aiplatform/run/ops.sock")
 
 
 ENGINES = ("mock", "standin", "local")
@@ -90,7 +95,11 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         engine=env.get("BRAIN_ENGINE", "mock"),
         data=env.get("BRAIN_DATA", "mock"),
         engine_dir=Path(env.get("BRAIN_ENGINE_DIR", "/var/lib/aiplatform/portal")),
+        ops=env.get("BRAIN_OPS", "mock"),
+        ops_socket=Path(env.get("BRAIN_OPS_SOCKET", "/var/aiplatform/run/ops.sock")),
     )
+    if config.ops not in ("mock", "socket"):
+        raise ConfigError("BRAIN_OPS is mock, or socket for the scheduler daemon.")
     if config.data not in ("mock", "live"):
         raise ConfigError("BRAIN_DATA is mock, or live for the installed Brain.")
     if config.data == "live" and config.dev_identity:

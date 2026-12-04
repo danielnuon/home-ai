@@ -1,0 +1,138 @@
+"""The Schedule page and the backup controls on the scheduler daemon (Phase 8).
+
+Every other engine call keeps its earlier source; only the jobs, prune plans and the restore
+drill go to the operations daemon.
+"""
+
+from datetime import UTC, datetime
+from typing import Any
+
+from aiplatform.operations.schedule import TZ
+from control_center.backends.errors import ConflictError
+from control_center.backends.mock.engine import MockPipelineEngine
+from control_center.backends.mock.world import MockWorld
+from control_center.backends.ops.client import OpsClient
+from control_center.contract.common import StatusLabel
+from control_center.contract.status import Job, ScheduleOverview
+
+NOT_BUILT = StatusLabel(status="neutral", label="Not built yet")
+
+
+def _local(stamp: str | None, now: datetime) -> str:
+    """A run time as the Schedule page shows it: HH:MM today or tomorrow, else the day."""
+    if not stamp:
+        return "—"
+    when = datetime.fromisoformat(stamp).astimezone(TZ)
+    if (when - now).total_seconds() < 86400:
+        return when.strftime("%H:%M")
+    return when.strftime("%a %b %-d")
+
+
+def _last(job: dict[str, Any]) -> StatusLabel:
+    if not job.get("built"):
+        return NOT_BUILT
+    if job.get("running"):
+        return StatusLabel(status="in_progress", label="running")
+    last = job.get("last")
+    if not isinstance(last, dict):
+        return StatusLabel(status="neutral", label="not run yet")
+    outcome, detail = str(last.get("outcome")), str(last.get("detail", ""))
+    status = {"ok": "healthy", "failed": "problem", "skipped": "attention"}.get(outcome, "neutral")
+    label = f"{outcome}: {detail}" if outcome != "ok" else f"ok · {detail}"
+    return StatusLabel(status=status, label=label.rstrip(" ·:"))  # type: ignore[arg-type]
+
+
+class OpsEngine(MockPipelineEngine):
+    """The engine with jobs, prune plans and drills on the scheduler daemon."""
+
+    def __init__(self, world: MockWorld, client: OpsClient) -> None:
+        """Read and change jobs through `client`."""
+        super().__init__(world)
+        self._client = client
+
+    def _overview(self, data: Any) -> ScheduleOverview:
+        now = datetime.now(UTC)
+        jobs = [
+            Job(
+                id=str(j["id"]),
+                name=str(j["name"]),
+                when=str(j["when"]),
+                next_run=_local(j.get("next_run"), now) if j.get("built") else "—",
+                last_run=_last(j),
+                heavy=bool(j.get("heavy")),
+                paused=bool(j.get("paused")),
+                time=j.get("time"),
+            )
+            for j in data.get("jobs", [])
+        ]
+        holder = data.get("lock")
+        lock = (
+            StatusLabel(status="healthy", label="Free")
+            if holder is None
+            else StatusLabel(status="in_progress", label=f"Held by {holder}")
+        )
+        return ScheduleOverview(
+            now=now.astimezone(TZ).strftime("%H:%M"),
+            lock=lock,
+            quiet_hours=str(data.get("quiet_hours", "")),
+            jobs=jobs,
+        )
+
+    def schedule(self) -> ScheduleOverview:
+        """Every job with its rule, next run and last outcome, from the scheduler."""
+        return self._overview(self._client.call("schedule.overview"))
+
+    def set_job_paused(self, job_id: str, paused: bool) -> ScheduleOverview:
+        """Pause or resume a job at the scheduler."""
+        data = self._client.call("schedule.pause", job=job_id, paused=paused)
+        self._world.bus.changed("schedule")
+        return self._overview(data)
+
+    def run_job(self, job_id: str) -> ScheduleOverview:
+        """Run a job now, if nothing holds it."""
+        data = self._client.call("schedule.run", job=job_id)
+        self._world.bus.changed("schedule", "backups")
+        return self._overview(data)
+
+    def set_job_time(self, job_id: str, time: str) -> ScheduleOverview:
+        """Move a job, keeping its days; a heavy clash is refused with the reason."""
+        data = self._client.call("schedule.time", job=job_id, at=time)
+        self._world.bus.changed("schedule")
+        return self._overview(data)
+
+    def run_restore_drill(self) -> None:
+        """Start the restore drill now (13.5)."""
+        self._client.call("schedule.run", job="restore-drill")
+        self._world.bus.changed("backups", "schedule")
+
+    def make_prune_plan(self) -> None:
+        """Ask the scheduler what the retention rules would remove now. Removes nothing."""
+        self._client.call("prune.plan")
+        self._world.bus.changed("backups")
+
+    def discard_prune_plan(self) -> None:
+        """Put the plan away."""
+        self._client.call("prune.discard")
+        self._world.bus.changed("backups")
+
+    def set_pool_mode(self, mode: Any) -> None:
+        """Not from here yet: the pool is the engine's (R-28).
+
+        Args:
+            mode: The mode asked for.
+
+        Raises:
+            ConflictError: Always, with where it will come from.
+        """
+        raise ConflictError("Pool modes are switched once the real engine is installed (R-28).")
+
+    def pressure_drill(self) -> None:
+        """Drills run at the desk, as root, so a page can't fake a degraded mode.
+
+        Raises:
+            ConflictError: Always, with the desk command.
+        """
+        raise ConflictError(
+            "Run drills at the desk: sudo /opt/aiplatform/venv/bin/python -m "
+            "aiplatform.operations drill memory_warning on"
+        )

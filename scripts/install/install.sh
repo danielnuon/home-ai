@@ -1,18 +1,18 @@
 #!/bin/bash
-# One-step install of Phases 1 to 5 on the Mac mini (spec 24.1; R-27, R-28, R-30, R-35, R-48;
+# One-step install of Phases 1 to 8 on the Mac mini (spec 24.1; R-27, R-28, R-30, R-35, R-48;
 # decision 219). Runbook: scripts/install/RUNBOOK.md.
 #
 # Run from deskadmin, in the repository checkout (the Owner's clone is fine; root reads it):
 #   scripts/install/install.sh --dry-run          # prints every step; changes nothing; no sudo
-#   sudo scripts/install/install.sh               # install Phases 1-5 in order, then check each
+#   sudo scripts/install/install.sh               # install Phases 1-8 (6 and 7 are optional and stay off) in order, then check each
 #
 # Options:
 #   --dry-run          print what would change and run no command that changes anything
-#   --phases A-B|N     only these phases (default 1-5); phases always run in ascending order
+#   --phases A-B|N     only these phases (default 1-8); phases always run in ascending order
 #   --checks-only      run each phase's checks against what is installed, install nothing
 #   --no-checks        install only
 #   --rollback         point /opt/aiplatform at the previous release and restart the services
-#   --uninstall N      unload and remove the services of phases N to 5 (newest first); keeps data
+#   --uninstall N      unload and remove the services of phases N to 8 (newest first); keeps data
 #
 # Idempotent: every step checks the current state first, and a rerun after a failure continues.
 # A failed phase stops the run: later phases depend on it. Nothing here erases data: gate.db,
@@ -31,7 +31,7 @@ BRAIN_PORT=8406
 STAMP="$(date +%Y%m%d-%H%M%S)"
 LOG_DIR=/var/log/aiplatform/install
 
-DRY_RUN=0; CHECKS=1; INSTALL=1; FIRST=1; LAST=5; ACTION=install; UNINSTALL_FROM=0
+DRY_RUN=0; CHECKS=1; INSTALL=1; FIRST=1; LAST=8; ACTION=install; UNINSTALL_FROM=0
 while (($#)); do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
@@ -45,7 +45,7 @@ while (($#)); do
   esac
   shift
 done
-[[ "$FIRST" =~ ^[1-5]$ && "$LAST" =~ ^[1-5]$ && "$FIRST" -le "$LAST" ]] || { echo "--phases takes 1-5, 3 or 2-4" >&2; exit 2; }
+[[ "$FIRST" =~ ^[1-8]$ && "$LAST" =~ ^[1-8]$ && "$FIRST" -le "$LAST" ]] || { echo "--phases takes 1-8, 3 or 2-4" >&2; exit 2; }
 export DRY_RUN OWNER REPO PY
 
 # --- output and the dry-run wrapper -----------------------------------------------------------
@@ -478,6 +478,50 @@ phase5_check() {
 }
 phase5_labels() { cat "$CURRENT/src/scripts/phase5/labels.txt" 2>/dev/null || true; }
 
+# --- Phases 6 and 7: optional and off (24.1); nothing is installed ------------------------------
+phase6_install() { ok "Phase 6 (optional cloud and spend) is not built and stays off"; }
+phase6_check() { ok "nothing to check: Phase 6 is off"; }
+phase7_install() { ok "Phase 7 (optional voice) is not built and stays off"; }
+phase7_check() { ok "nothing to check: Phase 7 is off"; }
+
+# --- Phase 8: operations (decision 223) --------------------------------------------------------
+# The scheduler takes the nightly backup over from the Phase 0 starter LaunchDaemon, so that
+# daemon is unloaded once the scheduler runs. The watchdog gains the operations monitor (new code
+# in the release) and watches the Phase 3 to 8 services too.
+P8_LABELS=(com.aiplatform.scheduler)
+phase8_install() {
+  ensure_dir /var/log/aiplatform/scheduler root wheel 755
+  install_config "$CURRENT/src/config/schedule.yaml" schedule.yaml
+  if grep -q com.aiplatform.scheduler /etc/aiplatform/watchdog.json 2>/dev/null; then ok "/etc/aiplatform/watchdog.json"
+  else run install -o root -g wheel -m 644 "$CURRENT/src/config/watchdog.json" /etc/aiplatform/watchdog.json; did "/etc/aiplatform/watchdog.json (Phase 3-8 services)"; fi
+  load_daemon com.aiplatform.scheduler "$CURRENT/src/launchd/com.aiplatform.scheduler.plist"
+  running com.aiplatform.watchdog && { run launchctl kickstart -k system/com.aiplatform.watchdog; did "restarted the watchdog (operations monitor)"; }
+  ((DRY_RUN)) || sleep 3
+  if ((DRY_RUN)) || running com.aiplatform.scheduler; then
+    if [[ -f "$DAEMONS/com.aiplatform.starter-backup.plist" ]]; then unload_daemon com.aiplatform.starter-backup
+    else ok "starter-backup LaunchDaemon already handed over"; fi
+  else
+    warn "the scheduler is not running, so the starter backup keeps its own LaunchDaemon"
+  fi
+}
+phase8_check() {
+  local rc=0
+  check_running com.aiplatform.scheduler || rc=1
+  if ((DRY_RUN)); then printf '  would   check ops.sock and the watchdog status operations section
+'
+  else
+    if [[ -S /var/aiplatform/run/ops.sock ]]; then ok "/var/aiplatform/run/ops.sock"; else fail "no ops.sock"; rc=1; fi
+    sleep 25
+    if grep -q '"operations"' /var/aiplatform/run/watchdog-status.json 2>/dev/null; then ok "watchdog writes its operations section"
+    else fail "no operations section in watchdog-status.json yet"; rc=1; fi
+    if launchctl print system/com.aiplatform.starter-backup >/dev/null 2>&1; then fail "the starter-backup daemon is still loaded beside the scheduler"; rc=1
+    else ok "the scheduler runs the nightly backup"; fi
+  fi
+  mac_tests tests/aiplatform/test_operations_schedule.py tests/aiplatform/test_operations_scheduler.py \
+    tests/aiplatform/test_operations_monitor.py tests/aiplatform/test_operations_service.py || rc=1
+  return $rc
+}
+
 # --- rollback and uninstall -------------------------------------------------------------------
 do_rollback() {
   step "Rollback"
@@ -487,7 +531,7 @@ do_rollback() {
   relink "$prev"
   run ln -sfn "$cur" "$BASE/previous"
   local label uid; uid="$(id -u "$OWNER")"
-  for label in "${P1_LABELS[@]}" "${P3_LABELS[@]}" "${P4_LABELS[@]}"; do
+  for label in "${P1_LABELS[@]}" "${P3_LABELS[@]}" "${P4_LABELS[@]}" "${P8_LABELS[@]}"; do
     running "$label" && { run launchctl kickstart -k "system/$label"; did "restarted $label"; }
   done
   running com.aiplatform.docker-api-proxy "gui/$uid" && run launchctl kickstart -k "gui/$uid/com.aiplatform.docker-api-proxy"
@@ -496,11 +540,15 @@ do_rollback() {
 }
 
 do_uninstall() {
-  [[ "$UNINSTALL_FROM" =~ ^[1-5]$ ]] || die "--uninstall takes a phase number, 1 to 5"
-  step "Uninstall phases $UNINSTALL_FROM to 5 (services only; data, keys and config stay)"
+  [[ "$UNINSTALL_FROM" =~ ^[1-8]$ ]] || die "--uninstall takes a phase number, 1 to 8"
+  step "Uninstall phases $UNINSTALL_FROM to 8 (services only; data, keys and config stay)"
   local p label uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
-  for ((p = 5; p >= UNINSTALL_FROM; p--)); do
+  for ((p = 8; p >= UNINSTALL_FROM; p--)); do
     case $p in
+      8) unload_daemon com.aiplatform.scheduler
+         local kept; kept="$(ls -t "$BASE"/removed/*/com.aiplatform.starter-backup.plist 2>/dev/null | head -1)"
+         if [[ -n "$kept" ]]; then run install -o root -g wheel -m 644 "$kept" "$DAEMONS/"; run launchctl bootstrap system "$DAEMONS/com.aiplatform.starter-backup.plist"; did "starter-backup LaunchDaemon back"; fi ;;
+      6|7) ok "Phase $p has no services" ;;
       5) while read -r label; do [[ -n "$label" ]] && unload_daemon "$label"; done < <(phase5_labels) ;;
       4) for label in com.aiplatform.brain com.aiplatform.approval-gate; do unload_daemon "$label"; done
          run tailscale serve --https=443 off 2>/dev/null || true ;;
