@@ -275,6 +275,11 @@ def main() -> None:
         check=True,
     )
     repo = task_dir / "repo"
+    # A clone copies branches, not remote-tracking refs, so a base such as origin/<branch> must
+    # be fetched into the task clone by its full ref name before it can be checked out.
+    full_ref = git(args.repo.resolve(), "rev-parse", "--symbolic-full-name", args.base).strip()
+    if full_ref:
+        git(repo, "fetch", "-q", "origin", f"+{full_ref}:refs/local-coder/base")
     git(repo, "checkout", "-q", "--detach", base_sha)
     git(repo, "remote", "remove", "origin")
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
