@@ -311,6 +311,8 @@ class MockApprovalGate(
             "backups": StatusLabel(status="attention", label="▲"),
             "setup": StatusLabel(status="attention", label=_setup_badge(world)),
         }
+        if world.live:  # no fixture-made badges on the installed Brain (decision 222)
+            del badges["backups"], badges["setup"]
         return PlatformState(
             stopped=world.stopped,
             away=world.is_on("away_mode"),

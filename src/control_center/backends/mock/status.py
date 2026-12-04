@@ -254,6 +254,23 @@ class MockStatusAggregator:
             for c in self._world.contacts.values()
             if c.trust == "allowlisted"
         ]
+        if self._world.live:
+            # Only the gate's state is real yet: tiles, flags, denied calls and the audit view
+            # arrive with the tool server's and audit logger's readers (decision 222).
+            return SecurityOverview(
+                stopped=self._world.stopped,
+                tiles=[],
+                workspaces=list(state.workspaces.values()),
+                flags=[],
+                denied=[],
+                allowlist=[],
+                devices=list(state.devices.values()),
+                passkeys=list(state.passkeys.values()),
+                totp=state.totp,
+                recovery=state.recovery,
+                audit=[],
+                chain="",
+            )
         return SecurityOverview(
             stopped=self._world.stopped,
             tiles=self._sampled(ops.security_tiles(len(allowlist))),

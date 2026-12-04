@@ -3211,6 +3211,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/build": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** <Lambda> */
+    get: operations["_lambda__api_v1_build_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3358,6 +3375,25 @@ export interface components {
       decision: "approve" | "deny";
       /** Reason */
       reason?: string | null;
+    };
+    /**
+     * AreaStatus
+     * @description One page's build status, for the front end's panel and navigation.
+     */
+    AreaStatus: {
+      /** Path */
+      path: string;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "built" | "partial" | "not_built";
+      /** Phase */
+      phase: string;
+      /** Note */
+      note: string;
     };
     /**
      * ArkDriveRequest
@@ -3514,6 +3550,16 @@ export interface components {
       spent: number;
       /** Budget */
       budget: number;
+    };
+    /**
+     * BuildStatus
+     * @description Whether Brain shows live data, and each page's status there.
+     */
+    BuildStatus: {
+      /** Live */
+      live: boolean;
+      /** Areas */
+      areas: components["schemas"]["AreaStatus"][];
     };
     /**
      * Candidate
@@ -13419,6 +13465,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SettingOutcomes"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  _lambda__api_v1_build_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BuildStatus"];
         };
       };
       /** @description Validation Error */

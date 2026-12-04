@@ -11,6 +11,7 @@
  * from the old page to the new one (a shared layout move, transform only); with Reduce Motion it
  * simply appears in its new place.
  */
+import { useFlag } from "../components/BuildGate";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
@@ -63,6 +64,7 @@ function NavItem({ page, badges, bar, alsoActive }: NavItemProps) {
   const reselect = useReselect(page.path);
   const { pathname } = useLocation();
   const elsewhere = alsoActive?.(pathname) ?? false;
+  const flag = useFlag(page.path);
   return (
     <NavLink
       to={page.path}
@@ -93,6 +95,11 @@ function NavItem({ page, badges, bar, alsoActive }: NavItemProps) {
             </span>
             <span className="nav-label">{page.label}</span>
             <Badge value={page.badge ? badges[page.badge] : undefined} />
+            {flag?.status === "not_built" && (
+              <span className="nav-soon" title={`Not built yet · ${flag.phase}`}>
+                Soon
+              </span>
+            )}
           </>
         );
       }}

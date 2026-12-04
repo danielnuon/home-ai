@@ -10,6 +10,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from control_center.backends.errors import (
     BackendError,
@@ -19,6 +20,7 @@ from control_center.backends.errors import (
     StepUpRequiredError,
 )
 from control_center.backends.mock.activity import simulate_activity
+from control_center.build import BuildStatus, blocked_prefix, build_status
 from control_center.config import Config
 from control_center.contract.version import API_PREFIX
 from control_center.routes import (
@@ -75,11 +77,15 @@ class Health(BaseModel):
 def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
-    backends, world = build_mock_backends(gate_socket, config.engine)
+    live = config.data == "live"
+    backends, world = build_mock_backends(gate_socket, config.engine, live=live)
     started_at = datetime.now(UTC)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if live:  # nothing is simulated on the installed Brain (decision 222)
+            yield
+            return
         activity = asyncio.create_task(simulate_activity(world))
         yield
         activity.cancel()
@@ -96,6 +102,8 @@ def create_app(config: Config) -> FastAPI:
     app.state.config = config
     app.state.backends = backends
     app.state.sessions = SessionStore()
+    if live:
+        app.add_middleware(NotBuiltMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_exception_handler(BackendError, _backend_error)
     app.add_exception_handler(SessionExpiredError, _session_expired)
@@ -115,6 +123,9 @@ def create_app(config: Config) -> FastAPI:
         accounts,
     ):
         api.include_router(module.router)
+    api.add_api_route(
+        "/build", lambda: build_status(live), methods=["GET"], response_model=BuildStatus
+    )
     app.include_router(api)
 
     @app.get("/health", include_in_schema=False)
@@ -123,7 +134,7 @@ def create_app(config: Config) -> FastAPI:
             status="ok",
             version=VERSION,
             started_at=started_at,
-            checks=[HealthCheck(name="backends", status="ok", detail="mock")],
+            checks=[HealthCheck(name="backends", status="ok", detail=config.data)],
         )
 
     @app.get("/metrics", include_in_schema=False)
@@ -167,3 +178,29 @@ def _serve_front_end(app: FastAPI, dist: Path) -> None:
         if path and candidate.parent == dist.resolve() and candidate.is_file():
             return FileResponse(candidate)
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+
+class NotBuiltMiddleware:
+    """On the installed Brain, an unbuilt page's API answers 404 `not_built` (decision 222)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        """Wrap `app`."""
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Refuse a request for an unbuilt area; pass everything else on."""
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        area = (
+            blocked_prefix(path.removeprefix(API_PREFIX)) if path.startswith(API_PREFIX) else None
+        )
+        if area is None:
+            await self.app(scope, receive, send)
+            return
+        response = JSONResponse(
+            status_code=404,
+            content={
+                "error": "not_built",
+                "reason": f"{area.name} is not built yet. It arrives with {area.phase}.",
+            },
+        )
+        await response(scope, receive, send)
