@@ -1,3 +1,20 @@
+---
+id: REPORT-0001
+title: "Phase 0a results: the 64GB Mac mini carries the design"
+type: report
+status: approved
+owner_role: ARC-1
+approver: owner
+created: 2026-12-03
+last_reviewed: 2026-12-04
+review_cadence_days: 180
+risk_class: R1
+work_item: null      # hardware acceptance, before the work-item system exists
+supersedes: []
+covers: [scripts/hardware-acceptance/**]
+data_class: internal
+---
+
 # Phase 0a results: the 64GB Mac mini carries the design (2026-12-03)
 
 The mini passes the hardware acceptance suite (spec 25.4) with three findings that change the first model plan; they are proposed in decision 220 and CDR-0002 of the build specification. Measured on the mini alone, on Wi-Fi, in High Power mode, with mlx 0.32.5 and mlx-lm 0.32.2 on Python 3.12, models on the internal SSD.
