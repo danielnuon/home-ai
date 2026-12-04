@@ -195,14 +195,15 @@ install_config() {  # source name
   else warn "$dst differs from the repository copy; kept as is (diff $1 $dst)"; fi
 }
 
-# Run test files on the Mac as root, from a copy (tests need the repo layout, not the Owner's home).
+# Run test files on the Mac as root, from a copy (tests need the repo layout, not the Owner's home;
+# src/ is there for tests that read the source tree, such as the release impact map).
 mac_tests() {  # test-file-glob...
   local files=() f suite
   for f in "$@"; do [[ -e "$CURRENT/src/$f" ]] && files+=("$f"); done
   ((${#files[@]})) || { ok "no tests for this phase in this release"; return 0; }
   if ((DRY_RUN)); then printf '  would   run pytest on the Mac as root: %s\n' "${files[*]}"; return 0; fi
   suite="$(mktemp -d /tmp/aip-tests.XXXX)"
-  cp -R "$CURRENT/src/tests" "$CURRENT/src/config" "$CURRENT/src/pyproject.toml" "$suite/"
+  cp -R "$CURRENT/src/tests" "$CURRENT/src/src" "$CURRENT/src/config" "$CURRENT/src/pyproject.toml" "$suite/"
   if (cd "$suite" && "$PY" -m pytest -q -p no:cacheprovider "${files[@]}") >"$suite.log" 2>&1; then
     ok "tests passed: $(tail -1 "$suite.log")"
     rm -rf "$suite" "$suite.log"
