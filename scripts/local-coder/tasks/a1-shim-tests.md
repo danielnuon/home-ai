@@ -1,0 +1,70 @@
+---
+id: a1-shim-tests
+kind: tests
+allowed_paths:
+  - tests/aiplatform/test_local_coder_shim.py
+checks:
+  - python -m pytest -q tests/aiplatform/test_local_coder_shim.py
+  - ruff check tests/aiplatform/test_local_coder_shim.py
+  - ruff format --check tests/aiplatform/test_local_coder_shim.py
+---
+# Add unit tests for the local coder's worker shim
+
+## Goal
+`scripts/local-coder/worker_shim.py` turns OpenAI chat-completions requests into calls on the
+platform's MLX worker and has no tests. Read it in full first, then
+`src/aiplatform/pipeline_engine/engine_model.py` (`parse_reply`, `visible`) and
+`src/aiplatform/inference/ledger.py` (`CallRecord`).
+
+## Do
+Create `tests/aiplatform/test_local_coder_shim.py`. The module lives in a folder with a hyphen,
+so load it like this at the top of the test file:
+
+```python
+import importlib.util
+from pathlib import Path
+
+_PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "worker_shim.py"
+_SPEC = importlib.util.spec_from_file_location("worker_shim", _PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+ws = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(ws)
+```
+
+Write a helper `record(stop_reason="finished")` that returns a `CallRecord` with
+`prompt_tokens=10, reasoning_tokens=1, answer_tokens=5` and simple values for the other fields.
+Write a `FakeWorker` class whose `run(call)` stores the call on `self.call`, feeds a scripted list
+of `(text, reasoning, attempt)` tuples to `call.on_token(Token(text, reasoning=reasoning), attempt)`,
+and returns `[record(...)]`. Plain pytest functions, no classes other than `FakeWorker`.
+
+Tests, each with a one-line docstring:
+1. `to_call` with an assistant message whose tool call has `"arguments": "{\"command\": \"ls\"}"`
+   gives that message's `tool_calls[0]["function"]["arguments"] == {"command": "ls"}`.
+2. `to_call` turns `"content": None` into `""`, and sets `family` to `Family.CODE`,
+   `priority` to `Priority.BATCH`, `think` to `True` and `role` to `"local-coder"`.
+3. `to_call` raises `ValueError` when `messages` is missing, and when it is `["text"]`
+   (use `pytest.mark.parametrize`).
+4. `to_completion` on `'Looking.\n<tool_call>{"name": "bash", "arguments": {"command": "pytest -q"}}</tool_call>'`
+   gives `finish_reason == "tool_calls"`, one tool call named `bash`, `json.loads` of its
+   `arguments` equal to `{"command": "pytest -q"}`, an `id` starting with `call_`, and content `"Looking."`.
+5. `to_completion` on plain text `"All done."` gives `finish_reason == "stop"`, content `"All done."`
+   and no `tool_calls` key; with `record("cap")` it gives `"length"`.
+6. `to_completion` usage: `prompt_tokens == 10`, `completion_tokens == 6`, `total_tokens == 16`.
+7. `Shim.complete` leaves reasoning tokens out: script `("thinking", True, 0)`, `("All done.", False, 0)`;
+   the content is `"All done."`.
+8. `Shim.complete` keeps only the last attempt's words: script `("first", False, 0)`,
+   `("second", False, 1)`; the content is `"second"`.
+9. `Shim.authorized` is true for `"Bearer " + key`, false for `None`, `""`, `"Bearer wrong"` and
+   the bare key (parametrize).
+10. Over real loopback HTTP: start `ws._Server(0, ws.Shim(FakeWorker(...), key))` with
+    `serve_forever` in a daemon thread, `server.shutdown()` at the end. With `urllib.request`:
+    `GET /v1/models` without a header gives HTTP 401; with the header gives 200;
+    `POST /v1/chat/completions` with the header and a small valid body gives 200 and a tool call;
+    the same POST with `"stream": true` gives 400. Use a key of 40 `"k"` characters.
+
+## Do not
+Change any file other than the new test file. Do not change `worker_shim.py`. No network beyond
+127.0.0.1.
+
+## Done when
+Every command under `checks` passes.
