@@ -119,13 +119,27 @@ load_daemon() {  # label source-plist [sed-expression]
   else
     run install -o root -g wheel -m 644 "$tmp" "$dst"; did "$dst"
     run launchctl bootout "system/$label" 2>/dev/null || true
+    ((DRY_RUN)) || wait_unloaded "system/$label"
   fi
   rm -f "$tmp"
   if launchctl print "system/$label" >/dev/null 2>&1; then
     run launchctl kickstart -k "system/$label"; did "restarted $label (new code)"
   else
-    run launchctl bootstrap system "$dst"; did "loaded $label"
+    run bootstrap_job system "$dst"; did "loaded $label"
   fi
+}
+
+# bootout returns before launchd has torn the job down; a bootstrap then fails with
+# "Bootstrap failed: 5: Input/output error". Wait for the job to go, then retry briefly.
+wait_unloaded() {  # domain/label
+  local _
+  for _ in $(seq 20); do launchctl print "$1" >/dev/null 2>&1 || return 0; sleep 0.5; done
+  warn "$1 still loaded 10 seconds after bootout"
+}
+bootstrap_job() {  # domain plist
+  local _
+  for _ in 1 2 3 4 5; do launchctl bootstrap "$1" "$2" 2>/dev/null && return 0; sleep 2; done
+  launchctl bootstrap "$1" "$2"
 }
 
 unload_daemon() {  # label
