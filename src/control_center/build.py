@@ -27,6 +27,12 @@ class Area:
     phase: str
     note: str
     api: tuple[str, ...] = ()
+    with_ops: tuple[Status, str] | None = None
+    """Status and note when Brain reads the operations daemon (`BRAIN_OPS=socket`, Phase 8)."""
+
+    def resolved(self, ops: bool) -> tuple[Status, str]:
+        """The status and note in force, given whether the operations daemon is connected."""
+        return self.with_ops if ops and self.with_ops else (self.status, self.note)
 
 
 AREAS: tuple[Area, ...] = (
@@ -66,10 +72,10 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/chat",
         "Chat",
-        "partial",
+        "built",
         "Phase 2 (R-28)",
-        "Chat runs on the real lead loop, but replies come from a stand-in model until the "
-        "engine adapter is installed. Memory and past-chat search arrive with Phase 9.",
+        "Chat runs on the lead loop and the local model on this Mac; nothing is sent anywhere. "
+        "Saving to memory and past-chat search arrive with Phase 9.",
         ("/chat",),
     ),
     Area(
@@ -121,6 +127,12 @@ AREAS: tuple[Area, ...] = (
         "Phase 8",
         "Health, memory pressure and pool mode from the watchdog and scheduler.",
         ("/system",),
+        (
+            "partial",
+            "Memory pressure, swap, the thermal ladder, drives and degraded modes come from the "
+            "watchdog. Memory zones, lanes, CPU shares and the model-time floor are not measured "
+            "yet, and the pool waits for the real engine (R-28).",
+        ),
     ),
     Area(
         "/models",
@@ -145,6 +157,11 @@ AREAS: tuple[Area, ...] = (
         "Phase 8",
         "Service health and logs from the watchdog.",
         ("/services",),
+        (
+            "partial",
+            "Each service's state and restarts come from the watchdog. Logs arrive with the log "
+            "viewer (R-53).",
+        ),
     ),
     Area(
         "/connections",
@@ -154,7 +171,18 @@ AREAS: tuple[Area, ...] = (
         "Accounts and connectors.",
         ("/connections",),
     ),
-    Area("/schedule", "Schedule", "not_built", "Phase 8", "Scheduled jobs.", ("/schedule",)),
+    Area(
+        "/schedule",
+        "Schedule",
+        "not_built",
+        "Phase 8",
+        "Scheduled jobs.",
+        ("/schedule",),
+        (
+            "built",
+            "Jobs from later phases are listed as Not built yet until their runners exist.",
+        ),
+    ),
     Area(
         "/backups",
         "Backups",
@@ -162,6 +190,11 @@ AREAS: tuple[Area, ...] = (
         "Phase 8",
         "Backup targets, drills and pruning. The starter backup already runs nightly.",
         ("/backups",),
+        (
+            "partial",
+            "The nightly backup, restore drills, retention and prune plans are live. Restore "
+            "points and pruning by hand from Brain come next (R-53).",
+        ),
     ),
     Area(
         "/maintenance",
@@ -240,7 +273,7 @@ class BuildStatus(ContractModel):
     areas: list[AreaStatus]
 
 
-def build_status(live: bool) -> BuildStatus:
+def build_status(live: bool, *, ops: bool = False) -> BuildStatus:
     """Every page's status; with mock data every page counts as built."""
     return BuildStatus(
         live=live,
@@ -248,19 +281,19 @@ def build_status(live: bool) -> BuildStatus:
             AreaStatus(
                 path=a.path,
                 name=a.name,
-                status=a.status if live else "built",
+                status=a.resolved(ops)[0] if live else "built",
                 phase=a.phase,
-                note=a.note,
+                note=a.resolved(ops)[1],
             )
             for a in AREAS
         ],
     )
 
 
-def blocked_prefix(api_path: str) -> Area | None:
+def blocked_prefix(api_path: str, *, ops: bool = False) -> Area | None:
     """The unbuilt area that owns `api_path` (after the API prefix), if any."""
     for area in AREAS:
-        if area.status != "not_built":
+        if area.resolved(ops)[0] != "not_built":
             continue
         for prefix in area.api:
             if api_path == prefix or api_path.startswith(prefix + "/"):

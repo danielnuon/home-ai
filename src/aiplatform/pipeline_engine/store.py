@@ -271,6 +271,20 @@ class WorkStore:
             raise KeyError(turn_id)
         return turn
 
+    def recover(self) -> list[str]:
+        """After a restart: replies left mid-stream end as stopped, and busy sessions go idle.
+
+        Returns:
+            The ids of the sessions set idle.
+        """
+        self._write("UPDATE turns SET state = 'stopped' WHERE state = 'streaming'")
+        busy = self._rows(
+            "SELECT id FROM sessions WHERE kind = 'lead' AND state IN ('running', 'queued')"
+        )
+        for row in busy:
+            self.set_session(row["id"], "idle", cause="restart")
+        return [row["id"] for row in busy]
+
     def update_turn(self, turn_id: str, text: str, state: str) -> None:
         """Replace a streaming turn's text and state."""
         self._write("UPDATE turns SET text = ?, state = ? WHERE id = ?", text, state, turn_id)

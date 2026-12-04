@@ -1,0 +1,44 @@
+"""The scheduler daemon's socket, as Brain's user calls it."""
+
+from pathlib import Path
+from typing import Any
+
+from aiplatform.ipc import call
+from control_center.backends.errors import ConflictError
+
+DEFAULT_SOCKET = Path("/var/aiplatform/run/ops.sock")
+
+
+class OpsUnavailableError(ConflictError):
+    """The scheduler daemon did not answer."""
+
+
+class OpsClient:
+    """One request per call; a refusal becomes a `ConflictError` with the daemon's words."""
+
+    def __init__(self, path: Path = DEFAULT_SOCKET) -> None:
+        """Talk to the daemon at `path`."""
+        self.path = path
+
+    def call(self, op: str, **fields: Any) -> Any:
+        """Send `op` and return its result.
+
+        Args:
+            op: An operation the daemon allows Brain's user.
+            **fields: The operation's arguments.
+
+        Returns:
+            The daemon's result.
+
+        Raises:
+            OpsUnavailableError: The daemon is not running or did not answer.
+            ConflictError: The daemon refused, with its reason.
+        """
+        try:
+            answer = call(self.path, {"op": op, **fields}, timeout=5.0)
+        except OSError as exc:
+            msg = "The scheduler isn't answering. It restarts by itself; try again in a minute."
+            raise OpsUnavailableError(msg) from exc
+        if not answer.get("ok"):
+            raise ConflictError(str(answer.get("message") or "The scheduler refused that."))
+        return answer.get("result")

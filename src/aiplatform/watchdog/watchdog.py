@@ -10,7 +10,12 @@ stopped) and an alert is raised.
 Phase 1 raises alerts into the audit log and the status file. From Phase 4 the watchdog also
 acts on gate-signed control records (`records.py`): a `restart_service` record restarts a watched
 service, and on a service the breaker stopped it is the Owner's way to clear the stop. The gate's
-alert path and the heartbeat arrive with Phase 8.
+alert path arrives with the gate's alert queue (R-49).
+
+From Phase 8 each tick also runs the operations monitor (``aiplatform.operations.monitor``):
+readings, the thermal ladder, degraded modes (including ones drilled on purpose at the desk),
+the 75% prune request and the external heartbeat. Its result is the status file's
+``operations`` section, which the scheduler and Brain read.
 """
 
 import json
@@ -24,6 +29,9 @@ from pathlib import Path
 from aiplatform.audit_logger.chain import Json
 from aiplatform.audit_logger.client import AuditSink
 from aiplatform.audit_logger.log import utc_now
+from aiplatform.operations.modes import BY_ID
+from aiplatform.operations.monitor import Monitor
+from aiplatform.operations.sensors import Readings
 from aiplatform.watchdog.breaker import CrashLoopBreaker
 from aiplatform.watchdog.control import ServiceControl, ServiceState
 from aiplatform.watchdog.records import RecordInbox
@@ -75,6 +83,9 @@ class WatchdogParts:
     probe: Callable[[str], bool] = http_health
     inbox: RecordInbox | None = None
     wall_clock: Callable[[], float] = time.time
+    monitor: Monitor | None = None
+    readings: Callable[[], Readings] = Readings
+    drills_path: Path | None = None
 
 
 class Watchdog:
@@ -87,6 +98,11 @@ class Watchdog:
         self.tripped: set[str] = set(self._previous_status().get("tripped", []))
         self._seen = {s.name: _Seen() for s in services}
         self._states: dict[str, ServiceState | None] = {}
+        self._operations: Json = {}
+        if parts.monitor is not None:
+            parts.monitor.degraded.restore(
+                self._previous_status().get("operations", {}).get("degraded")
+            )
 
     def _previous_status(self) -> Json:
         try:
@@ -101,7 +117,20 @@ class Watchdog:
         for service in self.services:
             if service.name not in self.tripped:
                 self._check(service)
+        self._operations_tick()
         self._write_status()
+
+    def _operations_tick(self) -> None:
+        monitor = self.parts.monitor
+        if monitor is None:
+            return
+        for mode_id, on in _drills(self.parts.drills_path).items():
+            entry = monitor.degraded.active.get(mode_id)
+            if on and entry is None:
+                monitor.degraded.set(mode_id, True, detail="drill at the desk", drill=True)
+            elif not on and entry is not None and entry.drill:
+                monitor.degraded.set(mode_id, False, detail="drill at the desk", drill=True)
+        self._operations = monitor.tick(self.parts.readings())
 
     def _apply_records(self) -> None:
         if self.parts.inbox is None:
@@ -193,13 +222,30 @@ class Watchdog:
         }
 
     def _write_status(self) -> None:
-        status = {
+        status: Json = {
             "time": utc_now(),
             "tripped": sorted(self.tripped),
             "services": {s.name: self._service_status(s) for s in self.services},
         }
+        if self._operations:
+            status["operations"] = self._operations
         path = self.parts.status_path
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(status, indent=2) + "\n")
         os.chmod(temporary, 0o644)
         os.replace(temporary, path)
+
+
+def _drills(path: Path | None) -> dict[str, bool]:
+    """Modes drilled at the desk, from a root-owned file; anything else is ignored."""
+    if path is None:
+        return {}
+    try:
+        if path.stat().st_uid != os.geteuid():
+            return {}
+        drills = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(drills, dict):
+        return {}
+    return {str(k): bool(v) for k, v in drills.items() if k in BY_ID}

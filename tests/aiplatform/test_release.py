@@ -19,7 +19,7 @@ from aiplatform.approval_gate.gate import SIGNING_KEY_NAME, GateError
 from aiplatform.approval_gate.server import GateServer
 from aiplatform.release.applier import Applier, ApplierPaths, SubprocessShell
 from aiplatform.release.descriptor import DescriptorError, new_descriptor, parse_descriptor
-from aiplatform.release.impact import assess, module_of
+from aiplatform.release.impact import SERVICES, assess, module_of
 from aiplatform.release.passkeys import PinnedKey, write_pinned
 from aiplatform.release.watcher import Watcher
 from aiplatform.watchdog.records import RecordInbox
@@ -384,7 +384,7 @@ def test_shared_modules_and_the_lockfile_reach_further() -> None:
     assert {"com.aiplatform.watchdog", "com.aiplatform.approval-gate"} <= set(services)
     assert "com.aiplatform.config-applier" in services
     assert "com.aiplatform.egress-proxy" not in services
-    assert len(assess(REPO_SRC, ["uv.lock"]).services) == 10
+    assert len(assess(REPO_SRC, ["uv.lock"]).services) == len(SERVICES)
 
 
 def test_desk_files_are_named() -> None:

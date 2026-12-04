@@ -340,6 +340,8 @@ class MockApprovalGate(
 
 def _degraded(world: MockWorld) -> list[str]:
     """The banner for each degraded mode in force: memory pressure (spec 7.17, 7.16 rule 6)."""
+    if world.degraded_banners is not None:
+        return world.degraded_banners()
     banner = operations.PRESSURE_WORDS[world.ops.pressure][1]
     return [banner] if banner else []
 

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Owner LaunchAgent (spec 5.3, 5.4; R-28): the MLX worker. It needs the Metal GPU, which only the
+     Owner's logged-in session can see, so it is an agent, not a daemon. It loads the resident set
+     from /etc/aiplatform/models.lock (mode L) and serves the router on 127.0.0.1:8402 with the
+     bearer token the installer wrote. Models load from local folders only; nothing is downloaded. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.mlx-worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.inference.service</string>
+    <string>--lock</string>
+    <string>/etc/aiplatform/models.lock</string>
+    <string>--token-file</string>
+    <string>/Users/owner/Library/Application Support/aiplatform/worker.token</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HF_HUB_OFFLINE</key><string>1</string>
+    <key>TRANSFORMERS_OFFLINE</key><string>1</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/Users/owner/Library/Logs/aiplatform/mlx-worker/stdout.log</string>
+  <key>StandardErrorPath</key><string>/Users/owner/Library/Logs/aiplatform/mlx-worker/stderr.log</string>
+</dict>
+</plist>

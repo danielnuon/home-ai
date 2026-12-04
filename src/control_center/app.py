@@ -94,7 +94,14 @@ def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
     live = config.data == "live"
-    backends, world = build_mock_backends(gate_socket, config.engine, live=live)
+    ops_socket = config.ops_socket if config.ops == "socket" else None
+    backends, world = build_mock_backends(
+        gate_socket,
+        config.engine,
+        live=live,
+        ops_socket=ops_socket,
+        engine_dir=config.engine_dir,
+    )
     started_at = datetime.now(UTC)
 
     @asynccontextmanager
@@ -117,7 +124,7 @@ def create_app(config: Config) -> FastAPI:
     app.state.backends = backends
     app.state.sessions = SessionStore()
     if live:
-        app.add_middleware(NotBuiltMiddleware)
+        app.add_middleware(NotBuiltMiddleware, ops=ops_socket is not None)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_exception_handler(BackendError, _backend_error)
     app.add_exception_handler(SessionExpiredError, _session_expired)
@@ -139,7 +146,10 @@ def create_app(config: Config) -> FastAPI:
     ):
         api.include_router(module.router)
     api.add_api_route(
-        "/build", lambda: build_status(live), methods=["GET"], response_model=BuildStatus
+        "/build",
+        lambda: build_status(live, ops=ops_socket is not None),
+        methods=["GET"],
+        response_model=BuildStatus,
     )
     app.include_router(api)
 
@@ -198,15 +208,18 @@ def _serve_front_end(app: FastAPI, dist: Path) -> None:
 class NotBuiltMiddleware:
     """On the installed Brain, an unbuilt page's API answers 404 `not_built` (decision 222)."""
 
-    def __init__(self, app: ASGIApp) -> None:
-        """Wrap `app`."""
+    def __init__(self, app: ASGIApp, *, ops: bool = False) -> None:
+        """Wrap `app`; `ops` says whether the Phase 8 pages read the operations daemon."""
         self.app = app
+        self.ops = ops
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Refuse a request for an unbuilt area; pass everything else on."""
         path = scope.get("path", "") if scope["type"] == "http" else ""
         area = (
-            blocked_prefix(path.removeprefix(API_PREFIX)) if path.startswith(API_PREFIX) else None
+            blocked_prefix(path.removeprefix(API_PREFIX), ops=self.ops)
+            if path.startswith(API_PREFIX)
+            else None
         )
         if area is None:
             await self.app(scope, receive, send)

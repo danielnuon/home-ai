@@ -1,0 +1,23 @@
+{
+  "_comment": "The first model plan (CDR-0002, decision 220; R-28). aiplatform.inference.seed turns it into /etc/aiplatform/models.lock on the Mac, pinning each model's revision and file hashes from the local Hugging Face cache. Sizes and KV per token are derived from the Phase 0a runs (docs/work/phase-0a); the embedding and fallback models were not measured there [CHECK on first download].",
+  "catalog": {
+    "qwen3.6-35b-a3b": {"repo": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit", "quant": "4bit", "family_of_origin": "qwen", "license": "apache-2.0", "size_gb": 22.5, "kv_bytes_per_token": 22528},
+    "qwen3.6-27b": {"repo": "mlx-community/Qwen3.6-27B-OptiQ-4bit", "quant": "4bit", "family_of_origin": "qwen", "license": "apache-2.0", "size_gb": 19.5, "kv_bytes_per_token": 90112},
+    "qwen3.8-27b": {"repo": "mlx-community/Qwen3.8-27B-OptiQ-4bit", "quant": "4bit", "family_of_origin": "qwen", "license": "apache-2.0", "size_gb": 19.5, "kv_bytes_per_token": 90112},
+    "qwen3-embedding-0.6b": {"repo": "mlx-community/Qwen3-Embedding-0.6B-4bit-DWQ", "quant": "4bit", "family_of_origin": "qwen", "license": "apache-2.0", "size_gb": 0.4, "kv_bytes_per_token": 0},
+    "qwen3-4b-instruct": {"repo": "mlx-community/Qwen3-4B-Instruct-2507-4bit", "quant": "4bit", "family_of_origin": "qwen", "license": "apache-2.0", "size_gb": 2.3, "kv_bytes_per_token": 147456}
+  },
+  "assignments": {
+    "CONVERSE": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "context_target": 32768},
+    "EXTRACT": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0},
+    "WRITE": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0},
+    "REASON": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "reasoning": "low", "strong_model": "qwen3.8-27b"},
+    "CODE": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0},
+    "REVIEW": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "strong_model": "qwen3.6-27b"},
+    "EMBED": {"model": "qwen3-embedding-0.6b", "kv_bits": 0}
+  },
+  "resident_set": ["qwen3.6-35b-a3b", "qwen3-embedding-0.6b"],
+  "specialists": ["qwen3.6-27b", "qwen3.8-27b"],
+  "fallback": "qwen3-4b-instruct",
+  "plan": {"cdr_id": "CDR-0002", "in_effect_at": "2026-12-04T00:00:00Z", "expected_switches_per_day": 1.0, "batch_streams": 2, "status": "seed"}
+}

@@ -1,6 +1,6 @@
-# Install Phases 1 to 5 on the Mac mini (one step)
+# Install Phases 1 to 8 on the Mac mini (one step)
 
-`scripts/install/install.sh` installs Phases 1 to 5 in order, checks each phase on the Mac, and
+`scripts/install/install.sh` installs Phases 1 to 8 in order (6 and 7 are optional and stay off), checks each phase on the Mac, and
 prints a pass or fail summary (spec 24.1; R-27, R-28, R-30, R-35, R-48; decision 219). It is
 idempotent: a rerun skips what is already in place and continues from a failure.
 
@@ -61,12 +61,19 @@ What it does, in order:
 | --- | --- | --- |
 | Release | Builds `/opt/aiplatform/releases/<commit>`: the code from `git archive HEAD`, a venv with the hashed dependencies from `uv.lock` (Homebrew Python 3.13), and Brain's web build (built as `owner`, never as root). Links `/opt/aiplatform/{venv,web,current}` to it and keeps the old target as `previous` | |
 | 1 (R-27, R-16) | Folders under `/etc`, `/var/aiplatform`, `/var/lib/aiplatform`, `/var/log/aiplatform`; `watchdog.json`; the starter backup with SQLite online copies; the audit logger, secrets broker and watchdog LaunchDaemons | Each service running, both sockets present, the Phase 1 tests as root (covers R-27's three [CHECK]s) |
-| 2 (R-28) | Nothing to install: the engine adapter, the bench in mode B and the first plan are builder work once Phase 0a picks an engine | The Phase 2 tests on the Mac |
+| 2 (R-28) | The MLX worker (decision 224): any model in `config/models.plan.json` missing from `/Users/owner/hf` is downloaded as the Owner (the embedding and fallback models, about 3GB, on first run); `/etc/aiplatform/models.lock` is written from that plan and the downloaded files (CDR-0002); a worker token goes to the Owner's `~/Library/Application Support/aiplatform/` and Brain's `/var/lib/aiplatform/portal/`; the `com.aiplatform.mlx-worker` LaunchAgent is loaded in the Owner's session (it needs the Owner logged in) | The Phase 2 tests, the agent running, and `python -m aiplatform.pipeline_engine.smoke`: one plain answer and one parsed tool call from the real model |
 | 3 (R-30, R-31) | `scripts/phase3/install-isolation.sh` (folders, `policy.yaml`, Colima config, four services) | Four services running, the Phase 3 tests, then the containment suite (`make containment`), evidence in `/var/log/aiplatform/phase3` |
 | 4 (R-35) | Only if the release has the approval gate (PR 63). Gate folders, `settings.defaults.yaml`, `/usr/local/bin/aigate`, the signing key (`aigate keys-init`, once only), the gate and Brain LaunchDaemons (`RP_ID` and the Owner login from `tailscale status`), and `tailscale serve` to Brain over HTTPS unless serve already points elsewhere | Gate and Brain running, Brain's `/health`, the Phase 4 tests |
-| 5 | Runs `scripts/phase5/install.sh` and `check.sh` if they exist. Phase 5 (PR 64) runs inside Brain on the stand-in engine (`BRAIN_ENGINE=standin` in Brain's property list) until R-40 makes it a service, so today there is nothing more to install | |
+| 5 | Runs `scripts/phase5/install.sh` and `check.sh` if they exist. Phase 5 (PR 64) runs inside Brain, on the real model through the MLX worker since R-28 (`BRAIN_ENGINE=local` in Brain's property list; chats are kept in `/var/lib/aiplatform/portal/tasks.db`), until R-40 makes it a service, so today there is nothing more to install | |
+
+| 6, 7 | Nothing: optional cloud and voice are not built and stay off (24.1) | |
+| 8 (decision 223) | `schedule.yaml`, the Phase 3-8 services in `watchdog.json`, the scheduler LaunchDaemon (root), a watchdog restart for the operations monitor, then the Phase 0 starter-backup LaunchDaemon is unloaded because the scheduler runs the nightly backup now (its plist is kept in `/opt/aiplatform/removed/`, and `--uninstall 8` puts it back). Brain's property list has `BRAIN_OPS=socket` | Scheduler running, `ops.sock`, the watchdog's `operations` section, the starter-backup daemon unloaded, the Phase 8 tests |
 
 A failed phase stops the run, because later phases build on it.
+
+After Phase 8, the heartbeat stays "not set up" until you create the free Healthchecks.io check
+and store its ping URL as the secret `root.heartbeat_url` (OI-14). Degraded-mode drills run at
+the desk: `sudo /opt/aiplatform/venv/bin/python -m aiplatform.operations drill <mode> on|off`.
 
 Options: `--phases 3` or `--phases 1-3`; `--checks-only` (rerun the checks, install nothing);
 `--no-checks`; `AIP_POOL_FULL=1` adds the memory part of the containment suite (R-32, after R-28).
@@ -115,6 +122,7 @@ rolls back on a failure; `aiapply status` shows the last one. Two things stay at
 | R-37 config applier (C18) | Not built yet | Before Phase 5 becomes a service |
 | R-38 recovery codes, secret form, sessions | Phase 6 | With Phase 6 |
 | R-40 Phase 5 as a service | Not built yet | After this install |
+| OI-14 heartbeat check, R-49 to R-53 | Phase 8 items left for later (spec 27.3) | See the spec |
 
 ## [CHECK] on the first run
 

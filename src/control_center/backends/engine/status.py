@@ -26,6 +26,7 @@ class EngineStatus(MockStatusAggregator):
     def models(self) -> ModelsOverview:
         """The Models page with live pool, assignments and call figures."""
         arbiter = self._engine.arbiter
+        engine_name = self._engine.engine_name
         lock = arbiter.lock
         resident = StatusLabel(status="healthy", label="Resident")
         batch = StatusLabel(status="in_progress", label="Batch")
@@ -34,7 +35,7 @@ class EngineStatus(MockStatusAggregator):
             FamilyAssignment(
                 family=family.value,
                 model=lock.model_for(family),
-                meta=f"stand-in · {lock.catalog[lock.model_for(family)].size_gb:g} GB",
+                meta=f"{engine_name} · {lock.catalog[lock.model_for(family)].size_gb:g} GB",
                 residency=resident if lock.model_for(family) in lock.resident_set else batch,
                 pinned=family.value in pins,
             )

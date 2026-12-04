@@ -242,6 +242,30 @@ arbiter, `models.lock` and the ledger. The preview and `make dev` stay on the mo
 its mock data are unchanged. `tests/aiplatform/test_front_door.py` is the front-door suite
 (`make front-door`).
 
+## Operations: `src/aiplatform/operations/` (Phase 8, spec 24.1, decision 223)
+
+The scheduler, degraded modes, host resource controls, pruning and the external heartbeat.
+Standard library only. The scheduler is a root LaunchDaemon (`com.aiplatform.scheduler`) whose
+jobs are fixed in code, like the watchdog's actions; the monitor runs inside the watchdog.
+
+| Path | What it is |
+| --- | --- |
+| `schedule.py` | Spec 12.5. `config/schedule.yaml` (JSON syntax): daily, weekday, Nth-weekday, except-Nth and day-of-month rules in America/Los_Angeles. Refuses a Sunday heavy job in 01:00–03:00 and two heavy jobs that could start in the same minute. A skipped local time runs after the jump; a repeated one runs once |
+| `lock.py` | The maintenance lock: an exclusive `flock` with a holder note, seen across processes |
+| `scheduler.py`, `store.py` | Spec 12.5, 7.5, 8.11.3. Never overlaps a job; skips paused jobs and, in away mode, maintenance and engineering; waits while a degraded mode holds the job's class (the backup runs anyway after 6 hours); waits up to 60 minutes for the lock, then skips and logs. Runs and skips go to `ops.db` and the audit log. Jobs without a runner are listed as not built |
+| `runners.py` | The built jobs: the nightly backup at background priority with the audit-chain check (taking over from the Phase 0 starter LaunchDaemon), pruning and retention, and the first-Sunday restore drill |
+| `modes.py` | Spec 12.3. Every degraded mode with its banner and the job classes it pauses; drills set at the desk stay until cleared by hand |
+| `resources.py` | Spec 8.11. The thermal ladder (2 minutes to step, 10 calm minutes to unwind one step), disk thresholds and the 200GB development floor, Desk mode's proposal and idle end, and engineering's model-time share from the ledger |
+| `sensors.py`, `monitor.py` | The watchdog's readings on macOS and what it does with them each tick: modes, the 75% prune request, and the heartbeat |
+| `heartbeat.py` | Spec 12.7. Pings the Healthchecks.io check every 5 minutes with no data, or `/fail` while the gate is down; the URL is the secret `root.heartbeat_url` |
+| `prune.py` | Spec 12.6, 13.7. Plans first, then applies only plan entries that still hold |
+| `service.py`, `__main__.py` | The scheduler's socket (`ops.sock`, Brain's user and root only) and `python -m aiplatform.operations serve|drill` |
+
+Brain reads them with `BRAIN_OPS=socket` (`backends/ops/`): Schedule, Services, System and
+Backups, and the degraded-mode banners. What nothing measures yet stays empty rather than showing
+a fixture figure. `tests/aiplatform/test_operations_*.py` and `tests/control_center/test_ops_live.py`
+cover the exit criteria that can run off the Mac.
+
 ## What is not built yet
 
 - From Phase 4: the Gatekeeper bot, its commands and the `#status` card (Discord is deferred,
@@ -261,6 +285,9 @@ its mock data are unchanged. `tests/aiplatform/test_front_door.py` is the front-
   personal tools) in their phases; the browser profile's TLS termination (6.3); the change-surface
   scanner (10.6); token registration for lead sessions (Phase 5 calls the server in-process); role files replacing
   the profile table (Phase 11); and the measured parts on the Mac (R-30 to R-34).
-- Phase 1 leaves for later phases: alerts through the gate and the heartbeat ping with its fail
-  signal (Phase 8), and restarting drive-dependent services in dependency order once a working
+- Phase 8 leaves for later (spec 27.3, R-49 to R-53): alerts through the gate, pruning by hand
+  from Brain with its step-up, service logs, restore points, Docker and Playwright pruning, the
+  measured lanes, CPU shares and model-time floor, Desk mode acting on the arbiter, update
+  staging, rotation-drive reminders, the Discord half of the banners, and the on-Mac checks.
+- Phase 1 leaves for later phases: alerts through the gate, and restarting drive-dependent services in dependency order once a working
   drive exists (spec 27.3, R-26).

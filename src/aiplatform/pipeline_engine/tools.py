@@ -33,6 +33,40 @@ LEAD_TOOLS = frozenset(
 """Everything a lead may call in Phase 5. File, Git, exec, web and personal tools are absent."""
 
 
+def _schema(description: str, **properties: str) -> dict[str, Any]:
+    """A tool definition in the chat template's ``tools`` form; every argument is a string."""
+    return {
+        "description": description,
+        "parameters": {
+            "type": "object",
+            "properties": {k: {"type": "string", "description": v} for k, v in properties.items()},
+            "required": [],
+        },
+    }
+
+
+TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
+    "platform.describe": _schema(
+        "Facts about how this platform is set up: the model pool, cloud use, Discord, the build "
+        "phase.",
+        topic="Optional: pool, cloud, discord or phase.",
+    ),
+    "platform.status": _schema("The model pool now: its mode, the loaded models, the engine."),
+    "directory.search": _schema(
+        "Find people on the AI team by name or title.", query="Words to look for."
+    ),
+    "directory.profile": _schema("One team member's profile.", id="Their id, such as atlas."),
+    "work.status": _schema("Open conversation threads and how many are in each state."),
+    "pipeline.status": _schema("The same as work.status until the pipeline is built."),
+    "cost.status": _schema("This month's cloud spend and its cap."),
+    "work.propose_resolution": _schema(
+        "Propose closing this conversation thread once the Owner's question is answered.",
+        outcome="answered, lapsed or promoted.",
+    ),
+}
+"""What the model is told about each lead tool (R-42); the tool server still decides each call."""
+
+
 @dataclass(frozen=True)
 class Lead:
     """A lead the Owner talks to: its id in Chat, name, title and permission profile (14.2)."""
@@ -58,7 +92,8 @@ PLATFORM_FACTS = {
     "pool": "The model pool holds the conversation model and embeddings; 42GB at most (8.3).",
     "cloud": "Every call runs locally; cloud providers are off and spend is $0 (3.6, 9.3).",
     "discord": "Discord is kept, and its setup is deferred; Brain is the front end for now.",
-    "phase": "Phases 1 to 5 are written in the repository; installing waits for Phase 0a.",
+    "phase": "Phases 1 to 5 are installed on the Mac mini; chat runs on the local model. Next "
+    "come Discord (deferred) and the later phases of the build plan (24.1).",
 }
 """Test data for ``platform.describe`` until the local index of the spec is built (Phase 9)."""
 

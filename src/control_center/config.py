@@ -40,10 +40,16 @@ class Config:
         port: Port to bind.
         web_dist: Directory of built front-end files.
         gate_socket: The real approval gate's socket, used when `backends` is "gate".
-        engine: "mock", or "standin" to run web chat and the Models page on the pipeline
-            engine in-process on the Phase 2 stand-in model (Phase 5, decision 217).
+        engine: "mock"; "standin" to run web chat and the Models page on the pipeline engine
+            in-process on the Phase 2 stand-in model (Phase 5, decision 217); or "local" for the
+            installed Brain, whose chat runs on the real model through the MLX worker (R-28).
         data: "mock" for the fixture world (development, tests, the preview), or "live" for the
             installed Brain, which shows no fixture data and flags unbuilt pages (decision 222).
+        engine_dir: Where the "local" engine keeps ``tasks.db``, ``ledger.db`` and the worker
+            token.
+        ops: "mock", or "socket" to read Schedule, Services, System and Backups from the
+            scheduler daemon and the watchdog (Phase 8, decision 223).
+        ops_socket: The scheduler daemon's socket, used when `ops` is "socket".
     """
 
     backends: str
@@ -55,9 +61,12 @@ class Config:
     gate_socket: Path = Path("/var/aiplatform/run/gate/gate.sock")
     engine: str = "mock"
     data: str = "mock"
+    engine_dir: Path = Path("/var/lib/aiplatform/portal")
+    ops: str = "mock"
+    ops_socket: Path = Path("/var/aiplatform/run/ops.sock")
 
 
-ENGINES = ("mock", "standin")
+ENGINES = ("mock", "standin", "local")
 
 
 def load_config(env: dict[str, str] | None = None) -> Config:
@@ -85,7 +94,12 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         gate_socket=Path(env.get("BRAIN_GATE_SOCKET", "/var/aiplatform/run/gate/gate.sock")),
         engine=env.get("BRAIN_ENGINE", "mock"),
         data=env.get("BRAIN_DATA", "mock"),
+        engine_dir=Path(env.get("BRAIN_ENGINE_DIR", "/var/lib/aiplatform/portal")),
+        ops=env.get("BRAIN_OPS", "mock"),
+        ops_socket=Path(env.get("BRAIN_OPS_SOCKET", "/var/aiplatform/run/ops.sock")),
     )
+    if config.ops not in ("mock", "socket"):
+        raise ConfigError("BRAIN_OPS is mock, or socket for the scheduler daemon.")
     if config.data not in ("mock", "live"):
         raise ConfigError("BRAIN_DATA is mock, or live for the installed Brain.")
     if config.data == "live" and config.dev_identity:

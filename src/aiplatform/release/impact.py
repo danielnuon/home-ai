@@ -38,6 +38,7 @@ SERVICES: tuple[Service, ...] = (
     Service("com.aiplatform.audit-logger", "Audit logger", "aiplatform.audit_logger", 1),
     Service("com.aiplatform.secrets-broker", "Secrets broker", "aiplatform.secrets_broker", 1),
     Service("com.aiplatform.watchdog", "Watchdog", "aiplatform.watchdog", 1),
+    Service("com.aiplatform.mlx-worker", "MLX worker", "aiplatform.inference.service", 2, "gui"),
     Service("com.aiplatform.egress-proxy", "Egress proxy", "aiplatform.egress_proxy", 3),
     Service("com.aiplatform.tool-server", "Tool server", "aiplatform.tool_server", 3),
     Service(
@@ -49,6 +50,7 @@ SERVICES: tuple[Service, ...] = (
     ),
     Service("com.aiplatform.approval-gate", "Approval gate", "aiplatform.approval_gate", 4),
     Service("com.aiplatform.brain", "Brain", "control_center", 4),
+    Service("com.aiplatform.scheduler", "Scheduler", "aiplatform.operations", 8),
     Service("com.aiplatform.config-applier", "Config applier", "aiplatform.release", 4),
     Service("com.aiplatform.release-watcher", "Update watcher", "aiplatform.release", 4, "gui"),
 )
@@ -78,6 +80,8 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("config/watchdog.json", ("com.aiplatform.watchdog",)),
     ("config/settings.defaults.yaml", ("com.aiplatform.approval-gate",)),
     ("config/channels.yaml", ("com.aiplatform.brain",)),
+    ("config/schedule.yaml", ("com.aiplatform.scheduler",)),
+    ("config/models.plan.json", ("com.aiplatform.mlx-worker",)),
 )
 """Non-Python files and the services that read them."""
 

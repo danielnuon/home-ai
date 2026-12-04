@@ -4,6 +4,7 @@ from pathlib import Path
 
 from aiplatform.approval_gate.client import GateClient
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
+from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_label
 from aiplatform.pipeline_engine.standin import StandInOptions, build_standin
 from control_center.backends.engine.chat import EngineLeadChat
 from control_center.backends.engine.status import EngineStatus
@@ -16,7 +17,16 @@ from control_center.backends.mock.memory import MockMemory
 from control_center.backends.mock.releases import MockReleases
 from control_center.backends.mock.status import MockStatusAggregator
 from control_center.backends.mock.world import MockWorld, build_world
-from control_center.backends.protocols import Backends, LeadChat, Releases, StatusAggregator
+from control_center.backends.ops.client import OpsClient
+from control_center.backends.ops.engine import OpsEngine
+from control_center.backends.ops.status import OpsStatus
+from control_center.backends.protocols import (
+    Backends,
+    LeadChat,
+    PipelineEngine,
+    Releases,
+    StatusAggregator,
+)
 from control_center.events import EventBus
 
 STANDIN_WORD_DELAY_SECONDS = 0.06
@@ -24,15 +34,24 @@ STANDIN_WORD_DELAY_SECONDS = 0.06
 
 
 def build_mock_backends(
-    gate_socket: Path | None = None, engine: str = "mock", *, live: bool = False
+    gate_socket: Path | None = None,
+    engine: str = "mock",
+    *,
+    live: bool = False,
+    engine_dir: Path | None = None,
+    ops_socket: Path | None = None,
 ) -> tuple[Backends, MockWorld]:
     """Build the backends over one fresh world. The world is returned for the activity loop.
 
     Args:
         gate_socket: The real gate's socket (`BRAIN_BACKENDS=gate`); None for the mock gate.
         engine: "standin" runs web chat and the Models page on the pipeline engine in-process,
-            on the Phase 2 stand-in model (decision 217); "mock" keeps them on the mocks.
+            on the Phase 2 stand-in model (decision 217); "local" runs them on the real model
+            through the MLX worker service (R-28); "mock" keeps them on the mocks.
         live: Start from an empty world with no fixture data (decision 222).
+        engine_dir: The "local" engine's data folder (``tasks.db``, ``ledger.db``, the token).
+        ops_socket: The scheduler daemon's socket (`BRAIN_OPS=socket`, Phase 8); None keeps
+            Schedule, Services, System and Backups on the mocks.
 
     Returns:
         The backends and their world.
@@ -56,9 +75,21 @@ def build_mock_backends(
         standin = build_standin(StandInOptions(settings=settings))
         chat = EngineLeadChat(standin.endpoints, bus)
         status = EngineStatus(world, standin)
+    if engine == "local":
+        local = build_local(LocalOptions(data_dir=engine_dir or Path("/var/lib/aiplatform/portal")))
+        label = model_label(local.router.worker.arbiter.lock)
+        chat = EngineLeadChat(local.endpoints, bus, note=f"{label} · on this Mac · nothing sent")
+        status = EngineStatus(world, local)
+    pipeline: PipelineEngine = MockPipelineEngine(world)
+    if ops_socket is not None:
+        client = OpsClient(ops_socket)
+        ops_status = OpsStatus(world, client, models_from=status)
+        world.degraded_banners = ops_status.banners
+        world.prune_by_hand = False
+        status, pipeline = ops_status, OpsEngine(world, client)
     backends = Backends(
         gate=gate,
-        engine=MockPipelineEngine(world),
+        engine=pipeline,
         status=status,
         chat=chat,
         memory=MockMemory(world),
