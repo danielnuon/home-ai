@@ -22,7 +22,7 @@ from typing import Any
 
 from aiplatform.audit_logger.client import AuditSink
 from aiplatform.inference.router import Deferred
-from aiplatform.inference.worker import ContextTooLong, EngineUnavailable
+from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable
 from aiplatform.pipeline_engine.detail import DISCORD_DEFAULT, thread_label, visible
 from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt, Stream
 from aiplatform.pipeline_engine.store import Turn, WorkStore
@@ -38,6 +38,10 @@ NO_ANSWER = "The model finished without an answer. Try asking again, or in other
 UNAVAILABLE = (
     "The local model isn't answering right now ({reason}). It runs in your login session on "
     "the Mac mini, so it is back once you're logged in there and it has loaded."
+)
+FAILED = (
+    "The local model ran into an error while answering ({reason}). It is logged in the MLX "
+    "worker's log on the Mac mini. Try again; if it keeps happening, the engine needs a fix."
 )
 
 
@@ -285,6 +289,8 @@ class LeadLoop:
                 return ModelReply(f"I couldn't answer just now: {exc}."), None
             except EngineUnavailable as exc:
                 return ModelReply(UNAVAILABLE.format(reason=exc)), None
+            except EngineFailed as exc:
+                return ModelReply(FAILED.format(reason=exc)), None
             if answer.tool is None or stream.cancel.is_set():
                 return answer, proposed
             result = self._tool(who, answer, offered)
