@@ -30,6 +30,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -59,7 +60,8 @@ MLX_SERVER = Path.home() / "hw" / "bin" / "mlx_lm.server"
 CLASSES = {"test": (2, 1024), "build": (4, 3072)}
 """Container classes from policy.yaml (cpus, mem_mb); the proxy check confirms them."""
 LANE = "development"
-SHIM_PORT = int(os.environ.get("LOCAL_CODER_SHIM_PORT", "8421"))
+SHIM_PORT = int(os.environ.get("LOCAL_CODER_SHIM_PORT", "0"))
+"""0: each run's shim takes a free loopback port, so two runs can share the worker at once."""
 WORKER_TOKEN = Path.home() / "Library" / "Application Support" / "aiplatform" / "worker.token"
 """The worker token the installer gives the Owner (decision 224); the shim presents it."""
 
@@ -88,7 +90,14 @@ def worker_up() -> bool:
         return False
 
 
-def start_shim(log: Path) -> tuple[subprocess.Popen, str]:
+def free_port() -> int:
+    """A loopback port nothing is listening on now."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def start_shim(log: Path) -> tuple[subprocess.Popen, str, int]:
     """Start `worker_shim.py` in front of the running MLX worker; returns it and its key.
 
     The worker already holds the resident model, so the agent's calls go to it, at batch
@@ -97,17 +106,18 @@ def start_shim(log: Path) -> tuple[subprocess.Popen, str]:
     if not WORKER_TOKEN.is_file():
         sys.exit(f"the MLX worker is up but its token is not at {WORKER_TOKEN}")
     key = secrets.token_urlsafe(32)
-    cmd = [PLATFORM_PY, "-I", str(HERE / "worker_shim.py"), "--port", str(SHIM_PORT),
+    port = SHIM_PORT or free_port()
+    cmd = [PLATFORM_PY, "-I", str(HERE / "worker_shim.py"), "--port", str(port),
            "--token-file", str(WORKER_TOKEN)]  # fmt: skip
     env = {"PATH": os.environ.get("PATH", ""), "LOCAL_CODER_SHIM_KEY": key}
     proc = subprocess.Popen(cmd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)
     request = urllib.request.Request(
-        f"http://127.0.0.1:{SHIM_PORT}/v1/models", headers={"Authorization": f"Bearer {key}"}
+        f"http://127.0.0.1:{port}/v1/models", headers={"Authorization": f"Bearer {key}"}
     )
     for _ in range(30):
         try:
             with urllib.request.urlopen(request, timeout=2):
-                return proc, key
+                return proc, key, port
         except OSError:
             if proc.poll() is not None:
                 break
@@ -125,8 +135,7 @@ def start_server(log: Path) -> tuple[subprocess.Popen | None, str, int]:
     if server_up():
         return None, "local", PORT
     if worker_up():
-        proc, key = start_shim(log)
-        return proc, key, SHIM_PORT
+        return start_shim(log)
     env = os.environ | {"HF_HOME": str(Path.home() / "hf"), "HF_HUB_OFFLINE": "1"}
     # Qwen's recommended sampling for coding in thinking mode.
     cmd = [

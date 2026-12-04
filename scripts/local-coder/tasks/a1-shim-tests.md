@@ -37,10 +37,22 @@ Use exactly these helpers after the loader:
 def record(stop_reason: str = "finished") -> CallRecord:
     """One ledger record with fixed counts."""
     return CallRecord(
-        time="2026-12-04T00:00:00+00:00", model="m", family="CODE", role="local-coder",
-        task_id=None, prompt_tokens=10, cached_tokens=0, prefill_tokens=10, reasoning_tokens=1,
-        answer_tokens=5, prefill_ms=1.0, decode_ms=1.0, queue_wait_ms=0.0, streams=1,
-        stop_reason=stop_reason, pool_mode="L",
+        time="2026-12-04T00:00:00+00:00",
+        model="m",
+        family="CODE",
+        role="local-coder",
+        task_id=None,
+        prompt_tokens=10,
+        cached_tokens=0,
+        prefill_tokens=10,
+        reasoning_tokens=1,
+        answer_tokens=5,
+        prefill_ms=1.0,
+        decode_ms=1.0,
+        queue_wait_ms=0.0,
+        streams=1,
+        stop_reason=stop_reason,
+        pool_mode="L",
     )
 
 
