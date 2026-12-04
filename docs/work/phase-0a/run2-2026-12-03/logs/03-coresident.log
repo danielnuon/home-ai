@@ -1,0 +1,117 @@
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5598.72it/s]
+loaded mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit in 2.0s
+Fetching 16 files:   0%|          | 0/16 [00:00<?, ?it/s]Fetching 16 files: 100%|██████████| 16/16 [00:00<00:00, 6267.17it/s]
+loaded mlx-community/Qwen3.8-27B-OptiQ-4bit in 4.5s
+{
+  "time": "2026-12-03T20:58:41",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "models": [
+    "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+    "mlx-community/Qwen3.8-27B-OptiQ-4bit"
+  ],
+  "resident_weights_gb": 41.56
+}
+{
+  "time": "2026-12-03T20:58:49",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "other_loaded": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "prompt_tps": 3082.0,
+  "generation_tps": 75.7,
+  "peak_memory_gb": 43.54,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false,
+  "fits_pool": false
+}
+{
+  "time": "2026-12-03T20:58:59",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "other_loaded": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "prompt_tps": 2548.8,
+  "generation_tps": 62.0,
+  "peak_memory_gb": 44.47,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false,
+  "fits_pool": false
+}
+{
+  "time": "2026-12-03T20:59:21",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "other_loaded": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "prompt_tps": 2036.3,
+  "generation_tps": 50.8,
+  "peak_memory_gb": 45.63,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false,
+  "fits_pool": false
+}
+{
+  "time": "2026-12-03T20:59:43",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "other_loaded": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "prompt_tps": 542.5,
+  "generation_tps": 14.0,
+  "peak_memory_gb": 44.68,
+  "generated": 212,
+  "finish_reason": "stop",
+  "early_stop": false,
+  "fits_pool": false
+}
+{
+  "time": "2026-12-03T21:00:32",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "other_loaded": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "prompt_tps": 465.2,
+  "generation_tps": 12.7,
+  "peak_memory_gb": 46.35,
+  "generated": 174,
+  "finish_reason": "stop",
+  "early_stop": false,
+  "fits_pool": false
+}
+{
+  "time": "2026-12-03T21:02:15",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "other_loaded": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "prompt_tps": 409.9,
+  "generation_tps": 11.4,
+  "peak_memory_gb": 48.45,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false,
+  "fits_pool": false
+}

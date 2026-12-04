@@ -11,7 +11,8 @@ import platform
 
 import mlx.core as mx
 
-RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
+# HW_RESULTS_DIR lets a wrapper such as full_budget.sh keep its records apart from the main run.
+RESULTS_DIR = os.environ.get("HW_RESULTS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 
 
 def device_info():
@@ -50,16 +51,54 @@ def record(script, payload):
 
 
 def synthetic_prompt(tokenizer, n_tokens):
-    """A prompt of exactly n_tokens tokens, ending in a question so the model generates."""
+    """A prompt of about n_tokens tokens, ending in a question so the model generates.
+
+    The text is wrapped in the model's chat template when it has one. Without it, some models
+    (Gemma 4, Qwen3-VL at long contexts) emit end-of-turn at once and report a meaningless
+    tokens/s figure for a one-token reply (found in the first run, 2026-12-03).
+    """
     filler = (
         "The household assistant keeps calendars, bills, leases and maintenance "
         "schedules in order, and writes short, accurate summaries. "
     )
-    ids = []
-    while len(ids) < n_tokens:
-        ids += tokenizer.encode(filler)
-    tail = tokenizer.encode("\nSummarize the text above in three sentences.")
-    return ids[: max(0, n_tokens - len(tail))] + tail
+    question = "\nSummarize the text above in three sentences."
+    template = getattr(tokenizer, "chat_template", None)
+    overhead = 0
+    if template:
+        overhead = len(tokenizer.apply_chat_template(
+            [{"role": "user", "content": question}], add_generation_prompt=True)) - len(tokenizer.encode(question))
+    def build(n_body):
+        ids = []
+        while len(ids) < n_body:
+            ids += tokenizer.encode(filler)
+        text = tokenizer.decode(ids[:n_body]) + question
+        if template:
+            return tokenizer.apply_chat_template([{"role": "user", "content": text}], add_generation_prompt=True)
+        return tokenizer.encode(text)
+
+    n_body = max(0, n_tokens - overhead - len(tokenizer.encode(question)))
+    prompt = build(n_body)
+    # Decoding and re-encoding merges some tokens, so top up once to land near n_tokens.
+    prompt = build(n_body + max(0, n_tokens - len(prompt)))
+    return prompt[-n_tokens:] if not template and len(prompt) > n_tokens else prompt
+
+
+def reset_peak():
+    """Reset MLX's peak-memory counter, so each measurement reports its own peak, not the run's."""
+    if hasattr(mx, "reset_peak_memory"):
+        mx.reset_peak_memory()
+    else:
+        mx.metal.reset_peak_memory()
+
+
+def generation_fields(last, requested):
+    """Common fields for a finished stream_generate call; flags replies too short to time."""
+    n = getattr(last, "generation_tokens", None)
+    return {
+        "generated": n,
+        "finish_reason": getattr(last, "finish_reason", None),
+        "early_stop": n is not None and n < min(16, requested),
+    }
 
 
 def load_models_file(path):

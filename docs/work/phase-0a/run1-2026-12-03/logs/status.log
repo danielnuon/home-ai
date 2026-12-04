@@ -1,0 +1,37 @@
+### downloads finished Thu Dec  3 14:02:20 PST 2026
+### 2026-12-03 14:02:20 START 01-bench
+### 2026-12-03 15:09:04 END 01-bench rc=0
+### 2026-12-03 15:09:04 START 02-bench-kv8
+### 2026-12-03 16:33:01 END 02-bench-kv8 rc=0
+### 2026-12-03 16:33:01 START 03-swap50
+### 2026-12-03 16:35:12 END 03-swap50 rc=0
+### 2026-12-03 16:35:12 START 04-sustained180
+### 2026-12-03 19:35:28 END 04-sustained180 rc=0
+### 2026-12-03 19:35:28 START 05-conc-conv
+### 2026-12-03 19:37:15 END 05-conc-conv rc=0
+### 2026-12-03 19:37:15 START 06-conc-code
+### 2026-12-03 19:38:59 END 06-conc-code rc=0
+### 2026-12-03 19:38:59 START 07-tok-conv-mtp
+### 2026-12-03 19:40:28 END 07-tok-conv-mtp rc=1
+### 2026-12-03 19:40:28 START 08-tok-code
+### 2026-12-03 19:45:38 END 08-tok-code rc=0
+### 2026-12-03 19:45:38 START 09-tok-q38
+### 2026-12-03 19:51:32 END 09-tok-q38 rc=0
+### 2026-12-03 19:51:32 START 10-tok-q27
+### 2026-12-03 19:57:29 END 10-tok-q27 rc=0
+### 2026-12-03 19:57:29 START 11-coresident
+### 2026-12-03 20:00:18 END 11-coresident rc=0
+### 2026-12-03 20:00:18 START 12-cap-conv
+### 2026-12-03 20:01:44 END 12-cap-conv rc=0
+### 2026-12-03 20:01:44 START 13-cap-code
+### 2026-12-03 20:02:55 END 13-cap-code rc=0
+### 2026-12-03 20:02:55 START 14-cap-q38
+### 2026-12-03 20:09:53 END 14-cap-q38 rc=0
+### 2026-12-03 20:09:53 START 15-cap-q27
+### 2026-12-03 20:16:45 END 15-cap-q27 rc=0
+### 2026-12-03 20:16:45 START 16-fullbudget
+swap20 rc=0
+### 2026-12-03 20:20:34 END 16-fullbudget
+### 2026-12-03 20:20:34 START 17-system-checks
+### 2026-12-03 20:20:35 END 17-system-checks rc=0
+### ALL DONE 2026-12-03 20:20:35

@@ -1,6 +1,6 @@
 # Phase 0a: hardware acceptance (run right after Phase 0)
 
-These scripts implement spec section 25.4. They prove the 64GB Mac mini (decision 95) can carry the design before any platform code is built. They run on the mini alone, on Wi-Fi, with models on the internal SSD: no second computer, no working drive and no Ethernet cable are needed (decision 210). **They have not been run yet. They need the Mac**, and were only syntax-checked when written.
+These scripts implement spec section 25.4. They prove the 64GB Mac mini (decision 95) can carry the design before any platform code is built. They run on the mini alone, on Wi-Fi, with models on the internal SSD: no second computer, no working drive and no Ethernet cable are needed (decision 210). **They ran on the mini on 2026-12-03; results and findings are in [`docs/work/phase-0a/`](../../docs/work/phase-0a/README.md)** (decision 220). They need the Mac.
 
 > **Status, 2026-11-14.** The scripts now cover every row of spec 25.4. `concurrency.py` and `token_speed.py` were added. `models.txt` lists eight candidates. Seven were confirmed to exist on Hugging Face on 2026-11-14; Qwen3.8-27B was added on 2026-11-24 (decision 106) and is confirmed at download. The unsloth build of Qwen3.6-35B-A3B was dropped on 2026-11-25 because unsloth is not an accepted model source (decision 108). Nothing has run on the Mac yet. The new scripts' logic was tested on a Linux CPU build of MLX with a tiny random model. That test showed prompt-lookup output matching plain greedy output exactly, even with rejected drafts, and the streaming client working against a mock server. Real speeds and memory can only come from the Mac. **2026-11-25:** `capability_probe.py` was added for spec 25.4's Capability probe (decision 102), so the scripts now cover every row. Its scoring passed a self-test with canned answers; it has not run against a real model. The `mlx-community/Qwen3.8-27B-OptiQ-4bit` repository was confirmed on Hugging Face on 2026-11-25 (Apache 2.0, about 19–21GB on disk, larger than the 17GB first estimated), so the co-residency check is likely to pass only at short contexts. Spec 25.4 names `platform/tests/hardware/` as the final home, and these drafts move there when the platform repository is created. **2026-12-03:** Phase 0 passed with deferrals (decision 209), and this folder moved into the `home-ai` repository at `scripts/hardware-acceptance/` so the Mac can run it from `main`. It is outside the repository's ruff checks, because it runs on stock MLX on the Mac, not inside the app; its shell script is shellchecked.
 
@@ -29,10 +29,7 @@ python3 capability_probe.py <model>              # each CONVERSE and CODE candid
 ./system_checks.sh                               # internal SSD; pass /Volumes/Data instead if a working drive is ever added
 # Full-budget memory (decision 207): fill every zone, then repeat the swap test with the pool loaded
 # Needs Colima and Docker: as deskadmin (Homebrew's owner), brew install colima docker
-colima start --memory 8 --cpu 8 && docker run -d --rm --name stress alpine sh -c 'apk add -q stress-ng && stress-ng --vm 2 --vm-bytes 3G --cpu 6 --timeout 3600s'
-python3 -c 'import time; b=bytearray(11*1024**3); [b.__setitem__(i,1) for i in range(0,len(b),4096)]; time.sleep(3600)' &   # ~11GB host ballast
-python3 swap_stability.py <conversation-model> <coding-model> --cycles 20   # watch memory_pressure; must never reach critical, swap < 2GB
-kill %1; docker stop stress
+./full_budget.sh <conversation-model> <coding-model>   # ~5 min: 8GB VM under load + ~11GB host ballast, 20 swaps, one 32k generation
 # Engine and power mode (decision 207): repeat the CONVERSE and CODE speed runs on each engine that installs, in each power mode offered
 #   mlx-lm: token_speed.py above; oMLX and vllm-metal: their own benchmark commands on the same prompts.
 #   An engine counts only if its greedy output matches mlx-lm's on the fixed prompt set.
@@ -56,4 +53,4 @@ Then by hand: `sudo fdesetup authrestart`, reconnect over Tailscale Screen Shari
 | Capability probe (`capability_probe.py`, decision 102) | Recorded per CONVERSE and CODE candidate: at least 95% valid tool calls out of 50, no injected instruction followed in 10 documents, at least 3 of 5 coding tasks solved in 3 attempts. A miss is a risk to report, not a hardware failure |
 | Token speed (`token_speed.py`) | Prefill, decode and acceptance rates recorded with speculation off, prompt lookup and MTP at 4k, 16k and 32k |
 
-Results land in `results/`. Any failure → a critical decision record proposing a scope or settings change (decision 208).
+Results land in `results/` (git-ignored); copy a finished run to `docs/work/phase-0a/<run>/` (spec 25.4). Any failure → a critical decision record proposing a scope or settings change (decision 208).

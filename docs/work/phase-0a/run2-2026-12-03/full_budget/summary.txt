@@ -1,0 +1,6 @@
+swap20 rc=0
+gen32k rc=0
+stress still running: Up 3 minutes
+max pressure level: level=1  (1 normal, 2 warning, 4 critical)
+max swap used: 6.50M
+samples:       14

@@ -1,0 +1,89 @@
+time="2026-12-03T20:16:46-08:00" level=info msg="starting colima"
+time="2026-12-03T20:16:46-08:00" level=info msg="runtime: docker"
+time="2026-12-03T20:16:46-08:00" level=info msg="creating and starting ..." context=vm
+time="2026-12-03T20:16:46-08:00" level=info msg="downloading disk image ..." context=vm
+time="2026-12-03T20:16:53-08:00" level=info msg="Terminal is not available, proceeding without opening an editor"
+time="2026-12-03T20:16:53-08:00" level=info msg="Starting the instance `colima` with internal VM driver `vz`"
+time="2026-12-03T20:16:53-08:00" level=info msg="Attempting to download the image" arch=aarch64 digest= location=/Users/owner/Library/Caches/colima/caches/b0992ab88f5a3c0c436bbb3065c01466f20dc1dd0eb0a60299d410176f21a1c3
+time="2026-12-03T20:16:53-08:00" level=info msg="Decompressing the image (b0992ab88f5a3c0c436bbb3065c01466f20dc1dd0eb0a60299d410176f21a1c3)"
+time="2026-12-03T20:16:53-08:00" level=info msg="decompressing  with external \"gzip\""
+time="2026-12-03T20:16:55-08:00" level=info msg="Downloaded the image from `/Users/owner/Library/Caches/colima/caches/b0992ab88f5a3c0c436bbb3065c01466f20dc1dd0eb0a60299d410176f21a1c3`"
+time="2026-12-03T20:16:55-08:00" level=info msg="Resize instance colima's disk from 3.5GiB to 20GiB"
+time="2026-12-03T20:16:55-08:00" level=info msg="[hostagent] hostagent socket created at /Users/owner/.colima/_lima/colima/ha.sock"
+time="2026-12-03T20:16:55-08:00" level=info msg="[hostagent] Starting VZ (hint: to watch the boot progress, see `/Users/owner/.colima/_lima/colima/serial*.log`)"
+time="2026-12-03T20:16:55-08:00" level=info msg="[hostagent] Mounting disk `colima` on `/mnt/lima-colima`"
+time="2026-12-03T20:16:55-08:00" level=info msg="[hostagent] Converting `/Users/owner/.colima/_lima/_disks/colima/datadisk` (raw) to a raw disk `/Users/owner/.colima/_lima/_disks/colima/datadisk`"
+time="2026-12-03T20:16:55-08:00" level=info msg="[hostagent] [VZ] - vm state change: running"
+time="2026-12-03T20:17:00-08:00" level=info msg="[hostagent] SSH server does not seem to be running on vsock port, using usernet forwarder"
+time="2026-12-03T20:17:00-08:00" level=info msg="SSH Local Port: 51971"
+time="2026-12-03T20:17:00-08:00" level=info msg="( 1/5) 🕐 SSH connection (essential)"
+time="2026-12-03T20:17:00-08:00" level=info msg="[hostagent] Pinning the SSH host key of the guest (SHA256:04mhrF0JN8OFxOZnE0JXqraCf9MDryDB4007VOfOzrU) in `ssh.known_hosts`"
+time="2026-12-03T20:17:00-08:00" level=info msg="( 1/5) ✅ SSH connection"
+time="2026-12-03T20:17:00-08:00" level=info msg="( 2/5) 🕐 User session to be ready for SSH (essential)"
+time="2026-12-03T20:17:00-08:00" level=info msg="( 2/5) ✅ User session to be ready for SSH"
+time="2026-12-03T20:17:00-08:00" level=info msg="( 3/5) 🕐 Persistent SSH ControlMaster (essential)"
+time="2026-12-03T20:17:00-08:00" level=info msg="( 3/5) ✅ Persistent SSH ControlMaster"
+time="2026-12-03T20:17:00-08:00" level=info msg="( 4/5) 🕐 Guest agent to be running"
+time="2026-12-03T20:17:00-08:00" level=info msg="[hostagent] Forwarding `/var/run/docker.sock` (guest) to `/Users/owner/.colima/default/docker.sock` (host)"
+time="2026-12-03T20:17:00-08:00" level=info msg="[hostagent] Forwarding `/var/run/containerd/containerd.sock` (guest) to `/Users/owner/.colima/default/containerd.sock` (host)"
+time="2026-12-03T20:17:01-08:00" level=info msg="[hostagent] Forwarding `/var/run/docker.sock` (guest) to `/Users/owner/.colima/docker.sock` (host)"
+time="2026-12-03T20:17:01-08:00" level=info msg="[hostagent] Guest agent is running"
+time="2026-12-03T20:17:01-08:00" level=info msg="[hostagent] Time sync: guest agent is alive, starting time synchronization"
+time="2026-12-03T20:17:01-08:00" level=info msg="( 4/5) ✅ Guest agent to be running"
+time="2026-12-03T20:17:01-08:00" level=info msg="( 5/5) 🕐 Boot scripts to be finished"
+time="2026-12-03T20:17:01-08:00" level=info msg="[hostagent] Not forwarding TCP 0.0.0.0:22"
+time="2026-12-03T20:17:01-08:00" level=info msg="[hostagent] Not forwarding TCP [::]:22"
+time="2026-12-03T20:17:06-08:00" level=info msg="[hostagent] Time sync: guest clock adjusted (was -170ms off)"
+time="2026-12-03T20:17:10-08:00" level=info msg="( 5/5) ✅ Boot scripts to be finished"
+time="2026-12-03T20:17:10-08:00" level=info msg="READY. Run `limactl shell colima` to open the shell."
+installing: 386 OK
+installing: amd64 OK
+{
+  "supported": [
+    "linux/arm64",
+    "linux/amd64",
+    "linux/386"
+  ],
+  "emulators": [
+    "python3.12",
+    "qemu-i386",
+    "qemu-x86_64"
+  ]
+}
+time="2026-12-03T20:17:10-08:00" level=info msg="provisioning ..." context=docker
+colima
+Successfully created context "colima"
+colima
+Current context is now "colima"
+time="2026-12-03T20:17:12-08:00" level=info msg="starting ..." context=docker
+time="2026-12-03T20:17:12-08:00" level=info msg=done
+Unable to find image 'alpine:latest' locally
+latest: Pulling from library/alpine
+9da433b04da5: Pulling fs layer
+9da433b04da5: Download complete
+bc9f99a64695: Download complete
+f9bb1b4e8e51: Download complete
+9da433b04da5: Pull complete
+Digest: sha256:00bf191114badd78fb4f7e6bf660e95a73979d7c7dffe2a36b4a089ccbc017c8
+Status: Downloaded newer image for alpine:latest
+14c32394ba3fa8817dedb27a19d7e1b2657e0c1c7c94bef3000ee10f4c9b1909
+Error response from daemon: No such container: stress
+time="2026-12-03T20:20:32-08:00" level=info msg="stopping colima"
+time="2026-12-03T20:20:32-08:00" level=info msg="stopping ..." context=docker
+Stopping 'docker.service', but its triggering units are still active:
+docker.socket
+colima
+time="2026-12-03T20:20:33-08:00" level=info msg="stopping ..." context=vm
+time="2026-12-03T20:20:33-08:00" level=info msg="Sending SIGINT to hostagent process 11305"
+time="2026-12-03T20:20:33-08:00" level=info msg="Waiting for the host agent and the driver processes to shut down"
+time="2026-12-03T20:20:33-08:00" level=info msg="[hostagent] Received SIGINT, shutting down the host agent"
+time="2026-12-03T20:20:33-08:00" level=info msg="[hostagent] Shutting down the host agent"
+time="2026-12-03T20:20:33-08:00" level=info msg="[hostagent] Stopping forwarding `/var/run/docker.sock` (guest) to `/Users/owner/.colima/default/docker.sock` (host)"
+time="2026-12-03T20:20:33-08:00" level=info msg="[hostagent] Stopping forwarding `/var/run/containerd/containerd.sock` (guest) to `/Users/owner/.colima/default/containerd.sock` (host)"
+time="2026-12-03T20:20:33-08:00" level=info msg="[hostagent] Stopping forwarding `/var/run/docker.sock` (guest) to `/Users/owner/.colima/docker.sock` (host)"
+time="2026-12-03T20:20:33-08:00" level=info msg="[hostagent] Unmounting disk `colima`"
+time="2026-12-03T20:20:33-08:00" level=info msg="[hostagent] Shutting down VZ"
+time="2026-12-03T20:20:33-08:00" level=info msg="[hostagent] [VZ] - vm state change: stopped"
+time="2026-12-03T20:20:33-08:00" level=info msg="Waiting for the instance to shut down"
+time="2026-12-03T20:20:34-08:00" level=info msg="The instance colima has shut down"
+time="2026-12-03T20:20:34-08:00" level=info msg=done

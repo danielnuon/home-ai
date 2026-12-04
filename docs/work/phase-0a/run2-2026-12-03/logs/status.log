@@ -1,0 +1,11 @@
+### 2026-12-03 20:53:08 START 01-conc-conv
+### 2026-12-03 20:54:50 END 01-conc-conv rc=0
+### 2026-12-03 20:54:50 START 02-fullbudget
+### 2026-12-03 20:58:33 END 02-fullbudget rc=0
+### 2026-12-03 20:58:33 START 03-coresident
+### 2026-12-03 21:02:15 END 03-coresident rc=0
+### 2026-12-03 21:02:15 START 04-bench
+### 2026-12-03 22:14:55 END 04-bench rc=0
+### 2026-12-03 22:14:55 START 05-bench-kv8
+### 2026-12-03 23:41:14 END 05-bench-kv8 rc=0
+### ALL DONE 2026-12-03 23:41:14
