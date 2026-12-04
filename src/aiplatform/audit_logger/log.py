@@ -4,13 +4,22 @@ Only the root audit logger opens the file for writing. On start it verifies the 
 refuses to append to a broken one, so a tampered log is reported rather than extended.
 """
 
+import hashlib
 import os
 import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
-from aiplatform.audit_logger.chain import GENESIS, Json, Verification, canonical, seal, verify_file
+from aiplatform.audit_logger.chain import (
+    GENESIS,
+    Json,
+    Verification,
+    canonical,
+    seal,
+    verify_file,
+    verify_lines,
+)
 
 
 class ChainBrokenError(RuntimeError):
@@ -82,3 +91,68 @@ def complete_lines(path: Path) -> Iterator[bytes]:
         return
     with path.open("rb") as lines:
         yield from (line for line in lines if line.endswith(b"\n"))
+
+
+class RepairRefusedError(RuntimeError):
+    """The log is not in the one state the desk repair may fix."""
+
+
+def repair_torn_tail(path: Path, *, clock: Callable[[], str] = utc_now) -> Json:
+    """Cut a torn last line off the log and record the cut in the chain (R-47, decision 218).
+
+    A crash mid-write leaves a last line with no newline, and the logger then refuses to start.
+    This desk command (root, with the logger stopped) fixes only that state: every finished line
+    must verify, and the torn bytes must be the file's tail. The torn bytes are kept beside the
+    log as ``<log>.torn-<time>`` (mode 600), the file is cut back to its last newline, and an
+    ``audit.repair`` record naming the kept file, with the torn bytes' length and SHA-256 in
+    its masked ``detail``, is appended, so the repair is
+    itself in the chain and an anchor posted earlier still checks.
+
+    Args:
+        path: The log file.
+        clock: Gives the record's time and the kept file's name.
+
+    Returns:
+        The ``audit.repair`` record.
+
+    Raises:
+        RepairRefusedError: The log is missing, verifies already, or is broken some other way.
+    """
+    if not path.exists():
+        raise RepairRefusedError("no log file")
+    data = path.read_bytes()
+    cut = data.rfind(b"\n") + 1
+    torn = data[cut:]
+    if not torn:
+        raise RepairRefusedError("the last line is complete; nothing to repair")
+    finished = verify_lines(data[:cut].splitlines(keepends=True))
+    if not finished.ok:
+        raise RepairRefusedError(
+            f"the chain is broken before the torn line: {finished.error} at line {finished.line}"
+        )
+    stamp = clock().replace(":", "")
+    kept = path.with_name(f"{path.name}.torn-{stamp}")
+    fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, torn)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    with path.open("r+b") as log_file:
+        log_file.truncate(cut)
+        os.fsync(log_file.fileno())
+    log = AuditLog(path, clock=clock)
+    try:
+        return log.append(
+            "audit_logger",
+            {
+                "event": "audit.repair",
+                "component": "audit_logger",
+                "actor": "desk",
+                "target": kept.name,
+                "result": "torn_tail_cut",
+                "detail": f"{len(torn)} bytes, sha256 {hashlib.sha256(torn).hexdigest()}",
+            },
+        )
+    finally:
+        log.close()
