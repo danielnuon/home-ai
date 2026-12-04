@@ -94,6 +94,17 @@ property lists to `/opt/aiplatform/removed/<time>/`. Neither deletes data: `gate
 the audit log, keychain items and `/etc/aiplatform` stay. Edited files in `/etc/aiplatform` are
 never overwritten by an install; it warns instead.
 
+## Updates after this (decision 225)
+
+After this install, merged work is installed from Brain: Updates, Install, then the passkey. The
+config applier builds the release, restarts only the services it changes, runs their checks and
+rolls back on a failure; `aiapply status` shows the last one. Two things stay at the desk:
+
+- **A passkey added later** approves installs only once pinned: `sudo aiapply pin-passkeys --rp-id <mini>.ts.net`
+  (every desk run of this script pins them too).
+- **Releases that change** `config/policy.yaml`, `config/colima.yaml`, `org/profiles/`, `launchd/`,
+  `scripts/phase0/` or `scripts/phase3/`: Brain shows them with this script's command instead of Install.
+
 ## Not part of this install
 
 | Item | Why | When |
