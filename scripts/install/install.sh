@@ -110,6 +110,10 @@ load_daemon() {  # label source-plist [sed-expression]
   local label="$1" src="$2" expr="${3:-}" dst="$DAEMONS/$1.plist" tmp
   tmp="$(mktemp)"
   if [[ -n "$expr" ]]; then sed "$expr" "$src" >"$tmp"; else cp "$src" "$tmp"; fi
+  # Placeholders are anchored to their <string> values: BRAIN_OWNER_LOGIN contains OWNER_LOGIN.
+  if grep -qE '<string>(OWNER_ACCOUNT|RP_ID|OWNER_LOGIN)</string>' "$tmp"; then
+    die "$label: a placeholder was left unfilled in $src"
+  fi
   if [[ -f "$dst" ]] && cmp -s "$tmp" "$dst"; then
     ok "$dst unchanged"
   else
@@ -270,7 +274,7 @@ phase1_install() {
   fi
   load_daemon com.aiplatform.audit-logger "$CURRENT/src/launchd/com.aiplatform.audit-logger.plist"
   load_daemon com.aiplatform.secrets-broker "$CURRENT/src/launchd/com.aiplatform.secrets-broker.plist" \
-    "s/OWNER_ACCOUNT/$OWNER/"
+    "s|<string>OWNER_ACCOUNT</string>|<string>$OWNER</string>|"
   load_daemon com.aiplatform.watchdog "$CURRENT/src/launchd/com.aiplatform.watchdog.plist"
 }
 phase1_check() {
@@ -367,8 +371,8 @@ phase4_install() {
   if [[ -f /etc/aiplatform/gate-signing.pub ]]; then ok "signing key exists"; else
     run "$PY" -I -m aiplatform.approval_gate keys-init; did "signing key made (System keychain)"
   fi
-  load_daemon com.aiplatform.approval-gate "$CURRENT/src/launchd/com.aiplatform.approval-gate.plist" "s/RP_ID/$rp/"
-  load_daemon com.aiplatform.brain "$CURRENT/src/launchd/com.aiplatform.brain.plist" "s/OWNER_LOGIN/$login/"
+  load_daemon com.aiplatform.approval-gate "$CURRENT/src/launchd/com.aiplatform.approval-gate.plist" "s|<string>RP_ID</string>|<string>$rp</string>|"
+  load_daemon com.aiplatform.brain "$CURRENT/src/launchd/com.aiplatform.brain.plist" "s|<string>OWNER_LOGIN</string>|<string>$login</string>|"
   # Brain on the tailnet over HTTPS. An existing, different serve setup is left alone.
   local serve; serve="$(tailscale serve status 2>/dev/null || true)"
   if grep -q "127.0.0.1:$BRAIN_PORT" <<<"$serve"; then ok "tailscale serve -> Brain"
@@ -387,7 +391,8 @@ phase4_check() {
   elif [[ -S /var/aiplatform/run/gate/gate.sock ]]; then ok "/var/aiplatform/run/gate/gate.sock"
   else fail "no gate.sock (see /var/log/aiplatform/approval-gate/stderr.log)"; rc=1; fi
   if ((DRY_RUN)); then printf '  would   curl http://127.0.0.1:%s/health\n' "$BRAIN_PORT"
-  elif curl -sf "http://127.0.0.1:$BRAIN_PORT/health" >/dev/null; then ok "Brain answers /health"
+  elif for _ in $(seq 15); do curl -sf "http://127.0.0.1:$BRAIN_PORT/health" >/dev/null && break; sleep 1; done
+    curl -sf "http://127.0.0.1:$BRAIN_PORT/health" >/dev/null; then ok "Brain answers /health"
   else fail "Brain does not answer /health (see /var/log/aiplatform/brain/stderr.log)"; rc=1; fi
   mac_tests tests/aiplatform/test_approval_gate_approvals.py tests/aiplatform/test_approval_gate_settings.py \
     tests/aiplatform/test_approval_gate_step_up.py tests/aiplatform/test_control_records.py \
