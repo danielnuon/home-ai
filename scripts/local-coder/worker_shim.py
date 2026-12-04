@@ -27,12 +27,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 
-from aiplatform.inference.client import RemoteWorker
-from aiplatform.inference.engine import Token
-from aiplatform.inference.families import Family
-from aiplatform.inference.lock import ModelsLock
-from aiplatform.inference.worker import Call, ContextTooLong, Priority
-from aiplatform.pipeline_engine.engine_model import parse_reply, visible
+# The checkout's own `aiplatform` first, so a parser fix in the branch reaches the shim before
+# it is installed to /opt/aiplatform; the installed venv still provides the dependencies.
+_SRC = Path(__file__).resolve().parents[2] / "src"
+if (_SRC / "aiplatform").is_dir():
+    sys.path.insert(0, str(_SRC))
+
+from aiplatform.inference.client import RemoteWorker  # noqa: E402
+from aiplatform.inference.engine import Token  # noqa: E402
+from aiplatform.inference.families import Family  # noqa: E402
+from aiplatform.inference.lock import ModelsLock  # noqa: E402
+from aiplatform.inference.worker import Call, ContextTooLong, Priority  # noqa: E402
+from aiplatform.pipeline_engine.engine_model import parse_reply, visible  # noqa: E402
 
 ROLE = "local-coder"
 """The role name the worker's ledger records for these calls."""

@@ -31,11 +31,35 @@ ws = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(ws)
 ```
 
-Write a helper `record(stop_reason="finished")` that returns a `CallRecord` with
-`prompt_tokens=10, reasoning_tokens=1, answer_tokens=5` and simple values for the other fields.
-Write a `FakeWorker` class whose `run(call)` stores the call on `self.call`, feeds a scripted list
-of `(text, reasoning, attempt)` tuples to `call.on_token(Token(text, reasoning=reasoning), attempt)`,
-and returns `[record(...)]`. Plain pytest functions, no classes other than `FakeWorker`.
+Use exactly these helpers after the loader:
+
+```python
+def record(stop_reason: str = "finished") -> CallRecord:
+    """One ledger record with fixed counts."""
+    return CallRecord(
+        time="2026-12-04T00:00:00+00:00", model="m", family="CODE", role="local-coder",
+        task_id=None, prompt_tokens=10, cached_tokens=0, prefill_tokens=10, reasoning_tokens=1,
+        answer_tokens=5, prefill_ms=1.0, decode_ms=1.0, queue_wait_ms=0.0, streams=1,
+        stop_reason=stop_reason, pool_mode="L",
+    )
+
+
+class FakeWorker:
+    """Feeds scripted tokens to the call and returns one record."""
+
+    def __init__(self, script: list[tuple[str, bool, int]]) -> None:
+        self.script = script
+        self.call: Any = None
+
+    def run(self, call: Any) -> list[CallRecord]:
+        self.call = call
+        for text, reasoning, attempt in self.script:
+            call.on_token(Token(text, reasoning=reasoning), attempt)
+        return [record()]
+```
+
+Tests 7, 8 and 10 build `ws.Shim(FakeWorker([...]), key)` and call `complete` or go over HTTP;
+never build a `Call` by hand and never replace `run`.
 
 Tests, each with a one-line docstring:
 1. `to_call` with an assistant message whose tool call has `"arguments": "{\"command\": \"ls\"}"`
