@@ -52,6 +52,16 @@ const GET: Record<string, Handler> = {
   // The preview runs on mock data, where every page counts as built (decision 222).
   "/build": () => ({ live: false, areas: [] }),
   "/platform": platform,
+  // Updates install on the Mac only (decision 225); the preview is always up to date.
+  "/updates": () => ({
+    installed: null,
+    installed_short: null,
+    checked_at: null,
+    check_error: null,
+    available: null,
+    last_install: null,
+    busy: false,
+  }),
   "/approvals": (w) => gate.listApprovals(w),
   "/decisions": (w) => gate.listDecisions(w),
   "/settings": (w) => ({
