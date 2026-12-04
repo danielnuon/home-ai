@@ -40,6 +40,8 @@ OPS: dict[str, frozenset[str]] = {
     "stop": frozenset({PORTAL, TOOLS, ROOT}),
     "resume": frozenset({PORTAL, ROOT}),
     "control": frozenset({PORTAL, ROOT}),
+    "release_options": frozenset({PORTAL}),
+    "approve_release": frozenset({PORTAL}),
     "request_approval": frozenset({TOOLS}),
     "redeem": frozenset({TOOLS}),
     "desk_code": frozenset({ROOT}),
@@ -128,6 +130,12 @@ _HANDLERS: dict[str, Callable[[Gate, Ask, str, Json], Any]] = {
     "stop": lambda g, a, acct, r: g.stop(_optional(r, "workspace"), a),
     "resume": lambda g, a, acct, r: g.resume(_optional(r, "workspace"), a),
     "control": lambda g, a, acct, r: g.control(_str(r, "action"), _str(r, "target"), a),
+    "release_options": lambda g, a, acct, r: g.release_options(
+        _str(r, "commit"), _optional(r, "from_commit") or ""
+    ),
+    "approve_release": lambda g, a, acct, r: g.approve_release(
+        _str(r, "credential_id"), _dict(r, "response")
+    ),
     "request_approval": lambda g, a, acct, r: g.request_approval(_dict(r, "action"), acct),
     "redeem": lambda g, a, acct, r: _none(
         lambda: g.redeem(_str(r, "id"), _str(r, "token"), _dict(r, "action"), acct)

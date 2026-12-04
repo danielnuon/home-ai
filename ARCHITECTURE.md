@@ -203,6 +203,22 @@ action still spends a real proof there; pages whose services come in later phase
 data. `api/passkey.ts` uses WebAuthn when the gate sends options and the virtual authenticator
 otherwise, so the preview and development are unchanged.
 
+## Updates from Brain: `src/aiplatform/release/` (C18, R-37; decision 225)
+
+| Module | What it does |
+| --- | --- |
+| `descriptor.py` | The release descriptor (commit, installed commit, nonce, time). Its hash is the passkey challenge, so the assertion names the release |
+| `impact.py` | Which services a change restarts, by following each service's imports in the new tree, and which paths need the desk |
+| `passkeys.py` | The passkeys pinned at the desk (`/etc/aiplatform/release-passkeys.json`) and the applier's own check of an approval |
+| `applier.py` | The config applier (root): verifies the gate's record and the passkey, copies the commit from the Owner's clone as a bundle, runs `install.sh --apply-release`, rolls back on a failure |
+| `watcher.py` | The update watcher (Owner LaunchAgent): fetches `origin/main` and writes what is waiting for Brain |
+| `__main__.py` | `aiapply serve`, `pin-passkeys`, `status`, and `watch` |
+
+The gate's `release_options` and `approve_release` make the challenge and sign the
+`install_release` record into `control/release/`, which the watchdog never reads. Brain reads the
+watcher's and applier's files through `backends/gate/releases.py` and shows the Updates page and
+the "Update ready" banner.
+
 ## Front door: `src/aiplatform/pipeline_engine/` (Phase 5, spec 24.1, decision 217)
 
 The part of the pipeline engine (C1) the Owner talks to. Standard library only. Every Owner

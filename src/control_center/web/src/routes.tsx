@@ -17,6 +17,7 @@ import {
   CalendarClock,
   CircleDollarSign,
   Cpu,
+  Download,
   HardDrive,
   Inbox,
   LayoutGrid,
@@ -87,6 +88,7 @@ export const ROUTES: PageRoute[] = [
   route("/backups", "Backups", HardDrive, () => import("./pages/Backups"), { badge: "backups" }),
   route("/maintenance", "Maintenance", Wrench, () => import("./pages/Maintenance")),
   route("/security", "Security", Shield, () => import("./pages/Security")),
+  route("/updates", "Updates", Download, () => import("./pages/Updates")),
   route("/docs", "Docs", BookOpen, () => import("./pages/Docs")),
   route("/library", "Library", Library, () => import("./pages/Library"), {
     feature: "offline_library",

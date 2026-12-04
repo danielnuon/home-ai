@@ -3211,6 +3211,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/updates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Updates
+     * @description The installed release, the waiting update and the latest install's progress.
+     */
+    get: operations["updates_api_v1_updates_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/updates/challenge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Update Challenge
+     * @description A passkey challenge bound to this exact release.
+     */
+    post: operations["update_challenge_api_v1_updates_challenge_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/updates/install": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Install Update
+     * @description Pass the passkey's answer to the gate; the config applier installs from there.
+     */
+    post: operations["install_update_api_v1_updates_install_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/build": {
     parameters: {
       query?: never;
@@ -3451,6 +3511,30 @@ export interface components {
       text: string;
       /** Undone */
       undone: boolean;
+    };
+    /**
+     * AvailableUpdate
+     * @description The newest commit on `main`, when it is not the installed one.
+     */
+    AvailableUpdate: {
+      /** Commit */
+      commit: string;
+      /** Short */
+      short: string;
+      /** Behind */
+      behind: number;
+      /** Changes */
+      changes: components["schemas"]["UpdateChange"][];
+      /** Files */
+      files: number;
+      /** Services */
+      services: string[];
+      /** Needs Desk */
+      needs_desk: boolean;
+      /** Desk Reasons */
+      desk_reasons: string[];
+      /** Desk Command */
+      desk_command: string;
     };
     /**
      * BackupsOverview
@@ -4775,6 +4859,31 @@ export interface components {
        */
       source: "measured" | "simulated" | "estimate";
       status: components["schemas"]["StatusLabel"] | null;
+    };
+    /**
+     * InstallStatus
+     * @description The latest install the Owner approved.
+     */
+    InstallStatus: {
+      /**
+       * State
+       * @enum {string}
+       */
+      state:
+        "queued" | "verifying" | "installing" | "installed" | "rolled_back" | "failed" | "refused";
+      /** Commit */
+      commit: string;
+      /** Short */
+      short: string;
+      /** Message */
+      message: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Services */
+      services: string[];
     };
     /**
      * Intervention
@@ -7095,6 +7204,72 @@ export interface components {
       name: string;
       /** Meta */
       meta: string;
+    };
+    /**
+     * UpdateChallenge
+     * @description A passkey challenge that approves installing exactly `commit`.
+     *
+     *     With the real gate the challenge is the hash of the release descriptor (decision 225), and
+     *     `public_key` holds the WebAuthn request options; the mock's virtual authenticator needs only
+     *     the challenge.
+     */
+    UpdateChallenge: {
+      /** Commit */
+      commit: string;
+      /** Challenge */
+      challenge: string;
+      /** Public Key */
+      public_key: {
+        [key: string]: unknown;
+      } | null;
+    };
+    /**
+     * UpdateChallengeRequest
+     * @description Which commit the Owner is about to approve.
+     */
+    UpdateChallengeRequest: {
+      /** Commit */
+      commit: string;
+    };
+    /**
+     * UpdateChange
+     * @description One merged pull request (or a commit made straight on `main`).
+     */
+    UpdateChange: {
+      /** Commit */
+      commit: string;
+      /** Title */
+      title: string;
+      /** Number */
+      number: number | null;
+    };
+    /**
+     * UpdateInstallRequest
+     * @description The passkey's answer to an update challenge, passed to the gate untouched.
+     */
+    UpdateInstallRequest: {
+      /** Commit */
+      commit: string;
+      /** Assertion */
+      assertion: string;
+    };
+    /**
+     * UpdatesOverview
+     * @description Everything on the Updates page and its banner.
+     */
+    UpdatesOverview: {
+      /** Installed */
+      installed: string | null;
+      /** Installed Short */
+      installed_short: string | null;
+      /** Checked At */
+      checked_at: string | null;
+      /** Check Error */
+      check_error: string | null;
+      available: components["schemas"]["AvailableUpdate"] | null;
+      last_install: components["schemas"]["InstallStatus"] | null;
+      /** Busy */
+      busy: boolean;
     };
     /** ValidationError */
     ValidationError: {
@@ -13465,6 +13640,116 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SettingOutcomes"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  updates_api_v1_updates_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UpdatesOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_challenge_api_v1_updates_challenge_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateChallengeRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UpdateChallenge"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  install_update_api_v1_updates_install_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateInstallRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UpdatesOverview"];
         };
       };
       /** @description Validation Error */

@@ -26,9 +26,12 @@ from aiplatform.approval_gate.step_up import StepUpDesk, StepUpError
 from aiplatform.approval_gate.totp import SECRET_NAME
 from aiplatform.approval_gate.webauthn import RelyingParty
 from aiplatform.audit_logger.client import AuditSink
+from aiplatform.release.descriptor import DescriptorError, new_descriptor
 
 Channel = Literal["control_center", "discord", "cli"]
 SIGNING_KEY_NAME = "gate.signing_key"
+RELEASE_FOLDER = "release"
+"""Under the control directory: the config applier's inbox, which the watchdog never reads."""
 
 
 class GateError(Exception):
@@ -563,6 +566,89 @@ class Gate:
                 record=signed["record"]["id"],
             )
             return str(path)
+
+    # Platform releases (C18; decision 225) ------------------------------------------------
+
+    def release_options(self, commit: str, from_commit: str) -> dict[str, Any]:
+        """Passkey request options that approve installing exactly `commit` over `from_commit`.
+
+        Args:
+            commit: The full commit id to install.
+            from_commit: The installed commit's full id, or "".
+
+        Returns:
+            The WebAuthn options and the descriptor the challenge is the hash of.
+
+        Raises:
+            GateError: A malformed commit id, or no passkey yet.
+        """
+        with self._lock:
+            try:
+                descriptor = new_descriptor(commit, from_commit, self._parts.clock())
+                options = self.step_up.release_options(descriptor)
+            except DescriptorError as error:
+                raise GateError("bad_request", str(error)) from None
+            except StepUpError as error:
+                raise GateError("no_passkey", str(error)) from None
+            return {"public_key": options, "descriptor": descriptor.to_json()}
+
+    def approve_release(self, credential_id: str, response: dict[str, Any]) -> dict[str, Any]:
+        """Check the Owner's passkey over a release and sign the applier's install record.
+
+        The record carries the descriptor and the assertion, so the applier can check the
+        passkey itself against keys pinned at the desk instead of trusting this signature.
+
+        Args:
+            credential_id: The passkey the browser used.
+            response: The browser's WebAuthn `response` object.
+
+        Returns:
+            The record id and the approved commit.
+
+        Raises:
+            GateError: The passkey was refused, or the signing key is missing.
+        """
+        with self._lock:
+            ask = Ask("control_center", "owner")
+            try:
+                descriptor = self.step_up.verify_release(credential_id, response)
+            except StepUpError as error:
+                self.audit("release_approval", ask, credential_id, "refused", reason=str(error))
+                raise GateError("step_up_refused", str(error)) from None
+            key = self._parts.secrets.get(SIGNING_KEY_NAME)
+            if key is None:
+                raise GateError("unavailable", "The gate's signing key is not installed.")
+            assertion = {
+                name: response[name]
+                for name in ("clientDataJSON", "authenticatorData", "signature")
+                if isinstance(response.get(name), str)
+            }
+            signed = control_records.sign_record(
+                key,
+                "install_release",
+                descriptor.commit,
+                self._parts.clock(),
+                {
+                    "descriptor": descriptor.to_json(),
+                    "credential_id": credential_id,
+                    "assertion": assertion,
+                },
+            )
+            inbox = self._parts.control_dir / RELEASE_FOLDER
+            inbox.mkdir(parents=True, exist_ok=True)
+            control_records.write_record(inbox, signed)
+            # Not in `control_requests`: its CHECK lists the watchdog's actions, and an installed
+            # gate.db keeps that table; the audit log is the record of every install approval.
+            self.audit(
+                "control_record",
+                ask,
+                descriptor.commit,
+                "signed",
+                action="install_release",
+                record=signed["record"]["id"],
+                proof="passkey",
+            )
+            return {"record": signed["record"]["id"], "commit": descriptor.commit}
 
 
 def _via(ask: Ask) -> Literal["discord", "control_center", "desk"]:

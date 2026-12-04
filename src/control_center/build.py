@@ -233,6 +233,14 @@ AREAS: tuple[Area, ...] = (
         "Settings are read from and changed at the approval gate.",
         ("/settings",),
     ),
+    Area(
+        "/updates",
+        "Updates",
+        "built",
+        "Phase 4 (R-37)",
+        "Merged changes waiting to install, installed with your passkey (decision 225).",
+        ("/updates",),
+    ),
     Area("/voice", "Voice", "not_built", "Phase 7", "Voice profiles.", ("/voice",)),
     Area(
         "/search",

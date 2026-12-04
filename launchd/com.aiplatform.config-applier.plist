@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The config applier (C18, R-37; decision 225) as a root LaunchDaemon. It installs only releases
+     the Owner approved with a pinned passkey, from /var/aiplatform/gate/control/release/.
+     Installed by scripts/install/install.sh, which fills in OWNER_ACCOUNT. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.config-applier</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.release</string>
+    <string>serve</string>
+    <string>--owner</string>
+    <string>OWNER_ACCOUNT</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>18</integer>
+  <key>StandardOutPath</key><string>/var/log/aiplatform/config-applier/stdout.log</string>
+  <key>StandardErrorPath</key><string>/var/log/aiplatform/config-applier/stderr.log</string>
+</dict>
+</plist>

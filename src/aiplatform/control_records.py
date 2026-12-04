@@ -14,7 +14,7 @@ import base64
 import json
 import secrets
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -24,8 +24,9 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 
 RECORD_LIFETIME = 10 * 60
 """Seconds a record stays actionable: long enough for the watchdog's next tick, no longer."""
-ACTIONS = frozenset({"restart_service", "end_image_mode"})
-"""What the gate signs today (spec 7.4); 12.4's other watchdog actions arrive with Phase 8."""
+ACTIONS = frozenset({"restart_service", "end_image_mode", "install_release"})
+"""What the gate signs today (spec 7.4); 12.4's other watchdog actions arrive with Phase 8.
+`install_release` goes to the config applier (C18), never to the watchdog (decision 225)."""
 
 
 class RecordError(ValueError):
@@ -41,6 +42,8 @@ class ControlRecord:
     target: str
     issued_at: float
     expires_at: float
+    detail: dict[str, Any] = field(default_factory=dict)
+    """Extra signed fields for the reader, such as a release's passkey assertion."""
 
 
 def _canonical(record: dict[str, Any]) -> bytes:
@@ -67,7 +70,13 @@ def _raw(text: str) -> bytes:
     return base64.urlsafe_b64decode(text.strip() + "=" * (-len(text.strip()) % 4))
 
 
-def sign_record(private_key: str, action: str, target: str, now: float) -> dict[str, Any]:
+def sign_record(
+    private_key: str,
+    action: str,
+    target: str,
+    now: float,
+    detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build and sign a record.
 
     Args:
@@ -75,6 +84,7 @@ def sign_record(private_key: str, action: str, target: str, now: float) -> dict[
         action: One of `ACTIONS`.
         target: What it acts on, such as a service name.
         now: Seconds since the epoch.
+        detail: Extra JSON fields the signature also covers; left out of the record when None.
 
     Returns:
         The file's JSON object.
@@ -84,13 +94,15 @@ def sign_record(private_key: str, action: str, target: str, now: float) -> dict[
     """
     if action not in ACTIONS:
         raise RecordError(f"{action} is not a signed action")
-    record = {
+    record: dict[str, Any] = {
         "id": secrets.token_hex(16),
         "action": action,
         "target": target,
         "issued_at": now,
         "expires_at": now + RECORD_LIFETIME,
     }
+    if detail is not None:
+        record["detail"] = detail
     key = ed25519.Ed25519PrivateKey.from_private_bytes(_raw(private_key))
     return {"record": record, "signature": _b64(key.sign(_canonical(record)))}
 
@@ -136,6 +148,7 @@ def verify_record(
             target=str(record["target"]),
             issued_at=float(record["issued_at"]),
             expires_at=float(record["expires_at"]),
+            detail=dict(record.get("detail") or {}),
         )
     except (KeyError, TypeError, ValueError):
         raise RecordError("malformed") from None

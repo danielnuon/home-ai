@@ -100,6 +100,7 @@ from control_center.contract.records import (
     StatementUpload,
     WorkRequested,
 )
+from control_center.contract.release import UpdateChallenge, UpdatesOverview
 from control_center.contract.shell import (
     ArkDriveStarted,
     DocChangeRequested,
@@ -865,6 +866,26 @@ class ChatMemory(Protocol):
         ...
 
 
+class Releases(Protocol):
+    """Platform updates: what is waiting on `main`, and installing it with a passkey (C18)."""
+
+    def overview(self) -> UpdatesOverview:
+        """The installed release, the waiting update, and the latest install's progress."""
+        ...
+
+    def challenge(self, commit: str) -> UpdateChallenge:
+        """A passkey challenge that approves installing exactly `commit`."""
+        ...
+
+    def install(self, commit: str, assertion: str) -> UpdatesOverview:
+        """Hand the passkey's answer to the gate, which signs the install for the applier."""
+        ...
+
+    def fingerprint(self) -> str:
+        """Changes whenever `overview` would; Brain polls it to publish `changed: updates`."""
+        ...
+
+
 @dataclass(frozen=True)
 class Backends:
     """The services every route can reach, plus the event bus they publish to."""
@@ -874,4 +895,5 @@ class Backends:
     status: StatusAggregator
     chat: LeadChat
     memory: ChatMemory
+    releases: Releases
     bus: EventBus
