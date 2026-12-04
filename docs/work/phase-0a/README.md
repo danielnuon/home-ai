@@ -1,17 +1,17 @@
 ---
 id: REPORT-0001
-title: "Phase 0a results: the 64GB Mac mini carries the design"
+title: "Phase 0a results: hardware acceptance on the 64GB Mac mini"
 type: report
 status: approved
-owner_role: ARC-1
+owner_role: ENG-2
 approver: owner
-created: 2026-12-03
+created: 2026-12-04
 last_reviewed: 2026-12-04
-review_cadence_days: 180
+review_cadence_days: 90
 risk_class: R1
-work_item: null      # hardware acceptance, before the work-item system exists
+work_item: null      # built before the work-item system exists
 supersedes: []
-covers: [scripts/hardware-acceptance/**]
+covers: [scripts/hardware-acceptance/**, docs/work/phase-0a/**]
 data_class: internal
 ---
 
