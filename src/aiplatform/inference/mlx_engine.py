@@ -124,7 +124,7 @@ class MlxLmEngine:
             request: The chat, tools, thinking switch and limits.
 
         Yields:
-            Token: Each step's words, the first carrying the measured prefill; then one with ``eos``.
+            Token: Each step's words, the first with the measured prefill; then one with ``eos``.
 
         Raises:
             RuntimeError: The model is not loaded.
