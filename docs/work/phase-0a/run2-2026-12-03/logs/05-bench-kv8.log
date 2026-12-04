@@ -1,0 +1,577 @@
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5052.44it/s]
+{
+  "time": "2026-12-03T22:15:05",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "load_s": 4.6,
+  "prompt_tps": 3138.3,
+  "generation_tps": 77.5,
+  "peak_memory_gb": 24.11,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:15:16",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "load_s": 4.6,
+  "prompt_tps": 2587.9,
+  "generation_tps": 63.9,
+  "peak_memory_gb": 25.05,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:15:36",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "load_s": 4.6,
+  "prompt_tps": 2091.3,
+  "generation_tps": 52.5,
+  "peak_memory_gb": 26.21,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:16:28",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 65536,
+  "kv_bits": 8,
+  "load_s": 4.6,
+  "prompt_tps": 1449.9,
+  "generation_tps": 38.3,
+  "peak_memory_gb": 28.77,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:19:19",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 131072,
+  "kv_bits": 8,
+  "load_s": 4.6,
+  "prompt_tps": 831.4,
+  "generation_tps": 20.8,
+  "peak_memory_gb": 33.89,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 3255.27it/s]
+{
+  "time": "2026-12-03T22:19:24",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 3062.9,
+  "generation_tps": 91.4,
+  "peak_memory_gb": 18.32,
+  "generated": 42,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:19:41",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 1022.0,
+  "generation_tps": 53.5,
+  "peak_memory_gb": 22.71,
+  "generated": 50,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:20:39",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 579.4,
+  "generation_tps": 36.1,
+  "peak_memory_gb": 27.73,
+  "generated": 45,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:24:35",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+  "context": 65536,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 281.7,
+  "generation_tps": 17.4,
+  "peak_memory_gb": 37.71,
+  "generated": 65,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:44:04",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+  "context": 131072,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 115.2,
+  "generation_tps": 7.8,
+  "peak_memory_gb": 58.52,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 4892.27it/s]
+{
+  "time": "2026-12-03T22:44:34",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 480.8,
+  "generation_tps": 15.1,
+  "peak_memory_gb": 21.86,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:45:30",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 442.9,
+  "generation_tps": 13.5,
+  "peak_memory_gb": 23.54,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:47:13",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 399.4,
+  "generation_tps": 12.1,
+  "peak_memory_gb": 25.63,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T22:50:43",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "context": 65536,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 354.8,
+  "generation_tps": 10.0,
+  "peak_memory_gb": 29.94,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:00:07",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "context": 131072,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 249.2,
+  "generation_tps": 6.6,
+  "peak_memory_gb": 38.87,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+Fetching 16 files:   0%|          | 0/16 [00:00<?, ?it/s]Fetching 16 files: 100%|██████████| 16/16 [00:00<00:00, 3615.58it/s]
+{
+  "time": "2026-12-03T23:00:33",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 570.8,
+  "generation_tps": 14.6,
+  "peak_memory_gb": 22.55,
+  "generated": 212,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:01:20",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 488.5,
+  "generation_tps": 13.2,
+  "peak_memory_gb": 24.22,
+  "generated": 174,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:02:58",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 423.8,
+  "generation_tps": 11.9,
+  "peak_memory_gb": 26.31,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:06:19",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "context": 65536,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 359.2,
+  "generation_tps": 9.8,
+  "peak_memory_gb": 30.62,
+  "generated": 177,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:15:30",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+  "context": 131072,
+  "kv_bits": 8,
+  "load_s": 3.7,
+  "prompt_tps": 249.7,
+  "generation_tps": 6.5,
+  "peak_memory_gb": 39.55,
+  "generated": 173,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 3154.80it/s]
+{
+  "time": "2026-12-03T23:15:39",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gemma-4-26B-A4B-it-qat-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "load_s": 3.6,
+  "prompt_tps": 2726.4,
+  "generation_tps": 70.4,
+  "peak_memory_gb": 16.05,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:15:40",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gemma-4-26B-A4B-it-qat-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "error": "NotImplementedError('RotatingKVCache Quantization NYI')"
+}
+{
+  "time": "2026-12-03T23:15:42",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gemma-4-26B-A4B-it-qat-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "error": "NotImplementedError('RotatingKVCache Quantization NYI')"
+}
+{
+  "time": "2026-12-03T23:15:44",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gemma-4-26B-A4B-it-qat-4bit",
+  "context": 65536,
+  "kv_bits": 8,
+  "error": "NotImplementedError('RotatingKVCache Quantization NYI')"
+}
+{
+  "time": "2026-12-03T23:15:46",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gemma-4-26B-A4B-it-qat-4bit",
+  "context": 131072,
+  "kv_bits": 8,
+  "error": "NotImplementedError('RotatingKVCache Quantization NYI')"
+}
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 2634.94it/s]
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (130824 > 128000). Running this sequence through the model will result in indexing errors
+{
+  "time": "2026-12-03T23:15:56",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/GLM-4.7-Flash-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 1629.2,
+  "generation_tps": 64.2,
+  "peak_memory_gb": 18.88,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:16:00",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/GLM-4.7-Flash-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "error": "AttributeError(\"'list' object has no attribute 'swapaxes'\")"
+}
+{
+  "time": "2026-12-03T23:16:04",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/GLM-4.7-Flash-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "error": "AttributeError(\"'list' object has no attribute 'swapaxes'\")"
+}
+{
+  "time": "2026-12-03T23:16:09",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/GLM-4.7-Flash-4bit",
+  "context": 65536,
+  "kv_bits": 8,
+  "error": "AttributeError(\"'list' object has no attribute 'swapaxes'\")"
+}
+{
+  "time": "2026-12-03T23:16:14",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/GLM-4.7-Flash-4bit",
+  "context": 131072,
+  "kv_bits": 8,
+  "error": "AttributeError(\"'list' object has no attribute 'swapaxes'\")"
+}
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 2415.10it/s]
+{
+  "time": "2026-12-03T23:16:20",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gpt-oss-20b-MXFP4-Q8",
+  "context": 4096,
+  "kv_bits": 8,
+  "load_s": 2.6,
+  "prompt_tps": 3320.1,
+  "generation_tps": 82.9,
+  "peak_memory_gb": 13.01,
+  "generated": 213,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:16:21",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gpt-oss-20b-MXFP4-Q8",
+  "context": 16384,
+  "kv_bits": 8,
+  "error": "NotImplementedError('RotatingKVCache Quantization NYI')"
+}
+{
+  "time": "2026-12-03T23:16:23",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gpt-oss-20b-MXFP4-Q8",
+  "context": 32768,
+  "kv_bits": 8,
+  "error": "NotImplementedError('RotatingKVCache Quantization NYI')"
+}
+{
+  "time": "2026-12-03T23:16:24",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gpt-oss-20b-MXFP4-Q8",
+  "context": 65536,
+  "kv_bits": 8,
+  "error": "NotImplementedError('RotatingKVCache Quantization NYI')"
+}
+{
+  "time": "2026-12-03T23:16:26",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/gpt-oss-20b-MXFP4-Q8",
+  "context": 131072,
+  "kv_bits": 8,
+  "error": "NotImplementedError('RotatingKVCache Quantization NYI')"
+}
+Fetching 17 files:   0%|          | 0/17 [00:00<?, ?it/s]Fetching 17 files: 100%|██████████| 17/17 [00:00<00:00, 2750.47it/s]
+{
+  "time": "2026-12-03T23:16:31",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-VL-30B-A3B-Instruct-4bit",
+  "context": 4096,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 2997.3,
+  "generation_tps": 92.1,
+  "peak_memory_gb": 18.31,
+  "generated": 47,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:16:48",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-VL-30B-A3B-Instruct-4bit",
+  "context": 16384,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 1010.5,
+  "generation_tps": 52.6,
+  "peak_memory_gb": 22.7,
+  "generated": 43,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:17:47",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-VL-30B-A3B-Instruct-4bit",
+  "context": 32768,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 570.0,
+  "generation_tps": 35.3,
+  "peak_memory_gb": 27.72,
+  "generated": 51,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:21:43",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-VL-30B-A3B-Instruct-4bit",
+  "context": 65536,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 280.5,
+  "generation_tps": 17.5,
+  "peak_memory_gb": 37.7,
+  "generated": 42,
+  "finish_reason": "stop",
+  "early_stop": false
+}
+{
+  "time": "2026-12-03T23:41:14",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3-VL-30B-A3B-Instruct-4bit",
+  "context": 131072,
+  "kv_bits": 8,
+  "load_s": 3.4,
+  "prompt_tps": 115.1,
+  "generation_tps": 7.6,
+  "peak_memory_gb": 58.51,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}

@@ -1,0 +1,112 @@
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5162.95it/s]
+cycle 1/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 4.5s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 6366.58it/s]
+cycle 2/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 3.3s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 8010.28it/s]
+cycle 3/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.1s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 8522.70it/s]
+cycle 4/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.8s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5827.91it/s]
+cycle 5/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.2s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5567.66it/s]
+cycle 6/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.9s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5449.87it/s]
+cycle 7/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.2s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5032.36it/s]
+cycle 8/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.9s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 3698.43it/s]
+cycle 9/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.3s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5434.91it/s]
+cycle 10/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.5s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 4553.70it/s]
+cycle 11/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.2s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5268.34it/s]
+cycle 12/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.9s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 4798.97it/s]
+cycle 13/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.3s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 4021.38it/s]
+cycle 14/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.6s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 6146.54it/s]
+cycle 15/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.2s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5773.57it/s]
+cycle 16/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.5s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5588.97it/s]
+cycle 17/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.3s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 4305.68it/s]
+cycle 18/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.9s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 4939.39it/s]
+cycle 19/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.4s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 9338.66it/s]
+cycle 20/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.5s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5455.87it/s]
+cycle 21/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.3s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 9381.83it/s]
+cycle 22/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.3s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 4172.16it/s]
+cycle 23/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.3s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5758.77it/s]
+cycle 24/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.7s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 4129.50it/s]
+cycle 25/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.1s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 4098.40it/s]
+cycle 26/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.4s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 6240.81it/s]
+cycle 27/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.1s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5252.07it/s]
+cycle 28/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 2.1s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 3498.39it/s]
+cycle 29/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.4s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5784.71it/s]
+cycle 30/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.6s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5681.56it/s]
+cycle 31/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.3s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5217.23it/s]
+cycle 32/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.6s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5622.97it/s]
+cycle 33/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.3s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5490.88it/s]
+cycle 34/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.6s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 3881.68it/s]
+cycle 35/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.4s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 3943.25it/s]
+cycle 36/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.7s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 4141.74it/s]
+cycle 37/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.4s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 4357.87it/s]
+cycle 38/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.6s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 3890.82it/s]
+cycle 39/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.4s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 3907.25it/s]
+cycle 40/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.7s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 3763.78it/s]
+cycle 41/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.4s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 6607.98it/s]
+cycle 42/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 2.0s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 3836.88it/s]
+cycle 43/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.4s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 4132.32it/s]
+cycle 44/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.7s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 6223.00it/s]
+cycle 45/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 1.9s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 7688.45it/s]
+cycle 46/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.2s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 6407.28it/s]
+cycle 47/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 2.0s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 9068.11it/s]
+cycle 48/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.8s)
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5745.02it/s]
+cycle 49/50 ok (mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit, load 1.9s)
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 4568.96it/s]
+cycle 50/50 ok (mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit, load 1.2s)
+{
+  "time": "2026-12-03T16:35:12",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "cycles_requested": 50,
+  "cycles_ok": 50,
+  "load_s_min": 1.2,
+  "load_s_max": 4.5,
+  "pass_so_far": true,
+  "next": "check `last reboot` and Console > Crash Reports before marking pass"
+}

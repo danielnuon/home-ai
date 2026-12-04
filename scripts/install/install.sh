@@ -134,6 +134,7 @@ load_daemon() {  # label source-plist [sed-expression]
   else
     run install -o root -g wheel -m 644 "$tmp" "$dst"; did "$dst"
     run launchctl bootout "system/$label" 2>/dev/null || true
+    ((DRY_RUN)) || wait_unloaded "system/$label"
     changed=1
   fi
   rm -f "$tmp"
@@ -144,8 +145,21 @@ load_daemon() {  # label source-plist [sed-expression]
       ok "$label left running (this release does not change it)"
     fi
   else
-    run launchctl bootstrap system "$dst"; did "loaded $label"
+    run bootstrap_job system "$dst"; did "loaded $label"
   fi
+}
+
+# bootout returns before launchd has torn the job down; a bootstrap then fails with
+# "Bootstrap failed: 5: Input/output error". Wait for the job to go, then retry briefly.
+wait_unloaded() {  # domain/label
+  local _
+  for _ in $(seq 20); do launchctl print "$1" >/dev/null 2>&1 || return 0; sleep 0.5; done
+  warn "$1 still loaded 10 seconds after bootout"
+}
+bootstrap_job() {  # domain plist
+  local _
+  for _ in 1 2 3 4 5; do launchctl bootstrap "$1" "$2" 2>/dev/null && return 0; sleep 2; done
+  launchctl bootstrap "$1" "$2"
 }
 
 unload_daemon() {  # label
@@ -512,7 +526,8 @@ install_updates() {  # relying-party
     else
       run install -o "$OWNER" -g staff -m 644 "$CURRENT/src/launchd/$label.plist" "$dst"
       run launchctl bootout "gui/$uid/$label" 2>/dev/null || true
-      run launchctl bootstrap "gui/$uid" "$dst" || warn "$label: log $OWNER in, then rerun"
+      ((DRY_RUN)) || wait_unloaded "gui/$uid/$label"
+      run bootstrap_job "gui/$uid" "$dst" || warn "$label: log $OWNER in, then rerun"
       did "loaded $label"
     fi
   done

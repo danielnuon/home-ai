@@ -1,0 +1,17 @@
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 6161.12it/s]
+{
+  "time": "2026-12-03T20:58:20",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "context": 32768,
+  "kv_bits": null,
+  "load_s": 4.7,
+  "prompt_tps": 1985.7,
+  "generation_tps": 62.8,
+  "peak_memory_gb": 24.67,
+  "generated": 256,
+  "finish_reason": "length",
+  "early_stop": false
+}

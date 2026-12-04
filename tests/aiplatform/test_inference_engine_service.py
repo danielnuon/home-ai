@@ -27,7 +27,13 @@ from aiplatform.inference.mlx_engine import MlxLmEngine
 from aiplatform.inference.router import Payload, Request, Router
 from aiplatform.inference.seed import MissingModel, seed
 from aiplatform.inference.service import WorkerService, serve
-from aiplatform.inference.worker import Call, ContextTooLong, EngineUnavailable, Worker
+from aiplatform.inference.worker import (
+    Call,
+    ContextTooLong,
+    EngineFailed,
+    EngineUnavailable,
+    Worker,
+)
 from aiplatform.pipeline_engine.engine_model import (
     EngineModel,
     messages_for,
@@ -190,6 +196,57 @@ def test_prompt_cache_prefills_only_what_is_new(trimmable: bool) -> None:
     assert engine.models["m"].caches["s1"].tokens == engine.models["m"].caches["s1"].cache[0].fed
 
 
+class ThreadLm(FakeLm):
+    """FakeLm that notes which thread each MLX call runs on."""
+
+    def __init__(self) -> None:
+        """No threads seen yet."""
+        super().__init__()
+        self.threads: set[str] = set()
+
+    def _note(self) -> None:
+        self.threads.add(threading.current_thread().name)
+
+    def load(self, path: str) -> tuple[str, FakeTokenizer]:
+        """Noted, then loaded."""
+        self._note()
+        return super().load(path)
+
+    def make_prompt_cache(self, model: Any) -> list[FakeCache]:
+        """Noted, then made."""
+        self._note()
+        return super().make_prompt_cache(model)
+
+    def stream_generate(self, model: Any, tok: Any, prompt: list[int],
+                        **kw: Any) -> Iterator[Any]:  # fmt: skip
+        """Each step noted as it runs."""
+        for step in super().stream_generate(model, tok, prompt, **kw):
+            self._note()
+            yield step
+
+
+def test_every_mlx_call_runs_on_one_thread() -> None:
+    """MLX streams are per thread, so turns served on different threads share the MLX thread."""
+    lm = ThreadLm()
+    engine = MlxLmEngine({"m": "/m"}, mlx=fake_mx(), mlx_lm=lm)
+    engine.load("m", GB)
+    first = [{"role": "user", "content": "hello"}]
+    second = [
+        *first,
+        {"role": "assistant", "content": "Hi there."},
+        {"role": "user", "content": "x"},
+    ]
+    for messages in (first, second):
+        worker = threading.Thread(target=chat, args=(engine, messages), name="request")
+        worker.start()
+        worker.join()
+    abandoned = engine.generate("m", EngineRequest(0, messages=tuple(first), cache_key="s2"))
+    next(abandoned)
+    abandoned.close()
+    assert len(lm.threads) == 1 and next(iter(lm.threads)).startswith("mlx")
+    assert "request" not in lm.threads
+
+
 # --- the worker service and its client ------------------------------------------------------
 
 
@@ -201,6 +258,8 @@ class ScriptEngine(MockEngine):
         if model not in self.loaded:
             raise RuntimeError(f"{model} is not loaded")
         last = request.messages[-1] if request.messages else {"role": "user", "content": ""}
+        if "boom" in str(last.get("content", "")):
+            raise RuntimeError("There is no Stream(gpu, 7) in current thread.")
         if last["role"] == "tool":
             text = f"Here is what I found: {last['content']}"
         elif "threads" in str(last.get("content", "")):
@@ -296,6 +355,8 @@ def test_context_too_long_and_unavailable_are_reported(served: Any) -> None:
     gone = RemoteWorker(standin_lock(), TOKEN, port=1)
     with pytest.raises(EngineUnavailable):
         gone.run(call("hi"))
+    with pytest.raises(EngineFailed, match="RuntimeError: There is no Stream"):
+        client.run(call("boom"))
     assert gone.arbiter.state.loaded == set()
 
 
@@ -396,6 +457,14 @@ def test_unavailable_worker_is_explained_in_the_reply(tmp_path: Path) -> None:
     reply = parts.loop.run(TurnRequest(thread_id, "hi"))
     assert "isn't answering" in reply.text and reply.state == "done"
     parts.loop.close()
+
+
+def test_engine_error_is_explained_apart_from_unavailable(local: Any) -> None:
+    """The engine raising is not the worker being down, so the reply does not say to log in."""
+    thread_id = local.store.open_thread("atlas", "boom")
+    reply = local.loop.run(TurnRequest(thread_id, "boom"))
+    assert "ran into an error" in reply.text and "There is no Stream" in reply.text
+    assert "logged in there" not in reply.text and reply.state == "done"
 
 
 # --- the first models.lock ------------------------------------------------------------------------

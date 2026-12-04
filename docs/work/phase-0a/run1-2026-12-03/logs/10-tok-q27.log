@@ -1,0 +1,163 @@
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]Fetching 15 files: 100%|██████████| 15/15 [00:00<00:00, 5669.00it/s]
+{
+  "time": "2026-12-03T19:52:01",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "chat",
+  "context": 4096,
+  "mode": "off",
+  "path": "mlx_lm.stream_generate",
+  "prefill_tps": 535.7,
+  "decode_tps": 15.1,
+  "generated": 256,
+  "peak_memory_gb": 21.8,
+  "acceptance_rate": null
+}
+{
+  "time": "2026-12-03T19:52:01",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "chat",
+  "context": 4096,
+  "mode": "prompt_lookup",
+  "skipped": "cache not trimmable; speculation unsupported for this model"
+}
+{
+  "time": "2026-12-03T19:52:57",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "chat",
+  "context": 16384,
+  "mode": "off",
+  "path": "mlx_lm.stream_generate",
+  "prefill_tps": 470.1,
+  "decode_tps": 14.3,
+  "generated": 256,
+  "peak_memory_gb": 22.61,
+  "acceptance_rate": null
+}
+{
+  "time": "2026-12-03T19:52:57",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "chat",
+  "context": 16384,
+  "mode": "prompt_lookup",
+  "skipped": "cache not trimmable; speculation unsupported for this model"
+}
+{
+  "time": "2026-12-03T19:54:43",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "chat",
+  "context": 32768,
+  "mode": "off",
+  "path": "mlx_lm.stream_generate",
+  "prefill_tps": 440.7,
+  "decode_tps": 13.6,
+  "generated": 256,
+  "peak_memory_gb": 23.68,
+  "acceptance_rate": null
+}
+{
+  "time": "2026-12-03T19:54:43",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "chat",
+  "context": 32768,
+  "mode": "prompt_lookup",
+  "skipped": "cache not trimmable; speculation unsupported for this model"
+}
+{
+  "time": "2026-12-03T19:55:08",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "code",
+  "context": 4096,
+  "mode": "off",
+  "path": "mlx_lm.stream_generate",
+  "prefill_tps": 533.4,
+  "decode_tps": 15.1,
+  "generated": 256,
+  "peak_memory_gb": 23.68,
+  "acceptance_rate": null
+}
+{
+  "time": "2026-12-03T19:55:08",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "code",
+  "context": 4096,
+  "mode": "prompt_lookup",
+  "skipped": "cache not trimmable; speculation unsupported for this model"
+}
+{
+  "time": "2026-12-03T19:56:00",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "code",
+  "context": 16384,
+  "mode": "off",
+  "path": "mlx_lm.stream_generate",
+  "prefill_tps": 483.6,
+  "decode_tps": 14.3,
+  "generated": 256,
+  "peak_memory_gb": 23.68,
+  "acceptance_rate": null
+}
+{
+  "time": "2026-12-03T19:56:00",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "code",
+  "context": 16384,
+  "mode": "prompt_lookup",
+  "skipped": "cache not trimmable; speculation unsupported for this model"
+}
+{
+  "time": "2026-12-03T19:57:29",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "code",
+  "context": 32768,
+  "mode": "off",
+  "path": "mlx_lm.stream_generate",
+  "prefill_tps": 463.6,
+  "decode_tps": 13.6,
+  "generated": 256,
+  "peak_memory_gb": 23.68,
+  "acceptance_rate": null
+}
+{
+  "time": "2026-12-03T19:57:29",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-27B-OptiQ-4bit",
+  "task": "code",
+  "context": 32768,
+  "mode": "prompt_lookup",
+  "skipped": "cache not trimmable; speculation unsupported for this model"
+}

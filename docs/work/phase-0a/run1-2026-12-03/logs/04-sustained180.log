@@ -1,0 +1,349 @@
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 5100.17it/s]
+minute 1: 79.0 tok/s
+minute 2: 79.3 tok/s
+minute 3: 80.1 tok/s
+minute 4: 80.2 tok/s
+minute 5: 80.2 tok/s
+minute 6: 80.2 tok/s
+minute 7: 80.2 tok/s
+minute 8: 80.2 tok/s
+minute 9: 80.2 tok/s
+minute 10: 80.2 tok/s
+minute 11: 80.2 tok/s
+minute 12: 80.2 tok/s
+minute 13: 80.2 tok/s
+minute 14: 80.2 tok/s
+minute 15: 80.2 tok/s
+minute 16: 80.2 tok/s
+minute 17: 80.2 tok/s
+minute 18: 80.1 tok/s
+minute 19: 80.2 tok/s
+minute 20: 80.2 tok/s
+minute 21: 80.2 tok/s
+minute 22: 80.2 tok/s
+minute 23: 80.2 tok/s
+minute 24: 80.2 tok/s
+minute 25: 80.2 tok/s
+minute 26: 80.2 tok/s
+minute 27: 80.2 tok/s
+minute 28: 80.2 tok/s
+minute 29: 80.2 tok/s
+minute 30: 80.2 tok/s
+minute 31: 80.2 tok/s
+minute 32: 80.2 tok/s
+minute 33: 80.1 tok/s
+minute 34: 80.2 tok/s
+minute 35: 80.2 tok/s
+minute 36: 80.2 tok/s
+minute 37: 80.2 tok/s
+minute 38: 80.2 tok/s
+minute 39: 80.2 tok/s
+minute 40: 80.2 tok/s
+minute 41: 80.2 tok/s
+minute 42: 80.2 tok/s
+minute 43: 80.2 tok/s
+minute 44: 80.2 tok/s
+minute 45: 80.2 tok/s
+minute 46: 80.2 tok/s
+minute 47: 80.2 tok/s
+minute 48: 80.2 tok/s
+minute 49: 80.2 tok/s
+minute 50: 80.2 tok/s
+minute 51: 80.2 tok/s
+minute 52: 80.2 tok/s
+minute 53: 80.2 tok/s
+minute 54: 80.2 tok/s
+minute 55: 80.2 tok/s
+minute 56: 80.2 tok/s
+minute 57: 80.2 tok/s
+minute 58: 80.2 tok/s
+minute 59: 80.2 tok/s
+minute 60: 80.2 tok/s
+minute 61: 80.2 tok/s
+minute 62: 80.2 tok/s
+minute 63: 80.2 tok/s
+minute 64: 80.2 tok/s
+minute 65: 80.2 tok/s
+minute 66: 80.2 tok/s
+minute 67: 80.2 tok/s
+minute 68: 80.2 tok/s
+minute 69: 80.2 tok/s
+minute 70: 80.2 tok/s
+minute 71: 80.2 tok/s
+minute 72: 80.2 tok/s
+minute 73: 80.2 tok/s
+minute 74: 80.2 tok/s
+minute 75: 80.2 tok/s
+minute 76: 80.2 tok/s
+minute 77: 80.2 tok/s
+minute 78: 80.2 tok/s
+minute 79: 80.2 tok/s
+minute 80: 80.2 tok/s
+minute 81: 80.2 tok/s
+minute 82: 80.2 tok/s
+minute 83: 80.2 tok/s
+minute 84: 80.2 tok/s
+minute 85: 80.2 tok/s
+minute 86: 80.2 tok/s
+minute 87: 80.2 tok/s
+minute 88: 80.2 tok/s
+minute 89: 80.2 tok/s
+minute 90: 80.2 tok/s
+minute 91: 80.2 tok/s
+minute 92: 80.2 tok/s
+minute 93: 80.2 tok/s
+minute 94: 80.2 tok/s
+minute 95: 80.2 tok/s
+minute 96: 80.2 tok/s
+minute 97: 80.2 tok/s
+minute 98: 80.2 tok/s
+minute 99: 80.2 tok/s
+minute 100: 80.2 tok/s
+minute 101: 80.2 tok/s
+minute 102: 80.2 tok/s
+minute 103: 80.2 tok/s
+minute 104: 80.2 tok/s
+minute 105: 80.2 tok/s
+minute 106: 80.2 tok/s
+minute 107: 80.2 tok/s
+minute 108: 80.2 tok/s
+minute 109: 80.2 tok/s
+minute 110: 80.2 tok/s
+minute 111: 80.2 tok/s
+minute 112: 80.2 tok/s
+minute 113: 80.2 tok/s
+minute 114: 80.2 tok/s
+minute 115: 80.2 tok/s
+minute 116: 80.2 tok/s
+minute 117: 80.2 tok/s
+minute 118: 80.2 tok/s
+minute 119: 80.2 tok/s
+minute 120: 80.2 tok/s
+minute 121: 80.2 tok/s
+minute 122: 80.2 tok/s
+minute 123: 80.2 tok/s
+minute 124: 80.2 tok/s
+minute 125: 80.2 tok/s
+minute 126: 80.2 tok/s
+minute 127: 80.2 tok/s
+minute 128: 80.2 tok/s
+minute 129: 80.2 tok/s
+minute 130: 80.2 tok/s
+minute 131: 80.2 tok/s
+minute 132: 80.2 tok/s
+minute 133: 80.2 tok/s
+minute 134: 80.2 tok/s
+minute 135: 80.2 tok/s
+minute 136: 80.2 tok/s
+minute 137: 80.2 tok/s
+minute 138: 80.2 tok/s
+minute 139: 80.2 tok/s
+minute 140: 80.2 tok/s
+minute 141: 80.2 tok/s
+minute 142: 80.2 tok/s
+minute 143: 80.2 tok/s
+minute 144: 80.2 tok/s
+minute 145: 80.2 tok/s
+minute 146: 80.2 tok/s
+minute 147: 80.2 tok/s
+minute 148: 80.2 tok/s
+minute 149: 80.2 tok/s
+minute 150: 80.2 tok/s
+minute 151: 80.2 tok/s
+minute 152: 80.2 tok/s
+minute 153: 80.2 tok/s
+minute 154: 80.2 tok/s
+minute 155: 80.2 tok/s
+minute 156: 80.2 tok/s
+minute 157: 80.2 tok/s
+minute 158: 80.0 tok/s
+minute 159: 80.2 tok/s
+minute 160: 80.2 tok/s
+minute 161: 80.1 tok/s
+minute 162: 80.2 tok/s
+minute 163: 80.2 tok/s
+minute 164: 80.2 tok/s
+minute 165: 80.2 tok/s
+minute 166: 80.2 tok/s
+minute 167: 80.2 tok/s
+minute 168: 80.2 tok/s
+{
+  "time": "2026-12-03T19:35:28",
+  "host": "deskadmins-Mac-Mini.local",
+  "macos": "27.2.1",
+  "mlx": "0.32.5",
+  "model": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit",
+  "minutes": 168,
+  "tps_per_minute": [
+    79.0,
+    79.3,
+    80.1,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.1,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.1,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.0,
+    80.2,
+    80.2,
+    80.1,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2,
+    80.2
+  ],
+  "drop_pct": -1.5,
+  "pass": true
+}
