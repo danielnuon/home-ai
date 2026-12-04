@@ -116,10 +116,13 @@ def test_two_real_accounts_each_get_only_their_own_secret(
         [sys.executable, "-c", script, str(path)],
         user=NOBODY,
         env={"PYTHONPATH": src},
+        # The installer runs the suite from a root-only temp folder; Python as nobody cannot
+        # search an unreadable working directory and fails on import, so start it from /.
+        cwd="/",
         capture_output=True,
         text=True,
-        check=True,
     )
 
+    assert child.returncode == 0, child.stderr
     assert child.stdout.split() == ["totp-value", "denied"]
     assert get_secret("assistant.discord_token", path) == "assistant-token-value"
