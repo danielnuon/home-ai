@@ -1,4 +1,4 @@
-# Prompts for the local coding agent (decision 223). mini-swe-agent fills {{task}} with the spec.
+# Prompts for the local coding agent (decision 226). mini-swe-agent fills {{task}} with the spec.
 agent:
   system_template: |
     You are a careful software engineer working alone on one small, well-specified task in a

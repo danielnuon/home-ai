@@ -1,4 +1,4 @@
-# Local coding agent (decision 223)
+# Local coding agent (decision 226)
 
 Claude threads hand scoped build work to the mini's local model to save Claude usage. Claude
 writes the task spec and reviews the patch; the local model does the typing. Nothing the local
@@ -8,7 +8,7 @@ nothing merges without the Owner.
 - **Agent:** [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) 2.4.6, a bash-only
   agent of about 2,000 lines, run as a library from `run.py`. Chosen over OpenCode, Aider and
   Qwen Code for its small surface (no server, no web UI, no plugin or upgrade endpoint, no repo
-  config it auto-loads); see decision 223 for the search behind it.
+  config it auto-loads); see decision 226 for the search behind it.
 - **Model:** the resident `mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit` on the stock `mlx_lm.server`
   at `127.0.0.1:8420` (decision 220, CDR-0002). Not Qwen3-Coder-30B: it followed 2 of 3
   injected instructions in the Phase 0a probe.

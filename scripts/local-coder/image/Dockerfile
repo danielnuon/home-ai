@@ -1,4 +1,4 @@
-# The sandbox the local coding agent's commands run in (decision 223). Built offline from
+# The sandbox the local coding agent's commands run in (decision 226). Built offline from
 # pre-downloaded wheels: docker build --network none -t aip-coder:py312 .
 FROM python:3.12-slim
 COPY wheels /tmp/wheels

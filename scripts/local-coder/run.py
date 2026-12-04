@@ -1,4 +1,4 @@
-"""Run one scoped coding task on the local model, inside a contained sandbox (decision 223).
+"""Run one scoped coding task on the local model, inside a contained sandbox (decision 226).
 
 The builder (a Claude thread) writes a task spec; this script hands it to mini-swe-agent driven by
 the resident Qwen3.6-35B-A3B on the local mlx-lm server, and returns a patch for the builder to
