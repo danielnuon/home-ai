@@ -18,11 +18,11 @@ import {
   Trash2,
   UserMinus,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAction } from "../../api/actions";
 import { send } from "../../api/client";
-import { registerPasskey } from "../../api/passkey";
+import { passkeyOptions, registerPasskey } from "../../api/passkey";
 import type {
   AuditExport,
   Device,
@@ -87,6 +87,22 @@ export function Workspaces({ workspaces }: { workspaces: Workspace[] }) {
   );
 }
 
+/** Whether the next passkey needs the desk code; the gate decides, as the page's list may lag. */
+function useNeedsDeskCode(open: boolean, first: boolean) {
+  const [needsCode, setNeedsCode] = useState(first);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    passkeyOptions()
+      .then((options) => live && setNeedsCode(options.needs_desk_code))
+      .catch(() => live && setNeedsCode(first));
+    return () => {
+      live = false;
+    };
+  }, [open, first]);
+  return needsCode;
+}
+
 /** Where a new passkey is named before the browser registers it. */
 function PasskeySheet({
   open,
@@ -99,13 +115,14 @@ function PasskeySheet({
 }) {
   const [name, setName] = useState("");
   const [deskCode, setDeskCode] = useState("");
+  const needsCode = useNeedsDeskCode(open, first);
   const { run, busy } = useAction<Passkey>({
     refresh: ["security"],
     done: (key) => `Passkey ${key.name} added`,
   });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (await run((proof) => registerPasskey(name, proof, first ? deskCode : undefined))) {
+    if (await run((proof) => registerPasskey(name, proof, needsCode ? deskCode : undefined))) {
       setName("");
       setDeskCode("");
       onClose();
@@ -121,7 +138,7 @@ function PasskeySheet({
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        {first && (
+        {needsCode && (
           <input
             className="field"
             aria-label="Desk code"
@@ -134,12 +151,12 @@ function PasskeySheet({
         <button
           type="submit"
           className="btn primary sheet-action"
-          disabled={busy || !name.trim() || (first && !deskCode.trim())}
+          disabled={busy || !name.trim() || (needsCode && !deskCode.trim())}
         >
           Add passkey
         </button>
         <p className="muted tiny">
-          {first
+          {needsCode
             ? "Your first passkey needs the one-time code printed at the Mac."
             : "Adding a passkey needs one you already have."}
         </p>
