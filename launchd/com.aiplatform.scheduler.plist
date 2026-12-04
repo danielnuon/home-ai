@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The scheduler (spec 12.5, Phase 8, decision 223) as a root LaunchDaemon. Its jobs are fixed in
+     code (aiplatform/operations/runners.py); Brain's user may only list, pause, move and run them
+     on /var/aiplatform/run/ops.sock. Each job sets its own priority class (taskpolicy -b for
+     backups and pruning, 8.11.3), so the daemon itself runs at the standard class. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.scheduler</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.operations</string>
+    <string>serve</string>
+  </array>
+  <key>UserName</key><string>root</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/var/log/aiplatform/scheduler/stdout.log</string>
+  <key>StandardErrorPath</key><string>/var/log/aiplatform/scheduler/stderr.log</string>
+</dict>
+</plist>
