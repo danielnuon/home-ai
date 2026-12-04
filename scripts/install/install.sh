@@ -292,7 +292,7 @@ phase1_check() {
   return $rc
 }
 
-# --- Phase 2: inference layer and the MLX worker (R-28) ---------------------------------------
+# --- Phase 2: inference layer and the MLX worker (R-28, decision 224) ---------------------------------------
 # The worker is an Owner LaunchAgent (MLX needs the GUI session's GPU, spec 5.3). The first
 # models.lock is written from config/models.plan.json (CDR-0002) and the models in the Owner's
 # Hugging Face cache; any plan model not there yet is downloaded as the Owner first.
