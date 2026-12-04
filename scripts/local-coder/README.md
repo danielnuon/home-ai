@@ -21,7 +21,7 @@ nothing merges without the Owner.
 ## What it is for
 
 Tests, docs, boilerplate and small fixes with a clear done-when: one to three files, checks
-that run offline. Keep design, security-critical code (spec 1.2 rule 5), multi-module changes
+that run offline. Keep design, the security-critical components themselves (spec 1.2 rule 5), multi-module changes
 and anything ambiguous on Claude. The 35B model is a general model, weaker than Claude on hard
 multi-step work.
 
@@ -71,5 +71,7 @@ The model weights are already in `~/hf` from Phase 0a; `~/hw` is the Phase 0a ve
   by `run.py` rather than enforced by the Docker API proxy (which admits only `aitools`). The
   platform's own D4 implementation step (spec 17) should run it through the tool server.
 - Runs are recorded in `runs.jsonl`, not yet in the audit log.
-- The mlx-lm server here is the stock one, separate from the Phase 2 inference worker; it is
-  stopped after each run it started, so it never sits beside the pool.
+- The mlx-lm server here is the stock one, separate from the platform's MLX worker (decision
+  224, `127.0.0.1:8402`); it is stopped after each run it started. While that worker is up with
+  the resident model, `run.py` refuses to start a second copy (about 25GB). The next step is to
+  call the worker itself through a small OpenAI-compatible shim, so both share one copy.

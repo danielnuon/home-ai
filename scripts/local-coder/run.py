@@ -76,10 +76,24 @@ def server_up() -> bool:
         return False
 
 
+def worker_up() -> bool:
+    """True when the platform's MLX worker answers its health check on 127.0.0.1:8402."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8402/health", timeout=2):
+            return True
+    except OSError:
+        return False
+
+
 def start_server(log: Path) -> subprocess.Popen | None:
     """Start mlx-lm's OpenAI-compatible server on loopback; None if one is already running."""
     if server_up():
         return None
+    if worker_up():
+        sys.exit(
+            "the platform's MLX worker (decision 224) is running with the resident model; a second"
+            " copy would not fit the pool, so this version does not start its own server"
+        )
     env = os.environ | {"HF_HOME": str(Path.home() / "hf"), "HF_HUB_OFFLINE": "1"}
     # Qwen's recommended sampling for coding in thinking mode.
     cmd = [
