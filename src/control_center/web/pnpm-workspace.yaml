@@ -1,3 +1,6 @@
 # esbuild ships its platform binary through a postinstall script; Vite needs it.
+# allowBuilds is pnpm 11+; onlyBuiltDependencies is the older spelling.
+allowBuilds:
+  esbuild: true
 onlyBuiltDependencies:
   - esbuild

@@ -87,6 +87,16 @@ def test_first_passkey_through_brain_needs_the_desk_code(brain: TestClient, worl
     assert names == ["Phone"]
 
 
+def test_security_page_shows_the_gates_passkeys_not_the_mock_seed(
+    brain: TestClient, world: World
+) -> None:
+    """A fresh gate has no passkey, so Security lists none and the sheet asks for the desk code."""
+    assert brain.get(f"{API}/security").json()["passkeys"] == []
+    assert brain.post(f"{API}/security/passkeys/options").json()["needs_desk_code"] is True
+    assert enroll(brain, world, world.gate.desk_code()) == 200
+    assert [p["name"] for p in brain.get(f"{API}/security").json()["passkeys"]] == ["Phone"]
+
+
 def test_loosening_a_setting_needs_a_passkey_in_brain(brain: TestClient, world: World) -> None:
     """Exit criterion: loosening a setting needs a step-up; tightening takes one tap."""
     enroll(brain, world, world.gate.desk_code())

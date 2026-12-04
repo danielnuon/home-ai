@@ -88,7 +88,7 @@ interface PasskeyOptions {
 }
 
 /** Fetches the registration options. */
-const passkeyOptions = () => send<PasskeyOptions>("POST", "/security/passkeys/options");
+export const passkeyOptions = () => send<PasskeyOptions>("POST", "/security/passkeys/options");
 
 /**
  * Registers a passkey named `name`. The browser creates it when the gate sent options; the first
@@ -100,6 +100,11 @@ export async function registerPasskey(
   deskCode?: string,
 ): Promise<Passkey> {
   const options = await passkeyOptions();
+  // Ask for the code before the browser makes a key the gate would then refuse.
+  if (options.needs_desk_code && !deskCode)
+    throw new Error(
+      "Your first passkey needs the desk code: run sudo aigate desk-code at the Mac.",
+    );
   let credential: string | undefined;
   if (options.public_key) {
     // Step up before the browser creates the key, so a refusal never leaves an orphan passkey.

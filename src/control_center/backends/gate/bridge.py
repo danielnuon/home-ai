@@ -61,6 +61,12 @@ class GateBridge(MockApprovalGate):
         self._client = client
         self._spent: set[str] = set()
         """Proofs the gate already spent on this request, so the mock's display step skips them."""
+        # The Security page lists the world's passkeys; start from the gate's, not the mock seed,
+        # so a gate with none shows none and the first one asks for the desk code.
+        try:
+            self._sync_passkeys()
+        except (RefusedError, ConflictError, StepUpRequiredError, NotFoundError, OSError):
+            self._world.accounts.passkeys = {}
 
     # Plumbing -----------------------------------------------------------------------------
 
@@ -143,6 +149,7 @@ class GateBridge(MockApprovalGate):
     def passkey_options(self) -> PasskeyOptions:
         """WebAuthn creation options, and whether this is the first passkey."""
         result = self._call("registration_options")
+        self._sync_passkeys()
         return PasskeyOptions(
             public_key=result["public_key"], needs_desk_code=result["needs_desk_code"]
         )

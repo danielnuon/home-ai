@@ -3,7 +3,9 @@
 Colima mounts the user's home folder writable by default, which would hand every container the
 Owner's files (10.5). The config is therefore rendered from code, not hand-edited: the mount list
 is exactly ``work/`` and ``cache/`` under the data root, and ``check_config`` refuses a file that
-differs from the rendering, so drift is caught at install and by the containment suite.
+lacks any rendered setting or mounts anything else, so drift is caught at install and by the
+containment suite. Colima rewrites the file on every start with its full commented template,
+reordered and reindented, so the check compares settings line by line, not the file's bytes.
 
 The provision script runs inside the VM at every start. It creates the two lane slices with their
 memory ceilings and CPU weights (8.11.2) and installs the egress guard: a container on the egress
@@ -91,7 +93,8 @@ def render_config(settings: ColimaSettings) -> str:
     script = "\n".join("        " + line for line in provision_script(settings).splitlines())
     return (
         "# Rendered by aiplatform.isolation.colima from policy.yaml (spec 22.11). Do not edit:\n"
-        "# check_config refuses any difference. The default home-folder mount MUST NOT be used.\n"
+        "# check_config refuses a missing setting or another mount. The default home-folder mount\n"
+        "# MUST NOT be used.\n"
         "vmType: vz\n"
         "mountType: virtiofs\n"
         "arch: aarch64\n"
@@ -115,6 +118,16 @@ def render_config(settings: ColimaSettings) -> str:
     )
 
 
+def _setting_lines(text: str) -> dict[str, int]:
+    """Each non-comment line with its indentation stripped, counted."""
+    counts: dict[str, int] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            counts[stripped] = counts.get(stripped, 0) + 1
+    return counts
+
+
 def check_config(path: Path, settings: ColimaSettings) -> list[str]:
     """Problems with the installed config; an empty list means it matches the rendering.
 
@@ -129,8 +142,12 @@ def check_config(path: Path, settings: ColimaSettings) -> list[str]:
         return [f"{path} does not exist"]
     text = path.read_text()
     problems = []
-    if text != render_config(settings):
-        problems.append(f"{path} differs from the rendered config; re-render it")
+    live = _setting_lines(text)
+    for line in _setting_lines(render_config(settings)):
+        if live.get(line, 0) == 0:
+            problems.append(f"{path} lacks the rendered setting {line!r}; re-render it")
+        else:
+            live[line] -= 1
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("- location:") or stripped.startswith("location:"):

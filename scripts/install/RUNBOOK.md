@@ -33,14 +33,16 @@ Tailscale is already installed by Phase 0. Record the versions in `INFRASTRUCTUR
 
 ## 2. Get the code (owner)
 
+The checkout on the mini is `/Users/owner/home-ai/repo` (the spec sits beside it in `~/home-ai`).
+
 ```sh
-cd ~/home-ai && git pull --ff-only && git status   # must be clean: a release is built from HEAD
+cd ~/home-ai/repo && git pull --ff-only && git status   # must be clean: a release is built from HEAD
 ```
 
 ## 3. Dry run (any account, no sudo)
 
 ```sh
-/Users/owner/home-ai/scripts/install/install.sh --dry-run      # or: make install-dry-run
+/Users/owner/home-ai/repo/scripts/install/install.sh --dry-run      # or: make install-dry-run
 ```
 
 It prints every command it would run (`would ...`) and ends with `Phase N: planned` for 1 to 5.
@@ -48,7 +50,7 @@ It prints every command it would run (`would ...`) and ends with `Phase N: plann
 ## 4. Install (deskadmin)
 
 ```sh
-sudo /Users/owner/home-ai/scripts/install/install.sh
+sudo /Users/owner/home-ai/repo/scripts/install/install.sh
 ```
 
 Type `yes` at the prompt. The full log is kept in `/var/log/aiplatform/install/`.
@@ -82,8 +84,8 @@ code. Skip `sudo aigate totp-enroll`: TOTP is only for Discord, which is deferre
 ## Rollback
 
 ```sh
-sudo /Users/owner/home-ai/scripts/install/install.sh --rollback       # previous release, services restarted
-sudo /Users/owner/home-ai/scripts/install/install.sh --uninstall 3    # unload phases 3-5, newest first
+sudo /Users/owner/home-ai/repo/scripts/install/install.sh --rollback       # previous release, services restarted
+sudo /Users/owner/home-ai/repo/scripts/install/install.sh --uninstall 3    # unload phases 3-5, newest first
 ```
 
 `--rollback` relinks `/opt/aiplatform` to the previous release; on the first install there is none,

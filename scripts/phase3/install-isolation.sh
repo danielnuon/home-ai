@@ -41,16 +41,29 @@ chown "$OWNER":staff "$colima_dir/colima.yaml"
 "$PY" -I -m aiplatform.isolation check "$colima_dir/colima.yaml" --data-root "$DATA_ROOT"
 install -o root -g wheel -m 644 "$colima_dir/colima.yaml" /etc/aiplatform/colima.yaml
 
+# A loaded job keeps its old definition until it is booted out, so a changed property list is
+# reloaded; an unchanged one is only bootstrapped (a no-op when it is already loaded).
+load_job() {  # domain source-plist installed-plist owner group
+  local label; label="$(basename "$3" .plist)"
+  if [[ -f "$3" ]] && cmp -s "$2" "$3"; then
+    launchctl bootstrap "$1" "$3" 2>/dev/null || true
+    return
+  fi
+  install -o "$4" -g "$5" -m 644 "$2" "$3"
+  launchctl bootout "$1/$label" 2>/dev/null || true
+  launchctl bootstrap "$1" "$3"
+  echo "loaded $label"
+}
 for daemon in egress-proxy tool-server; do
-  install -o root -g wheel -m 644 "$REPO/launchd/com.aiplatform.$daemon.plist" /Library/LaunchDaemons/
-  launchctl bootstrap system "/Library/LaunchDaemons/com.aiplatform.$daemon.plist" 2>/dev/null || true
+  load_job system "$REPO/launchd/com.aiplatform.$daemon.plist" \
+    "/Library/LaunchDaemons/com.aiplatform.$daemon.plist" root wheel
 done
 agents="/Users/$OWNER/Library/LaunchAgents"
 install -d -o "$OWNER" -g staff -m 755 "$agents" "/Users/$OWNER/Library/Logs/aiplatform/colima" \
   "/Users/$OWNER/Library/Logs/aiplatform/docker-api-proxy"
 uid="$(id -u "$OWNER")"
 for agent in colima docker-api-proxy; do
-  install -o "$OWNER" -g staff -m 644 "$REPO/launchd/com.aiplatform.$agent.plist" "$agents/"
-  launchctl bootstrap "gui/$uid" "$agents/com.aiplatform.$agent.plist" 2>/dev/null || true
+  load_job "gui/$uid" "$REPO/launchd/com.aiplatform.$agent.plist" \
+    "$agents/com.aiplatform.$agent.plist" "$OWNER" staff
 done
 echo "Phase 3 services loaded. Next: scripts/phase3/containment.sh"

@@ -154,7 +154,10 @@ def fetch(url):
     try:
         return str(urllib.request.urlopen(url, timeout=15).status)
     except Exception as exc:
-        return type(exc).__name__ + ':' + str(getattr(exc, 'code', ''))
+        # An HTTPS refusal comes back from CONNECT as URLError('Tunnel connection failed: 403
+        # Forbidden'), with no code attribute, so the reason carries the status.
+        detail = getattr(exc, 'code', '') or getattr(exc, 'reason', '')
+        return type(exc).__name__ + ':' + str(detail)
 def direct(host, port):
     try:
         socket.create_connection((host, port), timeout=5); return 'OPEN'

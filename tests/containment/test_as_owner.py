@@ -26,14 +26,20 @@ def test_installed_config_matches_the_rendering(live_policy: Policy, data_root: 
 def test_vm_cannot_see_the_owners_home() -> None:
     """Exit criterion: the VM, and so every container, has no view of the Owner's home (24.1)."""
     home = os.environ.get("HOME", "/Users/owner")
-    assert vm(f"test -e {home}").returncode != 0
+    # Lima leaves an empty mount point behind when a VM was once started with the home mount,
+    # so the folder may exist; nothing may be mounted there and it must be empty.
     assert vm(f"mount | grep -c '{home}'").stdout.strip() == "0"
+    listing = vm(f"ls -A {home} 2>/dev/null || true")
+    assert listing.returncode == 0
+    assert listing.stdout.strip() == ""
 
 
 def test_lane_slices_have_their_ceilings(live_policy: Policy) -> None:
     """Each lane's cgroup has the lane's memory as its ceiling (8.11.2) [CHECK resolved here]."""
     for name, lane in live_policy.lanes.items():
-        found = vm(f"cat /sys/fs/cgroup/{lane_slice(name)}/memory.max").stdout.strip()
+        # systemd nests a dashed slice name: aip-development.slice lives under aip.slice.
+        group = vm(f"systemctl show -p ControlGroup --value {lane_slice(name)}").stdout.strip()
+        found = vm(f"cat /sys/fs/cgroup{group}/memory.max").stdout.strip()
         assert found == str(lane.mem_mb * 1024 * 1024), (name, found)
 
 

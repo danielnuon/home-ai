@@ -35,6 +35,19 @@ use (the same-disk repository, decision 96) passes; the permissions in 5.5 pass 
 No UPS is used, so its criterion does not apply. The items below are deferred, each with its next
 step. Phase 0a (hardware acceptance, 25.4) can start; its scripts are in `scripts/hardware-acceptance/`.
 
+### Phase 0a (hardware acceptance)
+
+Phase 0a passed on 2026-12-03, with its two manual checks deferred (spec decisions 220 and 221,
+CDR-0002). Results and the script fixes are in `docs/work/phase-0a/` (PR 67). Deferred, not failed:
+
+| Check (spec 25.4) | Next step |
+| --- | --- |
+| `sudo fdesetup authrestart`, log in over Screen Sharing through Tailscale, the MLX worker answers over the tailnet | At the next planned restart |
+| Turn Wi-Fi off and on; Tailscale reconnects unaided | Any convenient moment |
+
+A failure of either reopens Phase 0a for that row only. The Phases 1 to 5 install
+(`scripts/install/RUNBOOK.md`, decision 219) may proceed.
+
 ### Machine and versions
 
 | Item | Value |
