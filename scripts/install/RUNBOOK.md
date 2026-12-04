@@ -1,6 +1,6 @@
-# Install Phases 1 to 5 on the Mac mini (one step)
+# Install Phases 1 to 8 on the Mac mini (one step)
 
-`scripts/install/install.sh` installs Phases 1 to 5 in order, checks each phase on the Mac, and
+`scripts/install/install.sh` installs Phases 1 to 8 in order (6 and 7 are optional and stay off), checks each phase on the Mac, and
 prints a pass or fail summary (spec 24.1; R-27, R-28, R-30, R-35, R-48; decision 219). It is
 idempotent: a rerun skips what is already in place and continues from a failure.
 
@@ -66,7 +66,14 @@ What it does, in order:
 | 4 (R-35) | Only if the release has the approval gate (PR 63). Gate folders, `settings.defaults.yaml`, `/usr/local/bin/aigate`, the signing key (`aigate keys-init`, once only), the gate and Brain LaunchDaemons (`RP_ID` and the Owner login from `tailscale status`), and `tailscale serve` to Brain over HTTPS unless serve already points elsewhere | Gate and Brain running, Brain's `/health`, the Phase 4 tests |
 | 5 | Runs `scripts/phase5/install.sh` and `check.sh` if they exist. Phase 5 (PR 64) runs inside Brain on the stand-in engine (`BRAIN_ENGINE=standin` in Brain's property list) until R-40 makes it a service, so today there is nothing more to install | |
 
+| 6, 7 | Nothing: optional cloud and voice are not built and stay off (24.1) | |
+| 8 (decision 223) | `schedule.yaml`, the Phase 3-8 services in `watchdog.json`, the scheduler LaunchDaemon (root), a watchdog restart for the operations monitor, then the Phase 0 starter-backup LaunchDaemon is unloaded because the scheduler runs the nightly backup now (its plist is kept in `/opt/aiplatform/removed/`, and `--uninstall 8` puts it back). Brain's property list has `BRAIN_OPS=socket` | Scheduler running, `ops.sock`, the watchdog's `operations` section, the starter-backup daemon unloaded, the Phase 8 tests |
+
 A failed phase stops the run, because later phases build on it.
+
+After Phase 8, the heartbeat stays "not set up" until you create the free Healthchecks.io check
+and store its ping URL as the secret `root.heartbeat_url` (OI-14). Degraded-mode drills run at
+the desk: `sudo /opt/aiplatform/venv/bin/python -m aiplatform.operations drill <mode> on|off`.
 
 Options: `--phases 3` or `--phases 1-3`; `--checks-only` (rerun the checks, install nothing);
 `--no-checks`; `AIP_POOL_FULL=1` adds the memory part of the containment suite (R-32, after R-28).
@@ -104,6 +111,7 @@ never overwritten by an install; it warns instead.
 | R-37 config applier (C18) | Not built yet | Before Phase 5 becomes a service |
 | R-38 recovery codes, secret form, sessions | Phase 6 | With Phase 6 |
 | R-40 Phase 5 as a service | Not built yet | After this install |
+| OI-14 heartbeat check, R-49 to R-53 | Phase 8 items left for later (spec 27.3) | See the spec |
 
 ## [CHECK] on the first run
 
