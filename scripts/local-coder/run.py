@@ -59,6 +59,9 @@ MLX_SERVER = Path.home() / "hw" / "bin" / "mlx_lm.server"
 CLASSES = {"test": (2, 1024), "build": (4, 3072)}
 """Container classes from policy.yaml (cpus, mem_mb); the proxy check confirms them."""
 LANE = "development"
+SHIM_PORT = int(os.environ.get("LOCAL_CODER_SHIM_PORT", "8421"))
+WORKER_TOKEN = Path.home() / "Library" / "Application Support" / "aiplatform" / "worker.token"
+"""The worker token the installer gives the Owner (decision 224); the shim presents it."""
 
 
 def parse_spec(text: str) -> dict:
@@ -85,15 +88,45 @@ def worker_up() -> bool:
         return False
 
 
-def start_server(log: Path) -> subprocess.Popen | None:
-    """Start mlx-lm's OpenAI-compatible server on loopback; None if one is already running."""
+def start_shim(log: Path) -> tuple[subprocess.Popen, str]:
+    """Start `worker_shim.py` in front of the running MLX worker; returns it and its key.
+
+    The worker already holds the resident model, so the agent's calls go to it, at batch
+    priority, instead of to a second copy (decision 224).
+    """
+    if not WORKER_TOKEN.is_file():
+        sys.exit(f"the MLX worker is up but its token is not at {WORKER_TOKEN}")
+    key = secrets.token_urlsafe(32)
+    cmd = [PLATFORM_PY, "-I", str(HERE / "worker_shim.py"), "--port", str(SHIM_PORT),
+           "--token-file", str(WORKER_TOKEN)]  # fmt: skip
+    env = {"PATH": os.environ.get("PATH", ""), "LOCAL_CODER_SHIM_KEY": key}
+    proc = subprocess.Popen(cmd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{SHIM_PORT}/v1/models", headers={"Authorization": f"Bearer {key}"}
+    )
+    for _ in range(30):
+        try:
+            with urllib.request.urlopen(request, timeout=2):
+                return proc, key
+        except OSError:
+            if proc.poll() is not None:
+                break
+            time.sleep(1)
+    proc.terminate()
+    sys.exit(f"the worker shim did not start; see {log}")
+
+
+def start_server(log: Path) -> tuple[subprocess.Popen | None, str, int]:
+    """The model endpoint for this run: (process to stop or None, API key, port).
+
+    An mlx-lm server already up is reused; with the platform's MLX worker up, the shim fronts
+    it; otherwise a stock mlx-lm server is started for the run.
+    """
     if server_up():
-        return None
+        return None, "local", PORT
     if worker_up():
-        sys.exit(
-            "the platform's MLX worker (decision 224) is running with the resident model; a second"
-            " copy would not fit the pool, so this version does not start its own server"
-        )
+        proc, key = start_shim(log)
+        return proc, key, SHIM_PORT
     env = os.environ | {"HF_HOME": str(Path.home() / "hf"), "HF_HUB_OFFLINE": "1"}
     # Qwen's recommended sampling for coding in thinking mode.
     cmd = [
@@ -116,7 +149,7 @@ def start_server(log: Path) -> subprocess.Popen | None:
     proc = subprocess.Popen(cmd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)
     for _ in range(90):
         if server_up():
-            return proc
+            return proc, "local", PORT
         if proc.poll() is not None:
             break
         time.sleep(2)
@@ -246,13 +279,13 @@ def main() -> None:
     git(repo, "remote", "remove", "origin")
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
 
-    server = start_server(task_dir / "model-server.log")
+    server, api_key, port = start_server(task_dir / "model-server.log")
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
     model = LitellmModel(
         model_name=f"openai/{MODEL}",
         model_kwargs={
-            "api_base": f"http://127.0.0.1:{PORT}/v1",
-            "api_key": "local",
+            "api_base": f"http://127.0.0.1:{port}/v1",
+            "api_key": api_key,
             "drop_params": True,
             "max_tokens": 8192,
         },

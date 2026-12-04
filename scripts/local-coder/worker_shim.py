@@ -1,0 +1,230 @@
+"""An OpenAI-compatible front for the platform's MLX worker, for the local coding agent.
+
+The local coder (decision 226) speaks the OpenAI chat API through LiteLLM. While the platform's
+MLX worker (decision 224) holds the resident model, a second copy does not fit the pool, so
+`run.py` starts this shim instead of its own `mlx_lm.server`. It turns each
+``POST /v1/chat/completions`` into one CODE call on the worker at ``BATCH`` priority (Owner chat
+pauses it, 8.5), with thinking on, and turns the answer back into a chat completion with the
+first tool call parsed the way the lead loop parses it (`engine_model.parse_reply`).
+
+It runs under the platform's own Python (`/opt/aiplatform/venv/bin/python`), listens on loopback
+only, and refuses a request without the bearer key `run.py` gives it, so it does not open the
+worker to callers that lack the worker's token. Non-streaming only: LiteLLM's `completion` as
+mini-swe-agent calls it does not stream.
+
+`run.py` starts it as ``python -I worker_shim.py --port 8421 --token-file <worker.token>`` with
+the shim's own key in the ``LOCAL_CODER_SHIM_KEY`` environment variable.
+"""
+
+import argparse
+import hmac
+import json
+import os
+import sys
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, cast
+
+from aiplatform.inference.client import RemoteWorker
+from aiplatform.inference.engine import Token
+from aiplatform.inference.families import Family
+from aiplatform.inference.lock import ModelsLock
+from aiplatform.inference.worker import Call, ContextTooLong, Priority
+from aiplatform.pipeline_engine.engine_model import parse_reply, visible
+
+ROLE = "local-coder"
+"""The role name the worker's ledger records for these calls."""
+
+CHARS_PER_TOKEN = 3
+"""A cautious estimate for the worker's context check; the engine measures the real prefill."""
+
+MAX_BODY = 4 * 1024 * 1024
+
+
+def to_call(body: dict[str, Any]) -> Call:
+    """One worker call from a chat-completions request.
+
+    Assistant tool calls carry their arguments as a JSON string in the OpenAI form; the model's
+    chat template wants an object, so they are decoded here.
+
+    Raises:
+        ValueError: ``messages`` is missing or not a list of objects with a role.
+    """
+    raw = body.get("messages")
+    if not isinstance(raw, list) or not all(isinstance(m, dict) and "role" in m for m in raw):
+        raise ValueError("messages must be a list of {role, content} objects")
+    messages = []
+    for message in raw:
+        message = dict(message)
+        if message.get("tool_calls"):
+            message["tool_calls"] = [_decoded(c) for c in message["tool_calls"]]
+        if message.get("content") is None:
+            message["content"] = ""
+        messages.append(message)
+    tools = body.get("tools") or []
+    size = len(json.dumps(messages)) + len(json.dumps(tools))
+    return Call(
+        family=Family.CODE,
+        role=ROLE,
+        prompt_tokens=size // CHARS_PER_TOKEN,
+        priority=Priority.BATCH,
+        think=True,
+        task_id=ROLE,
+        messages=tuple(messages),
+        tools=tuple(tools),
+    )
+
+
+def _decoded(call: dict[str, Any]) -> dict[str, Any]:
+    """A tool call with its arguments as an object."""
+    function = dict(call.get("function") or {})
+    args = function.get("arguments")
+    if isinstance(args, str):
+        try:
+            function["arguments"] = json.loads(args) if args.strip() else {}
+        except ValueError:
+            function["arguments"] = {}
+    return {"type": "function", "function": function}
+
+
+def to_completion(text: str, records: list[Any], model: str) -> dict[str, Any]:
+    """The chat completion for the model's answer ``text`` (thinking already left out)."""
+    reply = parse_reply(text)
+    message: dict[str, Any] = {"role": "assistant", "content": None}
+    if reply.tool is not None:
+        message["content"] = visible(text).strip() or None
+        message["tool_calls"] = [
+            {
+                "id": f"call_{uuid.uuid4().hex[:24]}",
+                "type": "function",
+                "function": {"name": reply.tool, "arguments": json.dumps(reply.args)},
+            }
+        ]
+        finish = "tool_calls"
+    else:
+        message["content"] = reply.text
+        last = records[-1].stop_reason if records else "stop"
+        finish = "length" if last == "cap" else "stop"
+    prompt = sum(r.prompt_tokens for r in records[-1:])
+    completion = sum(r.reasoning_tokens + r.answer_tokens for r in records[-1:])
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+        "usage": {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": prompt + completion,
+        },
+    }
+
+
+class Shim:
+    """The worker client and the key callers must present."""
+
+    def __init__(self, worker: RemoteWorker, key: str) -> None:
+        """Serve calls on ``worker`` for callers holding ``key``."""
+        self.worker = worker
+        self.key = key
+
+    def authorized(self, header: str | None) -> bool:
+        """Whether ``header`` is ``Bearer <key>``, compared in constant time."""
+        return hmac.compare_digest((header or "").encode(), f"Bearer {self.key}".encode())
+
+    def complete(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Run one chat-completions request on the worker."""
+        call = to_call(body)
+        words: list[str] = []
+        attempts: list[int] = []
+
+        def sink(token: Token, attempt: int) -> None:
+            if attempts and attempt != attempts[-1]:
+                words.clear()  # the loop guard's retry starts the answer again
+            attempts.append(attempt)
+            if not token.reasoning:
+                words.append(token.text)
+
+        call.on_token = sink
+        records = self.worker.run(call)
+        return to_completion("".join(words), records, str(body.get("model", "")))
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: "_Server"
+
+    def log_message(self, format: str, *args: Any) -> None:  # the base class's name
+        sys.stderr.write("shim: " + format % args + "\n")
+
+    def _json(self, code: int, body: dict[str, Any]) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        """``/v1/models``: the health check `run.py` and LiteLLM use."""
+        if not self.server.shim.authorized(self.headers.get("Authorization")):
+            self._json(401, {"error": {"message": "unauthorized"}})
+        elif self.path == "/v1/models":
+            self._json(200, {"object": "list", "data": [{"id": ROLE, "object": "model"}]})
+        else:
+            self._json(404, {"error": {"message": "not found"}})
+
+    def do_POST(self) -> None:
+        """``/v1/chat/completions``: one call on the worker."""
+        if not self.server.shim.authorized(self.headers.get("Authorization")):
+            self._json(401, {"error": {"message": "unauthorized"}})
+            return
+        if self.path != "/v1/chat/completions":
+            self._json(404, {"error": {"message": "not found"}})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= MAX_BODY:
+            self._json(413, {"error": {"message": "body missing or too large"}})
+            return
+        try:
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise ValueError("the body must be a JSON object")
+            if body.get("stream"):
+                raise ValueError("streaming is not supported")
+            self._json(200, self.server.shim.complete(body))
+        except ContextTooLong as exc:
+            error = {"message": str(exc), "code": "context_length_exceeded"}
+            self._json(400, {"error": error})
+        except ValueError as exc:
+            self._json(400, {"error": {"message": str(exc)}})
+        except Exception as exc:  # noqa: BLE001 - the worker failed; LiteLLM retries a 5xx
+            self._json(502, {"error": {"message": f"{type(exc).__name__}: {exc}"[:300]}})
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port: int, shim: Shim) -> None:
+        super().__init__(("127.0.0.1", port), _Handler)
+        self.shim = shim
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Serve on 127.0.0.1 until stopped."""
+    parser = argparse.ArgumentParser(prog="worker_shim.py")
+    parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--token-file", type=Path, required=True)
+    args = parser.parse_args(argv)
+    key = os.environ.get("LOCAL_CODER_SHIM_KEY", "")
+    if len(key) < 32:
+        sys.exit("LOCAL_CODER_SHIM_KEY must hold a random key of at least 32 characters")
+    # The client reads the lock only for the pool report, which the shim never asks for.
+    worker = RemoteWorker(cast(ModelsLock, None), args.token_file.read_text().strip())
+    _Server(args.port, Shim(worker, key)).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
