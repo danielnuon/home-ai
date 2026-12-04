@@ -72,6 +72,20 @@ def test_colima_check_catches_a_home_mount(tmp_path: Path) -> None:
     assert any("/Users/owner" in p for p in problems)
 
 
+def test_colima_check_accepts_colimas_rewrite_and_catches_a_lost_setting(tmp_path: Path) -> None:
+    """Colima rewrites the file on start, reordered and reindented; only lost settings count."""
+    settings = ColimaSettings(template_policy(), DataRoot(tmp_path))
+    rendered = render_config(settings).splitlines()
+    head = [line for line in rendered if not line.startswith(("#", " ", "mounts:", "docker:"))]
+    rest = [line for line in rendered if line not in head and not line.startswith("#")]
+    rewrite = ["# Number of CPUs (Colima's template comment)", "hostname: colima", *rest, *head]
+    path = tmp_path / "colima.yaml"
+    path.write_text("\n".join(line.replace("        ", "      ", 1) for line in rewrite) + "\n")
+    assert check_config(path, settings) == []
+    path.write_text(path.read_text().replace("  icc: false\n", "  icc: true\n"))
+    assert any("icc: false" in p for p in check_config(path, settings))
+
+
 def test_provision_sets_lane_ceilings_and_the_egress_guard() -> None:
     """The VM gets both lane slices with their memory and the guard on the bridges (8.11.2)."""
     script = provision_script(ColimaSettings(template_policy(), DataRoot(Path("/d"))))

@@ -1,5 +1,6 @@
 # Rendered by aiplatform.isolation.colima from policy.yaml (spec 22.11). Do not edit:
-# check_config refuses any difference. The default home-folder mount MUST NOT be used.
+# check_config refuses a missing setting or another mount. The default home-folder mount
+# MUST NOT be used.
 vmType: vz
 mountType: virtiofs
 arch: aarch64

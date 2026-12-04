@@ -21,7 +21,14 @@ trap 'rm -rf "$suite"' EXIT
 cp -R tests config pyproject.toml "$suite/"
 chmod -R g+rX "$suite"
 cd "$suite"
-${as_owner[@]+"${as_owner[@]}"} env AIP_CONTAINMENT=1 "$PY" -m pytest -q -p no:cacheprovider \
+# The Colima agent may still be booting the VM (minutes on a first start); wait for it.
+for _ in $(seq 60); do
+  ${as_owner[@]+"${as_owner[@]}"} env PATH="/opt/homebrew/bin:$PATH" colima status >/dev/null 2>&1 && break
+  sleep 5
+done
+${as_owner[@]+"${as_owner[@]}"} env PATH="/opt/homebrew/bin:$PATH" colima status >/dev/null 2>&1 \
+  || { echo "the Colima VM is not running (see ~$OWNER/Library/Logs/aiplatform/colima/stderr.log)" >&2; exit 1; }
+${as_owner[@]+"${as_owner[@]}"} env PATH="/opt/homebrew/bin:$PATH" AIP_CONTAINMENT=1 "$PY" -m pytest -q -p no:cacheprovider \
   tests/containment/test_as_owner.py | tee "/tmp/containment-owner-$stamp.txt"
 sudo -u aitools env AIP_CONTAINMENT=1 AIP_POOL_FULL="${AIP_POOL_FULL:-0}" AIP_OWNER_HOME="$owner_home" \
   "$PY" -m pytest -q -p no:cacheprovider tests/containment/test_as_aitools.py | tee "/tmp/containment-aitools-$stamp.txt"

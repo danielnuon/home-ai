@@ -5,7 +5,7 @@ from typing import Any
 
 from aiplatform import ipc
 
-DEFAULT_SOCKET = Path("/var/aiplatform/run/gate.sock")
+DEFAULT_SOCKET = Path("/var/aiplatform/run/gate/gate.sock")
 
 
 class GateRefusedError(RuntimeError):

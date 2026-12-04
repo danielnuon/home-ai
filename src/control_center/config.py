@@ -50,7 +50,7 @@ class Config:
     host: str
     port: int
     web_dist: Path
-    gate_socket: Path = Path("/var/aiplatform/run/gate.sock")
+    gate_socket: Path = Path("/var/aiplatform/run/gate/gate.sock")
     engine: str = "mock"
 
 
@@ -79,7 +79,7 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         host=env.get("BRAIN_HOST", DEFAULT_HOST),
         port=int(env.get("BRAIN_PORT", str(DEFAULT_PORT))),
         web_dist=Path(env.get("BRAIN_WEB_DIST", str(WEB_DIST))),
-        gate_socket=Path(env.get("BRAIN_GATE_SOCKET", "/var/aiplatform/run/gate.sock")),
+        gate_socket=Path(env.get("BRAIN_GATE_SOCKET", "/var/aiplatform/run/gate/gate.sock")),
         engine=env.get("BRAIN_ENGINE", "mock"),
     )
     if config.engine not in ENGINES:

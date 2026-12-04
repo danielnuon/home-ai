@@ -348,6 +348,9 @@ phase4_install() {
   ok "relying party $rp, Owner login $login"
   ensure_dir /var/aiplatform/gate aigate aigate 700
   ensure_dir /var/aiplatform/gate/control aigate aigate 755
+  # The gate runs as aigate, which cannot write the root-owned run/ folder; its socket gets a
+  # folder of its own that Brain (aiportal) can reach. The socket itself is mode 666 (ipc.py).
+  ensure_dir /var/aiplatform/run/gate aigate aigate 755
   ensure_dir /var/log/aiplatform/approval-gate aigate aigate 700
   ensure_dir /var/log/aiplatform/brain aiportal aiportal 700
   install_config "$CURRENT/src/config/settings.defaults.yaml" settings.defaults.yaml
@@ -380,6 +383,9 @@ phase4_check() {
   local rc=0 label
   ((DRY_RUN)) || sleep 3
   for label in "${P4_LABELS[@]}"; do check_running "$label" || rc=1; done
+  if ((DRY_RUN)); then printf '  would   check /var/aiplatform/run/gate/gate.sock\n'
+  elif [[ -S /var/aiplatform/run/gate/gate.sock ]]; then ok "/var/aiplatform/run/gate/gate.sock"
+  else fail "no gate.sock (see /var/log/aiplatform/approval-gate/stderr.log)"; rc=1; fi
   if ((DRY_RUN)); then printf '  would   curl http://127.0.0.1:%s/health\n' "$BRAIN_PORT"
   elif curl -sf "http://127.0.0.1:$BRAIN_PORT/health" >/dev/null; then ok "Brain answers /health"
   else fail "Brain does not answer /health (see /var/log/aiplatform/brain/stderr.log)"; rc=1; fi

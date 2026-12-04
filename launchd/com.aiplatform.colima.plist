@@ -10,6 +10,11 @@
     <string>start</string>
     <string>--foreground</string>
   </array>
+  <!-- launchd starts agents with PATH=/usr/bin:/bin:/usr/sbin:/sbin; colima needs limactl and docker from Homebrew. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
