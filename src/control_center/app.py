@@ -20,6 +20,7 @@ from control_center.backends.errors import (
     StepUpRequiredError,
 )
 from control_center.backends.mock.activity import simulate_activity
+from control_center.backends.protocols import Backends
 from control_center.build import BuildStatus, blocked_prefix, build_status
 from control_center.config import Config
 from control_center.contract.version import API_PREFIX
@@ -34,6 +35,7 @@ from control_center.routes import (
     session,
     shell,
     status,
+    updates,
     work,
 )
 from control_center.security import (
@@ -74,6 +76,20 @@ class Health(BaseModel):
     checks: list[HealthCheck]
 
 
+UPDATES_POLL_SECONDS = 5.0
+
+
+async def watch_updates(backends: Backends) -> None:
+    """Publish `changed: updates` when the watcher's or applier's file changes (decision 223)."""
+    last = backends.releases.fingerprint()
+    while True:
+        await asyncio.sleep(UPDATES_POLL_SECONDS)
+        now = backends.releases.fingerprint()
+        if now != last:
+            last = now
+            backends.bus.changed("updates")
+
+
 def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
@@ -83,14 +99,12 @@ def create_app(config: Config) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        if live:  # nothing is simulated on the installed Brain (decision 222)
-            yield
-            return
-        activity = asyncio.create_task(simulate_activity(world))
+        # Nothing is simulated on the installed Brain (decision 222); updates are watched there.
+        task = asyncio.create_task(watch_updates(backends) if live else simulate_activity(world))
         yield
-        activity.cancel()
+        task.cancel()
         with suppress(asyncio.CancelledError):
-            await activity
+            await task
 
     app = FastAPI(
         title="Brain",
@@ -121,6 +135,7 @@ def create_app(config: Config) -> FastAPI:
         shell,
         ops,
         accounts,
+        updates,
     ):
         api.include_router(module.router)
     api.add_api_route(

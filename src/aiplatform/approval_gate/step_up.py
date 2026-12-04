@@ -10,6 +10,7 @@ code that `aigate desk-code` prints at the Mac (spec 24.1, Phase 4; OI-10). Late
 a passkey step-up. Losing every factor is recovered at the desk (`aigate step-up reset`).
 """
 
+import json
 import secrets
 import sqlite3
 from collections.abc import Callable, Iterable
@@ -19,6 +20,7 @@ from typing import Any, Literal
 from aiplatform.approval_gate import webauthn
 from aiplatform.approval_gate.canonical import token_hash
 from aiplatform.approval_gate.totp import TotpResult, TotpVerifier
+from aiplatform.release.descriptor import ReleaseDescriptor, parse_descriptor
 
 ProofKind = Literal["passkey", "totp", "desk"]
 
@@ -144,6 +146,11 @@ class StepUpDesk:
         except webauthn.WebAuthnError as error:
             raise StepUpError(f"The passkey answer was refused: {error}.") from None
         self._consume_challenge(challenge, "step_up")
+        self._check_assertion(credential_id, response)
+        return self.issue_proof("passkey")
+
+    def _check_assertion(self, credential_id: str, response: dict[str, Any]) -> None:
+        """Verify an assertion with the stored key and move its sign count forward."""
         row = self._db.execute(
             "SELECT * FROM passkeys WHERE credential_id = ?", (credential_id,)
         ).fetchone()
@@ -158,7 +165,62 @@ class StepUpDesk:
             "UPDATE passkeys SET sign_count = ?, last_used = ? WHERE credential_id = ?",
             (count, self._clock(), credential_id),
         )
-        return self.issue_proof("passkey")
+
+    # Release approvals (decision 223) -----------------------------------------------------
+
+    def release_options(self, descriptor: ReleaseDescriptor) -> dict[str, Any]:
+        """Request options whose challenge is the release descriptor's hash.
+
+        The descriptor is kept with the challenge, so the answer can only approve this release.
+
+        Args:
+            descriptor: The release the Owner is about to approve.
+
+        Returns:
+            The WebAuthn request options.
+
+        Raises:
+            StepUpError: No passkey is registered yet.
+        """
+        allowed = [p.credential_id for p in self.passkeys()]
+        if not allowed:
+            raise StepUpError("No passkey is registered yet. Add the first one at the desk.")
+        now = self._clock()
+        self._db.execute("DELETE FROM release_challenges WHERE expires_at < ?", (now,))
+        challenge = descriptor.challenge()
+        self._db.execute(
+            "INSERT OR REPLACE INTO release_challenges VALUES (?, ?, ?)",
+            (challenge, descriptor.canonical().decode(), now + CHALLENGE_SECONDS),
+        )
+        return webauthn.request_options(self.rp, challenge, allowed)
+
+    def verify_release(self, credential_id: str, response: dict[str, Any]) -> ReleaseDescriptor:
+        """Check a passkey assertion over a release challenge and return what it approved.
+
+        Args:
+            credential_id: The passkey the browser used.
+            response: The assertion's `response` object.
+
+        Returns:
+            The approved release descriptor.
+
+        Raises:
+            StepUpError: The challenge, passkey or assertion was refused.
+        """
+        try:
+            challenge = webauthn.assertion_challenge(response, self.rp)
+        except webauthn.WebAuthnError as error:
+            raise StepUpError(f"The passkey answer was refused: {error}.") from None
+        row = self._db.execute(
+            "DELETE FROM release_challenges WHERE challenge = ? RETURNING descriptor_json, "
+            "expires_at",
+            (challenge,),
+        ).fetchone()
+        if row is None or row["expires_at"] < self._clock():
+            raise StepUpError("That passkey request expired or was already used. Try again.")
+        descriptor = parse_descriptor(json.loads(row["descriptor_json"]))
+        self._check_assertion(credential_id, response)
+        return descriptor
 
     def verify_totp(self, secret: str, code: str) -> tuple[TotpResult, tuple[str, float] | None]:
         """Check an authenticator code and, when it passes, issue a TOTP proof."""
@@ -266,6 +328,6 @@ class StepUpDesk:
 
     def reset(self) -> None:
         """Forget every passkey and the authenticator (desk only, spec 7.4)."""
-        for table in ("passkeys", "proofs", "challenges", "desk_codes"):
+        for table in ("passkeys", "proofs", "challenges", "release_challenges", "desk_codes"):
             self._db.execute(f"DELETE FROM {table}")
         self.totp.clear()
