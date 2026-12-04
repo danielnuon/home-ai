@@ -22,6 +22,7 @@ from control_center.events import EventBus
 
 TEMPORARY_RETAIN_HOURS = 24
 REPLY_NOTE = "Stand-in model · local · nothing sent anywhere"
+"""The note under a reply on the stand-in; the real engine names its model instead."""
 SESSION_WORDS = {
     "hibernated": "asleep; wakes with its summary",
     "idle": "idle",
@@ -34,8 +35,9 @@ SESSION_WORDS = {
 class EngineLeadChat:
     """Brain's web chat on the engine."""
 
-    def __init__(self, endpoints: ChatEndpoints, bus: EventBus) -> None:
+    def __init__(self, endpoints: ChatEndpoints, bus: EventBus, note: str = REPLY_NOTE) -> None:
         """Call `endpoints` as this process's user, and publish streamed words on `bus`."""
+        self._note = note
         self._endpoints = endpoints
         self._bus = bus
         self._uid = os.getuid()
@@ -95,8 +97,7 @@ class EngineLeadChat:
             learning=view["learn"],
         )
 
-    @staticmethod
-    def _message(lead_id: str, thread_id: str, turn: dict[str, Any]) -> ChatMessage:
+    def _message(self, lead_id: str, thread_id: str, turn: dict[str, Any]) -> ChatMessage:
         return ChatMessage(
             id=turn["id"],
             lead_id=lead_id,
@@ -105,7 +106,7 @@ class EngineLeadChat:
             author="owner" if turn["author"] == "owner" else "lead",
             text=turn["text"],
             at=datetime.fromisoformat(turn["time"]),
-            note=REPLY_NOTE if turn["author"] == "lead" else None,
+            note=self._note if turn["author"] == "lead" else None,
             streaming=turn["streaming"],
             stopped=turn["stopped"],
             branch=turn["branch"],

@@ -14,12 +14,16 @@ The 9.3 rules are all here, and with cloud off the first one refuses every call,
 runs locally and the platform stays at $0.
 """
 
+import threading
 import time
 from dataclasses import dataclass, field
+from typing import Any, Protocol
 
+from aiplatform.inference.arbiter import Mode, ModeState
 from aiplatform.inference.families import SPECS, Family
 from aiplatform.inference.ledger import CallRecord, Ledger
-from aiplatform.inference.worker import Call, NotLoaded, Priority, Worker
+from aiplatform.inference.lock import ModelsLock
+from aiplatform.inference.worker import Call, NotLoaded, Priority, TokenSink
 
 ROUTER_VERSION = "rules-1"
 TIERS = ("T0", "T1", "T2", "T3")
@@ -91,6 +95,59 @@ class Request:
     cloud: CloudContext = field(default_factory=CloudContext)
 
 
+@dataclass
+class Payload:
+    """What the model reads and where its words go; never written to the ledger.
+
+    Attributes:
+        messages: The chat for the model's template.
+        tools: Tool definitions for the template.
+        on_token: Receives each token as it streams.
+        cancel: Set to stop the stream (the Owner's Stop).
+    """
+
+    messages: tuple[dict[str, Any], ...] = ()
+    tools: tuple[dict[str, Any], ...] = ()
+    on_token: TokenSink | None = None
+    cancel: threading.Event = field(default_factory=threading.Event)
+
+
+class PoolView(Protocol):
+    """What the router reads of the pool: the arbiter, or the worker service's report of it."""
+
+    @property
+    def lock(self) -> ModelsLock:
+        """The ``models.lock`` in force."""
+        ...
+
+    @property
+    def state(self) -> ModeState:
+        """The mode and loaded models."""
+        ...
+
+    @property
+    def mode(self) -> Mode:
+        """The current pool mode."""
+        ...
+
+    def switches_last_hour(self) -> int:
+        """Switches into S, I or B in the rolling hour."""
+        ...
+
+
+class Runs(Protocol):
+    """Anything that serves worker calls: the in-process worker, or the worker service's client."""
+
+    @property
+    def arbiter(self) -> PoolView:
+        """The pool the calls run on."""
+        ...
+
+    def run(self, call: Call) -> list[CallRecord]:
+        """Serve a call; one record per attempt."""
+        ...
+
+
 @dataclass(frozen=True)
 class Nomination:
     """The difficulty router's answer."""
@@ -106,7 +163,7 @@ class Deferred(RuntimeError):
 class Router:
     """Routes each call to a model, runs it, and records it."""
 
-    def __init__(self, worker: Worker, ledger: Ledger, roles: dict[str, Family]) -> None:
+    def __init__(self, worker: Runs, ledger: Ledger, roles: dict[str, Family]) -> None:
         """Bind the router to the worker, the ledger and the role-to-family table (14.3)."""
         self.worker = worker
         self.ledger = ledger
@@ -142,12 +199,15 @@ class Router:
         self.nominate_ms.append((time.perf_counter() - start) * 1000)
         return Nomination(tier, tuple(reasons))
 
-    def route(self, request: Request) -> list[CallRecord]:
-        """Route, run and record one call; every attempt is in the ledger."""
+    def route(self, request: Request, payload: Payload | None = None) -> list[CallRecord]:
+        """Route, run and record one call; every attempt is in the ledger, never its words."""
         family = self.family_of(request.role)
         nomination = self.nominate(request.signals)
         refused = cloud_refusal(request.cloud)
         served, call = self._serve(family, nomination.tier, request)
+        if payload is not None:
+            call.messages, call.tools = payload.messages, payload.tools
+            call.on_token, call.cancel = payload.on_token, payload.cancel
         try:
             records = self.worker.run(call)
         except NotLoaded as exc:

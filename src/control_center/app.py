@@ -78,7 +78,9 @@ def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
     live = config.data == "live"
-    backends, world = build_mock_backends(gate_socket, config.engine, live=live)
+    backends, world = build_mock_backends(
+        gate_socket, config.engine, live=live, engine_dir=config.engine_dir
+    )
     started_at = datetime.now(UTC)
 
     @asynccontextmanager

@@ -4,10 +4,11 @@ A turn adds the Owner's message to the thread, picks the thread's lead session f
 detail level (15.8.8), builds the prompt from that thread's own branch and nothing else, and asks
 the model. A tool call goes to the tool server if it is one of the lead's platform tools, and is
 answered "no such tool" otherwise; the result goes back into the prompt, up to
-``max_tool_steps`` times. The reply streams into the transcript word by word, and the Owner can
-stop it. Turns of one thread queue in order; turns of different threads run side by side and never
-share a context. Idle sessions hibernate after ``hibernate_after_minutes`` or when the live-session
-cap is reached, and wake from the thread's summary and recent turns (15.8.2).
+``max_tool_steps`` times. The reply streams into the transcript as the model writes it (word by
+word on the stand-in), and the Owner can stop it. Turns of one thread queue in order; turns of
+different threads run side by side and never share a context. Idle sessions hibernate after
+``hibernate_after_minutes`` or when the live-session cap is reached, and wake from the thread's
+summary and recent turns (15.8.2).
 """
 
 import json
@@ -21,9 +22,9 @@ from typing import Any
 
 from aiplatform.audit_logger.client import AuditSink
 from aiplatform.inference.router import Deferred
-from aiplatform.inference.worker import ContextTooLong
+from aiplatform.inference.worker import ContextTooLong, EngineUnavailable
 from aiplatform.pipeline_engine.detail import DISCORD_DEFAULT, thread_label, visible
-from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt
+from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt, Stream
 from aiplatform.pipeline_engine.store import Turn, WorkStore
 from aiplatform.pipeline_engine.tools import LEADS, identity_for
 from aiplatform.tool_server.server import ToolServer
@@ -32,6 +33,23 @@ type Listener = Callable[[Turn], None]
 
 SUMMARY_WORDS = 12
 """Words kept from each of the last owner messages in a ``full`` summary."""
+
+NO_ANSWER = "The model finished without an answer. Try asking again, or in other words."
+UNAVAILABLE = (
+    "The local model isn't answering right now ({reason}). It runs in your login session on "
+    "the Mac mini, so it is back once you're logged in there and it has loaded."
+)
+
+
+def role_prompt(name: str, title: str) -> str:
+    """The stable first section of every lead prompt (8.8.3)."""
+    return (
+        f"You are {name}, the {title} of the Owner's home AI platform. You run on a local model "
+        "on the Owner's Mac mini, and nothing you read or write leaves it. Answer the Owner "
+        "briefly and plainly. When the answer depends on the platform's current state, call one "
+        "of your tools rather than guess; never make up figures, threads or results. If none of "
+        "your tools can do what is asked, say so."
+    )
 
 
 @dataclass(frozen=True)
@@ -225,7 +243,8 @@ class LeadLoop:
         self.store.set_session(session_id, "running", cause=cause)
         self._make_room(session_id)
         prompt = self._prompt(thread, session, reply)
-        answer, proposed = self._think(thread, session, reply, prompt)
+        stream = Stream(lambda text: self._partial(reply.id, text), cancel)
+        answer, proposed = self._think(thread, session, reply, prompt, stream)
         self._stream(reply, answer, cancel)
         self._after(thread, session, proposed)
 
@@ -246,33 +265,36 @@ class LeadLoop:
         return Prompt(
             lead=lead.name,
             session_id=session["id"],
-            role_prompt=f"You are {lead.name}, the {lead.title}. Answer the Owner briefly.",
+            role_prompt=role_prompt(lead.name, lead.title),
             tools=self.tools.tools_for(identity_for(lead, session, thread)),
             summary=summary["text"] if summary else "",
             recent_turns=[(t.author, t.text) for t in branch],
         )
 
     def _think(self, thread: dict[str, Any], session: dict[str, Any], reply: Turn,
-               prompt: Prompt) -> tuple[str, str | None]:  # fmt: skip
-        """Ask the model, running its tool calls, until it answers. Returns (text, outcome)."""
+               prompt: Prompt, stream: Stream) -> tuple[ModelReply, str | None]:  # fmt: skip
+        """Ask the model, running its tool calls, until it answers. Returns (answer, outcome)."""
         lead = LEADS[thread["lead"]]
         who = identity_for(lead, session, thread)
         offered = set(prompt.tools)
         proposed = None
         for _ in range(self.settings.max_tool_steps + 1):
             try:
-                answer = self.model.reply(prompt)
+                answer = self.model.reply(prompt, stream)
             except (ContextTooLong, Deferred) as exc:
-                return f"I couldn't answer just now: {exc}.", None
-            if answer.tool is None:
-                return answer.text, proposed
+                return ModelReply(f"I couldn't answer just now: {exc}."), None
+            except EngineUnavailable as exc:
+                return ModelReply(UNAVAILABLE.format(reason=exc)), None
+            if answer.tool is None or stream.cancel.is_set():
+                return answer, proposed
             result = self._tool(who, answer, offered)
             if answer.tool == "work.propose_resolution" and result.get("status") == "ok":
                 proposed = str(result["result"]["proposed"])
             text = json.dumps(result.get("result", result.get("reason", "")))
             self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
             prompt.tool_results.append((answer.tool, text))
-        return "I stopped after too many tool calls in one turn.", None
+            prompt.tool_args.append(dict(answer.args))
+        return ModelReply("I stopped after too many tool calls in one turn."), None
 
     def _tool(self, who: Any, answer: ModelReply, offered: set[str]) -> dict[str, Any]:
         """One tool call: through the tool server if it is offered, else "no such tool"."""
@@ -284,9 +306,20 @@ class LeadLoop:
             return {"status": "no_such_tool", "reason": f"there is no {tool} tool here"}
         return self.tools.call(who, tool, answer.args)
 
-    def _stream(self, reply: Turn, answer: str, cancel: threading.Event) -> None:
-        """Write the answer into the reply turn word by word, unless the Owner stops it."""
-        words, text = answer.split(" "), ""
+    def _partial(self, reply_id: str, text: str) -> None:
+        """The model's words so far, written into the reply turn while it streams."""
+        self.store.update_turn(reply_id, text, "streaming")
+        self._emit(reply_id)
+
+    def _stream(self, reply: Turn, answer: ModelReply, cancel: threading.Event) -> None:
+        """Finish the reply turn; a stand-in answer is written word by word first."""
+        if answer.streamed:
+            text = answer.text or ("" if answer.stopped or cancel.is_set() else NO_ANSWER)
+            stopped = answer.stopped or cancel.is_set()
+            self.store.update_turn(reply.id, text, "stopped" if stopped else "done")
+            self._emit(reply.id)
+            return
+        words, text = answer.text.split(" "), ""
         for word in words:
             if cancel.is_set():
                 break

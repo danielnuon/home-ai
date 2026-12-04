@@ -17,7 +17,8 @@
   <dict>
     <key>BRAIN_BACKENDS</key><string>gate</string>
     <key>BRAIN_DATA</key><string>live</string>
-    <key>BRAIN_ENGINE</key><string>standin</string>
+    <key>BRAIN_ENGINE</key><string>local</string>
+    <key>BRAIN_ENGINE_DIR</key><string>/var/lib/aiplatform/portal</string>
     <key>BRAIN_OWNER_LOGIN</key><string>OWNER_LOGIN</string>
     <key>BRAIN_HOST</key><string>127.0.0.1</string>
     <key>BRAIN_PORT</key><string>8406</string>

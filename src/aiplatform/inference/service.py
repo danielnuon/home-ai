@@ -1,0 +1,268 @@
+"""The MLX worker service: the arbiter, worker and engine in the Owner's session (5.3, 8.5).
+
+MLX needs the Metal GPU, which only a process in the Owner's logged-in session can see, so the
+worker runs as the ``com.aiplatform.mlx-worker`` LaunchAgent and listens on 127.0.0.1:8402 only
+(5.3 table). Every request but ``/health`` must carry the bearer token the installer wrote for
+the worker and its one caller, the router; the token is compared in constant time.
+
+``POST /v1/run`` takes one worker call as JSON and answers with JSON lines: one ``{"t", "r",
+"a"}`` line per token (text, thinking or not, attempt), then ``{"records": [...]}``, or
+``{"error", "message"}``. ``POST /v1/cancel`` with the call's ``call_id`` stops it at its next
+token, which is how the Owner's Stop reaches the GPU; the records still follow, with stop reason
+``cancelled``, so the ledger misses no call. A dropped connection cancels the call too.
+``GET /v1/status`` reports the pool for the router and Brain.
+"""
+
+import argparse
+import hmac
+import json
+import logging
+import threading
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from aiplatform.inference import lock as lockfile
+from aiplatform.inference.arbiter import Arbiter, ArbiterSettings
+from aiplatform.inference.engine import Engine, Token
+from aiplatform.inference.families import Family
+from aiplatform.inference.mlx_engine import MlxLmEngine
+from aiplatform.inference.worker import Call, ContextTooLong, NotLoaded, Priority, Worker
+
+PORT = 8402
+"""The worker's port (5.3 table): loopback only, the router its only caller."""
+
+MAX_BODY = 4 * 1024 * 1024
+"""The largest request body accepted; a lead prompt is far smaller."""
+
+log = logging.getLogger("aiplatform.mlx-worker")
+
+
+def call_from_json(body: dict[str, Any]) -> Call:
+    """A worker call from its JSON form; unknown or missing fields are refused.
+
+    Args:
+        body: The request object.
+
+    Returns:
+        The call, without a token sink or cancel event (the handler adds them).
+
+    Raises:
+        ValueError: A field is missing or has the wrong type.
+    """
+    try:
+        call = Call(
+            family=Family(body["family"]),
+            role=str(body["role"]),
+            prompt_tokens=int(body["prompt_tokens"]),
+            cached_tokens=int(body.get("cached_tokens", 0)),
+            priority=Priority(int(body.get("priority", Priority.INTERACTIVE))),
+            think=bool(body.get("think", False)),
+            reasoning_budget=body.get("reasoning_budget"),
+            task_id=body.get("task_id"),
+            seed=int(body.get("seed", 0)),
+            model=str(body.get("model", "")),
+            messages=tuple(_messages(body.get("messages", []))),
+            tools=tuple(body.get("tools", [])),
+        )
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"bad call: {exc}") from exc
+    if call.reasoning_budget is not None:
+        call.reasoning_budget = int(call.reasoning_budget)
+    return call
+
+
+def call_to_json(call: Call) -> dict[str, Any]:
+    """The JSON form of a call, for the client."""
+    return {
+        "family": str(call.family),
+        "role": call.role,
+        "prompt_tokens": call.prompt_tokens,
+        "cached_tokens": call.cached_tokens,
+        "priority": int(call.priority),
+        "think": call.think,
+        "reasoning_budget": call.reasoning_budget,
+        "task_id": call.task_id,
+        "seed": call.seed,
+        "model": call.model,
+        "messages": list(call.messages),
+        "tools": list(call.tools),
+    }
+
+
+def _messages(raw: Any) -> list[dict[str, Any]]:
+    """Chat messages: a list of objects with a string role."""
+    if not isinstance(raw, list) or not all(
+        isinstance(m, dict) and isinstance(m.get("role"), str) for m in raw
+    ):
+        raise ValueError("messages must be a list of {role, content} objects")
+    return raw
+
+
+class WorkerService:
+    """The worker behind the HTTP handler; one per process."""
+
+    def __init__(self, worker: Worker, token: str) -> None:
+        """Serve ``worker`` to callers holding ``token``."""
+        if len(token) < 32:
+            raise ValueError("the worker token must be at least 32 characters")
+        self.worker = worker
+        self.token = token
+        self.running: dict[str, Call] = {}
+        self.guard = threading.Lock()
+
+    def cancel(self, call_id: str) -> bool:
+        """Stop a running call at its next token; whether it was running."""
+        with self.guard:
+            call = self.running.get(call_id)
+        if call is None:
+            return False
+        call.cancel.set()
+        return True
+
+    def authorized(self, header: str | None) -> bool:
+        """Whether an ``Authorization`` header carries the token."""
+        given = (header or "").removeprefix("Bearer ").strip()
+        return hmac.compare_digest(given.encode(), self.token.encode())
+
+    def status(self) -> dict[str, Any]:
+        """The pool as the router and Brain read it."""
+        arbiter = self.worker.arbiter
+        return {
+            "mode": arbiter.mode.value,
+            "loaded": sorted(arbiter.state.loaded),
+            "switches_last_hour": arbiter.switches_last_hour(),
+            "engine": self.worker.engine.name,
+            "plan": arbiter.lock.plan.cdr_id,
+        }
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: "_Server"
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, format: str, *args: Any) -> None:  # the base class's name
+        log.info("%s %s", self.address_string(), format % args)
+
+    def _json(self, code: int, body: dict[str, Any]) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        """``/health`` for anyone on loopback; ``/v1/status`` with the token."""
+        service = self.server.service
+        if self.path == "/health":
+            self._json(200, {"ok": True})
+        elif not service.authorized(self.headers.get("Authorization")):
+            self._json(401, {"error": "unauthorized"})
+        elif self.path == "/v1/status":
+            self._json(200, service.status())
+        else:
+            self._json(404, {"error": "not_found"})
+
+    def do_POST(self) -> None:
+        """``/v1/run``: one call, streamed back as JSON lines."""
+        service = self.server.service
+        if not service.authorized(self.headers.get("Authorization")):
+            self._json(401, {"error": "unauthorized"})
+            return
+        if self.path not in ("/v1/run", "/v1/cancel"):
+            self._json(404, {"error": "not_found"})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= MAX_BODY:
+            self._json(413, {"error": "bad_request", "message": "body missing or too large"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length))
+            call_id = str(body.get("call_id", ""))
+            if self.path == "/v1/cancel":
+                self._json(200, {"cancelled": service.cancel(call_id)})
+                return
+            call = call_from_json(body)
+        except (ValueError, AttributeError) as exc:
+            self._json(400, {"error": "bad_request", "message": str(exc)})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.end_headers()
+        with service.guard:
+            if call_id:
+                service.running[call_id] = call
+        try:
+            self._run(service.worker, call)
+        finally:
+            with service.guard:
+                service.running.pop(call_id, None)
+
+    def _line(self, body: dict[str, Any], call: Call) -> None:
+        """Send one line; a closed connection cancels the call."""
+        try:
+            self.wfile.write(json.dumps(body).encode() + b"\n")
+            self.wfile.flush()
+        except OSError:
+            call.cancel.set()
+
+    def _run(self, worker: Worker, call: Call) -> None:
+        def sink(token: Token, attempt: int) -> None:
+            self._line({"t": token.text, "r": token.reasoning, "a": attempt}, call)
+
+        call.on_token = sink
+        try:
+            records = worker.run(call)
+        except ContextTooLong as exc:
+            self._line({"error": "context_too_long", "message": str(exc)}, call)
+        except NotLoaded as exc:
+            self._line({"error": "not_loaded", "message": str(exc)}, call)
+        except Exception as exc:  # the engine failed; the caller hears it, the worker lives on
+            log.exception("call failed")
+            self._line({"error": "engine_error", "message": type(exc).__name__}, call)
+        else:
+            self._line({"records": [asdict(r) for r in records]}, call)
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int], service: WorkerService) -> None:
+        super().__init__(address, _Handler)
+        self.service = service
+
+
+def serve(service: WorkerService, port: int = PORT) -> ThreadingHTTPServer:
+    """Start serving on 127.0.0.1:``port`` in a background thread and return the server."""
+    server = _Server(("127.0.0.1", port), service)
+    threading.Thread(target=server.serve_forever, name="mlx-worker", daemon=True).start()
+    return server
+
+
+def build_worker(lock: lockfile.ModelsLock, engine: Engine) -> Worker:
+    """The arbiter in mode L on ``engine``, and the worker over it."""
+    arbiter = Arbiter(lock, engine, ArbiterSettings())
+    arbiter.start()
+    return Worker(arbiter, batch_streams=lock.plan.batch_streams)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Load the installed lock, start the engine in mode L, and serve until stopped."""
+    parser = argparse.ArgumentParser(prog="python -m aiplatform.inference.service")
+    parser.add_argument("--lock", type=Path, default=Path("/etc/aiplatform/models.lock"))
+    parser.add_argument("--token-file", type=Path, required=True)
+    parser.add_argument("--port", type=int, default=PORT)
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    lock = lockfile.load(args.lock)
+    engine = MlxLmEngine({name: entry.path for name, entry in lock.catalog.items()})
+    worker = build_worker(lock, engine)
+    log.info("mode %s, loaded %s", worker.arbiter.mode, sorted(worker.arbiter.state.loaded))
+    service = WorkerService(worker, args.token_file.read_text().strip())
+    _Server(("127.0.0.1", args.port), service).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
