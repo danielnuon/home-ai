@@ -173,9 +173,8 @@ class TestReleaseNotes:
             {"number": 2, "title": "Fix", "body": "**Release note:** Fix", "labels": ["fix"]},
         ]
         result = version.release_notes(prs)
-        assert "### New" in result
-        assert "### Fixes" in result
-        assert result.index("### New") < result.index("### Fixes")
+        lines = result.splitlines()
+        assert lines.index("### New") < lines.index("### Fixes")
         assert " (#1)" in result
         assert " (#2)" in result
 
@@ -232,3 +231,22 @@ class TestReleaseNotes:
         ]
         result = version.release_notes(prs)
         assert result.endswith("\n")
+
+
+def test_an_empty_release_note_placeholder_falls_back_to_the_title() -> None:
+    """The PR template's unfilled placeholder is not a note."""
+    pr = {"body": "Release note: <!-- one line -->", "title": "Title"}
+    assert version.note_of(pr) == "Title"
+
+
+def test_warnings_lead_and_internal_changes_are_left_out_of_mixed_notes() -> None:
+    """The migration warning is the first line; an internal PR among others is not listed."""
+    prs = [
+        {"number": 1, "title": "CI", "body": "", "labels": ["internal", "migration"]},
+        {"number": 2, "title": "Shown", "body": "", "labels": ["fix"]},
+    ]
+    result = version.release_notes(prs)
+    assert result.splitlines()[0] == "**Includes a database change.**"
+    assert "CI" not in result
+    assert "Behind-the-scenes" not in result
+    assert result.endswith("(#2)\n")
