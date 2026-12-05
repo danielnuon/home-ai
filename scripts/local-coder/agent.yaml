@@ -16,6 +16,7 @@ agent:
     - Never try to reach the network, read secrets, or weaken tests to make them pass.
     - Keep to the repository's existing style. Run the checks the spec names before finishing.
     - Never wrap or reflow lines by hand: run `ruff format <file>` and then `ruff check --fix <file>`.
+      Read lint results with `ruff check --output-format concise <file>`, never the full report.
       Once the checks pass, submit at once; do not keep polishing.
     - Work in small steps: read the relevant code first, then edit, then run the checks.
   instance_template: |
@@ -35,3 +36,20 @@ agent:
     echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat <<'EOF'
     <your summary>
     EOF
+model:
+  # Long tool output is cut to its head and tail, so a few big outputs (a whole file, a full
+  # lint report) cannot push the conversation past the CODE family's context (C2b run 1).
+  observation_template: |
+    {%- if output.exception_info %}<exception>{{ output.exception_info }}</exception>
+    {% endif -%}
+    <returncode>{{ output.returncode }}</returncode>
+    {%- if output.output | length <= 4000 %}
+    <output>
+    {{ output.output }}</output>
+    {%- else %}
+    <output_head>
+    {{ output.output[:2000] }}</output_head>
+    <elided_chars>{{ output.output | length - 4000 }}</elided_chars>
+    <output_tail>
+    {{ output.output[-2000:] }}</output_tail>
+    {%- endif %}

@@ -43,8 +43,9 @@ from aiplatform.pipeline_engine.engine_model import parse_reply, visible  # noqa
 ROLE = "local-coder"
 """The role name the worker's ledger records for these calls."""
 
-CHARS_PER_TOKEN = 3
-"""A cautious estimate for the worker's context check; the engine measures the real prefill."""
+CHARS_PER_TOKEN = 4
+"""The estimate for the worker's context check (Qwen's tokenizer gives about 4 characters a
+token on code and English); the engine measures the real prefill."""
 
 MAX_BODY = 4 * 1024 * 1024
 
