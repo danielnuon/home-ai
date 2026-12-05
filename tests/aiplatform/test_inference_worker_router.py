@@ -175,15 +175,25 @@ def test_router_p99_under_20_ms(ledger: Ledger) -> None:
 
 
 def test_owner_chat_pauses_a_four_stream_batch(ledger: Ledger) -> None:
-    """With 4 batch streams running, Owner chat gets its first token fast and batches pause."""
+    """With 4 batch streams running, Owner chat is served first and the batches wait for it.
+
+    Judged by order and by chat time relative to chat alone on the same machine, not by a fixed
+    wall-clock bound: the installer runs this suite on the Mac while the real model loads, and a
+    fixed 2 s bound failed there at 2.14 s and 2.20 s (decision 229).
+    """
     arbiter, _, _ = make_arbiter(make_engine(0.002, conv=_model("conv", answer_tokens=150)))
     worker = Worker(arbiter, batch_streams=4)
+    started = time.perf_counter()
+    worker.run(Call(Family.CONVERSE, "Atlas", 100))
+    alone_s = time.perf_counter() - started
     batch_records: list[CallRecord] = []
+    batch_done: list[float] = []
 
     def batch(i: int) -> None:
         batch_records.extend(
             worker.run(Call(Family.REASON, "ARC-1", 100, priority=Priority.BATCH, seed=i))
         )
+        batch_done.append(time.perf_counter())
 
     threads = [threading.Thread(target=batch, args=(i,)) for i in range(4)]
     for t in threads:
@@ -191,12 +201,13 @@ def test_owner_chat_pauses_a_four_stream_batch(ledger: Ledger) -> None:
     time.sleep(0.05)
     started = time.perf_counter()
     [chat] = worker.run(Call(Family.CONVERSE, "Atlas", 100))
-    chat_s = time.perf_counter() - started
+    chat_done = time.perf_counter()
     for t in threads:
-        t.join()
+        t.join(timeout=30)
     assert chat.stop_reason == "finished"
-    assert chat_s < 2.0
+    assert chat_done - started < 3 * alone_s + 0.5  # not slowed down by the four streams
     assert len(batch_records) == 4
+    assert max(batch_done) > chat_done  # the batches were still waiting when chat finished
     assert all(r.queue_wait_ms > 0 for r in batch_records)
     assert all(r.stop_reason == "finished" for r in batch_records)
 
