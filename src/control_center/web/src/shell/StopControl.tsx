@@ -26,7 +26,8 @@ function WhatHalts() {
         Every pipeline, job and outgoing message stops now. Nothing is lost; Resume picks up where
         it left off.
       </p>
-      {running.length > 0 && (
+      {/* The live tasks can answer after the sheet has opened, so the list rises in. */}
+      <Reveal when={running.length > 0}>
         <ul className="list">
           {running.map((task) => (
             <li key={task.id} className="list-row small">
@@ -34,7 +35,7 @@ function WhatHalts() {
             </li>
           ))}
         </ul>
-      )}
+      </Reveal>
     </div>
   );
 }
