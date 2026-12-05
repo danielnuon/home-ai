@@ -11,7 +11,10 @@
  * checked as soon as it has a route.
  *
  * It runs twice: on a desktop with full motion, and on a phone with Reduce Motion, where fades
- * must remain even though movement is dropped. An element that moves from one place to another
+ * must remain even though movement is dropped. Each run pins the page's clock (`Date`; timers
+ * and animations keep running), so the result does not depend on when the check runs: the
+ * desktop at 11:00 on a weekday, the phone at 23:30, inside the mock world's quiet hours
+ * (22:00–06:00 Pacific), so the night state (its banner) is checked on every run too. An element that moves from one place to another
  * by a shared layout animation (the navigation's pill) is marked `data-motion="glide"` and
  * skipped. Typing into fields and dragging are not exercised.
  *
@@ -67,12 +70,14 @@ const RUNS = [
     viewport: { width: 1280, height: 860 },
     reducedMotion: "no-preference",
     layers: true,
+    now: "2026-12-02T19:00:00Z", // 11:00 Pacific, a Wednesday
   },
   {
     name: "phone, Reduce Motion",
     viewport: { width: 390, height: 844 },
     reducedMotion: "reduce",
     layers: false,
+    now: "2026-12-03T07:30:00Z", // 23:30 Pacific, in quiet hours
   },
 ];
 
@@ -314,6 +319,7 @@ for (const run of RUNS) {
     viewport: run.viewport,
     reducedMotion: run.reducedMotion,
   });
+  await context.clock.setFixedTime(new Date(run.now));
   await context.addInitScript(observer);
   const found = new Map(paths.map((path) => [path, []]));
   const presses = [];
