@@ -38,12 +38,19 @@ function GoTo({ to, label }: { to: string; label: string }) {
   );
 }
 
+/** The global states assumed until the platform first answers: none, so no banner shows. */
+const BEFORE_ANSWER = { stopped: false, away: false, degraded: [] as string[], quiet_hours: false };
+
+/** "1 change" or "N changes". */
+function changes(count: number): string {
+  return count === 1 ? "1 change" : `${count} changes`;
+}
+
 /** The banners for whatever global states are active right now; each one slides in and out. */
 export function Banners() {
-  const platform = usePlatform().data;
+  const { stopped, away, degraded, quiet_hours } = usePlatform().data ?? BEFORE_ANSWER;
   const update = useUpdates().data;
   const action = useAction({ refresh: ["platform"] });
-  if (!platform) return null;
 
   const resume = () => action.run((proof) => send("POST", "/platform/resume", undefined, proof));
   const leaveAway = () =>
@@ -54,24 +61,27 @@ export function Banners() {
     </button>
   );
 
+  // The list is mounted before the platform state arrives, so a banner that is already true on
+  // the first answer (quiet hours at night, say) slides in like any other instead of appearing
+  // in one frame: Reflow only animates items added after it mounted.
   return (
     <div className="banners">
       <Reflow>
-        {platform.stopped && (
+        {stopped && (
           <ReflowItem key="stopped">
             <Banner tone="problem" action={button("Resume", resume)}>
               ■ Everything is stopped. Nothing runs or leaves the house until you resume.
             </Banner>
           </ReflowItem>
         )}
-        {platform.away && (
+        {away && (
           <ReflowItem key="away">
             <Banner tone="attention" action={button("I'm back", leaveAway)}>
               ▲ Away mode. Pipelines are paused; reminders and backups keep running.
             </Banner>
           </ReflowItem>
         )}
-        {platform.degraded.map((mode) => (
+        {degraded.map((mode) => (
           <ReflowItem key={mode}>
             <Banner tone="attention" action={<GoTo to="/system" label="See System" />}>
               ▲ {mode}
@@ -81,15 +91,11 @@ export function Banners() {
         {update?.available && !update.busy && (
           <ReflowItem key="update">
             <Banner tone="info" action={<GoTo to="/updates" label="See update" />}>
-              ↑ Update ready:{" "}
-              {update.available.changes.length === 1
-                ? "1 change"
-                : `${update.available.changes.length} changes`}{" "}
-              to install.
+              ↑ Update ready: {changes(update.available.changes.length)} to install.
             </Banner>
           </ReflowItem>
         )}
-        {platform.quiet_hours && (
+        {quiet_hours && (
           <ReflowItem key="quiet">
             <Banner tone="info" action={<GoTo to="/schedule" label="Schedule" />}>
               ◐ Quiet hours. Alerts are held until morning.
