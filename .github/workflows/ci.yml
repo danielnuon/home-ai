@@ -3,13 +3,17 @@
 # The web app checks (generated files, build and a11y, motion) run only when a pull request changes
 # the app or what builds it; docs, spec and Mac-script changes run lint and test alone. Pushes to
 # main always run everything. The final `ci` job passes only when every job that ran passed, so it
-# is the one check to require, and a skipped web check does not block a merge.
+# is the one check to require, and a skipped web check does not block a merge. A nightly run on
+# main catches drift on days without merges; the dependency audit and the workflow lint (zizmor)
+# are decision 228's security checks.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 12 * * *" # 04:17 Pacific (05:17 in summer)
 
 permissions:
   contents: read
@@ -27,9 +31,10 @@ jobs:
     outputs:
       web: ${{ steps.filter.outputs.web }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: filter
         name: Does this change touch the web app?
         env:
@@ -49,15 +54,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: make lint
+      - name: Workflow security lint (zizmor)
+        run: uvx zizmor@1.33.1 --offline --format github .github
 
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: make test
 
@@ -68,7 +79,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: make generated
 
@@ -79,7 +92,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           browser: "true"
@@ -96,13 +111,34 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           browser: "true"
       - run: make motion
         env:
           MOTION_SHARD: ${{ matrix.shard }}/8
+
+  # Known vulnerabilities in the locked dependencies. Not part of `ci`, so a newly published
+  # advisory shows as a red check without blocking unrelated merges; fix it in its own PR.
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Python (pip-audit)
+        run: |
+          uv export --frozen --no-hashes --no-emit-project --format requirements-txt > requirements.txt
+          uvx pip-audit@2.10.1 --strict -r requirements.txt
+      - name: Web (pnpm audit)
+        working-directory: src/control_center/web
+        run: pnpm audit
 
   ci:
     if: always()
