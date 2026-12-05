@@ -47,16 +47,32 @@ def record(stop_reason: str = "finished") -> CallRecord:
 class FakeWorker:
     """Feeds scripted tokens to the call and returns one record."""
 
-    def __init__(self, script: list[tuple[str, bool, int]]) -> None:
+    def __init__(self, script: list[tuple[str, bool, int]], stop: str = "finished") -> None:
         """Store the script."""
         self.script = script
+        self.stop = stop
         self.call: Any = None
+        self.calls: list[Any] = []
 
     def run(self, call: Any) -> list[CallRecord]:
         """Execute the script and return a record."""
         self.call = call
+        self.calls.append(call)
         for text, reasoning, attempt in self.script:
             call.on_token(Token(text, reasoning=reasoning), attempt)
+        return [record(self.stop)]
+
+
+class CapThenAnswer(FakeWorker):
+    """Thinks to the cap with no answer, then answers once thinking is off."""
+
+    def run(self, call: Any) -> list[CallRecord]:
+        """Reasoning only while thinking is on; an answer otherwise."""
+        self.calls.append(call)
+        if call.think:
+            call.on_token(Token("hmm", reasoning=True), 0)
+            return [record("cap")]
+        call.on_token(Token("Answer.", reasoning=False), 0)
         return [record()]
 
 
@@ -177,6 +193,26 @@ def test_shim_complete_last_attempt():
     body = {"messages": [{"role": "user", "content": "hi"}]}
     completion = shim.complete(body)
     assert completion["choices"][0]["message"]["content"] == "second"
+
+
+def test_shim_retries_without_thinking_when_the_cap_leaves_no_answer():
+    """A reply that is all thinking, cut at the cap, is asked again once with thinking off."""
+    worker = CapThenAnswer([])
+    shim = ws.Shim(worker, "k" * 40)
+    completion = shim.complete({"messages": [{"role": "user", "content": "hi"}]})
+    assert completion["choices"][0]["message"]["content"] == "Answer."
+    assert [c.think for c in worker.calls] == [True, False]
+    assert worker.calls[1].reasoning_budget is None
+    assert worker.calls[1].task_id == worker.calls[0].task_id
+
+
+def test_shim_does_not_retry_an_answer_or_a_finished_empty_reply():
+    """Only an empty reply stopped by the cap is retried."""
+    capped = FakeWorker([("thinking", True, 0), ("Done.", False, 0)], stop="cap")
+    ws.Shim(capped, "k" * 40).complete({"messages": [{"role": "user", "content": "hi"}]})
+    finished = FakeWorker([("thinking", True, 0)])
+    ws.Shim(finished, "k" * 40).complete({"messages": [{"role": "user", "content": "hi"}]})
+    assert len(capped.calls) == len(finished.calls) == 1
 
 
 # --- Tests 9-10: authorized and HTTP ---

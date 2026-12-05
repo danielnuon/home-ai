@@ -17,6 +17,7 @@ the shim's own key in the ``LOCAL_CODER_SHIM_KEY`` environment variable.
 """
 
 import argparse
+import dataclasses
 import hmac
 import json
 import os
@@ -166,6 +167,15 @@ class Shim:
         call.on_token = sink
         records = self.worker.run(call)
         text = "".join(words)
+        if not text.strip() and records and records[-1].stop_reason == "cap":
+            # Thinking used the whole budget and left no answer (c7a: three such replies in a
+            # row ended the run). Ask once more without thinking so the agent gets an answer.
+            words.clear()
+            attempts.clear()
+            retry = dataclasses.replace(call, think=False, reasoning_budget=None)
+            retry.on_token = sink
+            records = [*records, *self.worker.run(retry)]
+            text = "".join(words)
         completion = to_completion(text, records, str(body.get("model", "")))
         message = completion["choices"][0]["message"]
         calls = message.get("tool_calls") or []
