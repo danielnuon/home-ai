@@ -389,6 +389,18 @@ def test_tool_calls_are_parsed_from_each_template_form(text: str, tool: str | No
         assert reply.text == text.strip()
 
 
+def test_xml_tool_call_value_may_hold_tool_call_tags() -> None:
+    """A parameter value containing ``<tool_call>...</tool_call>`` stays whole (A1 run 3)."""
+    command = "cat <<'EOF' >> t.py\ntext = '<tool_call>{\"name\": \"bash\"}</tool_call>'\nEOF"
+    text = (
+        f"Adding tests.\n<tool_call>\n<function=bash>\n<parameter=command>\n{command}\n"
+        "</parameter>\n</function>\n</tool_call>"
+    )
+    reply = parse_reply(text)
+    assert reply.tool == "bash"
+    assert reply.args == {"command": command}
+
+
 def test_streamed_words_hold_back_tool_markup() -> None:
     """Markup, and a tail that may become markup, never reach the Owner."""
     assert visible("Let me check. <tool_call>{") == "Let me check. "

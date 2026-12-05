@@ -1,0 +1,253 @@
+"""Tests for the local coder worker shim."""
+
+import importlib.util
+import json
+import threading
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+# ruff: noqa: E402
+_PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "worker_shim.py"
+_SPEC = importlib.util.spec_from_file_location("worker_shim", _PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+ws = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(ws)
+
+from aiplatform.inference.engine import Token
+from aiplatform.inference.families import Family
+from aiplatform.inference.ledger import CallRecord
+from aiplatform.inference.worker import Priority
+
+
+def record(stop_reason: str = "finished") -> CallRecord:
+    """One ledger record with fixed counts."""
+    return CallRecord(
+        time="2026-12-04T00:00:00+00:00",
+        model="m",
+        family="CODE",
+        role="local-coder",
+        task_id=None,
+        prompt_tokens=10,
+        cached_tokens=0,
+        prefill_tokens=10,
+        reasoning_tokens=1,
+        answer_tokens=5,
+        prefill_ms=1.0,
+        decode_ms=1.0,
+        queue_wait_ms=0.0,
+        streams=1,
+        stop_reason=stop_reason,
+        pool_mode="L",
+    )
+
+
+class FakeWorker:
+    """Feeds scripted tokens to the call and returns one record."""
+
+    def __init__(self, script: list[tuple[str, bool, int]]) -> None:
+        """Store the script."""
+        self.script = script
+        self.call: Any = None
+
+    def run(self, call: Any) -> list[CallRecord]:
+        """Execute the script and return a record."""
+        self.call = call
+        for text, reasoning, attempt in self.script:
+            call.on_token(Token(text, reasoning=reasoning), attempt)
+        return [record()]
+
+
+# --- Tests 1-3: to_call ---
+
+
+def test_to_call_tool_arguments_decoded():
+    """to_call with an assistant message whose tool call has arguments gives the parsed object."""
+    body = {
+        "messages": [
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "bash", "arguments": '{"command": "ls"}'},
+                    }
+                ],
+            }
+        ],
+    }
+    call = ws.to_call(body)
+    msg = call.messages[0]
+    assert msg["tool_calls"][0]["function"]["arguments"] == {"command": "ls"}
+
+
+def test_to_call_content_none_and_defaults():
+    """to_call turns content None into empty string and sets family, priority, think, role."""
+    body = {"messages": [{"role": "user", "content": None}]}
+    call = ws.to_call(body)
+    assert call.messages[0]["content"] == ""
+    assert call.family == Family.CODE
+    assert call.priority == Priority.BATCH
+    assert call.think is True
+    assert call.role == "local-coder"
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param(["text"], id="not_objects"),
+    ],
+)
+def test_to_call_raises_value_error(messages):
+    """to_call raises ValueError when messages is missing or not a list of objects."""
+    body = {"messages": messages}
+    with pytest.raises(ValueError):
+        ws.to_call(body)
+
+
+# --- Tests 4-8: to_completion and Shim.complete ---
+
+
+def test_to_completion_tool_call():
+    """to_completion on a tool-call reply gives tool_calls with finish_reason tool_calls."""
+    text = (
+        'Looking.\n<tool_call>{"name": "bash", "arguments": {"command": "pytest -q"}}</tool_call>'
+    )
+    completion = ws.to_completion(text, [record()], "test-model")
+    choice = completion["choices"][0]
+    assert choice["finish_reason"] == "tool_calls"
+    msg = choice["message"]
+    assert msg["content"] == "Looking."
+    assert len(msg["tool_calls"]) == 1
+    tc = msg["tool_calls"][0]
+    assert tc["id"].startswith("call_")
+    assert tc["function"]["name"] == "bash"
+    assert json.loads(tc["function"]["arguments"]) == {"command": "pytest -q"}
+
+
+def test_to_completion_plain_text():
+    """to_completion on plain text gives stop finish_reason and no tool_calls."""
+    completion = ws.to_completion("All done.", [record()], "test-model")
+    choice = completion["choices"][0]
+    assert choice["finish_reason"] == "stop"
+    assert choice["message"]["content"] == "All done."
+    assert "tool_calls" not in choice["message"]
+
+
+def test_to_completion_plain_text_cap():
+    """to_completion with record('cap') gives length finish_reason."""
+    completion = ws.to_completion("All done.", [record("cap")], "test-model")
+    assert completion["choices"][0]["finish_reason"] == "length"
+
+
+def test_to_completion_usage():
+    """to_completion usage has prompt_tokens 10, completion_tokens 6, total_tokens 16."""
+    completion = ws.to_completion("All done.", [record()], "test-model")
+    usage = completion["usage"]
+    assert usage["prompt_tokens"] == 10
+    assert usage["completion_tokens"] == 6
+    assert usage["total_tokens"] == 16
+
+
+def test_shim_complete_no_reasoning():
+    """Shim.complete leaves reasoning tokens out of the content."""
+    key = "k" * 40
+    shim = ws.Shim(FakeWorker([("thinking", True, 0), ("All done.", False, 0)]), key)
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    completion = shim.complete(body)
+    assert completion["choices"][0]["message"]["content"] == "All done."
+
+
+def test_shim_complete_last_attempt():
+    """Shim.complete keeps only the last attempt's words."""
+    key = "k" * 40
+    shim = ws.Shim(FakeWorker([("first", False, 0), ("second", False, 1)]), key)
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    completion = shim.complete(body)
+    assert completion["choices"][0]["message"]["content"] == "second"
+
+
+# --- Tests 9-10: authorized and HTTP ---
+
+
+@pytest.mark.parametrize(
+    "header,expected",
+    [
+        pytest.param(f"Bearer {'k' * 40}", True, id="correct"),
+        pytest.param(None, False, id="none"),
+        pytest.param("", False, id="empty"),
+        pytest.param("Bearer wrong", False, id="wrong_bearer"),
+        pytest.param("k" * 40, False, id="bare_key"),
+    ],
+)
+def test_shim_authorized(header, expected):
+    """Shim.authorized is true for Bearer key, false for other values."""
+    key = "k" * 40
+    shim = ws.Shim(FakeWorker([]), key)
+    assert shim.authorized(header) is expected
+
+
+def test_http_server():
+    """Over real loopback HTTP: GET /v1/models and POST /v1/chat/completions work."""
+    key = "k" * 40
+    reply = 'Looking.\n<tool_call>{"name": "bash", "arguments": {"command": "ls"}}</tool_call>'
+    shim = ws.Shim(FakeWorker([(reply, False, 0)]), key)
+    server = ws._Server(0, shim)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    try:
+        # GET /v1/models without header -> 401
+        req = urllib.request.Request(f"{base}/v1/models")
+        try:
+            urllib.request.urlopen(req)
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+        else:
+            raise AssertionError("expected 401")
+
+        # GET /v1/models with header -> 200
+        req = urllib.request.Request(f"{base}/v1/models")
+        req.add_header("Authorization", f"Bearer {key}")
+        resp = urllib.request.urlopen(req)
+        assert resp.status == 200
+
+        # POST /v1/chat/completions with header and valid body -> 200 with tool call
+        body = json.dumps(
+            {
+                "messages": [{"role": "user", "content": "hi"}],
+                "model": "test",
+            }
+        ).encode()
+        req = urllib.request.Request(f"{base}/v1/chat/completions", data=body)
+        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("Content-Type", "application/json")
+        resp = urllib.request.urlopen(req)
+        assert resp.status == 200
+        data = json.loads(resp.read())
+        assert data["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "bash"
+
+        # POST with stream: true -> 400
+        body_stream = json.dumps(
+            {
+                "messages": [{"role": "user", "content": "hi"}],
+                "model": "test",
+                "stream": True,
+            }
+        ).encode()
+        req = urllib.request.Request(f"{base}/v1/chat/completions", data=body_stream)
+        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("Content-Type", "application/json")
+        try:
+            urllib.request.urlopen(req)
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+        else:
+            raise AssertionError("expected 400")
+    finally:
+        server.shutdown()

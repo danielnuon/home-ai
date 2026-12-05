@@ -1,4 +1,4 @@
-"""Command line: ``serve`` runs the daemon; ``verify`` checks a log file."""
+"""Command line: ``serve`` runs the daemon, ``verify`` checks a log, ``repair`` cuts a torn tail."""
 
 import argparse
 import json
@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from aiplatform.audit_logger.chain import Anchor, verify_file
-from aiplatform.audit_logger.log import AuditLog
+from aiplatform.audit_logger.log import AuditLog, RepairRefusedError, repair_torn_tail
 from aiplatform.audit_logger.server import AuditQuery, AuditWriter, default_paths
 from aiplatform.ipc import JsonLineServer
 
@@ -27,6 +27,16 @@ def _verify(args: argparse.Namespace) -> int:
     return 0 if result.ok else 1
 
 
+def _repair(args: argparse.Namespace) -> int:
+    try:
+        record = repair_torn_tail(args.log)
+    except RepairRefusedError as exc:
+        sys.stderr.write(f"repair refused: {exc}\n")
+        return 1
+    sys.stdout.write(json.dumps(record) + "\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse the command line and run it; the exit code is 1 when a log does not verify."""
     log, write_socket, query_socket = default_paths()
@@ -39,8 +49,11 @@ def main(argv: list[str] | None = None) -> int:
     verify = commands.add_parser("verify")
     verify.add_argument("log", type=Path)
     verify.add_argument("--anchor", help="SEQ:SHA256 posted off the Mac")
+    repair = commands.add_parser("repair", help="cut a torn last line (logger stopped, as root)")
+    repair.add_argument("log", type=Path, nargs="?", default=log)
     args = parser.parse_args(argv)
-    return _serve(args) if args.command == "serve" else _verify(args)
+    handlers = {"serve": _serve, "verify": _verify, "repair": _repair}
+    return handlers[args.command](args)
 
 
 if __name__ == "__main__":

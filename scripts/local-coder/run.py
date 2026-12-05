@@ -30,6 +30,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -59,6 +60,10 @@ MLX_SERVER = Path.home() / "hw" / "bin" / "mlx_lm.server"
 CLASSES = {"test": (2, 1024), "build": (4, 3072)}
 """Container classes from policy.yaml (cpus, mem_mb); the proxy check confirms them."""
 LANE = "development"
+SHIM_PORT = int(os.environ.get("LOCAL_CODER_SHIM_PORT", "0"))
+"""0: each run's shim takes a free loopback port, so two runs can share the worker at once."""
+WORKER_TOKEN = Path.home() / "Library" / "Application Support" / "aiplatform" / "worker.token"
+"""The worker token the installer gives the Owner (decision 224); the shim presents it."""
 
 
 def parse_spec(text: str) -> dict:
@@ -85,15 +90,52 @@ def worker_up() -> bool:
         return False
 
 
-def start_server(log: Path) -> subprocess.Popen | None:
-    """Start mlx-lm's OpenAI-compatible server on loopback; None if one is already running."""
+def free_port() -> int:
+    """A loopback port nothing is listening on now."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def start_shim(log: Path) -> tuple[subprocess.Popen, str, int]:
+    """Start `worker_shim.py` in front of the running MLX worker; returns it and its key.
+
+    The worker already holds the resident model, so the agent's calls go to it, at batch
+    priority, instead of to a second copy (decision 224).
+    """
+    if not WORKER_TOKEN.is_file():
+        sys.exit(f"the MLX worker is up but its token is not at {WORKER_TOKEN}")
+    key = secrets.token_urlsafe(32)
+    port = SHIM_PORT or free_port()
+    cmd = [PLATFORM_PY, "-I", str(HERE / "worker_shim.py"), "--port", str(port),
+           "--token-file", str(WORKER_TOKEN)]  # fmt: skip
+    env = {"PATH": os.environ.get("PATH", ""), "LOCAL_CODER_SHIM_KEY": key}
+    proc = subprocess.Popen(cmd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/models", headers={"Authorization": f"Bearer {key}"}
+    )
+    for _ in range(30):
+        try:
+            with urllib.request.urlopen(request, timeout=2):
+                return proc, key, port
+        except OSError:
+            if proc.poll() is not None:
+                break
+            time.sleep(1)
+    proc.terminate()
+    sys.exit(f"the worker shim did not start; see {log}")
+
+
+def start_server(log: Path) -> tuple[subprocess.Popen | None, str, int]:
+    """The model endpoint for this run: (process to stop or None, API key, port).
+
+    An mlx-lm server already up is reused; with the platform's MLX worker up, the shim fronts
+    it; otherwise a stock mlx-lm server is started for the run.
+    """
     if server_up():
-        return None
+        return None, "local", PORT
     if worker_up():
-        sys.exit(
-            "the platform's MLX worker (decision 224) is running with the resident model; a second"
-            " copy would not fit the pool, so this version does not start its own server"
-        )
+        return start_shim(log)
     env = os.environ | {"HF_HOME": str(Path.home() / "hf"), "HF_HUB_OFFLINE": "1"}
     # Qwen's recommended sampling for coding in thinking mode.
     cmd = [
@@ -116,7 +158,7 @@ def start_server(log: Path) -> subprocess.Popen | None:
     proc = subprocess.Popen(cmd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)
     for _ in range(90):
         if server_up():
-            return proc
+            return proc, "local", PORT
         if proc.poll() is not None:
             break
         time.sleep(2)
@@ -216,7 +258,7 @@ def main() -> None:
     ap.add_argument("--spec", type=Path, required=True)
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--class", dest="cls", choices=sorted(CLASSES), default="test")
-    ap.add_argument("--steps", type=int, default=40)
+    ap.add_argument("--steps", type=int, default=60)
     ap.add_argument("--minutes", type=int, default=30)
     args = ap.parse_args()
 
@@ -242,17 +284,22 @@ def main() -> None:
         check=True,
     )
     repo = task_dir / "repo"
+    # A clone copies branches, not remote-tracking refs, so a base such as origin/<branch> must
+    # be fetched into the task clone by its full ref name before it can be checked out.
+    full_ref = git(args.repo.resolve(), "rev-parse", "--symbolic-full-name", args.base).strip()
+    if full_ref:
+        git(repo, "fetch", "-q", "origin", f"+{full_ref}:refs/local-coder/base")
     git(repo, "checkout", "-q", "--detach", base_sha)
     git(repo, "remote", "remove", "origin")
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
 
-    server = start_server(task_dir / "model-server.log")
+    server, api_key, port = start_server(task_dir / "model-server.log")
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
     model = LitellmModel(
         model_name=f"openai/{MODEL}",
         model_kwargs={
-            "api_base": f"http://127.0.0.1:{PORT}/v1",
-            "api_key": "local",
+            "api_base": f"http://127.0.0.1:{port}/v1",
+            "api_key": api_key,
             "drop_params": True,
             "max_tokens": 8192,
         },

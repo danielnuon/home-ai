@@ -77,7 +77,12 @@ def parse_reply(text: str) -> ModelReply:
     block = _TOOL_BLOCK.search(text)
     function = _FUNCTION.search(text)
     if block is not None:
-        found = _tool_from(block.group(1))
+        body = block.group(1)
+        if body.lstrip().startswith(FUNCTION_OPEN):
+            # XML form: its value may itself hold a ``</tool_call>`` (a test string, a heredoc),
+            # so read on to ``</function>`` instead of stopping at the first closing tag.
+            body = text[block.start(1) :]
+        found = _tool_from(body)
     elif function is not None:
         found = _tool_from(function.group(0))
     else:

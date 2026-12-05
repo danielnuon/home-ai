@@ -24,11 +24,17 @@ def engine_client() -> Iterator[TestClient]:
 
 
 def settled(client: TestClient, lead: str, thread: str) -> dict[str, Any]:
-    """The chat once the reply has finished streaming."""
+    """The chat once the reply has finished streaming and the session has gone idle.
+
+    The engine marks the last turn done a moment before it moves the session to ``idle``, so
+    waiting on the turn alone races the session state.
+    """
     deadline = time.monotonic() + 10
     while True:
         chat: dict[str, Any] = client.get(f"/api/v1/chat/{lead}?thread={thread}").json()
-        if not any(m["streaming"] for m in chat["messages"]) or time.monotonic() > deadline:
+        streaming = any(m["streaming"] for m in chat["messages"])
+        writing = chat["thread"]["detail"].endswith(" writing")
+        if not (streaming or writing) or time.monotonic() > deadline:
             return chat
         time.sleep(0.05)
 
