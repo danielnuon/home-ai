@@ -288,6 +288,11 @@ class Applier:
             raise Refused(
                 "That commit is not in the Mac's clone. Wait for the next check."
             ) from None
+        if self._owner_git("rev-parse", "--is-shallow-repository").strip() == b"true":
+            raise Refused(
+                "The Mac's clone is missing older history, so the update cannot be copied yet. "
+                "The update check completes it within 15 minutes; then tap Install again."
+            )
         self._owner_git("update-ref", INSTALL_REF, commit)
         bundle = self._owner_git("bundle", "create", "-", INSTALL_REF)
         self.paths.state.mkdir(parents=True, exist_ok=True)

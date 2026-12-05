@@ -92,7 +92,10 @@ class Watcher:
         """
         error = None
         try:
-            self._git("fetch", "--quiet", "origin", "main")
+            # A shallow clone cannot hand the applier a complete bundle (decision 225), so the
+            # first check after one is made fetches the rest of the history.
+            shallow = self._git("rev-parse", "--is-shallow-repository").strip() == b"true"
+            self._git("fetch", "--quiet", *(["--unshallow"] if shallow else []), "origin", "main")
         except CommandError as failure:
             error = f"Could not reach GitHub: {failure}"
         installed = installed_commit(self.base)
