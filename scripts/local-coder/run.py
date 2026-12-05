@@ -304,6 +304,7 @@ def main() -> None:
             "max_tokens": 8192,
         },
         cost_tracking="ignore_errors",
+        **config.get("model", {}),
     )
     env = CheckedDockerEnvironment(
         image=IMAGE,
