@@ -105,11 +105,14 @@ def recent(folder: Path = BRIEF_DIR, keep: int = KEEP) -> list[dict[str, Any]]:
     Returns:
         One dict per brief; unreadable files are skipped.
     """
-    found = []
-    for path in sorted(folder.glob("daily-*.json"), reverse=True)[:keep]:
+    found: list[dict[str, Any]] = []
+    for path in sorted(folder.glob("daily-*.json"), reverse=True):
+        if len(found) >= keep:
+            break
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
-        found.append({k: data.get(k) for k in ("id", "kind", "date", "summary", "items")})
+        if isinstance(data, dict):
+            found.append({k: data.get(k) for k in ("id", "kind", "date", "summary", "items")})
     return found

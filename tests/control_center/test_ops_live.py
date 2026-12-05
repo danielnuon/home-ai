@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -165,3 +166,24 @@ def test_every_api_answers_with_the_daemon_connected(live: TestClient) -> None:
             assert answer.status_code == 404, path
         else:
             assert answer.status_code == 200, (path, answer.text)
+
+
+def test_personal_lists_the_filed_briefs_only(live: TestClient) -> None:
+    """Personal opens partly built: the 06:15 job's briefs, no fixtures, records still held."""
+    areas = {a["path"]: a for a in live.get(f"{API}/build").json()["areas"]}
+    assert areas["/personal"]["status"] == "partial"
+    assert live.get(f"{API}/personal").json()["briefs"] == []
+    assert live.post(f"{API}/schedule/daily-brief/run").status_code == 200
+    for _ in range(50):
+        personal = live.get(f"{API}/personal").json()
+        if personal["briefs"]:
+            break
+        time.sleep(0.1)
+    (brief,) = personal["briefs"]
+    assert brief["kind"] == "daily"
+    assert brief["title"].startswith("Daily brief · ")
+    assert brief["summary"] == "Nothing due"
+    assert brief["items"] == []
+    for key in ("cases", "obligations", "domains", "rules", "sync", "checklist"):
+        assert personal[key] == [], key
+    assert live.get(f"{API}/cases").status_code == 404
