@@ -94,6 +94,12 @@ class Records:
     def columns(self, table: str) -> tuple[str, ...]:
         """The columns of a tracked table.
 
+        Args:
+            table: A tracked table name.
+
+        Returns:
+            The column names for the table.
+
         Raises:
             RecordError: The table is not tracked.
         """
@@ -118,8 +124,16 @@ class Records:
     def insert(self, table: str, values: Row, *, actor: str, tier: str = "T1") -> str:
         """Add a record; an ``id`` is made when ``values`` has none. Returns the id.
 
-        Raises:
-            RecordError: Unknown table or column.
+        Raises `RecordError` for an unknown table or column.
+
+        Args:
+            table: A tracked table name.
+            values: The row data to insert.
+            actor: Who made the change, as the history row records it.
+            tier: The action tier, T1 by default.
+
+        Returns:
+            The id of the inserted record.
         """
         row = {"id": uuid.uuid4().hex, **values}
         self._check(table, row)
@@ -133,8 +147,18 @@ class Records:
                tier: str = "T1") -> Row:  # fmt: skip
         """Change some columns of a record and return it as it now is.
 
+        Args:
+            table: A tracked table name.
+            record_id: The record to update.
+            changes: The columns to change.
+            actor: Who made the change, as the history row records it.
+            tier: The action tier, T1 by default.
+
+        Returns:
+            The record as it now is.
+
         Raises:
-            RecordError: Unknown table, column or record, or an attempt to change the id.
+            RecordError: Unknown table, column, record, or an attempt to change the id.
         """
         self._check(table, changes)
         if "id" in changes:
@@ -149,8 +173,13 @@ class Records:
     def delete(self, table: str, record_id: str, *, actor: str, tier: str = "T1") -> None:
         """Remove a record, keeping it in its history row.
 
-        Raises:
-            RecordError: Unknown table or record.
+        Raises `RecordError` for an unknown table or record.
+
+        Args:
+            table: A tracked table name.
+            record_id: The record to delete.
+            actor: Who made the change, as the history row records it.
+            tier: The action tier, T1 by default.
         """
         with self._transaction():
             before = self._require(table, record_id)
@@ -169,6 +198,9 @@ class Records:
         """Revert the newest automatic T1 change not yet reverted (20.12).
 
         Changes by the Owner and earlier reverts (written by ``actor``) are never picked.
+
+        Args:
+            actor: The actor for the undo, "undo" by default.
 
         Returns:
             The history row the revert wrote, or None when there is nothing to undo.
