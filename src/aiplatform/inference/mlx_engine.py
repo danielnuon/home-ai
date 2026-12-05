@@ -17,10 +17,14 @@ The 8.5 \[CHECK\] items, as built:
   ``generation_stream`` is thread-local), and the service answers each request on a new thread.
   So every MLX call (loading, cache work, each decode step) runs on the engine's single ``mlx``
   thread; that also keeps two streams from driving MLX at once.
-- **Prompt caches.** Each lead session (``cache_key``) keeps its KV cache in memory between turns,
-  up to ``PROMPT_CACHES`` sessions; the next turn prefills only what is new when the old prompt
-  is a prefix of the new one (or the cache can be trimmed back to the common prefix). Prompt-cache
-  files on disk are not built yet (open item in 27.3).
+- **Prompt caches.** Each session (``cache_key``: a lead session, or one local-coder run) keeps a
+  copy of its cache as it stood at the end of its last prompt, before anything was generated, up
+  to ``PROMPT_CACHES`` sessions. The next turn prefills only what is new when the old prompt is a
+  prefix of the new one. The copy is taken before generation because the resident model is
+  hybrid (Qwen3.6-35B-A3B: 30 linear-attention layers whose state cannot be trimmed back), and
+  the generated reply, thinking included, never matches the reply as the template re-renders it;
+  trimming afterwards only worked for plain-attention models. Prompt-cache files on disk are not
+  built yet (open item in 27.3).
 """
 
 import gc
@@ -35,7 +39,9 @@ from typing import Any
 from aiplatform.inference.engine import EngineRequest, Token
 
 PROMPT_CACHES = 4
-"""Lead-session KV caches kept in memory, least recently used dropped first (8.5)."""
+"""Session cache copies kept in memory, least recently used dropped first (8.5)."""
+PREFILL_STEP = 2048
+"""Tokens per prefill chunk, mlx-lm's own default."""
 
 THINK_OPEN = "<think>"
 THINK_CLOSE = "</think>"
@@ -43,7 +49,7 @@ THINK_CLOSE = "</think>"
 
 @dataclass
 class _Cached:
-    """A session's KV cache and the tokens it holds."""
+    """A copy of a session's cache at the end of a prompt, and the prompt tokens it holds."""
 
     cache: list[Any]
     tokens: list[int] = field(default_factory=list)
@@ -150,24 +156,22 @@ class MlxLmEngine:
             raise RuntimeError(f"{model} is not loaded")
         prompt = self._prompt_ids(loaded, request)
         reasoning = request.think and self._opens_thinking(loaded, request)
-        cached, steps = self._on_mlx(self._start, loaded, request, prompt)
+        start = time.perf_counter()
+        steps = self._on_mlx(self._start, loaded, request, prompt)
         try:
-            yield from self._tokens(steps, cached, len(prompt), reasoning)
+            yield from self._tokens(steps, start, len(prompt), reasoning)
         finally:
             # Closing the steps runs mlx-lm's cleanup, which needs the MLX thread too.
             self._on_mlx(_close, steps)
 
-    def _tokens(self, steps: Iterator[Any], cached: _Cached, prompt_len: int,
+    def _tokens(self, steps: Iterator[Any], start: float, prompt_len: int,
                 reasoning: bool) -> Iterator[Token]:  # fmt: skip
         """Turn mlx-lm's steps, each run on the MLX thread, into tokens."""
-        start, first = time.perf_counter(), True
+        first = True
         while True:
             step = self._on_mlx(next, steps, None)
             if step is None:
                 break
-            # mlx-lm feeds each token it hands out (the end-of-turn one too) through the model
-            # before handing it out, so the cache holds the prompt and every step seen here.
-            cached.tokens.append(int(step.token))
             text, in_thinking = step.text, reasoning
             if THINK_OPEN in text:
                 reasoning = in_thinking = True
@@ -178,9 +182,10 @@ class MlxLmEngine:
             extra: dict[str, Any] = {}
             if first:
                 first = False
-                measured = step.prompt_tokens / step.prompt_tps * 1000 if step.prompt_tps else 0
+                # The prompt was prefilled before mlx-lm saw its last token, so the time to
+                # this first token is the prefill.
                 extra = {
-                    "prefill_ms": measured or (time.perf_counter() - start) * 1000,
+                    "prefill_ms": (time.perf_counter() - start) * 1000,
                     "prompt_tokens": prompt_len,
                 }
             if step.finish_reason == "stop":
@@ -193,22 +198,21 @@ class MlxLmEngine:
             yield Token(text, reasoning=in_thinking, **extra)
         yield Token("", eos=True)
 
-    def _start(self, loaded: _Loaded, request: EngineRequest,
-               prompt: list[int]) -> tuple[_Cached, Iterator[Any]]:  # fmt: skip
-        """On the MLX thread: the session's cache and mlx-lm's (lazy) step generator."""
-        cached, fresh = self._cache_for(loaded, request.cache_key, prompt)
+    def _start(self, loaded: _Loaded, request: EngineRequest, prompt: list[int]) -> Iterator[Any]:
+        """On the MLX thread: prefill the prompt from the session's cache, then mlx-lm's steps."""
+        cache = self._prefilled(loaded, request.cache_key, prompt)
         sampler = self.lm.make_sampler(temp=0.0 if not request.seed else 0.7)
         if request.seed:
             self.mx.random.seed(request.seed)
-        steps = self.lm.stream_generate(
+        steps: Iterator[Any] = self.lm.stream_generate(
             loaded.model,
             loaded.tokenizer,
-            fresh,
+            prompt[-1:],
             max_tokens=request.max_tokens or 2048,
             sampler=sampler,
-            prompt_cache=cached.cache,
+            prompt_cache=cache,
         )
-        return cached, steps
+        return steps
 
     def _prompt_ids(self, loaded: _Loaded, request: EngineRequest) -> list[int]:
         """The chat rendered by the model's own template, as token ids."""
@@ -227,27 +231,31 @@ class MlxLmEngine:
         tail = str(text).rstrip()
         return tail.endswith(THINK_OPEN)
 
-    def _cache_for(self, loaded: _Loaded, key: str, prompt: list[int]) -> tuple[_Cached, list[int]]:
-        """The session's cache, cut to what ``prompt`` shares with it, and the tokens to prefill."""
-        made = self.lm.make_prompt_cache(loaded.model)
-        if not key:
-            return _Cached(made, list(prompt)), prompt
-        old = loaded.caches.pop(key, None)
-        entry, fresh = _Cached(made, list(prompt)), prompt
-        if old is not None:
-            common = _common_prefix(old.tokens, prompt)
-            # Keep at least one new token to prefill, so the model has something to answer from.
-            common = min(common, len(prompt) - 1)
-            extra = len(old.tokens) - common
-            if common > 0 and (extra == 0 or self.lm.can_trim_prompt_cache(old.cache)):
-                if extra:
-                    self.lm.trim_prompt_cache(old.cache, extra)
-                entry = _Cached(old.cache, list(prompt))
-                fresh = prompt[common:]
-        loaded.caches[key] = entry
-        while len(loaded.caches) > PROMPT_CACHES:
-            loaded.caches.popitem(last=False)
-        return entry, fresh
+    def _prefilled(self, loaded: _Loaded, key: str, prompt: list[int]) -> list[Any]:
+        """A cache holding all of ``prompt`` but its last token, reusing the session's copy.
+
+        mlx-lm gets the last token to start generating from. The session keeps a copy of the
+        cache as it is here, before anything is generated into it.
+        """
+        head = prompt[:-1]
+        old = loaded.caches.pop(key, None) if key else None
+        if (
+            old is not None
+            and len(old.tokens) <= len(head)
+            and head[: len(old.tokens)] == old.tokens
+        ):
+            cache, todo = self.lm.copy_cache(old.cache), head[len(old.tokens) :]
+        else:
+            cache, todo = self.lm.make_prompt_cache(loaded.model), head
+        if cache is None:  # a cache type that cannot be copied: no reuse
+            cache, todo = self.lm.make_prompt_cache(loaded.model), head
+        self.lm.prefill(loaded.model, cache, todo)
+        kept = self.lm.copy_cache(cache) if key else None
+        if kept is not None:
+            loaded.caches[key] = _Cached(kept, list(head))
+            while len(loaded.caches) > PROMPT_CACHES:
+                loaded.caches.popitem(last=False)
+        return cache
 
 
 def _close(steps: Iterator[Any]) -> None:
@@ -257,16 +265,6 @@ def _close(steps: Iterator[Any]) -> None:
         close()
 
 
-def _common_prefix(a: list[int], b: list[int]) -> int:
-    """How many leading tokens ``a`` and ``b`` share."""
-    n = 0
-    for x, y in zip(a, b, strict=False):
-        if x != y:
-            break
-        n += 1
-    return n
-
-
 class _MlxLm:
     """The mlx-lm calls the engine uses, gathered from their modules."""
 
@@ -274,12 +272,45 @@ class _MlxLm:
         lm = import_module("mlx_lm")
         cache = import_module("mlx_lm.models.cache")
         sample = import_module("mlx_lm.sample_utils")
+        self.mx = import_module("mlx.core")
         self.load = lm.load
         self.stream_generate = lm.stream_generate
         self.make_sampler = sample.make_sampler
         self.make_prompt_cache = cache.make_prompt_cache
-        self.can_trim_prompt_cache = cache.can_trim_prompt_cache
-        self.trim_prompt_cache = cache.trim_prompt_cache
+        self.kv_cache = cache.KVCache
+        self.arrays_cache = cache.ArraysCache
+
+    def prefill(self, model: Any, cache: list[Any], tokens: list[int]) -> None:
+        """Run ``tokens`` through ``model`` into ``cache``, in chunks as mlx-lm does."""
+        y = self.mx.array(tokens)
+        while y.size:
+            model(y[:PREFILL_STEP][None], cache=cache)
+            self.mx.eval([c.state for c in cache])
+            y = y[PREFILL_STEP:]
+
+    def copy_cache(self, cache: list[Any]) -> list[Any] | None:
+        """A copy of ``cache`` that later prefills and generation leave alone, or None.
+
+        Only the two cache types the resident models use are copied: plain attention
+        (``KVCache``, cut to its filled length) and linear attention (``ArraysCache``).
+        """
+        copies: list[Any] = []
+        for layer in cache:
+            if type(layer) is self.kv_cache:
+                new = self.kv_cache()
+                if layer.keys is not None:
+                    n = layer.offset
+                    new.keys = self.mx.array(layer.keys[..., :n, :])
+                    new.values = self.mx.array(layer.values[..., :n, :])
+                    new.offset = n
+            elif type(layer) is self.arrays_cache:
+                new = self.arrays_cache(len(layer.cache))
+                new.cache = [None if a is None else self.mx.array(a) for a in layer.cache]
+            else:
+                return None
+            copies.append(new)
+        self.mx.eval([c.state for c in copies])
+        return copies
 
 
 def _mlx_lm() -> _MlxLm:

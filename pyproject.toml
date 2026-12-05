@@ -18,6 +18,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx==0.28.1",
+    "hypothesis==6.170.28",
     "import-linter==2.16",
     "mypy==2.4.0",
     "pydoclint==0.11.0",
