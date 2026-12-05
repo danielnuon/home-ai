@@ -340,6 +340,25 @@ def test_approval_over_an_older_install_is_refused(bench: Bench) -> None:
     assert "Tap Install again" in str(bench.status()["message"])
 
 
+def test_shallow_clone_is_refused_until_the_watcher_completes_it(bench: Bench) -> None:
+    """A shallow clone cannot make a complete bundle; the watcher fetches the rest."""
+    origin = bench.owner_repo.parent / "origin.git"
+    git(bench.owner_repo.parent, "clone", "-q", "--bare", str(bench.owner_repo), str(origin))
+    shallow = bench.owner_repo.parent / "shallow"
+    git(origin.parent, "clone", "-q", "--depth=1", f"file://{origin}", str(shallow))
+    bench.applier.paths.owner_repo = shallow
+    bench.approve(bench.second)
+    bench.applier.tick()
+    assert "missing older history" in str(bench.status()["message"])
+    assert bench.calls() == []
+    out = bench.owner_repo.parent / "available.json"
+    Watcher(shallow, bench.paths.base, out, LocalShell(), clock=lambda: 5.0).check()
+    assert git(shallow, "rev-parse", "--is-shallow-repository") == "false"
+    bench.approve(bench.second)
+    bench.applier.tick()
+    assert bench.status()["state"] == "installed", bench.status()
+
+
 def test_expired_approval_is_refused(bench: Bench) -> None:
     """The gate's record and the approval both last ten minutes."""
     bench.approve(bench.second)
