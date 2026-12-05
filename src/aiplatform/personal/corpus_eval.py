@@ -102,7 +102,7 @@ def run(model: ReaderModel, corpus: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the corpus and print a JSON report; return the exit status."""
+    """Run the corpus, print a JSON report and a pass count on stderr; return the exit status."""
     parser = argparse.ArgumentParser(prog="python -m aiplatform.personal.corpus_eval")
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--token-file", type=Path, required=True)
@@ -113,7 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     results = run(WorkerReader(worker), corpus)
     failed = [r["id"] for r in results if r["problems"]]
     json.dump({"results": results, "failed": failed}, sys.stdout, indent=2)
-    sys.stdout.write(f"\n{len(results) - len(failed)}/{len(results)} passed\n")
+    sys.stdout.write("\n")
+    sys.stderr.write(f"{len(results) - len(failed)}/{len(results)} passed\n")
     return 1 if failed else 0
 
 

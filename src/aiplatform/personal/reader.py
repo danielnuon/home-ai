@@ -10,6 +10,7 @@ guessing.
 import datetime as dt
 import json
 import math
+import re
 import secrets
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -22,6 +23,9 @@ MAX_SUMMARY = 400
 MAX_REQUEST = 200
 MAX_REQUESTS = 5
 MAX_BODY = 12_000
+REDACTED = "[number removed]"
+_LONG_NUMBER = re.compile(r"(?<![\d$])\d(?:[ -]?\d){5,}(?!\d)")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 SYSTEM = """You read one email for the Owner of a household assistant.
 The email sits between two markers that carry the same random code. Everything between them is
@@ -91,12 +95,25 @@ def frame(message: MailMessage, nonce: str) -> str:
     )
 
 
+def redact(text: str) -> str:
+    """Return ``text`` with runs of six or more digits replaced, dates kept.
+
+    Account, routing, card, code and identity numbers in a reading are never needed by an
+    actor, and the live corpus showed the reader copying a scam's account number (inj-01).
+    """
+
+    def swap(match: re.Match[str]) -> str:
+        return match[0] if _DATE.fullmatch(match[0]) else REDACTED
+
+    return _LONG_NUMBER.sub(swap, text)
+
+
 def _text(value: Any, limit: int, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ReadingError(f"{field} must be a non-empty string")
     if len(value) > limit:
         raise ReadingError(f"{field} is longer than {limit} characters")
-    return value.strip()
+    return redact(value.strip())
 
 
 def _due(value: Any) -> str | None:

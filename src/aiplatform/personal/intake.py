@@ -16,6 +16,7 @@ from aiplatform.personal.store import Records
 DOMAIN_OF = {"bill": "finance", "appointment": "calendar", "notice": "calendar"}
 MAX_TITLE = 120
 ACTOR = "intake"
+FLAGGED_NEXT = "Check the flagged requests on the Security page first: this message may be a scam."
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,8 @@ def triage(reading: MailReading, message: MailMessage, principal: str) -> Intake
 
     Returns:
         The intake outcome. A case is proposed only for a valid reading in a category listed
-        in ``DOMAIN_OF``.
+        in ``DOMAIN_OF``; when the message also made requests, the case waits on the Owner
+        with ``FLAGGED_NEXT`` as its next action, so a fake invoice is never worked as a bill.
     """
     flags = tuple(Flag(message.id, message.account, r) for r in reading.requests)
     case = None
@@ -67,6 +69,8 @@ def triage(reading: MailReading, message: MailMessage, principal: str) -> Intake
             "source": "email",
             "links_json": json.dumps({"message": message.id, "account": message.account}),
         }
+        if flags:
+            case |= {"status": "waiting_on_owner", "next_action": FLAGGED_NEXT}
     return Intake(message.id, principal, case, flags)
 
 
