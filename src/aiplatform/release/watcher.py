@@ -8,6 +8,11 @@ the Owner's keychain. Every `interval` seconds it fetches `origin/main` into the
 - the merged pull requests in between, by title, as "what changed";
 - which services installing it would restart, and whether it needs the desk (`impact.py`).
 
+Since decision 228 what is offered is the newest release tag on `main` (`v2026.12.3`), which CI's
+release workflow makes only after every check passed, never a commit that failed CI. Each version
+in between comes with its notes, read from its annotated tag, so no GitHub API call is needed. A
+clone with no release tags yet falls back to the head of `main`, as before.
+
 This file is for display. The applier works all of it out again from the commit itself.
 """
 
@@ -23,10 +28,13 @@ from typing import Any
 
 from aiplatform.release.applier import CommandError, Shell, installed_commit, write_json
 from aiplatform.release.impact import assess
+from aiplatform.release.version import display, newest, parse
 
 AVAILABLE_PATH = Path("/var/aiplatform/updates/available.json")
 MAX_CHANGES = 30
 MERGE = re.compile(r"^Merge pull request #(\d+) from ")
+SQUASH = re.compile(r"^(.*) \(#(\d+)\)$")
+"""A squash-merged pull request's subject: its title and number."""
 
 
 @dataclass
@@ -61,11 +69,58 @@ class Watcher:
             merge = MERGE.match(subject)
             title = subject
             number = None
+            squash = SQUASH.match(subject)
             if merge:
                 number = int(merge.group(1))
                 title = next((line.strip() for line in body.splitlines() if line.strip()), subject)
+            elif squash:
+                title, number = squash.group(1), int(squash.group(2))
             changes.append({"commit": commit, "title": title, "number": number})
         return changes
+
+    def _is_ancestor(self, older: str, newer: str) -> bool:
+        try:
+            self._git("merge-base", "--is-ancestor", older, newer)
+        except CommandError:
+            return False
+        return True
+
+    def _release_tags(self, *args: str) -> list[str]:
+        """Release tags matching git's `tag --list` filters, newest first."""
+        tags = self._git("tag", "--list", "v*", *args).decode().split()
+        return sorted((t for t in tags if parse(t)), key=lambda t: parse(t) or (0, 0, 0))[::-1]
+
+    def version_of(self, commit: str) -> str | None:
+        """The release tag on `commit`, without its `v`, or None if it has none."""
+        if not commit:
+            return None
+        tag = newest(self._release_tags("--points-at", commit))
+        return display(tag) if tag else None
+
+    def offered(self, installed: str) -> tuple[str, str | None]:
+        """The commit to offer and its release tag: the newest release on `main`.
+
+        Without any release tag on `main` yet, the head of `main` and None. A tag that is behind
+        the installed commit is never offered, as that would go backwards.
+        """
+        tag = newest(self._release_tags("--merged", "origin/main"))
+        if tag is None:
+            head = self._git("rev-parse", "--verify", "origin/main^{commit}").decode().strip()
+            return head, None
+        commit = self._git("rev-parse", "--verify", f"{tag}^{{commit}}").decode().strip()
+        if installed and commit != installed and self._is_ancestor(commit, installed):
+            return installed, None
+        return commit, tag
+
+    def versions(self, installed: str, latest: str) -> list[dict[str, Any]]:
+        """Each release after `installed` up to `latest`, newest first, with its notes."""
+        span = ["--merged", latest, *(["--no-merged", installed] if installed else [])]
+        found: list[dict[str, Any]] = []
+        for tag in self._release_tags(*span)[:MAX_CHANGES]:
+            notes = self._git("tag", "--list", tag, "--format=%(contents:body)").decode().strip()
+            commit = self._git("rev-parse", "--verify", f"{tag}^{{commit}}").decode().strip()
+            found.append({"version": display(tag), "commit": commit, "notes": notes})
+        return found
 
     def _impact(self, installed: str, latest: str) -> dict[str, Any]:
         if installed:
@@ -95,19 +150,22 @@ class Watcher:
             # A shallow clone cannot hand the applier a complete bundle (decision 225), so the
             # first check after one is made fetches the rest of the history.
             shallow = self._git("rev-parse", "--is-shallow-repository").strip() == b"true"
-            self._git("fetch", "--quiet", *(["--unshallow"] if shallow else []), "origin", "main")
+            unshallow = ["--unshallow"] if shallow else []
+            self._git("fetch", "--quiet", "--tags", *unshallow, "origin", "main")
         except CommandError as failure:
             error = f"Could not reach GitHub: {failure}"
         installed = installed_commit(self.base)
         result: dict[str, Any] = {
             "checked_at": self.clock(),
             "installed": installed or None,
+            "installed_version": None,
             "latest": None,
             "error": error,
             "update": None,
         }
         try:
-            latest = self._git("rev-parse", "--verify", "origin/main^{commit}").decode().strip()
+            result["installed_version"] = self.version_of(installed)
+            latest, tag = self.offered(installed)
             result["latest"] = latest
             if latest != installed:
                 behind = self._git(
@@ -115,6 +173,8 @@ class Watcher:
                 ).decode()
                 result["update"] = {
                     "commit": latest,
+                    "version": display(tag) if tag else None,
+                    "versions": self.versions(installed, latest) if tag else [],
                     "behind": int(behind.strip() or 0),
                     "changes": self.changes(installed, latest),
                     **self._impact(installed, latest),

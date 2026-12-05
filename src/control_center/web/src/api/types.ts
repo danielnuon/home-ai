@@ -14,6 +14,7 @@ export type BuildStatus = Schemas["BuildStatus"];
 export type UpdatesOverview = Schemas["UpdatesOverview"];
 export type UpdateChallenge = Schemas["UpdateChallenge"];
 export type AvailableUpdate = Schemas["AvailableUpdate"];
+export type ReleaseVersion = Schemas["ReleaseVersion"];
 export type InstallStatus = Schemas["InstallStatus"];
 export type Alert = Schemas["Alert"];
 export type ArkDriveStarted = Schemas["ArkDriveStarted"];

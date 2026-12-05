@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from control_center.contract.base import ContractModel
 
@@ -20,8 +20,18 @@ class UpdateChange(ContractModel):
     number: int | None = None
 
 
+class ReleaseVersion(ContractModel):
+    """One release between the installed one and the offered one (decision 228)."""
+
+    version: str
+    """Such as `2026.12.3`."""
+    commit: str
+    notes: str
+    """Markdown: warnings in bold, then `### ` headings and `- ` lines."""
+
+
 class AvailableUpdate(ContractModel):
-    """The newest commit on `main`, when it is not the installed one."""
+    """The newest release on `main` that passed CI, when it is not the installed one."""
 
     commit: str
     short: str
@@ -33,6 +43,10 @@ class AvailableUpdate(ContractModel):
     needs_desk: bool
     desk_reasons: list[str]
     desk_command: str
+    version: str | None = None
+    """The release's version, such as `2026.12.3`; None before `main` had release tags."""
+    versions: list[ReleaseVersion] = Field(default_factory=list)
+    """Every release since the installed one, newest first, with its notes."""
 
 
 class InstallStatus(ContractModel):
@@ -51,6 +65,8 @@ class UpdatesOverview(ContractModel):
 
     installed: str | None
     installed_short: str | None
+    installed_version: str | None = None
+    """The installed release's version, or None when it has no release tag."""
     checked_at: datetime | None
     check_error: str | None
     available: AvailableUpdate | None

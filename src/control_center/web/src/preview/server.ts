@@ -56,6 +56,7 @@ const GET: Record<string, Handler> = {
   "/updates": () => ({
     installed: null,
     installed_short: null,
+    installed_version: null,
     checked_at: null,
     check_error: null,
     available: null,

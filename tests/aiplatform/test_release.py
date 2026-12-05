@@ -464,3 +464,111 @@ def test_watcher_lists_merged_pull_requests_and_what_they_restart(tmp_path: Path
     assert update["changes"][0]["number"] == 70
     assert update["service_names"] == ["Brain"]
     assert json.loads(out.read_text()) == result
+
+
+# The watcher and release tags (decision 228) ----------------------------------------------------
+
+
+def _tagged_origin(tmp_path: Path) -> tuple[Path, Path, list[str]]:
+    """An origin with four commits on main and a working clone; returns (work, origin, commits)."""
+    origin = tmp_path / "origin.git"
+    work = tmp_path / "work"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    git(tmp_path, "clone", "-q", str(origin), str(work))
+    commits = [
+        commit_files(
+            work,
+            f"Change {n} (#{n})",
+            {"src/control_center/__init__.py": "", "src/control_center/app.py": f"A = {n}\n"},
+        )
+        for n in range(1, 5)
+    ]
+    git(work, "push", "-q", "origin", "HEAD:main")
+    return work, origin, commits
+
+
+def _tag(work: Path, name: str, commit: str, notes: str) -> None:
+    git(
+        work,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "tag",
+        "-a",
+        "--cleanup=verbatim",  # as scripts/release/cut.py tags, so "### " headings survive
+        name,
+        "-m",
+        "T",
+        "-m",
+        notes,
+        commit,
+    )
+    git(work, "push", "-q", "origin", f"refs/tags/{name}")
+
+
+def _check(tmp_path: Path, origin: Path, installed: str) -> dict:
+    clone = tmp_path / "owner"
+    if not clone.exists():
+        git(tmp_path, "clone", "-q", "--no-tags", str(origin), str(clone))
+    base = tmp_path / "opt"
+    (base / "current").mkdir(parents=True, exist_ok=True)
+    (base / "current" / "COMMIT").write_text(installed + "\n")
+    return Watcher(
+        clone, base, tmp_path / "available.json", LocalShell(), clock=lambda: 5.0
+    ).check()
+
+
+def test_watcher_offers_the_newest_release_not_the_head_of_main(tmp_path: Path) -> None:
+    """A commit on main after the newest tag has not passed CI yet, so it is not offered."""
+    work, origin, c = _tagged_origin(tmp_path)
+    _tag(work, "v2026.12.1", c[0], "### New\n- One (#1)")
+    _tag(work, "v2026.12.2", c[2], "### Fixes\n- Three (#3)")
+    result = _check(tmp_path, origin, c[0])
+    assert result["installed_version"] == "2026.12.1"
+    update = result["update"]
+    assert update["commit"] == c[2]
+    assert update["version"] == "2026.12.2"
+    assert [v["version"] for v in update["versions"]] == ["2026.12.2"]
+    assert update["versions"][0]["notes"] == "### Fixes\n- Three (#3)"
+    assert [ch["number"] for ch in update["changes"]] == [3, 2]
+    assert update["changes"][0]["title"] == "Change 3"
+
+
+def test_watcher_lists_every_version_since_the_installed_one(tmp_path: Path) -> None:
+    """Versions are sorted by number, not by text: 2026.12.10 is newer than 2026.12.9."""
+    work, origin, c = _tagged_origin(tmp_path)
+    _tag(work, "v2026.12.9", c[1], "nine")
+    _tag(work, "v2026.12.10", c[3], "ten")
+    update = _check(tmp_path, origin, c[0])["update"]
+    assert update["version"] == "2026.12.10"
+    assert [v["version"] for v in update["versions"]] == ["2026.12.10", "2026.12.9"]
+
+
+def test_watcher_never_offers_a_release_behind_the_installed_commit(tmp_path: Path) -> None:
+    """An install made before tags existed can be ahead of the newest tag: nothing to offer."""
+    work, origin, c = _tagged_origin(tmp_path)
+    _tag(work, "v2026.12.1", c[1], "one")
+    result = _check(tmp_path, origin, c[3])
+    assert result["update"] is None
+    assert result["installed_version"] is None
+
+
+def test_watcher_falls_back_to_main_without_release_tags(tmp_path: Path) -> None:
+    """Before the first release tag, the head of main is offered as before, with no version."""
+    work, origin, c = _tagged_origin(tmp_path)
+    git(work, "tag", "not-a-release", c[3])
+    git(work, "push", "-q", "origin", "refs/tags/not-a-release")
+    update = _check(tmp_path, origin, c[0])["update"]
+    assert update["commit"] == c[3]
+    assert update["version"] is None
+    assert update["versions"] == []
+
+
+def test_watcher_is_up_to_date_on_the_newest_release(tmp_path: Path) -> None:
+    """Installed on the newest tag: no update, and the installed version is named."""
+    work, origin, c = _tagged_origin(tmp_path)
+    _tag(work, "v2026.12.1", c[2], "one")
+    result = _check(tmp_path, origin, c[2])
+    assert result["update"] is None
+    assert result["installed_version"] == "2026.12.1"
