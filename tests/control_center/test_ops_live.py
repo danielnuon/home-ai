@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,7 +27,7 @@ from aiplatform.operations.scheduler import Scheduler
 from aiplatform.operations.service import OpsService
 from aiplatform.operations.store import OpsStore
 from control_center.app import create_app
-from control_center.build import AREAS
+from control_center.build import blocked_api
 from tests.aiplatform.conftest import RecordingAudit
 from tests.control_center.conftest import make_config
 from tests.control_center.test_live_data import _get_paths
@@ -68,7 +69,15 @@ def live(ops_dir: Path) -> Iterator[TestClient]:
     scheduler = Scheduler(
         load_schedule(CONFIG),
         OpsStore(":memory:"),
-        built_runners(Paths(ops_dir / "a.jsonl", ops_dir, log_root=ops_dir / "logs")),
+        built_runners(
+            Paths(
+                ops_dir / "a.jsonl",
+                ops_dir,
+                log_root=ops_dir / "logs",
+                personal_db=ops_dir / "personal.db",
+                brief_dir=ops_dir / "briefs",
+            )
+        ),
         MaintenanceLock(ops_dir / "m.lock"),
         RecordingAudit(),
     )
@@ -78,6 +87,7 @@ def live(ops_dir: Path) -> Iterator[TestClient]:
         watchdog_status=status,
         backup_status=ops_dir / "starter.json",
         callers=frozenset({os.getuid()}),
+        brief_dir=ops_dir / "briefs",
         gate=lambda op: {"quiet_hours": "22:00–06:00"} if op == "settings" else {"all": False},
     )
     scheduler.conditions = service.conditions
@@ -108,7 +118,7 @@ def test_schedule_is_the_real_schedule(live: TestClient) -> None:
     schedule = live.get(f"{API}/schedule").json()
     jobs = {j["id"]: j for j in schedule["jobs"]}
     assert jobs["restore-drill"]["when"] == "First Sun 06:30"
-    assert jobs["daily-brief"]["last_run"]["label"] == "Not built yet"
+    assert jobs["weekly-review"]["last_run"]["label"] == "Not built yet"
     assert jobs["backup-check"]["last_run"]["label"] == "not run yet"
     assert schedule["lock"]["label"] == "Free"
     paused = live.put(f"{API}/schedule/pruning/paused", json={"paused": True}).json()
@@ -149,10 +159,31 @@ def test_drills_are_desk_only(live: TestClient) -> None:
 
 def test_every_api_answers_with_the_daemon_connected(live: TestClient) -> None:
     """With ops connected, unbuilt areas still answer not_built and the rest answer 200."""
-    blocked = {prefix for a in AREAS if a.resolved(ops=True)[0] == "not_built" for prefix in a.api}
+    blocked = blocked_api(ops=True)
     for path in _get_paths(live):
         answer = live.get(f"{API}{path}")
         if any(path == p or path.startswith(p + "/") for p in blocked):
             assert answer.status_code == 404, path
         else:
             assert answer.status_code == 200, (path, answer.text)
+
+
+def test_personal_lists_the_filed_briefs_only(live: TestClient) -> None:
+    """Personal opens partly built: the 06:15 job's briefs, no fixtures, records still held."""
+    areas = {a["path"]: a for a in live.get(f"{API}/build").json()["areas"]}
+    assert areas["/personal"]["status"] == "partial"
+    assert live.get(f"{API}/personal").json()["briefs"] == []
+    assert live.post(f"{API}/schedule/daily-brief/run").status_code == 200
+    for _ in range(50):
+        personal = live.get(f"{API}/personal").json()
+        if personal["briefs"]:
+            break
+        time.sleep(0.1)
+    (brief,) = personal["briefs"]
+    assert brief["kind"] == "daily"
+    assert brief["title"].startswith("Daily brief · ")
+    assert brief["summary"] == "Nothing due"
+    assert brief["items"] == []
+    for key in ("cases", "obligations", "domains", "rules", "sync", "checklist"):
+        assert personal[key] == [], key
+    assert live.get(f"{API}/cases").status_code == 404
