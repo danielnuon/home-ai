@@ -3514,7 +3514,7 @@ export interface components {
     };
     /**
      * AvailableUpdate
-     * @description The newest commit on `main`, when it is not the installed one.
+     * @description The newest release on `main` that passed CI, when it is not the installed one.
      */
     AvailableUpdate: {
       /** Commit */
@@ -3535,6 +3535,10 @@ export interface components {
       desk_reasons: string[];
       /** Desk Command */
       desk_command: string;
+      /** Version */
+      version: string | null;
+      /** Versions */
+      versions: components["schemas"]["ReleaseVersion"][];
     };
     /**
      * BackupsOverview
@@ -6109,6 +6113,18 @@ export interface components {
       rollback: string;
     };
     /**
+     * ReleaseVersion
+     * @description One release between the installed one and the offered one (decision 228).
+     */
+    ReleaseVersion: {
+      /** Version */
+      version: string;
+      /** Commit */
+      commit: string;
+      /** Notes */
+      notes: string;
+    };
+    /**
      * RestoreAccepted
      * @description Where the restored copy will appear.
      */
@@ -7262,6 +7278,8 @@ export interface components {
       installed: string | null;
       /** Installed Short */
       installed_short: string | null;
+      /** Installed Version */
+      installed_version: string | null;
       /** Checked At */
       checked_at: string | null;
       /** Check Error */

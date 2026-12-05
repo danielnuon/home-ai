@@ -1,0 +1,46 @@
+# Cuts a release after CI passes on a push to `main` (decision 228): an annotated tag such as
+# v2026.12.3 and a GitHub Release with the merged pull requests' notes. The update watcher on the
+# Mac offers only these tags, so a commit that failed CI is never offered for install.
+#
+# It runs from `main`'s own copy of this file (workflow_run), never from a pull request, and only
+# this workflow may write: it pushes a tag and creates a release, nothing else. One run at a time,
+# and a run for an older commit after a newer release does nothing, so versions only go up.
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/release/cut.py --sha "$SHA" --repo "$GITHUB_REPOSITORY"

@@ -1,7 +1,8 @@
 /**
  * @file Updates: install merged changes from Brain with a passkey (spec C18, 10.11; decision 225).
  *
- * The update watcher on the Mac lists what has merged to `main` since the installed release.
+ * The update watcher on the Mac offers the newest release that passed CI, by version (`2026.12.3`,
+ * decision 228), with each version's notes since the installed one.
  * Install asks for confirmation, then the passkey; the passkey signs this exact release, the gate
  * signs it for the config applier, and the applier builds it beside the current release, restarts
  * only the services it touches, checks them and rolls back on a failure. A change to the desk's
@@ -11,7 +12,7 @@ import { useState } from "react";
 import { useAction } from "../api/actions";
 import { approveUpdate } from "../api/passkey";
 import { useUpdates } from "../api/queries";
-import type { AvailableUpdate, InstallStatus } from "../api/types";
+import type { AvailableUpdate, InstallStatus, ReleaseVersion } from "../api/types";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { Sheet } from "../components/Sheet";
@@ -66,6 +67,58 @@ function DeskOnly({ update }: { update: AvailableUpdate }) {
   );
 }
 
+/**
+ * One version's notes. The release workflow writes them in a small, fixed Markdown: a bold line
+ * is a warning, `### ` starts a group and `- ` is one change.
+ */
+function Notes({ release }: { release: ReleaseVersion }) {
+  const lines = release.notes.split("\n").filter((line) => line.trim());
+  return (
+    <div className="stack" style={{ ["--gap" as string]: "var(--space-1)" }}>
+      <strong>{release.version}</strong>
+      {lines.map((line, index) => {
+        const key = `${index}:${line}`;
+        if (line.startsWith("### "))
+          return (
+            <p key={key} className="small muted">
+              {line.slice(4)}
+            </p>
+          );
+        if (line.startsWith("- ")) return <p key={key}>{line.slice(2)}</p>;
+        if (line.startsWith("**") && line.endsWith("**"))
+          return (
+            <p key={key} className="status-attention">
+              {line.slice(2, -2)}
+            </p>
+          );
+        return <p key={key}>{line}</p>;
+      })}
+    </div>
+  );
+}
+
+/** What changed: each version's notes, or the merged pull requests before versions existed. */
+function WhatChanged({ update }: { update: AvailableUpdate }) {
+  if (update.versions.length > 0)
+    return (
+      <div className="stack">
+        {update.versions.map((release) => (
+          <Notes key={release.version} release={release} />
+        ))}
+      </div>
+    );
+  return (
+    <ul className="list">
+      {update.changes.map((change) => (
+        <li key={change.commit} className="list-row">
+          <span className="grow">{change.title}</span>
+          {change.number !== null && <span className="small muted">#{change.number}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The waiting update: what changed, what it restarts, and Install or the desk command. */
 function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
   const [confirming, setConfirming] = useState(false);
@@ -75,20 +128,14 @@ function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
     void install.run(() => approveUpdate(update.commit));
   };
   return (
-    <Section title="Update ready">
+    <Section title={update.version ? `Update ready: ${update.version}` : "Update ready"}>
       <div className="card stack">
         <p>
           {update.behind === 1 ? "1 change" : `${update.behind} changes`} since the installed
           release, {update.files} files. {restarts(update)}
         </p>
-        <ul className="list">
-          {update.changes.map((change) => (
-            <li key={change.commit} className="list-row">
-              <span className="grow">{change.title}</span>
-              {change.number !== null && <span className="small muted">#{change.number}</span>}
-            </li>
-          ))}
-        </ul>
+        <WhatChanged update={update} />
+        <p className="small muted">Commit {update.short}</p>
         {update.needs_desk ? (
           <DeskOnly update={update} />
         ) : (
@@ -104,7 +151,7 @@ function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
       </div>
       <Sheet
         open={confirming}
-        title={`Install ${update.short}?`}
+        title={`Install ${update.version ?? update.short}?`}
         onClose={() => setConfirming(false)}
       >
         <div className="stack">
@@ -132,7 +179,7 @@ export default function Updates() {
           title="Updates"
           subtitle={
             updates.installed_short
-              ? `Installed: ${updates.installed_short}`
+              ? `Installed: ${updates.installed_version ?? updates.installed_short}`
               : "The installed release is not recorded yet."
           }
         >

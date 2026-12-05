@@ -19,6 +19,7 @@ from control_center.backends.errors import NotFoundError, RefusedError, StepUpRe
 from control_center.contract.release import (
     AvailableUpdate,
     InstallStatus,
+    ReleaseVersion,
     UpdateChallenge,
     UpdateChange,
     UpdatesOverview,
@@ -54,6 +55,16 @@ def available_update(data: dict[str, Any]) -> AvailableUpdate | None:
     return AvailableUpdate(
         commit=commit,
         short=commit[:7],
+        version=str(update["version"]) if update.get("version") else None,
+        versions=[
+            ReleaseVersion(
+                version=str(v.get("version", "")),
+                commit=str(v.get("commit", "")),
+                notes=str(v.get("notes", "")),
+            )
+            for v in update.get("versions", [])
+            if isinstance(v, dict)
+        ],
         behind=int(update.get("behind", 0)),
         changes=[
             UpdateChange(
@@ -121,13 +132,15 @@ class FileReleases:
         last = self._last_install()
         busy = last is not None and last.state not in ENDED
         installed = data.get("installed")
+        version = data.get("installed_version")
         available = available_update(data)
         if last and last.state == "installed" and available and available.commit == last.commit:
+            installed, version = last.commit, available.version
             available = None  # installed since the watcher's last check
-            installed = last.commit
         return UpdatesOverview(
             installed=installed,
             installed_short=str(installed)[:7] if installed else None,
+            installed_version=str(version) if version else None,
             checked_at=_when(data.get("checked_at")),
             check_error=data.get("error"),
             available=available,

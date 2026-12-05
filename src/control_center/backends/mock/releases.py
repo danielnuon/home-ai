@@ -13,6 +13,7 @@ from control_center.backends.mock.gate_step_up import MOCK_ASSERTION_PREFIX
 from control_center.contract.release import (
     AvailableUpdate,
     InstallStatus,
+    ReleaseVersion,
     UpdateChallenge,
     UpdateChange,
     UpdatesOverview,
@@ -27,6 +28,20 @@ def _waiting() -> AvailableUpdate:
     return AvailableUpdate(
         commit=WAITING,
         short=WAITING[:7],
+        version="2026.12.4",
+        versions=[
+            ReleaseVersion(
+                version="2026.12.4",
+                commit=WAITING,
+                notes="### New\n- Brain shows updates by version, with what changed (#85)\n",
+            ),
+            ReleaseVersion(
+                version="2026.12.3",
+                commit="c" * 40,
+                notes="**Includes a database change.**\n\n### Fixes\n"
+                "- Chat keeps your place after a restart (#71)\n",
+            ),
+        ],
         behind=3,
         changes=[
             UpdateChange(
@@ -49,6 +64,7 @@ class MockReleases:
         """Publish `changed: updates` on `bus`; start empty when `live`."""
         self._bus = bus
         self._installed = INSTALLED
+        self._installed_version: str | None = "2026.12.2"
         self._available = None if live else _waiting()
         self._last: InstallStatus | None = None
         self._challenges: dict[str, str] = {}
@@ -59,6 +75,7 @@ class MockReleases:
         return UpdatesOverview(
             installed=self._installed,
             installed_short=self._installed[:7],
+            installed_version=self._installed_version,
             checked_at=datetime.now(UTC),
             check_error=None,
             available=self._available,
@@ -105,7 +122,8 @@ class MockReleases:
         ):
             raise StepUpRequiredError("The passkey didn't match. Try again.")
         services = self._available.services
-        self._installed, self._available = commit, None
+        version = self._available.version
+        self._installed, self._installed_version, self._available = commit, version, None
         self._last = InstallStatus(
             state="installed",
             commit=commit,

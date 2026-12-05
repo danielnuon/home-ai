@@ -91,7 +91,11 @@ export function Banners() {
         {update?.available && !update.busy && (
           <ReflowItem key="update">
             <Banner tone="info" action={<GoTo to="/updates" label="See update" />}>
-              ↑ Update ready: {changes(update.available.changes.length)} to install.
+              ↑ Update ready:{" "}
+              {update.available.version
+                ? `Brain ${update.available.version}`
+                : `${changes(update.available.changes.length)} to install`}
+              .
             </Banner>
           </ReflowItem>
         )}
