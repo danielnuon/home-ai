@@ -42,6 +42,9 @@ from aiplatform.pipeline_engine.engine_model import parse_reply, visible  # noqa
 
 ROLE = "local-coder"
 """The role name the worker's ledger records for these calls."""
+RUN_ID = f"{ROLE}-{uuid.uuid4().hex[:8]}"
+"""This run's task id: one shim serves one run, so its prompt cache is the run's own.
+Runs side by side used to share one cache key and overwrite each other's cache."""
 
 CHARS_PER_TOKEN = 4
 """The estimate for the worker's context check (Qwen's tokenizer gives about 4 characters a
@@ -83,7 +86,7 @@ def to_call(body: dict[str, Any]) -> Call:
         priority=Priority.BATCH,
         think=True,
         reasoning_budget=REASONING_BUDGET,
-        task_id=ROLE,
+        task_id=RUN_ID,
         messages=tuple(messages),
         tools=tuple(tools),
     )

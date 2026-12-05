@@ -95,6 +95,14 @@ def test_to_call_content_none_and_defaults():
     assert call.role == "local-coder"
 
 
+def test_to_call_uses_one_cache_key_per_run():
+    """Every call of a run shares the run's own task id, so parallel runs keep separate caches."""
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    first, second = ws.to_call(body), ws.to_call(body)
+    assert first.task_id == second.task_id == ws.RUN_ID
+    assert ws.RUN_ID.startswith("local-coder-") and ws.RUN_ID != "local-coder"
+
+
 @pytest.mark.parametrize(
     "messages",
     [

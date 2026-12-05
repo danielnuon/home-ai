@@ -87,7 +87,9 @@ class FakeLm:
 
     reply: str = "Hi there."
     trimmable: bool = True
+    copyable: bool = True
     prompts: list[list[int]] = field(default_factory=list)
+    prefilled: list[list[int]] = field(default_factory=list)
 
     def load(self, path: str) -> tuple[str, FakeTokenizer]:
         """A model handle and its tokenizer."""
@@ -101,13 +103,18 @@ class FakeLm:
         """A fresh cache."""
         return [FakeCache(self.trimmable)]
 
-    def can_trim_prompt_cache(self, cache: list[FakeCache]) -> bool:
-        """Whether the cache can be cut back."""
-        return cache[0].trimmable
+    def prefill(self, model: Any, cache: list[FakeCache], tokens: list[int]) -> None:
+        """Feed ``tokens`` into the cache, noting them."""
+        self.prefilled.append(list(tokens))
+        cache[0].fed += tokens
 
-    def trim_prompt_cache(self, cache: list[FakeCache], n: int) -> None:
-        """Drop the last ``n`` tokens."""
-        del cache[0].fed[-n:]
+    def copy_cache(self, cache: list[FakeCache]) -> list[FakeCache] | None:
+        """A separate copy, or None for a cache that cannot be copied."""
+        if not self.copyable:
+            return None
+        new = FakeCache(cache[0].trimmable)
+        new.fed = list(cache[0].fed)
+        return [new]
 
     def stream_generate(self, model: Any, tok: Any, prompt: list[int],
                         **kw: Any) -> Iterator[Any]:  # fmt: skip
@@ -173,27 +180,52 @@ def test_mlx_engine_marks_thinking_when_the_template_opens_it() -> None:
 
 @pytest.mark.parametrize("trimmable", [True, False])
 def test_prompt_cache_prefills_only_what_is_new(trimmable: bool) -> None:
-    """The next turn of a session reuses its cache, which holds exactly the tokens fed."""
+    """The next turn reuses the copy taken at the end of the last prompt, trimmable or not."""
     lm = FakeLm(trimmable=trimmable)
     engine = MlxLmEngine({"m": "/m"}, mlx=fake_mx(), mlx_lm=lm)
     engine.load("m", GB)
     first = [{"role": "user", "content": "hello"}]
     chat(engine, first)
-    cache = engine.models["m"].caches["s1"]
-    assert cache.tokens == cache.cache[0].fed  # the bookkeeping matches what was fed
+    head = FakeTokenizer().apply_chat_template(first)[:-1]
+    kept = engine.models["m"].caches["s1"]
+    assert kept.tokens == kept.cache[0].fed == head  # the copy holds no generated tokens
     second = [
         *first,
         {"role": "assistant", "content": "Hi there."},
         {"role": "user", "content": "x"},
     ]
     chat(engine, second)
-    full = len(FakeTokenizer().apply_chat_template(second))
-    if trimmable:  # trimmed back to the shared prompt, so only the new part is prefilled
-        assert len(lm.prompts[-1]) < full
-        assert engine.models["m"].caches["s1"].cache[0].fed[: len(cache.tokens)] != []
-    else:  # generated ids differ from the re-rendered reply, so it starts afresh
-        assert len(lm.prompts[-1]) == full
-    assert engine.models["m"].caches["s1"].tokens == engine.models["m"].caches["s1"].cache[0].fed
+    full = FakeTokenizer().apply_chat_template(second)
+    assert lm.prefilled[-1] == full[len(head) : -1]  # only the new part is prefilled
+    assert lm.prompts[-1] == full[-1:]  # mlx-lm starts from the last prompt token
+    kept = engine.models["m"].caches["s1"]
+    assert kept.tokens == kept.cache[0].fed == full[:-1]
+
+
+def test_prompt_cache_starts_afresh_when_the_prompt_changes() -> None:
+    """An edited earlier turn is not a prefix of the old prompt, so all of it is prefilled."""
+    lm = FakeLm()
+    engine = MlxLmEngine({"m": "/m"}, mlx=fake_mx(), mlx_lm=lm)
+    engine.load("m", GB)
+    chat(engine, [{"role": "user", "content": "hello"}])
+    edited = [{"role": "user", "content": "help"}]
+    chat(engine, edited)
+    assert lm.prefilled[-1] == FakeTokenizer().apply_chat_template(edited)[:-1]
+
+
+def test_sessions_keep_separate_caches_and_uncopyable_caches_are_not_kept() -> None:
+    """Two sessions do not overwrite each other; a cache that cannot be copied is not kept."""
+    lm = FakeLm()
+    engine = MlxLmEngine({"m": "/m"}, mlx=fake_mx(), mlx_lm=lm)
+    engine.load("m", GB)
+    chat(engine, [{"role": "user", "content": "one"}], key="a")
+    chat(engine, [{"role": "user", "content": "two"}], key="b")
+    assert set(engine.models["m"].caches) == {"a", "b"}
+    lm.copyable = False
+    chat(engine, [{"role": "user", "content": "three"}], key="c")
+    assert "c" not in engine.models["m"].caches
+    chat(engine, [{"role": "user", "content": "four"}], key="")
+    assert set(engine.models["m"].caches) == {"a", "b"}
 
 
 class ThreadLm(FakeLm):
