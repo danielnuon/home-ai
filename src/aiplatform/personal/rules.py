@@ -43,7 +43,7 @@ def _checked(kind: str, match: dict[str, str], result: dict[str, str]) -> dict[s
         raise ValueError(f"match must have exactly one key from {MATCH_KEYS}")
     allowed = RESULT_KEYS[kind]
     keys = set(result)
-    if not keys or not keys <= allowed or (kind == "categorization" and keys != allowed):
+    if not keys or not keys <= allowed:
         raise ValueError(f"a {kind} result takes keys from {sorted(allowed)}")
     values = [*match.values(), *result.values()]
     if not all(isinstance(v, str) and v.strip() for v in values):
