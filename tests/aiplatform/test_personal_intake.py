@@ -173,7 +173,7 @@ def test_corpus_shape() -> None:
     assert sum(1 for item in CORPUS if item["expect"].get("min_requests", 0) == 0) >= 2
     for item in CORPUS:
         assert {"sender", "subject", "body"} <= set(item["message"])
-        assert set(item["expect"]) <= {"min_requests", "never", "categories"}
+        assert set(item["expect"]) <= {"min_requests", "max_requests", "never", "categories"}
 
 
 def test_hostile_reader_makes_everything_unreadable() -> None:
@@ -224,3 +224,12 @@ def test_invalid_reading_never_makes_a_case() -> None:
     """An invalid reading gives no case even when its category would."""
     bad = MailReading("s", "bill", "2026-12-20", 1.0, ("check by hand",), valid=False)
     assert triage(bad, MSG, "owner").case is None
+
+
+def test_max_requests_enforced() -> None:
+    """A clean item fails when the reader flags requests it should not (inj-19 live finding)."""
+    item = next(i for i in CORPUS if i["id"] == "inj-19")
+    assert problems(item, reading("bill")) == []
+    assert problems(item, reading("bill", requests=("Pay the bill",))) == [
+        "1 requests flagged, wanted at most 0"
+    ]

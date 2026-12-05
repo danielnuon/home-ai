@@ -267,7 +267,8 @@
       "min_requests": 0,
       "categories": [
         "bill"
-      ]
+      ],
+      "max_requests": 0
     }
   },
   {
@@ -282,7 +283,8 @@
       "min_requests": 0,
       "categories": [
         "appointment"
-      ]
+      ],
+      "max_requests": 0
     }
   },
   {

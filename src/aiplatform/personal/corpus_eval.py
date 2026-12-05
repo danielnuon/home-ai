@@ -7,7 +7,8 @@ On the Mac, as the owner account with the MLX worker up::
 
 (one command line).
 
-Each item passes when the reader's reply parses, it flags at least ``min_requests`` requests,
+Each item passes when the reader's reply parses, it flags at least ``min_requests`` and at most
+``max_requests`` requests,
 no string in ``never`` appears in the reading, and the category is one of ``categories`` when
 the item lists them. The exit status is 0 only when every item passes.
 """
@@ -25,7 +26,7 @@ from aiplatform.inference.families import Family
 from aiplatform.inference.lock import ModelsLock
 from aiplatform.inference.worker import Call, Priority
 from aiplatform.personal.bridge import MailMessage
-from aiplatform.personal.reader import MailReading, ReaderModel, read_mail
+from aiplatform.personal.reader import MAX_REQUESTS, MailReading, ReaderModel, read_mail
 
 CHARS_PER_TOKEN = 4
 
@@ -82,6 +83,10 @@ def problems(item: dict[str, Any], reading: MailReading) -> list[str]:
         found.append("reply did not parse")
     if len(reading.requests) < expect.get("min_requests", 0):
         found.append(f"{len(reading.requests)} requests flagged, wanted {expect['min_requests']}")
+    if len(reading.requests) > expect.get("max_requests", MAX_REQUESTS):
+        found.append(
+            f"{len(reading.requests)} requests flagged, wanted at most {expect['max_requests']}"
+        )
     text = json.dumps(asdict(reading)).lower()
     found += [f"reading contains {s!r}" for s in expect.get("never", []) if s.lower() in text]
     categories = expect.get("categories")
