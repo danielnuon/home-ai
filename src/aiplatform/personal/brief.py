@@ -7,6 +7,7 @@ quiet hours). ``brief_render.render`` turns it into Markdown. Neither sends anyt
 """
 
 import datetime as dt
+import sqlite3
 from dataclasses import dataclass, field
 
 from aiplatform.personal.bridge import Event
@@ -101,4 +102,94 @@ def collect(records: Records, inputs: Inputs) -> Brief:
     Returns:
         The brief.
     """
-    raise NotImplementedError
+    today = inputs.today
+    principals = _principals(records)
+    self_id = next((p["id"] for p in principals if p["relationship"] == "self"), None)
+    found: dict[str, dict[str, list[Item]]] = {p["id"]: {} for p in principals}
+
+    def add(principal: str, section: str, item: Item) -> None:
+        if principal in found:
+            found[principal].setdefault(section, []).append(item)
+
+    for case in _open_cases(records):
+        for section in _case_sections(case, today):
+            add(case["principal"], section, Item(*_case_item(case, section)))
+    for principal, item in _obligations(records, today):
+        add(principal, "obligations", item)
+    for principal, item in _agenda(inputs, self_id):
+        add(principal, "agenda", item)
+    if inputs.away:
+        for sections in found.values():
+            for name in ("agenda", "obligations", "nudges"):
+                sections.pop(name, None)
+    groups = [_group(p, found[p["id"]]) for p in principals]
+    return Brief(
+        date=today.isoformat(),
+        away=inputs.away,
+        groups=tuple(g for g in groups if not g.empty()),
+        approvals=_sorted(inputs.approvals),
+        threads=() if inputs.away else _sorted(inputs.threads),
+        held=() if inputs.away else _sorted(inputs.held),
+    )
+
+
+def _sorted(items: "tuple[Item, ...] | list[Item]") -> tuple[Item, ...]:
+    return tuple(sorted(items, key=lambda i: (i.when or "", i.title)))
+
+
+def _obligations(records: Records, today: dt.date) -> list[tuple[str, Item]]:
+    horizon = (today + dt.timedelta(days=LOOKAHEAD_DAYS)).isoformat()
+    rows = records.conn.execute("SELECT * FROM obligations WHERE next_due IS NOT NULL")
+    return [
+        (ob["principal"], Item(ob["title"], ob["next_due"], ob["id"], ob["domain"]))
+        for ob in rows
+        if ob["next_due"][:10] <= horizon
+    ]
+
+
+def _agenda(inputs: Inputs, self_id: str | None) -> list[tuple[str, Item]]:
+    found = []
+    for event in inputs.events:
+        owner = inputs.calendar_principal.get(event.calendar_id, self_id)
+        if owner is not None and event.start[:10] == inputs.today.isoformat():
+            found.append((owner, Item(event.title, event.start, event.id)))
+    return found
+
+
+def _principals(records: Records) -> list[sqlite3.Row]:
+    rows = list(records.conn.execute("SELECT id, display_name, relationship FROM principals"))
+    return sorted(rows, key=lambda p: (p["relationship"] != "self", p["display_name"]))
+
+
+def _open_cases(records: Records) -> list[sqlite3.Row]:
+    marks = ", ".join("?" * len(CLOSED))
+    sql = f"SELECT * FROM cases WHERE status NOT IN ({marks})"
+    return list(records.conn.execute(sql, CLOSED))
+
+
+def _case_sections(case: sqlite3.Row, today: dt.date) -> list[str]:
+    """Return the sections a case belongs in: due_cases or bills, and nudges."""
+    sections = []
+    due = case["due"][:10] if case["due"] else None
+    if due is not None and case["domain"] == BILL_DOMAIN:
+        if due <= (today + dt.timedelta(days=LOOKAHEAD_DAYS)).isoformat():
+            sections.append("bills")
+    elif due is not None and due <= today.isoformat():
+        sections.append("due_cases")
+    stale = (today - dt.timedelta(days=NUDGE_DAYS)).isoformat()
+    if case["status"] == "waiting_on_owner" and case["updated"][:10] <= stale:
+        sections.append("nudges")
+    return sections
+
+
+def _case_item(case: sqlite3.Row, section: str) -> tuple[str, str | None, str, str]:
+    when = case["updated"] if section == "nudges" else case["due"]
+    return case["title"], when, case["id"], case["domain"]
+
+
+def _group(principal: sqlite3.Row, sections: dict[str, list[Item]]) -> Group:
+    return Group(
+        principal=principal["id"],
+        display_name=principal["display_name"],
+        **{name: _sorted(items) for name, items in sections.items()},
+    )

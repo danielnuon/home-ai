@@ -5,9 +5,17 @@ rule keyed by the sender, so the next message from that sender is routed by code
 the model. Rules start unconfirmed and are reviewed in the weekly review.
 """
 
+import json
 from dataclasses import dataclass
 
 from aiplatform.personal.store import Records
+
+KINDS = ("routing", "categorization")
+MATCH_KEYS = ("sender", "sender_domain")
+RESULT_KEYS = {
+    "routing": frozenset({"principal", "domain"}),
+    "categorization": frozenset({"category"}),
+}
 
 
 @dataclass(frozen=True)
@@ -21,7 +29,26 @@ class Route:
 
 def sender_key(sender: str) -> str:
     """Return the bare lower-case address in a sender such as ``"Ann <Ann@X.org>"``."""
-    raise NotImplementedError
+    lt = sender.rfind("<")
+    gt = sender.find(">", lt + 1) if lt != -1 else -1
+    address = sender[lt + 1 : gt] if gt != -1 else sender
+    return address.strip().lower()
+
+
+def _checked(kind: str, match: dict[str, str], result: dict[str, str]) -> dict[str, str]:
+    """Return ``match`` with its value lower-cased, or raise ValueError."""
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {KINDS}")
+    if len(match) != 1 or next(iter(match)) not in MATCH_KEYS:
+        raise ValueError(f"match must have exactly one key from {MATCH_KEYS}")
+    allowed = RESULT_KEYS[kind]
+    keys = set(result)
+    if not keys or not keys <= allowed or (kind == "categorization" and keys != allowed):
+        raise ValueError(f"a {kind} result takes keys from {sorted(allowed)}")
+    values = [*match.values(), *result.values()]
+    if not all(isinstance(v, str) and v.strip() for v in values):
+        raise ValueError("match and result values must be non-empty strings")
+    return {key: value.strip().lower() for key, value in match.items()}
 
 
 def add_correction(
@@ -37,9 +64,27 @@ def add_correction(
         now: The time to stamp as created (ISO 8601, UTC).
 
     Returns:
-        The rule's id.
+        The rule's id. A kind, match or result the rules table does not take raises
+        ``ValueError``.
     """
-    raise NotImplementedError
+    match_json = json.dumps(_checked(kind, match, result), sort_keys=True)
+    row = records.conn.execute(
+        "SELECT id, result_json FROM rules WHERE kind = ? AND match_json = ?", (kind, match_json)
+    ).fetchone()
+    if row is not None:
+        merged = {**json.loads(row["result_json"]), **result}
+        changes = {"result_json": json.dumps(merged, sort_keys=True), "confirmed": 0}
+        records.update("rules", str(row["id"]), changes, actor="owner")
+        return str(row["id"])
+    values = {
+        "kind": kind,
+        "match_json": match_json,
+        "result_json": json.dumps(result, sort_keys=True),
+        "source": "owner_correction",
+        "created": now,
+        "confirmed": 0,
+    }
+    return records.insert("rules", values, actor="owner")
 
 
 def route_for(records: Records, sender: str) -> Route:
@@ -52,7 +97,19 @@ def route_for(records: Records, sender: str) -> Route:
     Returns:
         The route.
     """
-    raise NotImplementedError
+    key = sender_key(sender)
+    domain = key.rpartition("@")[2] if "@" in key else ""
+    by_sender: dict[str, str] = {}
+    by_domain: dict[str, str] = {}
+    rows = records.conn.execute("SELECT match_json, result_json FROM rules ORDER BY created, id")
+    for row in rows:
+        match = json.loads(row["match_json"])
+        if match == {"sender": key}:
+            by_sender.update(json.loads(row["result_json"]))
+        elif domain and match == {"sender_domain": domain}:
+            by_domain.update(json.loads(row["result_json"]))
+    merged = {**by_domain, **by_sender}
+    return Route(merged.get("principal"), merged.get("domain"), merged.get("category"))
 
 
 def correct_case(  # noqa: PLR0913 -- one correction's fields
@@ -76,5 +133,12 @@ def correct_case(  # noqa: PLR0913 -- one correction's fields
 
     Returns:
         The id of the routing rule.
+
+    Raises:
+        ValueError: Neither ``principal`` nor ``domain`` was given.
     """
-    raise NotImplementedError
+    changes = {k: v for k, v in (("principal", principal), ("domain", domain)) if v is not None}
+    if not changes:
+        raise ValueError("a correction names a principal, a domain or both")
+    records.update("cases", case_id, changes, actor="owner")
+    return add_correction(records, "routing", {"sender": sender_key(sender)}, changes, now)
