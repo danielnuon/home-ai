@@ -2,8 +2,8 @@
 
 Built in Phase 8: the nightly backup with the audit-chain check (13, taking the job over from
 the Phase 0 starter LaunchDaemon), weekly pruning and retention (12.6, 13.7), and the
-first-Sunday restore drill (13.5). The other jobs in ``schedule.yaml`` belong to later phases and
-stay listed as not built until their runners exist.
+first-Sunday restore drill (13.5). Phase 9 adds the 06:15 daily brief (20.13). The other jobs in
+``schedule.yaml`` belong to later phases and stay listed as not built until their runners exist.
 """
 
 import json
@@ -14,7 +14,10 @@ from pathlib import Path
 
 from aiplatform.audit_logger.chain import verify_file
 from aiplatform.operations import prune
+from aiplatform.operations.schedule import TZ
 from aiplatform.operations.scheduler import RunContext, Runner
+from aiplatform.personal import brief_job
+from aiplatform.personal.store import DEFAULT_PATH as PERSONAL_DB
 
 BACKUP_SCRIPT = Path("/opt/aiplatform/bin/starter-backup.sh")
 BACKUP_STATUS = Path("/var/log/aiplatform/phase0/starter-backup-last.json")
@@ -48,6 +51,8 @@ class Paths:
     backup_script: Path = BACKUP_SCRIPT
     backup_status: Path = BACKUP_STATUS
     drill_script: Path = DRILL_SCRIPT
+    personal_db: Path = PERSONAL_DB
+    brief_dir: Path = brief_job.BRIEF_DIR
 
 
 def _timeout(context: RunContext) -> float | None:
@@ -101,10 +106,21 @@ def drill_runner(paths: Paths, command: Command = run_command) -> Runner:
     return run
 
 
+def daily_brief_runner(paths: Paths) -> Runner:
+    """Collect and file today's brief from ``personal.db`` (20.13; daily 06:15)."""
+
+    def run(context: RunContext) -> str:
+        today = context.started.astimezone(TZ).date()
+        return brief_job.run_daily(today, db=paths.personal_db, folder=paths.brief_dir)
+
+    return run
+
+
 def built_runners(paths: Paths, command: Command = run_command) -> dict[str, Runner]:
     """Every runner in this release, by job id."""
     return {
         "backup-check": backup_runner(paths, command),
         "pruning": prune_runner(paths),
         "restore-drill": drill_runner(paths, command),
+        "daily-brief": daily_brief_runner(paths),
     }

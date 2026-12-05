@@ -26,7 +26,7 @@ from aiplatform.operations.scheduler import Scheduler
 from aiplatform.operations.service import OpsService
 from aiplatform.operations.store import OpsStore
 from control_center.app import create_app
-from control_center.build import AREAS
+from control_center.build import blocked_api
 from tests.aiplatform.conftest import RecordingAudit
 from tests.control_center.conftest import make_config
 from tests.control_center.test_live_data import _get_paths
@@ -68,7 +68,15 @@ def live(ops_dir: Path) -> Iterator[TestClient]:
     scheduler = Scheduler(
         load_schedule(CONFIG),
         OpsStore(":memory:"),
-        built_runners(Paths(ops_dir / "a.jsonl", ops_dir, log_root=ops_dir / "logs")),
+        built_runners(
+            Paths(
+                ops_dir / "a.jsonl",
+                ops_dir,
+                log_root=ops_dir / "logs",
+                personal_db=ops_dir / "personal.db",
+                brief_dir=ops_dir / "briefs",
+            )
+        ),
         MaintenanceLock(ops_dir / "m.lock"),
         RecordingAudit(),
     )
@@ -78,6 +86,7 @@ def live(ops_dir: Path) -> Iterator[TestClient]:
         watchdog_status=status,
         backup_status=ops_dir / "starter.json",
         callers=frozenset({os.getuid()}),
+        brief_dir=ops_dir / "briefs",
         gate=lambda op: {"quiet_hours": "22:00–06:00"} if op == "settings" else {"all": False},
     )
     scheduler.conditions = service.conditions
@@ -108,7 +117,7 @@ def test_schedule_is_the_real_schedule(live: TestClient) -> None:
     schedule = live.get(f"{API}/schedule").json()
     jobs = {j["id"]: j for j in schedule["jobs"]}
     assert jobs["restore-drill"]["when"] == "First Sun 06:30"
-    assert jobs["daily-brief"]["last_run"]["label"] == "Not built yet"
+    assert jobs["weekly-review"]["last_run"]["label"] == "Not built yet"
     assert jobs["backup-check"]["last_run"]["label"] == "not run yet"
     assert schedule["lock"]["label"] == "Free"
     paused = live.put(f"{API}/schedule/pruning/paused", json={"paused": True}).json()
@@ -149,7 +158,7 @@ def test_drills_are_desk_only(live: TestClient) -> None:
 
 def test_every_api_answers_with_the_daemon_connected(live: TestClient) -> None:
     """With ops connected, unbuilt areas still answer not_built and the rest answer 200."""
-    blocked = {prefix for a in AREAS if a.resolved(ops=True)[0] == "not_built" for prefix in a.api}
+    blocked = blocked_api(ops=True)
     for path in _get_paths(live):
         answer = live.get(f"{API}{path}")
         if any(path == p or path.startswith(p + "/") for p in blocked):

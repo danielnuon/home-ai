@@ -1,21 +1,26 @@
 """The Schedule page and the backup controls on the scheduler daemon (Phase 8).
 
-Every other engine call keeps its earlier source; only the jobs, prune plans and the restore
-drill go to the operations daemon.
+Every other engine call keeps its earlier source; only the jobs, prune plans, the restore drill
+and the Personal page's daily briefs (20.13, written by the 06:15 job) go to the operations
+daemon.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from aiplatform.operations.schedule import TZ
 from control_center.backends.errors import ConflictError
 from control_center.backends.mock.engine import MockPipelineEngine
 from control_center.backends.mock.world import MockWorld
-from control_center.backends.ops.client import OpsClient
+from control_center.backends.ops.client import OpsClient, OpsUnavailableError
 from control_center.contract.common import StatusLabel
+from control_center.contract.personal import PersonalOverview
+from control_center.contract.records import Brief
 from control_center.contract.status import Job, ScheduleOverview
 
 NOT_BUILT = StatusLabel(status="neutral", label="Not built yet")
+LIVE_EMPTY = ("cases", "obligations", "domains", "rules", "sync", "checklist", "recent_changes")
+"""Personal sections with no real backend yet; the installed Brain shows them empty."""
 
 
 def _local(stamp: str | None, now: datetime) -> str:
@@ -40,6 +45,22 @@ def _last(job: dict[str, Any]) -> StatusLabel:
     status = {"ok": "healthy", "failed": "problem", "skipped": "attention"}.get(outcome, "neutral")
     label = f"{outcome}: {detail}" if outcome != "ok" else f"ok · {detail}"
     return StatusLabel(status=status, label=label.rstrip(" ·:"))  # type: ignore[arg-type]
+
+
+def _brief(data: dict[str, Any]) -> Brief:
+    """A filed daily brief as the Personal page lists it."""
+    day = str(data.get("date", ""))
+    try:
+        title = f"Daily brief · {date.fromisoformat(day).strftime('%a %b %-d')} 06:15"
+    except ValueError:
+        title = "Daily brief"
+    return Brief(
+        id=str(data.get("id", f"daily-{day}")),
+        kind="daily",
+        title=title,
+        summary=str(data.get("summary", "")),
+        items=[str(item) for item in data.get("items") or []],
+    )
 
 
 class OpsEngine(MockPipelineEngine):
@@ -99,6 +120,26 @@ class OpsEngine(MockPipelineEngine):
         data = self._client.call("schedule.time", job=job_id, at=time)
         self._world.bus.changed("schedule")
         return self._overview(data)
+
+    def personal(self) -> PersonalOverview:
+        """The Personal page, with the briefs the 06:15 job filed (none if the daemon is down).
+
+        On the installed Brain only the briefs are real yet, so every other section is empty
+        rather than filled from fixtures (decision 222).
+
+        Returns:
+            The overview, with its briefs from the scheduler.
+        """
+        overview = super().personal()
+        try:
+            found = self._client.call("briefs.recent")
+        except OpsUnavailableError:
+            found = []
+        rows = found if isinstance(found, list) else []
+        update: dict[str, Any] = {"briefs": [_brief(b) for b in rows if isinstance(b, dict)]}
+        if self._world.live:
+            update |= {key: [] for key in LIVE_EMPTY}
+        return overview.model_copy(update=update)
 
     def run_restore_drill(self) -> None:
         """Start the restore drill now (13.5)."""

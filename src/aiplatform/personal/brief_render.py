@@ -64,3 +64,60 @@ def render(brief: Brief) -> str:
     if len(lines) == 1:
         lines += ["", "Nothing due today."]
     return "\n".join(lines) + "\n"
+
+
+SECTIONS = (
+    ("agenda", "Agenda"),
+    ("due_cases", "Due"),
+    ("bills", "Bill"),
+    ("obligations", "Next 7 days"),
+    ("nudges", "Waiting on you"),
+)
+
+
+def _plain(item: Item) -> str:
+    title = " ".join(item.title.split())
+    return f"{title} ({item.when[:10]})" if item.when else title
+
+
+def plain_lines(brief: Brief) -> list[str]:
+    """Return the brief as plain one-line items for Brain, which escapes text itself.
+
+    Args:
+        brief: The collected brief.
+
+    Returns:
+        Lines such as ``"Mom · Bill: Water bill (2026-12-20)"``, groups first, then approvals,
+        threads and held items.
+    """
+    lines = [
+        f"{group.display_name} · {label}: {_plain(item)}"
+        for group in brief.groups
+        for name, label in SECTIONS
+        for item in getattr(group, name)
+    ]
+    extras = (("Approval", brief.approvals), ("Thread", brief.threads), ("Held", brief.held))
+    lines += [f"{label}: {_plain(item)}" for label, items in extras for item in items]
+    return lines
+
+
+def summary(brief: Brief) -> str:
+    """Return a one-line count such as ``"2 due · 1 bill · 1 approval"``, or "Nothing due".
+
+    Args:
+        brief: The collected brief.
+
+    Returns:
+        The summary line.
+    """
+    counts = {
+        "due": sum(len(g.due_cases) for g in brief.groups),
+        "bill": sum(len(g.bills) for g in brief.groups),
+        "event": sum(len(g.agenda) for g in brief.groups),
+        "coming up": sum(len(g.obligations) for g in brief.groups),
+        "waiting": sum(len(g.nudges) for g in brief.groups),
+        "approval": len(brief.approvals),
+    }
+    plural = {"bill": "bills", "event": "events", "approval": "approvals"}
+    parts = [f"{n} {plural.get(k, k) if n != 1 else k}" for k, n in counts.items() if n]
+    return " · ".join(parts) or "Nothing due"

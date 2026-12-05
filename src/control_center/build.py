@@ -29,6 +29,8 @@ class Area:
     api: tuple[str, ...] = ()
     with_ops: tuple[Status, str] | None = None
     """Status and note when Brain reads the operations daemon (`BRAIN_OPS=socket`, Phase 8)."""
+    held_with_ops: tuple[str, ...] = ()
+    """API paths that stay `not_built` when `with_ops` opens the page only in part."""
 
     def resolved(self, ops: bool) -> tuple[Status, str]:
         """The status and note in force, given whether the operations daemon is connected."""
@@ -86,6 +88,21 @@ AREAS: tuple[Area, ...] = (
         "Cases, obligations, domain records and rules.",
         (
             "/personal",
+            "/domains",
+            "/cases",
+            "/changes",
+            "/obligations",
+            "/records",
+            "/rules",
+            "/checklist",
+            "/principals",
+        ),
+        (
+            "partial",
+            "The daily brief is filed by the 06:15 job and listed here. Cases, obligations, "
+            "domains, rules and sync arrive with the rest of Phase 9.",
+        ),
+        (
             "/domains",
             "/cases",
             "/changes",
@@ -290,12 +307,20 @@ def build_status(live: bool, *, ops: bool = False) -> BuildStatus:
     )
 
 
+def blocked_api(*, ops: bool = False) -> dict[str, Area]:
+    """Every API prefix that answers `not_built`, with the area that owns it."""
+    blocked: dict[str, Area] = {}
+    for area in AREAS:
+        if area.resolved(ops)[0] == "not_built":
+            blocked.update(dict.fromkeys(area.api, area))
+        elif ops and area.with_ops:
+            blocked.update(dict.fromkeys(area.held_with_ops, area))
+    return blocked
+
+
 def blocked_prefix(api_path: str, *, ops: bool = False) -> Area | None:
     """The unbuilt area that owns `api_path` (after the API prefix), if any."""
-    for area in AREAS:
-        if area.resolved(ops)[0] != "not_built":
-            continue
-        for prefix in area.api:
-            if api_path == prefix or api_path.startswith(prefix + "/"):
-                return area
+    for prefix, area in blocked_api(ops=ops).items():
+        if api_path == prefix or api_path.startswith(prefix + "/"):
+            return area
     return None

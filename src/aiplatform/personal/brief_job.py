@@ -1,0 +1,115 @@
+"""The 06:15 daily brief job (spec 20.13): collect, render and file the brief.
+
+The scheduler runs as root, so the job only reads ``personal.db`` (read-only; an absent database
+gives an empty brief rather than being created with root's ownership) and writes the brief into
+its own folder as ``daily-<date>.json`` and ``daily-<date>.md``. Brain reads the recent briefs
+back through the scheduler's socket. Posting to ``#assistant`` waits for the Discord adapter.
+"""
+
+import datetime as dt
+import json
+import os
+import sqlite3
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from aiplatform.personal.brief import Brief, Inputs, collect
+from aiplatform.personal.brief_render import plain_lines, render, summary
+from aiplatform.personal.store import DEFAULT_PATH, Records, migrate
+
+BRIEF_DIR = DEFAULT_PATH.parent / "briefs"
+KEEP = 14
+"""How many recent briefs Brain is sent."""
+
+
+def open_read_only(path: Path) -> Records:
+    """Return the records store at ``path`` read-only, or an empty in-memory one if it is absent.
+
+    Args:
+        path: Where ``personal.db`` lives.
+
+    Returns:
+        The store.
+    """
+    if path.exists():
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    else:
+        conn = sqlite3.connect(":memory:")
+        migrate(conn)
+    conn.row_factory = sqlite3.Row
+    return Records(conn)
+
+
+def write_brief(brief: Brief, folder: Path) -> Path:
+    """Write the brief as JSON and Markdown, each readable by owner and group only.
+
+    Args:
+        brief: The collected brief.
+        folder: The briefs folder; created if missing.
+
+    Returns:
+        The JSON file's path.
+    """
+    folder.mkdir(mode=0o750, parents=True, exist_ok=True)
+    data = {
+        "id": f"daily-{brief.date}",
+        "kind": "daily",
+        "date": brief.date,
+        "summary": summary(brief),
+        "items": plain_lines(brief),
+        "brief": asdict(brief),
+    }
+    target = folder / f"daily-{brief.date}.json"
+    for path, text in (
+        (target, json.dumps(data, indent=1)),
+        (target.with_suffix(".md"), render(brief)),
+    ):
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(text)
+        os.chmod(tmp, 0o640)
+        tmp.replace(path)
+    return target
+
+
+def run_daily(
+    today: dt.date, *, db: Path = DEFAULT_PATH, folder: Path = BRIEF_DIR, away: bool = False
+) -> str:
+    """Collect, write and describe today's brief.
+
+    Args:
+        today: The brief's date in the Owner's time zone.
+        db: ``personal.db``.
+        folder: The briefs folder.
+        away: Away mode (7.5).
+
+    Returns:
+        The run's one-line outcome.
+    """
+    records = open_read_only(db)
+    try:
+        brief = collect(records, Inputs(today, away=away))
+    finally:
+        records.conn.close()
+    write_brief(brief, folder)
+    return f"brief for {brief.date}: {summary(brief)}"
+
+
+def recent(folder: Path = BRIEF_DIR, keep: int = KEEP) -> list[dict[str, Any]]:
+    """Return the newest briefs' id, kind, date, summary and items, newest first.
+
+    Args:
+        folder: The briefs folder.
+        keep: How many to return.
+
+    Returns:
+        One dict per brief; unreadable files are skipped.
+    """
+    found = []
+    for path in sorted(folder.glob("daily-*.json"), reverse=True)[:keep]:
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        found.append({k: data.get(k) for k in ("id", "kind", "date", "summary", "items")})
+    return found

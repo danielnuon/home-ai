@@ -19,6 +19,7 @@ from aiplatform.audit_logger.chain import Json
 from aiplatform.operations import prune
 from aiplatform.operations.modes import BY_ID, paused_by
 from aiplatform.operations.scheduler import Conditions, JobRefusedError, Scheduler
+from aiplatform.personal import brief_job
 
 PRUNE_AGAIN_AFTER = timedelta(hours=1)
 BRAIN_OPS = frozenset(
@@ -32,6 +33,7 @@ BRAIN_OPS = frozenset(
         "backups.overview",
         "prune.plan",
         "prune.discard",
+        "briefs.recent",
     }
 )
 
@@ -66,6 +68,7 @@ class OpsService:
     gate: Callable[[str], Any] | None = None
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     plan: PrunePlan | None = None
+    brief_dir: Path = brief_job.BRIEF_DIR
     _last_auto_prune: datetime | None = None
     _gate_cache: dict[str, Any] = field(default_factory=dict)
 
@@ -128,6 +131,17 @@ class OpsService:
         except JobRefusedError as exc:
             return {"ok": False, "error": "conflict", "message": str(exc)}
 
+    def _read(self, op: str) -> Any:
+        """Answer an operation that changes nothing, or None if ``op`` is not one."""
+        readers: dict[str, Callable[[], Any]] = {
+            "operations.status": self.status,
+            "watchdog.services": lambda: read_json(self.watchdog_status).get("services", {}),
+            "backups.overview": self.backups,
+            "briefs.recent": lambda: brief_job.recent(self.brief_dir),
+        }
+        reader = readers.get(op)
+        return None if reader is None else reader()
+
     def _dispatch(self, op: str, request: Json) -> Any:
         now = self.clock()
         job = str(request.get("job", ""))
@@ -137,12 +151,6 @@ class OpsService:
             self.scheduler.run_now(job, now)
         elif op == "schedule.time":
             self.scheduler.set_time(job, str(request.get("at", "")), now)
-        elif op == "operations.status":
-            return self.status()
-        elif op == "watchdog.services":
-            return read_json(self.watchdog_status).get("services", {})
-        elif op == "backups.overview":
-            return self.backups()
         elif op == "prune.plan":
             entries = prune.plan(self.rules)
             self.plan = PrunePlan(f"PP-{secrets.token_hex(2)}", now, entries)
@@ -153,6 +161,8 @@ class OpsService:
                 raise JobRefusedError(msg)
             self.plan = None
             return self.backups()
+        elif op != "schedule.overview":
+            return self._read(op)
         return self.schedule()
 
     def schedule(self) -> Json:
