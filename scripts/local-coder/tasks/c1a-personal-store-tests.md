@@ -45,16 +45,24 @@ from aiplatform.personal.store import (
 def records(tmp_path: Path) -> Records:
     """A fresh store with the Owner and one parent as principals."""
     r = Records(open_store(tmp_path / "personal.db"), clock=lambda: "2026-12-05T08:00:00Z")
-    r.insert("principals", {"id": "me", "display_name": "Me", "relationship": "self"}, actor="owner")
-    r.insert("principals", {"id": "mom", "display_name": "Mom", "relationship": "parent"}, actor="owner")
+    r.insert(
+        "principals", {"id": "me", "display_name": "Me", "relationship": "self"}, actor="owner"
+    )
+    r.insert(
+        "principals", {"id": "mom", "display_name": "Mom", "relationship": "parent"}, actor="owner"
+    )
     return r
 
 
 def new_case(r: Records, actor: str = "PO-2", principal: str = "me") -> str:
     """Add an open case and return its id."""
     values = {
-        "domain": "home", "principal": principal, "title": "Fix the sink", "source": "owner",
-        "created": "2026-12-05T08:00:00Z", "updated": "2026-12-05T08:00:00Z",
+        "domain": "home",
+        "principal": principal,
+        "title": "Fix the sink",
+        "source": "owner",
+        "created": "2026-12-05T08:00:00Z",
+        "updated": "2026-12-05T08:00:00Z",
     }
     return r.insert("cases", values, actor=actor)
 ```
