@@ -16,6 +16,7 @@ export type UpdateChallenge = Schemas["UpdateChallenge"];
 export type AvailableUpdate = Schemas["AvailableUpdate"];
 export type ReleaseVersion = Schemas["ReleaseVersion"];
 export type InstallStatus = Schemas["InstallStatus"];
+export type InstallProgress = Schemas["InstallProgress"];
 export type Alert = Schemas["Alert"];
 export type ArkDriveStarted = Schemas["ArkDriveStarted"];
 export type DocChangeRequested = Schemas["DocChangeRequested"];

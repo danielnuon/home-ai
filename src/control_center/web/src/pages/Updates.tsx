@@ -12,9 +12,10 @@ import { useState } from "react";
 import { useAction } from "../api/actions";
 import { approveUpdate } from "../api/passkey";
 import { useUpdates } from "../api/queries";
-import type { AvailableUpdate, InstallStatus, ReleaseVersion } from "../api/types";
+import type { AvailableUpdate, InstallProgress, InstallStatus, ReleaseVersion } from "../api/types";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
+import { Reveal } from "../components/Reflow";
 import { Sheet } from "../components/Sheet";
 import { clockTime } from "../design/time";
 
@@ -28,6 +29,46 @@ const STATE_WORDS: Record<InstallStatus["state"], { label: string; status: strin
   refused: { label: "Not installed", status: "attention" },
 };
 
+const MARK = { done: "✓", running: "●", waiting: "○" } as const;
+const WORD = { done: "done", running: "now", waiting: "to do" } as const;
+const STAGE = { done: "stage-done", running: "stage-current", waiting: "stage-todo" } as const;
+
+/**
+ * A running install's progress (decision 228): a bar, "Step 2 of 5", and each step marked
+ * done, now or to do, the same ✓ ● ○ as a pipeline's stage rail.
+ */
+function Progress({ progress }: { progress: InstallProgress }) {
+  const share = progress.step / progress.total;
+  return (
+    <div className="stack" style={{ ["--gap" as string]: "var(--space-2)" }}>
+      <div
+        className="progress"
+        role="progressbar"
+        aria-label="Install progress"
+        aria-valuemin={0}
+        aria-valuemax={progress.total}
+        aria-valuenow={progress.step}
+        aria-valuetext={`Step ${progress.step} of ${progress.total}: ${progress.current}`}
+      >
+        <span style={{ transform: `scaleX(${share})` }} />
+      </div>
+      <p className="small">
+        Step {progress.step} of {progress.total}: {progress.current}
+      </p>
+      {progress.steps.length > 0 && (
+        <ol className="install-steps">
+          {progress.steps.map((step) => (
+            <li key={step.label} className={STAGE[step.state]}>
+              <span aria-hidden="true">{MARK[step.state]}</span> {step.label}
+              <span className="visually-hidden">, {WORD[step.state]}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 /** The latest install's progress or outcome. */
 function LastInstall({ status }: { status: InstallStatus }) {
   const words = STATE_WORDS[status.state];
@@ -39,6 +80,10 @@ function LastInstall({ status }: { status: InstallStatus }) {
           <span className={`small status-${words.status}`}>{words.label}</span>
         </div>
         <p>{status.message}</p>
+        {/* Progress arrives once the installer starts, so it rises in rather than appearing. */}
+        <Reveal when={status.progress != null}>
+          {status.progress && <Progress progress={status.progress} />}
+        </Reveal>
         <p className="small muted">{clockTime(status.updated_at)}</p>
       </div>
     </Section>

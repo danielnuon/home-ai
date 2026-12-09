@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 
 from aiplatform.approval_gate.client import GateRefusedError
 from control_center.backends.errors import RefusedError, StepUpRequiredError
-from control_center.backends.gate.releases import FileReleases
+from control_center.backends.gate.releases import FileReleases, install_progress
+from control_center.backends.mock.releases import STEP_SECONDS, MockReleases
+from control_center.events import EventBus
 
 
 def test_mock_update_installs_with_the_virtual_passkey(client: TestClient) -> None:
@@ -25,8 +27,131 @@ def test_mock_update_installs_with_the_virtual_passkey(client: TestClient) -> No
         json={"commit": commit, "assertion": f"virtual:{challenge['challenge']}"},
     ).json()
     assert done["available"] is None
-    assert done["last_install"]["state"] == "installed"
-    assert done["installed"] == commit
+    assert done["busy"] is True
+    assert done["last_install"]["state"] == "installing"
+    assert done["last_install"]["progress"]["step"] == 1
+    assert done["last_install"]["progress"]["current"] == "Building the release"
+
+
+def test_mock_install_steps_through_its_progress_and_ends_installed() -> None:
+    """A mock install moves a step every few seconds, then reports installed (decision 228)."""
+    now = [1000.0]
+    releases = MockReleases(EventBus(), clock=lambda: now[0])
+    commit = releases.overview().available.commit  # type: ignore[union-attr]
+    challenge = releases.challenge(commit).challenge
+    seen = []
+    releases.install(commit, f"virtual:{challenge}")
+    for _ in range(3):
+        last = releases.overview().last_install
+        assert last is not None and last.progress is not None
+        seen.append((last.progress.step, last.progress.total, last.progress.current))
+        now[0] += STEP_SECONDS
+    assert seen == [
+        (1, 3, "Building the release"),
+        (2, 3, "Restarting Approval gate, Brain"),
+        (3, 3, "Checking Approval gate, Brain"),
+    ]
+    done = releases.overview()
+    assert done.last_install is not None and done.last_install.state == "installed"
+    assert done.installed == commit and done.installed_version == "2026.12.4"
+    assert done.busy is False
+
+
+STATUS = {
+    "state": "installing",
+    "commit": "c" * 40,
+    "updated_at": 100.0,
+    "services": ["Audit logger", "Brain", "Approval gate", "Scheduler"],
+}
+
+
+def test_install_progress_lists_every_step_in_phase_order() -> None:
+    """Build, then each affected phase's restart and check, with the running one marked."""
+    progress = install_progress(
+        STATUS,
+        {
+            "release": "c" * 12,
+            "step": 4,
+            "total": 7,
+            "kind": "install",
+            "phase": 4,
+            "updated_at": 101,
+        },
+    )
+    assert progress is not None
+    assert progress.current == "Restarting Approval gate, Brain"
+    assert [(s.label, s.state) for s in progress.steps] == [
+        ("Building the release", "done"),
+        ("Restarting Audit logger", "done"),
+        ("Checking Audit logger", "done"),
+        ("Restarting Approval gate, Brain", "running"),
+        ("Checking Approval gate, Brain", "waiting"),
+        ("Restarting Scheduler", "waiting"),
+        ("Checking Scheduler", "waiting"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "progress",
+    [
+        {},
+        {"release": "d" * 12, "step": 1, "total": 3, "kind": "build", "updated_at": 101},
+        {"release": "c" * 12, "step": 1, "total": 3, "kind": "build", "updated_at": 50},
+        {"release": "c" * 12, "step": 4, "total": 3, "kind": "build", "updated_at": 101},
+        {"release": "c" * 12, "step": "x", "total": 3, "kind": "build", "updated_at": 101},
+    ],
+)
+def test_install_progress_ignores_another_install_or_a_bad_file(progress: dict[str, Any]) -> None:
+    """Another commit's file, one older than this install, or a malformed one shows nothing."""
+    assert install_progress(STATUS, progress) is None
+
+
+def test_rollback_progress_has_a_label_but_no_step_list() -> None:
+    """A rollback is one step; the planned list does not apply."""
+    progress = install_progress(
+        STATUS,
+        {"release": "c" * 12, "step": 1, "total": 1, "kind": "rollback", "updated_at": 101},
+    )
+    assert progress is not None and progress.steps == []
+    assert progress.current == "Putting the previous release back"
+
+
+def test_file_releases_reads_the_progress_beside_the_status(tmp_path: Path) -> None:
+    """Brain shows the installer's progress only while the applier says it is installing."""
+    status, progress = tmp_path / "status.json", tmp_path / "progress.json"
+    status.write_text(json.dumps(STATUS))
+    progress.write_text(
+        json.dumps(
+            {
+                "release": "c" * 12,
+                "step": 2,
+                "total": 7,
+                "kind": "install",
+                "phase": 1,
+                "updated_at": 101,
+            }
+        )
+    )
+    releases = FileReleases(FakeGate(), tmp_path / "a.json", status)  # type: ignore[arg-type]
+    before = releases.fingerprint()
+    last = releases.overview().last_install
+    assert last is not None and last.progress is not None and last.progress.step == 2
+    progress.write_text(
+        json.dumps(
+            {
+                "release": "c" * 12,
+                "step": 3,
+                "total": 7,
+                "kind": "check",
+                "phase": 1,
+                "updated_at": 102,
+            }
+        )
+    )
+    assert releases.fingerprint() != before
+    status.write_text(json.dumps({**STATUS, "state": "installed"}))
+    last = releases.overview().last_install
+    assert last is not None and last.progress is None
 
 
 class FakeGate:
