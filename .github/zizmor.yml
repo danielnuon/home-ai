@@ -1,0 +1,4 @@
+# zizmor (workflow security lint, run in CI's lint job).
+rules:
+  self-repository:
+    disable: true  # `./.github/actions/setup` is the documented local-action form

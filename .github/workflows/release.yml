@@ -8,6 +8,8 @@
 name: Release
 
 on:
+  # zizmor: ignore[dangerous-triggers] -- deliberate: this runs from main's own copy, acts only on
+  # a successful push run in this repository, and checks out that pushed commit, never PR code.
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -31,11 +33,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      # Credentials stay: the job pushes a tag with them, and it uploads no artifact.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
-          fetch-tags: true
+          fetch-tags: true # zizmor: ignore[artipacked]
       - name: Tag and publish
         env:
           GH_TOKEN: ${{ github.token }}
