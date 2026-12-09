@@ -10,6 +10,9 @@ import pytest
 
 from aiplatform.operations import sensors
 
+REAL_RUN = sensors._run
+"""The module's own command runner, kept before the autouse fixture replaces it."""
+
 
 @pytest.fixture(autouse=True)
 def _patch_run(monkeypatch):
@@ -41,13 +44,13 @@ class TestSwapGb:
     """Tests for swap_gb()."""
 
     def test_swap_gb_normal(self, monkeypatch) -> None:
-        """Swap with used=1536M gives 1.5 GB."""
+        """Swap with used=3072M gives 3.0 GB (MB divided by 1024)."""
         monkeypatch.setattr(
             sensors,
             "_run",
-            lambda *cmd: "total = 2048.00M  used = 1536.00M  free = 512.00M  (encrypted)",
+            lambda *cmd: "total = 4096.00M  used = 3072.00M  free = 1024.00M  (encrypted)",
         )
-        assert sensors.swap_gb() == 1.5
+        assert sensors.swap_gb() == 3.0
 
     def test_swap_gb_no_used(self, monkeypatch) -> None:
         """Swap text without used gives 0.0."""
@@ -72,6 +75,11 @@ class TestThermalState:
         )
         assert sensors.thermal_state() == "nominal"
 
+    def test_thermal_any_case(self, monkeypatch) -> None:
+        """The level is read whatever its case."""
+        monkeypatch.setattr(sensors, "_run", lambda *cmd: "THERMAL WARNING LEVEL: Critical")
+        assert sensors.thermal_state() == "critical"
+
     def test_thermal_hot(self, monkeypatch) -> None:
         """level: hot gives unknown."""
         monkeypatch.setattr(sensors, "_run", lambda *cmd: "level: hot")
@@ -86,10 +94,9 @@ class TestThermalState:
 class TestRun:
     """Tests for _run()."""
 
-    def test_run_nonexistent(self, monkeypatch) -> None:
-        """_run returns empty for nonexistent command."""
-        monkeypatch.setattr(sensors, "_run", lambda *cmd: "")
-        assert sensors._run("/nonexistent/cmd") == ""
+    def test_run_nonexistent(self) -> None:
+        """_run returns empty for a command that does not exist."""
+        assert REAL_RUN("/nonexistent/cmd") == ""
 
 
 class TestDriveUse:
