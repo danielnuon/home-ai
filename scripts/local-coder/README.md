@@ -75,7 +75,8 @@ itself in a fresh sandbox clone built from the mini's repo, and pushes a passing
 - `~/home-ai/queue/STATUS.md` lists what needs Claude (branches to review, blocked tasks) and
   every task; `status.json`, `events.jsonl` and `logs/` hold the rest.
 
-The supervisor runs from `~/home-ai/repo`'s working tree, so it updates when that checkout does.
+The LaunchAgent runs the supervisor from `~/home-ai/wt-queue`, a detached worktree it moves to
+`origin/main` before each start, so merged queue changes reach the mini on their own.
 
 ## Reviewing (the Claude thread's job)
 

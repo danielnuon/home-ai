@@ -25,7 +25,9 @@ only when every dependency is in ``review`` or ``done``; it is based on the bran
 dependency still in review, or on ``origin/main``. A task whose dependency is blocked or
 cancelled waits, and STATUS.md says why.
 
-Usage (from the local-coder venv): ``task_queue.py run [--workers 2]`` or ``task_queue.py status``.
+Usage: ``task_queue.py run [--workers 2]`` or ``task_queue.py status``. The LaunchAgent runs it
+from ``~/home-ai/wt-queue``, a worktree it moves to ``origin/main`` before each start, so merged
+changes to the queue reach the mini without anyone pulling by hand.
 """
 
 import argparse
@@ -44,8 +46,6 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 HERE = Path(__file__).resolve().parent
 HOME_AI = Path.home() / "home-ai"
@@ -68,13 +68,43 @@ def now() -> str:
     return datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat()
 
 
+def unquote(value: str) -> str:
+    """``value`` without one pair of matching surrounding quotes."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return value[1:-1]
+    return value
+
+
+def front_value(value: str) -> str | list[str]:
+    """One front matter value: an inline ``[a, b]`` list, nothing (a list follows) or a string."""
+    value = re.sub(r"\s+#.*$", "", value).strip()
+    if not value:
+        return []
+    if value.startswith("[") and value.endswith("]"):
+        return [unquote(v.strip()) for v in value[1:-1].split(",") if v.strip()]
+    return unquote(value)
+
+
 def parse_front(text: str) -> dict[str, Any]:
-    """The spec's YAML front matter; empty when it has none or it is not a mapping."""
+    """The spec's front matter; empty when it has none.
+
+    Only the subset task specs use: ``key: value``, ``key: [a, b]`` and a key followed by
+    ``  - item`` lines. Values stay strings. PyYAML is not a repository dependency, so the queue
+    and its tests run without it.
+    """
     match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
-    if not match:
-        return {}
-    data = yaml.safe_load(match.group(1))
-    return data if isinstance(data, dict) else {}
+    data: dict[str, Any] = {}
+    key = None
+    for raw in match.group(1).splitlines() if match else []:
+        item = re.match(r"^\s+-\s+(.*)$", raw)
+        if item and key is not None and isinstance(data[key], list):
+            data[key].append(unquote(item.group(1).strip()))
+            continue
+        pair = re.match(r"^([A-Za-z_][\w-]*):(.*)$", raw)
+        if pair:
+            key = pair.group(1)
+            data[key] = front_value(pair.group(2))
+    return data
 
 
 def pid_alive(pid: int) -> bool:
