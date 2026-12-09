@@ -19,8 +19,9 @@ from aiplatform.inference.families import GB
 class Token:
     """One generated token, and whether it is inside the thinking block.
 
-    A real engine prefills inside its first step, so it reports the measured prefill time and
-    the prompt's real length on the first token it yields; later tokens leave both at 0.
+    A real engine prefills inside its first step, so it reports the measured prefill time, the
+    prompt's real length and how much of it a prompt cache already held on the first token it
+    yields; later tokens leave all three at 0.
     """
 
     text: str
@@ -28,6 +29,7 @@ class Token:
     eos: bool = False
     prefill_ms: float = 0.0
     prompt_tokens: int = 0
+    cached_tokens: int = 0
 
 
 @dataclass(frozen=True)

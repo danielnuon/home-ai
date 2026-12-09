@@ -115,6 +115,7 @@ class _Counts:
     paused_ms: float = 0.0
     prefill_ms: float = 0.0
     prompt_tokens: int = 0
+    cached_tokens: int = 0
     recent: deque[str] = field(default_factory=lambda: deque(maxlen=LOOP_SPAN * LOOP_REPEATS))
 
 
@@ -207,7 +208,7 @@ class Worker:
                 self.active -= 1
         decode_ms = (time.perf_counter() - start) * 1000 - counts.paused_ms
         if counts.prompt_tokens:  # a real engine measured its own prefill (Token docstring)
-            prefill_tokens = counts.prompt_tokens
+            prefill_tokens = counts.prompt_tokens - counts.cached_tokens
             prefill_ms = counts.prefill_ms
             decode_ms -= prefill_ms
         return CallRecord(
@@ -217,7 +218,7 @@ class Worker:
             role=call.role,
             task_id=call.task_id,
             prompt_tokens=counts.prompt_tokens or call.prompt_tokens,
-            cached_tokens=call.cached_tokens,
+            cached_tokens=counts.cached_tokens if counts.prompt_tokens else call.cached_tokens,
             prefill_tokens=prefill_tokens,
             reasoning_tokens=counts.reasoning,
             answer_tokens=counts.answer,
@@ -238,6 +239,7 @@ class Worker:
         for token in self.engine.generate(model, request):
             if token.prompt_tokens:
                 counts.prompt_tokens, counts.prefill_ms = token.prompt_tokens, token.prefill_ms
+                counts.cached_tokens = token.cached_tokens
             if token.eos:
                 return "finished"
             reason = self._interrupted(call, model, counts)
