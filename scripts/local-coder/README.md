@@ -55,6 +55,28 @@ The model weights are already in `~/hf` from Phase 0a; `~/hw` is the Phase 0a ve
    `spec.md`, `trajectory.json`, `patch.diff` and `result.json`; `work/local-coder/runs.jsonl`
    keeps one line per run.
 
+## The task queue (decision 230): runs without a Claude thread
+
+`task_queue.py` keeps work moving when no Claude thread is around. A Claude thread drops specs
+into `~/home-ai/queue/inbox/`; the `com.aiplatform.local-queue` LaunchAgent wakes on the drop
+(and every 15 minutes), runs each eligible spec through `run.py`, re-runs the spec's `checks`
+itself in a fresh sandbox clone built from the mini's repo, and pushes a passing patch as branch
+`local/<id>`. It never opens a pull request or merges. It exits when idle.
+
+- Install or refresh, as the Owner: `scripts/local-coder/install-queue.sh`.
+- Queue fields in a spec's front matter: `depends_on: [ids]` (runs once those are in review or
+  done, based on the one still in review), `priority` (lower first, default 50),
+  `max_attempts` (default 2), `steps`, `minutes`, `class`.
+- A failed attempt is retried until `max_attempts`, then `blocked`. A failure outside the task
+  (git, Docker, model server) does not count as an attempt; it backs off 15 minutes, and three
+  such failures block the task. A task interrupted three times by restarts is blocked too.
+- Tell the queue what review decided with an empty `~/home-ai/queue/control/<id>.<verb>` file:
+  `done` (merged), `retry`, `block` or `cancel`. A new spec with the same id replaces an idle one.
+- `~/home-ai/queue/STATUS.md` lists what needs Claude (branches to review, blocked tasks) and
+  every task; `status.json`, `events.jsonl` and `logs/` hold the rest.
+
+The supervisor runs from `~/home-ai/repo`'s working tree, so it updates when that checkout does.
+
 ## Reviewing (the Claude thread's job)
 
 1. `exit_status` is `Submitted` and `outside_allowed_paths` is empty. Otherwise discard.

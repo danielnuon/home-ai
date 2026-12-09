@@ -1,0 +1,541 @@
+"""Persistent task queue for the local coding agent: work goes on without a Claude thread.
+
+A Claude thread writes task specs and drops them in the queue's inbox. This supervisor, started by
+launchd when the inbox or control folder changes (and every 15 minutes), takes each eligible task
+in priority order, runs it with ``run.py``, re-runs the spec's checks itself in a fresh contained
+clone, commits the patch to a ``local/<id>`` branch and pushes it for Claude to review. Nothing
+here opens a pull request or merges: review and merge stay with Claude and the Owner (decision
+230). It exits when nothing is left to run, so it holds no model or process while idle.
+
+Folder (``~/home-ai/queue`` unless ``--root``):
+
+- ``inbox/<id>.md``: new or replaced specs. Front matter as in ``TASK_TEMPLATE.md``, plus the
+  optional queue fields ``depends_on`` (task ids), ``priority`` (lower runs first, default 50),
+  ``max_attempts`` (default 2), ``steps``, ``minutes`` and ``class``.
+- ``control/<id>.<verb>``: an empty file asks for ``done`` (reviewed and merged), ``retry``
+  (reset attempts), ``block`` or ``cancel``.
+- ``tasks/<id>.md`` and ``tasks/<id>.json``: the spec and its state. Only the supervisor writes
+  these, under the queue lock.
+- ``logs/``: ``supervisor.log`` and one log per attempt. ``events.jsonl``: every transition.
+- ``STATUS.md`` and ``status.json``: the handoff, rewritten on every transition.
+
+States: ``pending`` -> ``running`` -> ``review`` (branch pushed, waiting for Claude) -> ``done``.
+A failed attempt goes back to ``pending`` until ``max_attempts``, then ``blocked``. A task runs
+only when every dependency is in ``review`` or ``done``; it is based on the branch of the one
+dependency still in review, or on ``origin/main``. A task whose dependency is blocked or
+cancelled waits, and STATUS.md says why.
+
+Usage (from the local-coder venv): ``task_queue.py run [--workers 2]`` or ``task_queue.py status``.
+"""
+
+import argparse
+import datetime
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+HOME_AI = Path.home() / "home-ai"
+ROOT = HOME_AI / "queue"
+REPO = HOME_AI / "repo"
+PYTHON = HOME_AI / "local-coder" / ".venv" / "bin" / "python"
+VERBS = ("done", "retry", "block", "cancel")
+READY_DEPS = ("review", "done")
+INTERRUPT_CAP = 3
+"""Restarts that may interrupt one task before it is blocked, so a crash loop cannot spin."""
+INFRA_BACKOFF_S = 900
+"""Wait after a failure outside the task (model server, Docker, git), before it is tried again."""
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+Task = dict[str, Any]
+Outcome = dict[str, Any]
+
+
+def now() -> str:
+    """The current time, ISO 8601 in UTC, to the second."""
+    return datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat()
+
+
+def parse_front(text: str) -> dict[str, Any]:
+    """The spec's YAML front matter; empty when it has none or it is not a mapping."""
+    match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+    if not match:
+        return {}
+    data = yaml.safe_load(match.group(1))
+    return data if isinstance(data, dict) else {}
+
+
+def pid_alive(pid: int) -> bool:
+    """True when a process with this id exists."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def orphan_run(pid: int) -> bool:
+    """True when ``pid`` is alive and is a ``run.py`` (not a stranger that reused the id)."""
+    if not pid_alive(pid):
+        return False
+    ps = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    return "run.py" in ps.stdout
+
+
+class Queue:
+    """The queue's folder and the state transitions on it. One process holds it at a time."""
+
+    def __init__(self, root: Path) -> None:
+        """Use (and create) the queue folder at ``root``."""
+        self.root = root
+        for sub in ("inbox", "control", "tasks", "logs"):
+            (root / sub).mkdir(parents=True, exist_ok=True)
+        self._mutex = threading.Lock()
+
+    def log(self, message: str) -> None:
+        """Append one line to the supervisor log."""
+        with (self.root / "logs" / "supervisor.log").open("a") as out:
+            out.write(f"{now()} {message}\n")
+
+    def load(self, task_id: str) -> Task:
+        """One task's state."""
+        state: Task = json.loads((self.root / "tasks" / f"{task_id}.json").read_text())
+        return state
+
+    def tasks(self) -> list[Task]:
+        """Every task, in id order."""
+        return [self.load(p.stem) for p in sorted((self.root / "tasks").glob("*.json"))]
+
+    def save(self, task: Task, event: str, note: str = "") -> None:
+        """Write a task's state atomically, record the event and refresh the status files."""
+        with self._mutex:
+            task["updated"] = now()
+            path = self.root / "tasks" / f"{task['id']}.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(task, indent=2) + "\n")
+            tmp.replace(path)
+            line = {"time": task["updated"], "id": task["id"], "event": event, "note": note}
+            with (self.root / "events.jsonl").open("a") as out:
+                out.write(json.dumps(line) + "\n")
+            self.write_status()
+
+    def ingest(self) -> list[str]:
+        """Move inbox specs into the queue; a spec for a known, idle id replaces it."""
+        added = []
+        for spec in sorted((self.root / "inbox").glob("*.md")):
+            text = spec.read_text()
+            meta = parse_front(text)
+            task_id = str(meta.get("id") or spec.stem)
+            if not ID_RE.match(task_id):
+                self.log(f"refused {spec.name}: bad id {task_id!r}")
+                spec.rename(spec.with_suffix(".refused"))
+                continue
+            old = self._maybe_load(task_id)
+            if old and old["state"] == "running":
+                continue  # taken again once the run ends
+            (self.root / "tasks" / f"{task_id}.md").write_text(text)
+            spec.unlink()
+            task = new_task(task_id, meta, old)
+            heading = re.search(r"^# (.+)$", text, re.MULTILINE)
+            task["title"] = heading.group(1).strip()[:120] if heading else task_id
+            self.save(task, "queued", "replaced" if old else "")
+            added.append(task_id)
+        return added
+
+    def _maybe_load(self, task_id: str) -> Task | None:
+        """A task's state, or None when the id is new."""
+        if (self.root / "tasks" / f"{task_id}.json").is_file():
+            return self.load(task_id)
+        return None
+
+    def apply_controls(self) -> None:
+        """Act on ``control/<id>.<verb>`` files, then remove them; a running task's waits."""
+        for path in sorted((self.root / "control").iterdir()):
+            task_id, _, verb = path.name.rpartition(".")
+            task = self._maybe_load(task_id) if ID_RE.match(task_id) else None
+            if task is None or verb not in VERBS:
+                self.log(f"ignored control file {path.name}")
+                path.unlink()
+                continue
+            if task["state"] == "running":
+                continue
+            path.unlink()
+            if verb == "retry":
+                task.update(state="pending", attempts=0, interrupts=0, not_before=None)
+                task["infra_failures"] = 0
+            else:
+                task["state"] = {"done": "done", "block": "blocked", "cancel": "cancelled"}[verb]
+            self.save(task, verb, "control file")
+
+    def recover(self, alive: Callable[[int], bool] = orphan_run) -> None:
+        """Requeue tasks left running by a supervisor that died, stopping any orphaned run."""
+        for task in self.tasks():
+            if task["state"] != "running":
+                continue
+            pid = task.get("pid")
+            if pid and alive(pid):
+                try:
+                    os.killpg(pid, signal.SIGTERM)
+                except OSError as err:
+                    self.log(f"could not stop orphan {pid} of {task['id']}: {err}")
+            task["interrupts"] = task.get("interrupts", 0) + 1
+            task["pid"] = None
+            blocked = task["interrupts"] >= INTERRUPT_CAP
+            task["state"] = "blocked" if blocked else "pending"
+            task["note"] = "interrupted too often" if blocked else "interrupted; requeued"
+            self.save(task, "recovered", task["note"])
+
+    def waiting_reason(self, task: Task, by_id: dict[str, Task]) -> str | None:
+        """Why a pending task cannot start now, or None when it can."""
+        for dep in task.get("depends_on", []):
+            other = by_id.get(dep)
+            if other is None:
+                return f"unknown dependency {dep}"
+            if other["state"] not in READY_DEPS:
+                return f"waits for {dep} ({other['state']})"
+        in_review = [d for d in task.get("depends_on", []) if by_id[d]["state"] == "review"]
+        if len(in_review) > 1:
+            return "more than one dependency awaits review; merge one first"
+        not_before = task.get("not_before")
+        if not_before and not_before > now():
+            return f"backing off until {not_before}"
+        return None
+
+    def eligible(self) -> list[Task]:
+        """Pending tasks that can start now, lowest priority number first, then oldest."""
+        tasks = self.tasks()
+        by_id = {t["id"]: t for t in tasks}
+        ready = [
+            t for t in tasks if t["state"] == "pending" and self.waiting_reason(t, by_id) is None
+        ]
+        return sorted(ready, key=lambda t: (t["priority"], t["created"], t["id"]))
+
+    def base_for(self, task: Task) -> str:
+        """The ref a task starts from: its dependency still in review, else ``origin/main``."""
+        for dep in task.get("depends_on", []):
+            other = self.load(dep)
+            if other["state"] == "review":
+                return f"refs/heads/{other['branch']}"
+        return "origin/main"
+
+    def claim(self, task: Task) -> Task:
+        """Mark a task running for a new attempt."""
+        task.update(state="running", attempts=task["attempts"] + 1, started=now(), pid=None)
+        self.save(task, "claimed", f"attempt {task['attempts']}")
+        return task
+
+    def finish(self, task: Task, outcome: Outcome) -> None:
+        """Record an attempt's outcome: review on success, else retry or block."""
+        task["pid"] = None
+        task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
+        if outcome.get("ok"):
+            task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
+            self.save(task, "review", task["note"])
+            return
+        if outcome.get("infra"):
+            task["attempts"] -= 1  # not the task's fault; wait and try again
+            task["infra_failures"] = task.get("infra_failures", 0) + 1
+            later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
+                seconds=INFRA_BACKOFF_S
+            )
+            task["not_before"] = later.replace(microsecond=0).isoformat()
+            if task["infra_failures"] >= INTERRUPT_CAP:
+                task["attempts"] = task["max_attempts"]
+        out_of_tries = task["attempts"] >= task["max_attempts"]
+        task["state"] = "blocked" if out_of_tries else "pending"
+        task["note"] = str(outcome.get("note", "failed"))[:300]
+        self.save(task, "blocked" if out_of_tries else "failed", task["note"])
+
+    def write_status(self) -> None:
+        """Rewrite ``status.json`` and ``STATUS.md`` from the task states."""
+        tasks = self.tasks()
+        by_id = {t["id"]: t for t in tasks}
+        counts: dict[str, int] = {}
+        for t in tasks:
+            counts[t["state"]] = counts.get(t["state"], 0) + 1
+        summary = {"updated": now(), "counts": counts, "tasks": tasks}
+        (self.root / "status.json").write_text(json.dumps(summary, indent=2) + "\n")
+        (self.root / "STATUS.md").write_text(render_status(tasks, by_id, counts, self))
+
+
+def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
+    """A task's initial state from its spec's front matter."""
+    deps = meta.get("depends_on") or []
+    return {
+        "id": task_id,
+        "title": "",
+        "state": "pending",
+        "depends_on": [str(d) for d in (deps if isinstance(deps, list) else [deps])],
+        "priority": int(meta.get("priority", 50)),
+        "max_attempts": int(meta.get("max_attempts", 2)),
+        "steps": int(meta.get("steps", 60)),
+        "minutes": int(meta.get("minutes", 30)),
+        "class": str(meta.get("class", "test")),
+        "attempts": 0,
+        "interrupts": 0,
+        "pid": None,
+        "branch": None,
+        "note": "",
+        "created": old["created"] if old else now(),
+        "history": old.get("history", []) if old else [],
+    }
+
+
+def render_status(
+    tasks: list[Task], by_id: dict[str, Task], counts: dict[str, int], q: Queue
+) -> str:
+    """The Markdown handoff: what needs Claude first, then every task."""
+    lines = [f"# Local task queue ({now()})", ""]
+    lines.append(", ".join(f"{n} {s}" for s, n in sorted(counts.items())) or "empty")
+    lines += ["", "## Needs Claude", ""]
+    needs = [t for t in tasks if t["state"] in ("review", "blocked")]
+    for t in needs:
+        what = f"review branch `{t['branch']}`" if t["state"] == "review" else t["note"]
+        lines.append(f"- `{t['id']}` {t['state']}: {what}")
+    if not needs:
+        lines.append("- nothing")
+    lines += [
+        "",
+        "## All tasks",
+        "",
+        "| id | state | tries | depends on | note |",
+        "|---|---|---|---|---|",
+    ]
+    for t in tasks:
+        note = t["note"]
+        if t["state"] == "pending":
+            note = q.waiting_reason(t, by_id) or "ready"
+        deps = ", ".join(t.get("depends_on", [])) or "-"
+        lines.append(
+            f"| {t['id']} | {t['state']} | {t['attempts']}/{t['max_attempts']} | {deps} | {note} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def last_json(text: str) -> dict[str, Any] | None:
+    """The last top-level JSON object printed in ``text`` (run.py prints its result last)."""
+    start = text.rfind("\n{")
+    start = 0 if start < 0 and text.startswith("{") else start + 1
+    try:
+        data = json.loads(text[start:]) if start >= 0 else None
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def sh(cmd: list[str], log: Path, timeout: int = 600, cwd: Path | None = None) -> int:
+    """Run a command, appending its output to ``log``; returns its exit code."""
+    with log.open("a") as out:
+        out.write(f"$ {' '.join(cmd)}\n")
+        out.flush()
+        proc = subprocess.run(
+            cmd, stdout=out, stderr=subprocess.STDOUT, timeout=timeout, cwd=cwd, check=False
+        )
+    return proc.returncode
+
+
+def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any] | None, str]:
+    """Run ``run.py`` for one attempt in its own process group; returns its result and output."""
+    spec = q.root / "tasks" / f"{task['id']}.md"
+    cmd = [str(PYTHON), str(HERE / "run.py"), "--repo", str(REPO), "--base", base,
+           "--spec", str(spec), "--steps", str(task["steps"]),
+           "--minutes", str(task["minutes"]), "--class", task["class"]]  # fmt: skip
+    with log.open("a") as out:
+        out.write(f"$ {' '.join(cmd)}\n")
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True
+    )
+    task["pid"] = proc.pid
+    q.save(task, "started", f"pid {proc.pid} on {base}")
+    try:
+        output, _ = proc.communicate(timeout=(task["minutes"] + 20) * 60)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        output, _ = proc.communicate()
+    with log.open("a") as out:
+        out.write(output)
+    return last_json(output), output
+
+
+def verify(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
+    """Re-run the spec's checks on the patch in a fresh contained clone; (passed, note)."""
+    sys.path.insert(0, str(HERE))
+    import run  # needs the local-coder venv (mini-swe-agent), so only imported on the mini
+
+    task_dir = Path(result["task_dir"])
+    check_dir = task_dir.parent / f"{task_dir.name}-check"
+    clone = check_dir / "repo"
+    shutil.rmtree(check_dir, ignore_errors=True)
+    # From the mini's own repo, never from the clone the agent could write to (its .git included).
+    sh(["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)], log)
+    sh(["git", "-C", str(clone), "checkout", "-q", "--detach", result["base"]], log)
+    if sh(["git", "-C", str(clone), "apply", "--index", str(task_dir / "patch.diff")], log):
+        return False, "patch does not apply to its base"
+    checks = parse_front((task_dir / "spec.md").read_text()).get("checks") or []
+    for check in checks:
+        ok, why = run_contained(run, check_dir, task["class"], str(check), log)
+        if not ok:
+            return False, f"check failed: {check} ({why})"
+    return True, f"{len(checks)} checks passed"
+
+
+def run_contained(run: Any, check_dir: Path, cls: str, check: str, log: Path) -> tuple[bool, str]:
+    """Run one check in a sandbox built like run.py's; refused unless the proxy allows it."""
+    args = [a for a in run.run_args(check_dir, cls) if a != "--rm"]
+    create = ["docker", "create", *args, "-e", "PYTHONPATH=/work/src:/work", "-e", "HOME=/tmp",
+              "-w", "/work", run.IMAGE, "sh", "-c", check]  # fmt: skip
+    made = subprocess.run(create, capture_output=True, text=True, check=False)
+    if made.returncode:
+        return False, made.stderr.strip()[-200:]
+    cid = made.stdout.strip()
+    try:
+        problems = run.proxy_problems(cid)
+        if problems:
+            return False, "containment refused: " + "; ".join(problems)
+        code = sh(["docker", "start", "-a", cid], log, timeout=900)
+        return code == 0, f"exit {code}"
+    finally:
+        subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+
+
+def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
+    """Commit the checked patch as ``local/<id>`` in the mini's repo and push it to origin."""
+    clone = Path(result["task_dir"]).parent / f"{Path(result['task_dir']).name}-check" / "repo"
+    branch = f"local/{task['id']}"
+    title = task.get("title") or task["id"]
+    message = (
+        f"Local agent: {title}\n\nWritten by the local coding agent ({result['model']}) for queue "
+        f"task {task['id']}, attempt {task['attempts']}; the spec's checks passed in the sandbox. "
+        "Not reviewed: a Claude thread reviews it before any pull request (decision 230).\n"
+    )
+    ident = ["-c", "user.name=Local coder", "-c", "user.email=local-coder@home-ai.invalid"]
+    steps = [
+        ["git", "-C", str(clone), *ident, "commit", "-q", "-m", message],
+        ["git", "-C", str(clone), "push", "-q", "-f", str(REPO), f"HEAD:refs/heads/{branch}"],
+        ["git", "-C", str(REPO), "push", "-q", "-f", "origin", f"{branch}:{branch}"],
+    ]
+    for cmd in steps:
+        if sh(cmd, log, timeout=180):
+            return False, f"failed: {' '.join(cmd[3:5])}"
+    return True, branch
+
+
+class AttemptFailed(Exception):
+    """An attempt ended without a branch; ``infra`` when the cause is outside the task."""
+
+    def __init__(self, note: str, infra: bool = False) -> None:
+        """Keep the note and whether the failure was the infrastructure's."""
+        super().__init__(note)
+        self.note = note
+        self.infra = infra
+
+
+def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
+    """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
+    fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
+             "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
+    if sh(fetch, log, timeout=180):
+        raise AttemptFailed("git fetch of main failed", infra=True)
+    result, output = run_agent(task, base, log, q)
+    if result is None:
+        raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
+    brief.update({k: result.get(k) for k in ("exit_status", "steps", "minutes", "task_dir")})
+    if result.get("exit_status") != "Submitted":
+        raise AttemptFailed(f"agent ended {result.get('exit_status')}")
+    if result.get("outside_allowed_paths") or not result.get("files_touched"):
+        raise AttemptFailed("no change, or files outside allowed_paths")
+    passed, note = verify(task, result, log)
+    if not passed:
+        raise AttemptFailed(note)
+    pushed, where = publish(task, result, log)
+    if not pushed:
+        raise AttemptFailed(where, infra=True)
+    return {"ok": True, "branch": where, "note": note}
+
+
+def execute(task: Task, base: str, q: Queue) -> Outcome:
+    """One attempt of a task, as an outcome for ``Queue.finish``. Never raises."""
+    log = q.root / "logs" / f"{task['id']}-{task['attempts']}.log"
+    brief: dict[str, Any] = {}
+    try:
+        return brief | attempt(task, base, q, log, brief)
+    except AttemptFailed as err:
+        return brief | {"ok": False, "infra": err.infra, "note": err.note}
+    except Exception as err:  # noqa: BLE001 (one task's crash must not stop the queue)
+        return brief | {"ok": False, "infra": True, "note": f"supervisor error: {err!r}"[:300]}
+
+
+def take_lock(root: Path) -> Any:
+    """The queue lock (an open file); exits quietly when another supervisor holds it."""
+    handle = (root / ".lock").open("w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(0)
+    return handle
+
+
+Runner = Callable[[Task, str, Queue], Outcome]
+
+
+def collect(q: Queue, running: dict[str, Future[Outcome]]) -> None:
+    """Record the outcome of every finished attempt and forget it."""
+    for task_id, fut in list(running.items()):
+        if fut.done():
+            q.finish(q.load(task_id), fut.result())
+            del running[task_id]
+
+
+def supervise(q: Queue, workers: int, runner: Runner, idle_poll_s: float = 10) -> None:
+    """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
+    q.recover()
+    running: dict[str, Future[Outcome]] = {}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while True:
+            q.ingest()
+            q.apply_controls()
+            collect(q, running)
+            for task in q.eligible()[: workers - len(running)]:
+                base = q.base_for(task)
+                running[task["id"]] = pool.submit(runner, q.claim(task), base, q)
+            if not running:
+                q.write_status()
+                return
+            time.sleep(idle_poll_s)
+
+
+def main() -> None:
+    """``run`` the supervisor or print ``status``."""
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("command", choices=["run", "status"])
+    ap.add_argument("--root", type=Path, default=ROOT)
+    ap.add_argument("--workers", type=int, default=2)
+    args = ap.parse_args()
+    q = Queue(args.root)
+    if args.command == "status":
+        q.write_status()
+        sys.stdout.write((q.root / "STATUS.md").read_text())
+        return
+    lock = take_lock(q.root)
+    q.log(f"supervisor start, pid {os.getpid()}")
+    supervise(q, args.workers, execute)
+    q.log("supervisor idle; exiting")
+    lock.close()
+
+
+if __name__ == "__main__":
+    main()
