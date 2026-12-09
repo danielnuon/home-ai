@@ -5,10 +5,10 @@ description = "Home AI Platform: the Control Center (Brain) back end, with mocke
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi==0.143.0",
-    "uvicorn==0.54.0",
-    "pydantic==2.14.0",
-    "cryptography==50.0.2",
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+    "pydantic==2.14.4",
+    "cryptography==51.0.0",
     # The MLX worker's engine (R-28, CDR-0002): mlx-lm as measured in Phase 0a. Apple silicon only;
     # CI on Linux tests the adapter against a stand-in for these two modules.
     "mlx-lm==0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
@@ -17,20 +17,20 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "hypothesis==6.170.28",
-    "import-linter==2.16",
-    "mypy==2.4.0",
-    "pydoclint==0.11.0",
-    "pytest==9.1.1",
-    "pytest-asyncio==1.4.0",
-    "ruff==0.17.0",
+    "import-linter==2.17",
+    "mypy==2.4.1",
+    "pydoclint==0.12.0",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
     "shellcheck-py==0.11.0.1",
     "vulture==2.16",
 ]
 
 [build-system]
-requires = ["hatchling==1.32.4"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
