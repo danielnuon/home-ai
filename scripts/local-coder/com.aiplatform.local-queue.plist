@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The local task queue supervisor (decision 230). install-queue.sh fills in OWNER_HOME. It starts
+     when a spec or control file lands, at load and every 15 minutes, and exits when idle. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.local-queue</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>OWNER_HOME/home-ai/local-coder/.venv/bin/python</string>
+    <string>OWNER_HOME/home-ai/repo/scripts/local-coder/task_queue.py</string>
+    <string>run</string>
+  </array>
+  <key>WatchPaths</key>
+  <array>
+    <string>OWNER_HOME/home-ai/queue/inbox</string>
+    <string>OWNER_HOME/home-ai/queue/control</string>
+  </array>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>5</integer>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StandardOutPath</key><string>OWNER_HOME/home-ai/queue/logs/launchd.log</string>
+  <key>StandardErrorPath</key><string>OWNER_HOME/home-ai/queue/logs/launchd.log</string>
+</dict>
+</plist>

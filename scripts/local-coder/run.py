@@ -251,6 +251,12 @@ def git(repo: Path, *args: str) -> str:
     ).stdout
 
 
+def reset_git(repo: Path, config: bytes) -> None:
+    """Put back the task clone's git config and remove any hooks the agent added."""
+    (repo / ".git" / "config").write_bytes(config)
+    shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
+
+
 def main() -> None:
     """Clone, contain, run the agent, and write the patch and result for review."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -292,6 +298,7 @@ def main() -> None:
     git(repo, "checkout", "-q", "--detach", base_sha)
     git(repo, "remote", "remove", "origin")
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
+    git_config = (repo / ".git" / "config").read_bytes()
 
     server, api_key, port = start_server(task_dir / "model-server.log")
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
@@ -331,7 +338,10 @@ def main() -> None:
         if server:
             server.terminate()
 
-    # The patch is made on the host, from the task clone, so the agent cannot shape it.
+    # The patch is made on the host, from the task clone, so the agent cannot shape it. The agent
+    # could write the clone's .git too, so its config and hooks are put back first: host git must
+    # not pick up an fsmonitor, hooks path or filter the agent planted.
+    reset_git(repo, git_config)
     git(repo, "add", "-A")
     patch = git(repo, "diff", "--cached", "--binary", base_sha)
     (task_dir / "patch.diff").write_text(patch)
