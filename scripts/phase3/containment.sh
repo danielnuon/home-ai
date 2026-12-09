@@ -8,7 +8,7 @@ set -euo pipefail
 # The venv needs pytest for this run: /opt/aiplatform/venv/bin/pip install pytest (R-30).
 cd "$(dirname "$0")/../.."
 OWNER="${OWNER:-owner}"
-as_owner=(); owner_home="$HOME"
+as_owner=(); owner_home="${HOME:-/Users/$OWNER}"  # the config applier runs this with no HOME
 if [[ $EUID -eq 0 ]]; then as_owner=(sudo -u "$OWNER" -H); owner_home="/Users/$OWNER"; fi
 PY=/opt/aiplatform/venv/bin/python
 evidence=/var/log/aiplatform/phase3
