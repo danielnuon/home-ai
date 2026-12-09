@@ -6,10 +6,12 @@
 <dict>
   <key>Label</key><string>com.aiplatform.local-queue</string>
   <key>ProgramArguments</key>
+  <!-- Move the queue's own worktree to the latest reviewed main, then run the supervisor from it.
+       A failed fetch keeps the code it has. -->
   <array>
-    <string>OWNER_HOME/home-ai/local-coder/.venv/bin/python</string>
-    <string>OWNER_HOME/home-ai/repo/scripts/local-coder/task_queue.py</string>
-    <string>run</string>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>wt=OWNER_HOME/home-ai/wt-queue; git -C "$wt" fetch -q origin +refs/heads/main:refs/remotes/origin/main &amp;&amp; git -C "$wt" checkout -q --detach origin/main; exec OWNER_HOME/home-ai/local-coder/.venv/bin/python "$wt/scripts/local-coder/task_queue.py" run</string>
   </array>
   <key>WatchPaths</key>
   <array>
