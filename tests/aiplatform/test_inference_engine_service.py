@@ -185,7 +185,7 @@ def test_prompt_cache_prefills_only_what_is_new(trimmable: bool) -> None:
     engine = MlxLmEngine({"m": "/m"}, mlx=fake_mx(), mlx_lm=lm)
     engine.load("m", GB)
     first = [{"role": "user", "content": "hello"}]
-    chat(engine, first)
+    assert chat(engine, first)[0].cached_tokens == 0
     head = FakeTokenizer().apply_chat_template(first)[:-1]
     kept = engine.models["m"].caches["s1"]
     assert kept.tokens == kept.cache[0].fed == head  # the copy holds no generated tokens
@@ -194,8 +194,10 @@ def test_prompt_cache_prefills_only_what_is_new(trimmable: bool) -> None:
         {"role": "assistant", "content": "Hi there."},
         {"role": "user", "content": "x"},
     ]
-    chat(engine, second)
+    tokens = chat(engine, second)
     full = FakeTokenizer().apply_chat_template(second)
+    assert tokens[0].cached_tokens == len(head)  # reported, so the ledger shows the reuse
+    assert tokens[0].prompt_tokens == len(full)
     assert lm.prefilled[-1] == full[len(head) : -1]  # only the new part is prefilled
     assert lm.prompts[-1] == full[-1:]  # mlx-lm starts from the last prompt token
     kept = engine.models["m"].caches["s1"]
@@ -209,7 +211,7 @@ def test_prompt_cache_starts_afresh_when_the_prompt_changes() -> None:
     engine.load("m", GB)
     chat(engine, [{"role": "user", "content": "hello"}])
     edited = [{"role": "user", "content": "help"}]
-    chat(engine, edited)
+    assert chat(engine, edited)[0].cached_tokens == 0
     assert lm.prefilled[-1] == FakeTokenizer().apply_chat_template(edited)[:-1]
 
 
@@ -302,7 +304,8 @@ class ScriptEngine(MockEngine):
             text = "Hello from the local model, nice to meet you."
         for i, word in enumerate(text.split(" ")):
             yield self._tick(Token(word if i == 0 else " " + word, prompt_tokens=7 if i == 0 else 0,
-                                   prefill_ms=1.5 if i == 0 else 0.0))  # fmt: skip
+                                   prefill_ms=1.5 if i == 0 else 0.0,
+                                   cached_tokens=3 if i == 0 else 0))  # fmt: skip
         yield Token("", eos=True)
 
 
@@ -349,6 +352,7 @@ def test_service_streams_tokens_and_returns_records(served: Any) -> None:
     assert "".join(seen) == "Hello from the local model, nice to meet you."
     assert records[0].stop_reason == "finished"
     assert records[0].prompt_tokens == 7 and records[0].prefill_ms == 1.5
+    assert records[0].cached_tokens == 3 and records[0].prefill_tokens == 4
     assert client.status()["loaded"] == ["standin-converse", "standin-embed"]
     assert client.arbiter.mode.value == "L"
 
