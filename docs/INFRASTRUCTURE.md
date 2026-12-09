@@ -179,3 +179,20 @@ Likely fix, in order:
    was a Tailscale-side outage on 2026-02-09, 2026-02-10 and 2026-06-01. Then retry
    `./50-tailscale.sh --serve-check`, and if that fails, contact Tailscale support with the
    `tailscale cert` output.
+
+## Local model throughput (R-65, decision 229)
+
+### Prompt-cache replay, 2026-12-09 (release 4b7318b)
+
+The c6a and c6b test specs were replayed in parallel against the same sources as on 2026-12-05. The worker was restarted by the install, so it loaded PR 88's cache copy. Both runs were submitted, and their tests and lint passed.
+
+| Measure | 2026-12-05 (ffccfab) | 2026-12-09 (4b7318b) |
+| --- | --- | --- |
+| Short step (under 120 generated tokens), median | 4.94 s (28 steps) | 1.90 s (26 steps, median prompt 9.3k) |
+| Writing a file, two streams at once | 24 and 26 tok/s | 36 tok/s each |
+| Setup before the first model call | 39.7 s | 6.0 s |
+| The pair, wall time | 244 s | 303.5 s |
+
+The pair was slower because one c6a call thought to the 12,000-token cap with no answer. That took about 184 s, and then the no-thinking retry answered in 2.5 s. Without that call the pair would have taken about 120 s; that is an estimate, not a measurement. PR 99 lowers the CODE agent's thinking cap to 6,000. It also records the cached tokens per call in the ledger and logs a `shim: call` line in model-server.log, so the next replay can count the cache hits directly rather than infer them from timings.
+
+Still to measure: the pair re-timed with the cached counts, Brain chat time to first token on a long thread, and the memory the cache copies hold.
