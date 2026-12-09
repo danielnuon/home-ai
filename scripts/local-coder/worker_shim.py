@@ -53,9 +53,11 @@ token on code and English); the engine measures the real prefill."""
 
 MAX_BODY = 4 * 1024 * 1024
 
-REASONING_BUDGET = int(os.environ.get("LOCAL_CODER_REASONING", "12000"))
-"""Thinking tokens per call. The CODE family's 4,096 ceiling ends a call with no answer once a
-long task context makes the model think longer (the first A1 run); the agent needs an answer."""
+REASONING_BUDGET = int(os.environ.get("LOCAL_CODER_REASONING", "6000"))
+"""Thinking tokens per call. The CODE family's 4,096 ceiling ended calls with no answer on long
+task contexts (the first A1 run). 12,000 was too slow the other way: a call that thinks to the cap
+leaves no answer anyway and costs about 3 minutes before the no-thinking retry (R-65 replay,
+2026-12-09). 6,000 halves that, and the retry still answers."""
 
 
 def to_call(body: dict[str, Any]) -> Call:
@@ -123,8 +125,11 @@ def to_completion(text: str, records: list[Any], model: str) -> dict[str, Any]:
         message["content"] = reply.text
         last = records[-1].stop_reason if records else "stop"
         finish = "length" if last == "cap" else "stop"
-    prompt = sum(r.prompt_tokens for r in records[-1:])
-    completion = sum(r.reasoning_tokens + r.answer_tokens for r in records[-1:])
+    # The prompt is counted once (each attempt resends the same one); every attempt's output
+    # counts, so a capped first attempt's thinking is not lost from the run's totals.
+    prompt = records[-1].prompt_tokens if records else 0
+    cached = records[-1].cached_tokens if records else 0
+    completion = sum(r.reasoning_tokens + r.answer_tokens for r in records)
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
@@ -135,6 +140,10 @@ def to_completion(text: str, records: list[Any], model: str) -> dict[str, Any]:
             "prompt_tokens": prompt,
             "completion_tokens": completion,
             "total_tokens": prompt + completion,
+            "prompt_tokens_details": {"cached_tokens": cached},
+            "completion_tokens_details": {
+                "reasoning_tokens": sum(r.reasoning_tokens for r in records)
+            },
         },
     }
 
@@ -176,6 +185,14 @@ class Shim:
             retry.on_token = sink
             records = [*records, *self.worker.run(retry)]
             text = "".join(words)
+        for r in records:
+            # One line per worker call, for measuring the prompt cache and decode speed (R-65).
+            sys.stderr.write(
+                f"shim: call {RUN_ID} prompt {r.prompt_tokens} cached {r.cached_tokens}"
+                f" prefill {r.prefill_tokens} in {r.prefill_ms:.0f} ms, think {r.reasoning_tokens}"
+                f" answer {r.answer_tokens} in {r.decode_ms:.0f} ms, streams {r.streams},"
+                f" stop {r.stop_reason}\n"
+            )
         completion = to_completion(text, records, str(body.get("model", "")))
         message = completion["choices"][0]["message"]
         calls = message.get("tool_calls") or []

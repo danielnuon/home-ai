@@ -157,16 +157,20 @@ class MlxLmEngine:
         prompt = self._prompt_ids(loaded, request)
         reasoning = request.think and self._opens_thinking(loaded, request)
         start = time.perf_counter()
-        steps = self._on_mlx(self._start, loaded, request, prompt)
+        steps, cached = self._on_mlx(self._start, loaded, request, prompt)
         try:
-            yield from self._tokens(steps, start, len(prompt), reasoning)
+            yield from self._tokens(steps, start, (len(prompt), cached), reasoning)
         finally:
             # Closing the steps runs mlx-lm's cleanup, which needs the MLX thread too.
             self._on_mlx(_close, steps)
 
-    def _tokens(self, steps: Iterator[Any], start: float, prompt_len: int,
+    def _tokens(self, steps: Iterator[Any], start: float, sizes: tuple[int, int],
                 reasoning: bool) -> Iterator[Token]:  # fmt: skip
-        """Turn mlx-lm's steps, each run on the MLX thread, into tokens."""
+        """Turn mlx-lm's steps, each run on the MLX thread, into tokens.
+
+        ``sizes`` is the prompt's length and how many of its tokens came from the cache.
+        """
+        prompt_len, cached = sizes
         first = True
         while True:
             step = self._on_mlx(next, steps, None)
@@ -187,6 +191,7 @@ class MlxLmEngine:
                 extra = {
                     "prefill_ms": (time.perf_counter() - start) * 1000,
                     "prompt_tokens": prompt_len,
+                    "cached_tokens": cached,
                 }
             if step.finish_reason == "stop":
                 # The last response flushes the detokenizer's tail before ending the turn.
@@ -198,9 +203,14 @@ class MlxLmEngine:
             yield Token(text, reasoning=in_thinking, **extra)
         yield Token("", eos=True)
 
-    def _start(self, loaded: _Loaded, request: EngineRequest, prompt: list[int]) -> Iterator[Any]:
-        """On the MLX thread: prefill the prompt from the session's cache, then mlx-lm's steps."""
-        cache = self._prefilled(loaded, request.cache_key, prompt)
+    def _start(
+        self, loaded: _Loaded, request: EngineRequest, prompt: list[int]
+    ) -> tuple[Iterator[Any], int]:
+        """On the MLX thread: prefill the prompt from the session's cache, then mlx-lm's steps.
+
+        Also returns how many prompt tokens the session's cache already held.
+        """
+        cache, cached = self._prefilled(loaded, request.cache_key, prompt)
         sampler = self.lm.make_sampler(temp=0.0 if not request.seed else 0.7)
         if request.seed:
             self.mx.random.seed(request.seed)
@@ -212,7 +222,7 @@ class MlxLmEngine:
             sampler=sampler,
             prompt_cache=cache,
         )
-        return steps
+        return steps, cached
 
     def _prompt_ids(self, loaded: _Loaded, request: EngineRequest) -> list[int]:
         """The chat rendered by the model's own template, as token ids."""
@@ -231,8 +241,10 @@ class MlxLmEngine:
         tail = str(text).rstrip()
         return tail.endswith(THINK_OPEN)
 
-    def _prefilled(self, loaded: _Loaded, key: str, prompt: list[int]) -> list[Any]:
+    def _prefilled(self, loaded: _Loaded, key: str, prompt: list[int]) -> tuple[list[Any], int]:
         """A cache holding all of ``prompt`` but its last token, reusing the session's copy.
+
+        Returns the cache and how many tokens of the session's copy it reused.
 
         mlx-lm gets the last token to start generating from. The session keeps a copy of the
         cache as it is here, before anything is generated into it.
@@ -255,7 +267,7 @@ class MlxLmEngine:
             loaded.caches[key] = _Cached(kept, list(head))
             while len(loaded.caches) > PROMPT_CACHES:
                 loaded.caches.popitem(last=False)
-        return cache
+        return cache, len(head) - len(todo)
 
 
 def _close(steps: Iterator[Any]) -> None:

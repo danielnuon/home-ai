@@ -295,3 +295,32 @@ def test_http_server():
             raise AssertionError("expected 400")
     finally:
         server.shutdown()
+
+
+def test_usage_counts_every_attempt_and_the_cache() -> None:
+    """A capped first attempt's thinking stays in the totals; the prompt is counted once."""
+    first = record("cap")
+    first.reasoning_tokens, first.answer_tokens = 6000, 0
+    second = record()
+    second.cached_tokens = 8
+    usage = ws.to_completion("Answer.", [first, second], "m")["usage"]
+    assert usage["prompt_tokens"] == 10
+    assert usage["completion_tokens"] == 6000 + 6
+    assert usage["total_tokens"] == 10 + 6006
+    assert usage["prompt_tokens_details"] == {"cached_tokens": 8}
+    assert usage["completion_tokens_details"] == {"reasoning_tokens": 6001}
+
+
+def test_shim_logs_one_line_per_worker_call(capsys: pytest.CaptureFixture[str]) -> None:
+    """Each worker call, a retry too, leaves a line with its cache and speed figures."""
+    ws.Shim(CapThenAnswer([]), "k" * 40).complete({"messages": [{"role": "user", "content": "q"}]})
+    lines = [line for line in capsys.readouterr().err.splitlines() if "shim: call" in line]
+    assert len(lines) == 2
+    assert "prompt 10 cached 0 prefill 10 in 1 ms" in lines[0] and "stop cap" in lines[0]
+    assert "stop finished" in lines[1]
+
+
+def test_reasoning_budget_defaults_to_6000() -> None:
+    """The budget that halves a capped call's cost (R-65); the environment can still set it."""
+    assert ws.REASONING_BUDGET == 6000
+    assert ws.to_call({"messages": [{"role": "user", "content": "q"}]}).reasoning_budget == 6000
