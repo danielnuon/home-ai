@@ -49,6 +49,25 @@ class AvailableUpdate(ContractModel):
     """Every release since the installed one, newest first, with its notes."""
 
 
+class InstallStep(ContractModel):
+    """One step of a running install, as the Owner reads it."""
+
+    label: str
+    """Such as "Building the release", "Restarting Brain, Approval gate", "Checking Brain"."""
+    state: Literal["done", "running", "waiting"]
+
+
+class InstallProgress(ContractModel):
+    """Where a running install is (decision 228): step `step` of `total`."""
+
+    step: int
+    total: int
+    current: str
+    """The running step's label."""
+    steps: list[InstallStep]
+    """Every step in order; empty when the steps cannot be worked out (a rollback)."""
+
+
 class InstallStatus(ContractModel):
     """The latest install the Owner approved."""
 
@@ -58,6 +77,8 @@ class InstallStatus(ContractModel):
     message: str
     updated_at: datetime
     services: list[str]
+    progress: InstallProgress | None = None
+    """While installing: the step now running, written by the installer."""
 
 
 class UpdatesOverview(ContractModel):

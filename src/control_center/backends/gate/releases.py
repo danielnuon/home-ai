@@ -14,11 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from aiplatform.approval_gate.client import GateClient, GateRefusedError
-from aiplatform.release.impact import BY_LABEL, DESK_COMMAND
+from aiplatform.release.impact import BY_LABEL, DESK_COMMAND, SERVICES
 from control_center.backends.errors import NotFoundError, RefusedError, StepUpRequiredError
 from control_center.contract.release import (
     AvailableUpdate,
+    InstallProgress,
     InstallStatus,
+    InstallStep,
     ReleaseVersion,
     UpdateChallenge,
     UpdateChange,
@@ -27,6 +29,8 @@ from control_center.contract.release import (
 
 AVAILABLE_PATH = Path("/var/aiplatform/updates/available.json")
 STATUS_PATH = Path("/var/aiplatform/release/status.json")
+PROGRESS_NAME = "progress.json"
+"""Beside the status file: the step `install.sh --apply-release` is on (decision 228)."""
 QUEUE_SECONDS = 60
 """How long a sent approval shows as queued before the applier's own status takes over."""
 ENDED = ("installed", "rolled_back", "failed", "refused")
@@ -83,6 +87,65 @@ def available_update(data: dict[str, Any]) -> AvailableUpdate | None:
     )
 
 
+def phase_names(services: list[str]) -> dict[int, str]:
+    """The affected services' names, joined, for each install phase that has any."""
+    by_phase: dict[int, list[str]] = {}
+    for service in SERVICES:
+        if service.name in services:
+            by_phase.setdefault(service.phase, []).append(service.name)
+    return {phase: ", ".join(names) for phase, names in by_phase.items()}
+
+
+def _step_label(kind: str, phase: int, names: dict[int, str]) -> str:
+    if kind == "build":
+        return "Building the release"
+    if kind == "rollback":
+        return "Putting the previous release back"
+    what = names.get(phase, f"phase {phase}")
+    return f"Restarting {what}" if kind == "install" else f"Checking {what}"
+
+
+def install_progress(status: dict[str, Any], progress: dict[str, Any]) -> InstallProgress | None:
+    """The progress of the install in `status`, from the installer's progress file.
+
+    The file is ignored unless it belongs to this install (its release is the start of the
+    commit being installed) and was written after the install started.
+
+    Args:
+        status: The applier's status file.
+        progress: The installer's progress file; `{}` when there is none.
+
+    Returns:
+        The progress, or None.
+    """
+    commit = str(status.get("commit", ""))
+    release = str(progress.get("release", ""))
+    try:
+        step, total = int(progress["step"]), int(progress["total"])
+        phase = int(progress.get("phase", 0))
+        fresh = float(progress.get("updated_at", 0)) >= float(status.get("updated_at", 0)) - 1
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (release and commit.startswith(release) and fresh and 1 <= step <= total):
+        return None
+    kind = str(progress.get("kind", ""))
+    names = phase_names([str(s) for s in status.get("services", [])])
+    current = _step_label(kind, phase, names)
+    steps: list[InstallStep] = []
+    phases = sorted(names)
+    if kind != "rollback" and total == 1 + 2 * len(phases):
+        plan = [("build", 0)] + [(k, p) for p in phases for k in ("install", "check")]
+        for index, (k, p) in enumerate(plan, start=1):
+            label = _step_label(k, p, names)
+            if index < step:
+                steps.append(InstallStep(label=label, state="done"))
+            elif index == step:
+                steps.append(InstallStep(label=label, state="running"))
+            else:
+                steps.append(InstallStep(label=label, state="waiting"))
+    return InstallProgress(step=step, total=total, current=current, steps=steps)
+
+
 class FileReleases:
     """`Releases` over the watcher's and applier's files and the real gate."""
 
@@ -117,6 +180,9 @@ class FileReleases:
         if not data.get("state"):
             return None
         commit = str(data.get("commit", ""))
+        progress = None
+        if data["state"] == "installing":
+            progress = install_progress(data, _read(self._status.parent / PROGRESS_NAME))
         return InstallStatus(
             state=data["state"],
             commit=commit,
@@ -124,6 +190,7 @@ class FileReleases:
             message=str(data.get("message", "")),
             updated_at=_when(data.get("updated_at")) or datetime.now(UTC),
             services=[str(s) for s in data.get("services", [])],
+            progress=progress,
         )
 
     def overview(self) -> UpdatesOverview:
@@ -215,9 +282,9 @@ class FileReleases:
         return self.overview()
 
     def fingerprint(self) -> str:
-        """The two files' change times, and whether a queued approval is still shown."""
+        """The three files' change times, and whether a queued approval is still shown."""
         stamps = []
-        for path in (self._available, self._status):
+        for path in (self._available, self._status, self._status.parent / PROGRESS_NAME):
             try:
                 stamps.append(str(path.stat().st_mtime_ns))
             except OSError:

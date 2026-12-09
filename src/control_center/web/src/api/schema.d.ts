@@ -4865,6 +4865,20 @@ export interface components {
       status: components["schemas"]["StatusLabel"] | null;
     };
     /**
+     * InstallProgress
+     * @description Where a running install is (decision 228): step `step` of `total`.
+     */
+    InstallProgress: {
+      /** Step */
+      step: number;
+      /** Total */
+      total: number;
+      /** Current */
+      current: string;
+      /** Steps */
+      steps: components["schemas"]["InstallStep"][];
+    };
+    /**
      * InstallStatus
      * @description The latest install the Owner approved.
      */
@@ -4888,6 +4902,20 @@ export interface components {
       updated_at: string;
       /** Services */
       services: string[];
+      progress: components["schemas"]["InstallProgress"] | null;
+    };
+    /**
+     * InstallStep
+     * @description One step of a running install, as the Owner reads it.
+     */
+    InstallStep: {
+      /** Label */
+      label: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "done" | "running" | "waiting";
     };
     /**
      * Intervention

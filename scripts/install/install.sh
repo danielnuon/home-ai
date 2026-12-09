@@ -23,6 +23,8 @@
 # Environment: OWNER (default owner), BRAIN_OWNER_LOGIN (default: the Mac's Tailscale login),
 # ASSUME_YES=1 (skip the confirmation), AIP_POOL_FULL=1 (passed to the containment suite).
 # Set by the config applier only: AIP_APPLIER=1, AIP_PHASES ("1 4"), AIP_RESTART (labels).
+# With the applier, each step is also written to $AIP_PROGRESS (default
+# /var/aiplatform/release/progress.json), which Brain shows as the install's progress.
 set -Eeuo pipefail
 umask 022
 
@@ -617,6 +619,7 @@ phase8_check() {
 # --- rollback and uninstall -------------------------------------------------------------------
 do_rollback() {
   step "Rollback"
+  progress 1 1 rollback 0
   local prev; prev="$(readlink "$BASE/previous" 2>/dev/null || true)"
   [[ -n "$prev" && -d "$prev" ]] || die "no previous release to go back to"
   local cur; cur="$(readlink "$BASE/current")"
@@ -666,16 +669,33 @@ do_uninstall() {
 }
 
 # --- an approved update, run by the config applier (decision 225) ---------------------------
+PROGRESS="${AIP_PROGRESS:-/var/aiplatform/release/progress.json}"
+
+# progress STEP TOTAL KIND PHASE: the step now running, for Brain (decision 228). KIND is build,
+# install, check or rollback; PHASE is 0 for build and rollback. Written whole and renamed into
+# place, so Brain never reads half a file; a failure to write it never stops the install.
+progress() {
+  ((DRY_RUN)) && return 0
+  [[ "$APPLIER" == 1 ]] || return 0
+  { printf '{"release":"%s","step":%d,"total":%d,"kind":"%s","phase":%d,"updated_at":%s}\n' \
+      "${RELEASE:-}" "$1" "$2" "$3" "$4" "$(date +%s)" >"$PROGRESS.tmp" &&
+    mv -f "$PROGRESS.tmp" "$PROGRESS"; } 2>/dev/null || true
+}
+
 # Build and switch to this checkout's release, then install and check only the phases the
 # release touches. Any failure exits non-zero, and the applier runs --rollback.
 do_apply() {
   RELEASE="$(release_id)"
   [[ "$RELEASE" != *-dirty ]] || die "the applier's checkout is not clean"
+  local p n=1 total=1
+  for p in ${AIP_PHASES:-}; do total=$((total + 2)); done
+  progress "$n" "$total" build 0
   build_release
-  local p
   for p in ${AIP_PHASES:-}; do
     [[ "$p" =~ ^[1-8]$ ]] || die "AIP_PHASES holds $p"
+    n=$((n + 1)); progress "$n" "$total" install "$p"
     step "Phase $p: install"; "phase${p}_install"
+    n=$((n + 1)); progress "$n" "$total" check "$p"
     step "Phase $p: checks"; "phase${p}_check"
   done
   [[ -n "${AIP_PHASES:-}" ]] || ok "no service changes; the release is switched in"
