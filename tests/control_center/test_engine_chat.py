@@ -1,5 +1,6 @@
 """Brain on the pipeline engine (``BRAIN_ENGINE=standin``): web chat and Models (Phase 5)."""
 
+import os
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -95,16 +96,19 @@ def test_edit_and_regenerate_work_on_the_engine(engine_client: TestClient) -> No
     assert edited[0]["branch"] == 2
 
 
-def test_memory_waits_for_phase_9_on_the_engine(engine_client: TestClient) -> None:
-    """15.9: Remember is refused with the reason until conversation memory is built."""
+def test_remember_saves_only_the_owners_message(engine_client: TestClient) -> None:
+    """15.9.3: Remember saves the Owner's message through the engine; a lead's reply is refused."""
     sent = engine_client.post("/api/v1/chat/atlas", json={"text": "I like tea"}).json()
     thread = sent["thread"]["id"]
-    owner = settled(engine_client, "atlas", thread)["messages"][0]
+    owner, lead = settled(engine_client, "atlas", thread)["messages"][:2]
+    base = f"/api/v1/chat/atlas/{thread}/messages"
 
-    answer = engine_client.post(f"/api/v1/chat/atlas/{thread}/messages/{owner['id']}/remember")
+    assert engine_client.post(f"{base}/{lead['id']}/remember").status_code == 409
+    assert engine_client.post(f"{base}/{owner['id']}/remember").status_code == 200
 
-    assert answer.status_code == 409
-    assert "Phase 9" in answer.text
+    endpoints = engine_client.app.state.backends.chat._endpoints  # type: ignore[attr-defined]
+    items = endpoints.handle(os.getuid(), {"op": "memory.list"})["items"]
+    assert [(i["text"], i["source_thread_id"]) for i in items] == [("I like tea", thread)]
 
 
 def test_the_models_page_reads_the_inference_layer(engine_client: TestClient) -> None:
@@ -138,8 +142,20 @@ def test_work_and_today_list_the_engines_threads(engine_client: TestClient) -> N
     board = engine_client.get("/api/v1/work").json()
     assert [t["id"] for t in board["threads"]["open"]] == [thread]
     assert engine_client.get("/api/v1/today").status_code == 200
-    refused = engine_client.post(f"/api/v1/threads/{thread}/resolve")
-    assert refused.status_code == 409
+    resolved = engine_client.post(f"/api/v1/threads/{thread}/resolve").json()
+    assert resolved["state"] == "resolved"
+    assert engine_client.post(f"/api/v1/threads/{thread}/resolve").status_code == 409
+    board = engine_client.get("/api/v1/work").json()["threads"]
+    assert [t["id"] for t in board["recently_resolved"]] == [thread]
+    assert (
+        engine_client.post(f"/api/v1/threads/{thread}/move", json={"lead_id": "spark"}).status_code
+        == 409
+    )
+    assert engine_client.post(f"/api/v1/threads/{thread}/reopen").json()["state"] != "resolved"
+    moved = engine_client.post(f"/api/v1/threads/{thread}/move", json={"lead_id": "spark"}).json()
+    assert moved["lead_id"] == "spark"
+    assert engine_client.get(f"/api/v1/chat/spark?thread={thread}").status_code == 200
+    assert engine_client.post("/api/v1/threads/TH-NOPE/resolve").status_code == 404
 
 
 def test_installed_brain_opens_work_in_part_on_the_engine() -> None:
@@ -160,7 +176,6 @@ def test_installed_brain_opens_work_in_part_on_the_engine() -> None:
             ("POST", "/ideas"),
             ("GET", "/work-items/WI-1"),
             ("POST", "/products/P-1/retire"),
-            ("POST", "/threads/TH-1/resolve"),
             ("POST", "/proposals/PR-1/decision"),
         ):
             answer = live.request(method, f"/api/v1{path}", json={})

@@ -143,6 +143,42 @@ class WorkStore:
             )
             self.rederive(thread_id, None, "resolved", actor)
 
+    def reopen(self, thread_id: str, actor: str) -> None:
+        """Reopen a resolved or archived thread; its next message starts a new lead session."""
+        with self.lock:
+            thread = self.thread(thread_id)
+            if thread is None:
+                raise KeyError(thread_id)
+            # The state changes with resolved_at in one write (the table's CHECK ties them).
+            state = derive_state(thread | {"resolved_at": None}, self.sessions(thread_id))
+            self._write(
+                "UPDATE threads SET resolved_at = NULL, archived_at = NULL, outcome = NULL,"
+                " state = ?, last_activity = ? WHERE id = ?",
+                state,
+                self.now(),
+                thread_id,
+            )
+            self._write(
+                "INSERT INTO thread_events (thread_id, session_id, from_state, to_state,"
+                " cause, actor, time) VALUES (?,?,?,?,?,?,?)",
+                thread_id,
+                None,
+                thread["state"],
+                state,
+                "reopened",
+                actor,
+                self.now(),
+            )
+
+    def move(self, thread_id: str, lead: str, actor: str) -> None:
+        """Give a thread to another lead: its lead sessions end, the new lead starts afresh."""
+        with self.lock:
+            for session in self.sessions(thread_id):
+                if session["state"] != "ended":
+                    self.set_session(session["id"], "ended", cause="moved", actor=actor)
+            self._write("UPDATE threads SET lead = ? WHERE id = ?", lead, thread_id)
+            self.rederive(thread_id, None, "moved", actor)
+
     # Sessions
 
     def sessions(self, thread_id: str) -> list[dict[str, Any]]:

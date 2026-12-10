@@ -4,8 +4,8 @@
 scheduler daemon's ``OpsEngine``) and answers only ``threads`` and ``work_board`` from the
 engine, through its ``work.board`` op. Everything else, ideas, work items and products included,
 still goes to that backend; on the installed Mac those boards are empty until Pipelines A and B
-exist. Resolve, reopen and move are refused for now: the resolution checks are part of the
-engine's gate enforcement (15.8.10, R3), so they are written by Claude in a later slice.
+exist. Resolve, reopen and move are the engine's ``work.resolve``, ``work.reopen`` and
+``work.move`` Owner commands; their checks are part of the engine's gate enforcement (15.8.10, R3).
 """
 
 import os
@@ -15,7 +15,7 @@ from typing import Any
 
 from aiplatform.pipeline_engine.endpoints import STATE_ORDER, ChatEndpoints
 from control_center.backends.engine.chat import thread_contract
-from control_center.backends.errors import ConflictError
+from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.protocols import PipelineEngine
 from control_center.contract.work import Thread, ThreadsOverview, WorkBoard
 
@@ -24,8 +24,6 @@ RECENT_DAYS = 7
 
 Stands in for ``work.archive_after_days`` until the ``work.*`` settings are wired (15.8.10).
 """
-
-NOT_YET = "Resolving, reopening and moving threads from Work isn't built yet."
 
 
 def overview(views: list[dict[str, Any]], now: datetime) -> ThreadsOverview:
@@ -143,14 +141,21 @@ class EngineWork:
         board: WorkBoard = self._inner.work_board()
         return board.model_copy(update={"threads": self.threads()})
 
+    def _command(self, op: str, **fields: Any) -> Thread:
+        answer = self._endpoints.handle(self._uid, {"op": op} | fields)
+        if not answer.get("ok"):
+            reason = str(answer.get("reason") or answer.get("error"))
+            raise (NotFoundError if "isn't there" in reason else ConflictError)(reason)
+        return thread_contract(answer["thread"])
+
     def resolve_thread(self, thread_id: str) -> Thread:
-        """Refused until the engine's resolution checks are written."""
-        raise ConflictError(NOT_YET)
+        """Resolve a thread (15.8.7); refused while its lead is writing a reply."""
+        return self._command("work.resolve", thread=thread_id)
 
     def reopen_thread(self, thread_id: str) -> Thread:
-        """Refused until the engine's resolution checks are written."""
-        raise ConflictError(NOT_YET)
+        """Reopen a resolved or archived thread."""
+        return self._command("work.reopen", thread=thread_id)
 
     def move_thread(self, thread_id: str, lead_id: str) -> Thread:
-        """Refused until the engine's resolution checks are written."""
-        raise ConflictError(NOT_YET)
+        """Give an open thread to another lead."""
+        return self._command("work.move", thread=thread_id, lead=lead_id)

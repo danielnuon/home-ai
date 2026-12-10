@@ -23,9 +23,11 @@ from aiplatform.inference.ledger import Ledger
 from aiplatform.inference.lock import Assignment, CatalogEntry, ModelsLock, PlanInfo
 from aiplatform.inference.router import PoolView, Router
 from aiplatform.inference.worker import Worker
+from aiplatform.personal.store import utc_now
 from aiplatform.pipeline_engine.endpoints import Callers, ChatEndpoints
 from aiplatform.pipeline_engine.front_door import FrontDoor
 from aiplatform.pipeline_engine.lead_loop import LeadLoop, LoopSettings
+from aiplatform.pipeline_engine.memory_ops import MemoryOps, open_history, open_memory
 from aiplatform.pipeline_engine.model import LeadModel, RoutedModel, StandInModel
 from aiplatform.pipeline_engine.store import WorkStore
 from aiplatform.pipeline_engine.tools import LEADS, PlatformTools
@@ -78,6 +80,7 @@ class EngineParts:
     audit: AuditList
     words: LeadModel
     engine_name: str = "mock"
+    memory: MemoryOps | None = None
 
 
 StandInEngine = EngineParts
@@ -126,6 +129,9 @@ class StandInOptions:
 
     db_path: str = ":memory:"
     ledger_path: str = ":memory:"
+    memory_path: str = ":memory:"
+    history_path: str = ":memory:"
+    memory_paused_flag: Path | None = None
     settings: LoopSettings = field(default_factory=LoopSettings)
     callers: Callers | None = None
     front_door: FrontDoor | None = None
@@ -170,9 +176,20 @@ def assemble(core: Core, opts: StandInOptions) -> EngineParts:
     loop = LeadLoop(store, tools, core.model, audit, opts.settings)
     callers = opts.callers or Callers(brain=frozenset({os.getuid()}), adapter=frozenset())
     endpoints = ChatEndpoints(loop, callers, audit, opts.front_door)
+    clock = opts.clock
+    iso: Callable[[], str] = (lambda: clock().isoformat()) if clock else utc_now
+    memory = MemoryOps(
+        store,
+        open_memory(opts.memory_path, iso),
+        open_history(opts.history_path),
+        opts.memory_paused_flag,
+        iso,
+    )
+    endpoints.serve(memory.ops())
+    loop.listeners.append(memory.index)
     return EngineParts(
         store, loop, endpoints, core.router, pool, core.ledger, tools, audit, core.words,
-        core.engine_name,
+        core.engine_name, memory,
     )  # fmt: skip
 
 

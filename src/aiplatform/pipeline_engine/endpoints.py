@@ -63,7 +63,10 @@ class ChatEndpoints:
 
     def __init__(self, loop: LeadLoop, callers: Callers, audit: AuditSink,
                  front_door: FrontDoor | None = None) -> None:  # fmt: skip
-        """Serve ``loop``; ``front_door`` is None until Discord is set up (decision 214)."""
+        """Serve ``loop``; ``front_door`` is None until Discord is set up (decision 214).
+
+        More of Brain's operations are added with ``serve`` (memory and search, decision 233).
+        """
         self.loop = loop
         self.store: WorkStore = loop.store
         self.callers = callers
@@ -82,7 +85,24 @@ class ChatEndpoints:
             "discord.turn": ("adapter", self._discord),
             "work.threads": ("adapter", self._threads_command),
             "work.board": ("brain", self._board),
+            "work.resolve": ("brain", self._resolve),
+            "work.reopen": ("brain", self._reopen),
+            "work.move": ("brain", self._move),
         }
+
+    def serve(self, ops: dict[str, Callable[[Json], Json]]) -> None:
+        """Add ``ops`` as operations only Brain's user may call; existing names are refused.
+
+        Args:
+            ops: Operation name to handler.
+
+        Raises:
+            ValueError: An op of that name is already served.
+        """
+        taken = set(ops) & set(self._ops)
+        if taken:
+            raise ValueError(f"already served: {sorted(taken)}")
+        self._ops.update({name: ("brain", op) for name, op in ops.items()})
 
     def handle(self, uid: int, request: Json) -> Json:
         """Answer one request from the caller with user ID ``uid``."""
@@ -173,6 +193,53 @@ class ChatEndpoints:
         """Every thread of every lead for Work's Threads view, temporary chats left out (15.8.9)."""
         threads = [t for t in self.store.threads() if t["lead"] in LEADS and not t["temporary"]]
         return {"threads": [self.thread_view(t) for t in threads]}
+
+    # Owner commands on threads (15.8.7, 15.8.10): one tap each, with Undo in Brain
+
+    def _owned_thread(self, request: Json) -> dict[str, Any]:
+        thread = self.store.thread(str(request.get("thread", "")))
+        if thread is None or thread["lead"] not in LEADS:
+            raise EndpointError("That thread isn't there.")
+        return thread
+
+    def _command(self, thread: dict[str, Any], command: str, **facts: Any) -> Json:
+        self.audit.emit(
+            {"event": "owner_command", "command": command, "thread": thread["id"]} | facts
+        )
+        return {"thread": self.thread_view(self.store.thread(thread["id"]) or thread)}
+
+    def _resolve(self, request: Json) -> Json:
+        """Resolve a thread; never while its lead is writing a reply (15.8.7)."""
+        thread = self._owned_thread(request)
+        if thread["resolved_at"]:
+            raise EndpointError("That thread is already resolved.")
+        if self.loop.busy(thread["id"]):
+            raise EndpointError("A reply is being written. Stop it first, then resolve.")
+        self.store.resolve(thread["id"], "Resolved by you", actor="owner")
+        return self._command(thread, "resolve")
+
+    def _reopen(self, request: Json) -> Json:
+        """Reopen a resolved or archived thread."""
+        thread = self._owned_thread(request)
+        if not thread["resolved_at"]:
+            raise EndpointError("That thread is still open.")
+        self.store.reopen(thread["id"], actor="owner")
+        return self._command(thread, "reopen")
+
+    def _move(self, request: Json) -> Json:
+        """Give an open thread to another lead (a misrouted message, 15.8.5)."""
+        thread = self._owned_thread(request)
+        lead = str(request.get("lead", ""))
+        if lead not in LEADS:
+            raise EndpointError("A thread can go only to one of the five leads.")
+        if lead == thread["lead"]:
+            raise EndpointError(f"{LEADS[lead].name} already has that thread.")
+        if thread["resolved_at"]:
+            raise EndpointError("Reopen the thread before moving it.")
+        if self.loop.busy(thread["id"]):
+            raise EndpointError("A reply is being written. Stop it first, then move the thread.")
+        self.store.move(thread["id"], lead, actor="owner")
+        return self._command(thread, "move", to=lead, **{"from": thread["lead"]})
 
     def _thread(self, request: Json) -> Json:
         thread = self._lead_thread(request)

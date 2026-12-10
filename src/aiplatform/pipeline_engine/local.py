@@ -35,7 +35,8 @@ class LocalOptions:
     """Where the installed engine finds its files.
 
     Attributes:
-        data_dir: Holds ``tasks.db``, ``ledger.db`` and ``worker.token``; owned by Brain's user.
+        data_dir: Holds ``tasks.db``, ``ledger.db``, ``memory.db``, ``history.db`` and
+            ``worker.token``; owned by Brain's user.
         lock_path: The installed ``models.lock``.
         policy_path: The installed ``policy.yaml``.
         port: The MLX worker service's port.
@@ -73,7 +74,13 @@ def build_local(opts: LocalOptions) -> EngineParts:
     ledger = Ledger(str(opts.data_dir / "ledger.db"))
     router = Router(worker, ledger, LEAD_ROLES)
     model = EngineModel(router)
-    store_opts = StandInOptions(db_path=str(opts.data_dir / "tasks.db"), settings=opts.settings)
+    store_opts = StandInOptions(
+        db_path=str(opts.data_dir / "tasks.db"),
+        memory_path=str(opts.data_dir / "memory.db"),
+        history_path=str(opts.data_dir / "history.db"),
+        memory_paused_flag=opts.data_dir / "memory-paused",
+        settings=opts.settings,
+    )
     core = Core(router, ledger, model, model, opts.policy_path, worker.name)
     parts = assemble(core, store_opts)
     parts.store.recover()
