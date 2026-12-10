@@ -63,6 +63,17 @@ const GET: Record<string, Handler> = {
     last_install: null,
     busy: false,
   }),
+  // The local coding agents' queue runs on the Mac only (decision 230).
+  "/local-queue": () => ({
+    available: false,
+    problem: "The local agents' queue runs on the Mac; the preview has none.",
+    updated: null,
+    stale: false,
+    counts: {},
+    tasks: [],
+    events: [],
+    reviews: [],
+  }),
   "/approvals": (w) => gate.listApprovals(w),
   "/decisions": (w) => gate.listDecisions(w),
   "/settings": (w) => ({

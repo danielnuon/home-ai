@@ -58,6 +58,7 @@ from control_center.contract.gate import (
     StepUpChallenge,
     StepUpProof,
 )
+from control_center.contract.local_queue import LocalQueueOverview
 from control_center.contract.memory import MemoryKind, MemoryOverview
 from control_center.contract.people import (
     Contact,
@@ -886,6 +887,18 @@ class Releases(Protocol):
         ...
 
 
+class LocalQueue(Protocol):
+    """The local coding agents' task queue, read-only (decision 230)."""
+
+    def overview(self) -> LocalQueueOverview:
+        """What each task is doing, the latest events and the review lists."""
+        ...
+
+    def fingerprint(self) -> str:
+        """Changes whenever `overview` would; Brain polls it to publish `changed: local-queue`."""
+        ...
+
+
 @dataclass(frozen=True)
 class Backends:
     """The services every route can reach, plus the event bus they publish to."""
@@ -897,3 +910,4 @@ class Backends:
     memory: ChatMemory
     releases: Releases
     bus: EventBus
+    local_queue: LocalQueue

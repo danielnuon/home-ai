@@ -1,0 +1,225 @@
+"""The Local agents page on the installed Brain: reads the queue's export, nothing else.
+
+The queue (``scripts/local-coder/task_queue.py``) runs as the Owner; Brain runs as aiportal.
+The queue writes ``queue.json`` into ``/var/aiplatform/localqueue`` (``owner:aiportal 750``), and
+Brain reads only that file. The file is treated as outside input: opened without following a
+link, refused unless it is a regular file under the size cap, and every field is checked and
+capped again here, so a bad or hostile export shows as a problem, not as page content.
+"""
+
+import json
+import os
+import stat
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, cast, get_args
+
+from pydantic import ValidationError
+
+from control_center.contract.local_queue import (
+    LocalQueueOverview,
+    QueueAttempt,
+    QueueEvent,
+    QueueReviewList,
+    QueueState,
+    QueueTask,
+)
+
+EXPORT_PATH = Path("/var/aiplatform/localqueue/queue.json")
+MAX_BYTES = 1_000_000
+"""The export is ~100 KB with a hundred tasks; anything far larger is refused unread."""
+STALE_AFTER = timedelta(hours=2)
+"""launchd starts the queue every 15 minutes and it reports each time, so two hours is silence."""
+GRACE = timedelta(minutes=20)
+"""The queue kills a run at its minutes plus 20; past that the run is overdue."""
+TEXT_CAP = 300
+REVIEW_CAP = 16_000
+MAX_TASKS = 1_000
+MAX_EVENTS = 40
+MAX_REVIEWS = 8
+
+
+def empty(problem: str) -> LocalQueueOverview:
+    """The page with nothing to show, and why."""
+    return LocalQueueOverview(
+        available=False,
+        problem=problem,
+        updated=None,
+        stale=False,
+        counts={},
+        tasks=[],
+        events=[],
+        reviews=[],
+    )
+
+
+def read_export(path: Path) -> bytes:
+    """The export's bytes; raises OSError or ValueError for a link, a non-file or an oversize file.
+
+    Args:
+        path: The export file.
+
+    Returns:
+        Its contents.
+
+    Raises:
+        ValueError: It is not a regular file, or it is larger than `MAX_BYTES`.
+    """
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as src:
+        info = os.fstat(src.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("not a regular file")
+        if info.st_size > MAX_BYTES:
+            raise ValueError("too large")
+        data = src.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("too large")
+    return data
+
+
+def _text(value: Any, cap: int = TEXT_CAP) -> str:
+    return "".join(c for c in str(value or "") if c in "\n\t" or c.isprintable())[:cap]
+
+
+def _when(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        when = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+def _int(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _attempt(last: dict[str, Any]) -> QueueAttempt:
+    minutes = last.get("minutes")
+    return QueueAttempt(
+        ok=last.get("ok") is True,
+        exit_status=_text(last.get("exit_status"), 40) or None,
+        steps=_int(last.get("steps")),
+        minutes=float(minutes) if isinstance(minutes, int | float) else 0.0,
+        note=_text(last.get("note")),
+        time=_when(last.get("time")),
+    )
+
+
+def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
+    last = raw.get("last_attempt")
+    started = _when(raw.get("started"))
+    state = raw.get("state")
+    if state not in get_args(QueueState):
+        raise ValueError(f"unknown state {state!r}")
+    limit = timedelta(minutes=max(_int(raw.get("minutes")), 1)) + GRACE
+    return QueueTask(
+        id=_text(raw.get("id"), 64),
+        title=_text(raw.get("title")),
+        state=cast(QueueState, state),
+        waiting=_text(raw.get("waiting")) or None,
+        depends_on=[_text(d, 64) for d in raw.get("depends_on") or []][:20],
+        priority=_int(raw.get("priority")),
+        attempts=_int(raw.get("attempts")),
+        max_attempts=_int(raw.get("max_attempts")),
+        branch=_text(raw.get("branch"), 80) or None,
+        note=_text(raw.get("note")),
+        started=started,
+        updated=_when(raw.get("updated")),
+        overdue=state == "running" and started is not None and now - started > limit,
+        last_attempt=_attempt(last) if isinstance(last, dict) else None,
+    )
+
+
+def _tasks(raw: list[Any], now: datetime) -> list[QueueTask]:
+    """Every task that checks out; one odd task (a state from a newer queue) is left out alone."""
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        try:
+            out.append(_task(item, now))
+        except (ValidationError, ValueError, TypeError):
+            continue
+    return out
+
+
+def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
+    """The page from a decoded export; raises ValueError or ValidationError on a bad shape.
+
+    Args:
+        data: The decoded JSON.
+        now: The current time, for staleness and overdue runs.
+
+    Returns:
+        The overview.
+
+    Raises:
+        ValueError: The export is not a version 1 object or its lists are not lists.
+    """
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise ValueError("not a version 1 export")
+    tasks, events, reviews = data.get("tasks"), data.get("events"), data.get("reviews")
+    if not (isinstance(tasks, list) and isinstance(events, list) and isinstance(reviews, list)):
+        raise ValueError("tasks, events and reviews must be lists")
+    counts = data.get("counts")
+    updated = _when(data.get("updated"))
+    return LocalQueueOverview(
+        available=True,
+        problem=None,
+        updated=updated,
+        stale=updated is None or now - updated > STALE_AFTER,
+        counts={_text(k, 16): _int(v) for k, v in counts.items()}
+        if isinstance(counts, dict)
+        else {},
+        tasks=_tasks(tasks[:MAX_TASKS], now),
+        events=[
+            QueueEvent(
+                time=_when(e.get("time")),
+                task=_text(e.get("id"), 64),
+                event=_text(e.get("event"), 32),
+                note=_text(e.get("note")),
+            )
+            for e in events[:MAX_EVENTS]
+            if isinstance(e, dict)
+        ],
+        reviews=[
+            QueueReviewList(name=_text(r.get("name"), 64), text=_text(r.get("text"), REVIEW_CAP))
+            for r in reviews[:MAX_REVIEWS]
+            if isinstance(r, dict)
+        ],
+    )
+
+
+class FileLocalQueue:
+    """The queue's export file, read on every request (it is small and changes often)."""
+
+    def __init__(self, path: Path = EXPORT_PATH) -> None:
+        """Read the export at `path`."""
+        self._path = path
+
+    def overview(self) -> LocalQueueOverview:
+        """The queue as of its last export, or an empty page that says why."""
+        try:
+            data = read_export(self._path)
+        except FileNotFoundError:
+            return empty(
+                "The queue has not reported yet. It writes here the next time it starts, once "
+                "this Brain's installer has made its folder."
+            )
+        except (OSError, ValueError):
+            return empty("The queue's report could not be read: it is not a plain, small file.")
+        try:
+            return parse_export(json.loads(data), datetime.now(UTC))
+        except (ValueError, ValidationError):  # JSONDecodeError is a ValueError
+            return empty("The queue's report is not in a shape Brain understands.")
+
+    def fingerprint(self) -> str:
+        """Changes when the export does; Brain polls it to publish `changed: local-queue`."""
+        try:
+            info = self._path.lstat()
+        except OSError:
+            return ""
+        return f"{info.st_mtime_ns}:{info.st_size}:{info.st_ino}"

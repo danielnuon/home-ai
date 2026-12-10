@@ -278,6 +278,14 @@ AREAS: tuple[Area, ...] = (
         "Merged changes waiting to install, installed with your passkey (decision 225).",
         ("/updates",),
     ),
+    Area(
+        "/agents",
+        "Local agents",
+        "built",
+        "Local queue (decision 230)",
+        "What the local coding agents are working on, as the queue last reported. Read-only.",
+        ("/local-queue",),
+    ),
     Area("/voice", "Voice", "not_built", "Phase 7", "Voice profiles.", ("/voice",)),
     Area(
         "/search",

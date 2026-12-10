@@ -3271,6 +3271,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/local-queue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Local Queue
+     * @description Each task's state, the latest events and Claude's review lists, as last reported.
+     */
+    get: operations["local_queue_api_v1_local_queue_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/build": {
     parameters: {
       query?: never;
@@ -5260,6 +5280,30 @@ export interface components {
       readonly session_state: "queued" | "running" | "waiting" | "paused" | "blocked";
     };
     /**
+     * LocalQueueOverview
+     * @description The queue as of its last export, or why there is none.
+     */
+    LocalQueueOverview: {
+      /** Available */
+      available: boolean;
+      /** Problem */
+      problem: string | null;
+      /** Updated */
+      updated: string | null;
+      /** Stale */
+      stale: boolean;
+      /** Counts */
+      counts: {
+        [key: string]: number;
+      };
+      /** Tasks */
+      tasks: components["schemas"]["QueueTask"][];
+      /** Events */
+      events: components["schemas"]["QueueEvent"][];
+      /** Reviews */
+      reviews: components["schemas"]["QueueReviewList"][];
+    };
+    /**
      * LogLine
      * @description One masked log line (spec 10.10).
      */
@@ -6052,6 +6096,84 @@ export interface components {
       url: string;
       /** Item Id */
       item_id: string | null;
+    };
+    /**
+     * QueueAttempt
+     * @description How a task's latest attempt ended.
+     */
+    QueueAttempt: {
+      /** Ok */
+      ok: boolean;
+      /** Exit Status */
+      exit_status: string | null;
+      /** Steps */
+      steps: number;
+      /** Minutes */
+      minutes: number;
+      /** Note */
+      note: string;
+      /** Time */
+      time: string | null;
+    };
+    /**
+     * QueueEvent
+     * @description One transition, newest first.
+     */
+    QueueEvent: {
+      /** Time */
+      time: string | null;
+      /** Task */
+      task: string;
+      /** Event */
+      event: string;
+      /** Note */
+      note: string;
+    };
+    /**
+     * QueueReviewList
+     * @description A review list a Claude thread keeps beside the queue (``REVIEW-<name>.md``), as text.
+     */
+    QueueReviewList: {
+      /** Name */
+      name: string;
+      /** Text */
+      text: string;
+    };
+    /**
+     * QueueTask
+     * @description One task in the queue.
+     */
+    QueueTask: {
+      /** Id */
+      id: string;
+      /** Title */
+      title: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "running" | "pending" | "review" | "done" | "blocked" | "cancelled";
+      /** Waiting */
+      waiting: string | null;
+      /** Depends On */
+      depends_on: string[];
+      /** Priority */
+      priority: number;
+      /** Attempts */
+      attempts: number;
+      /** Max Attempts */
+      max_attempts: number;
+      /** Branch */
+      branch: string | null;
+      /** Note */
+      note: string;
+      /** Started */
+      started: string | null;
+      /** Updated */
+      updated: string | null;
+      /** Overdue */
+      overdue: boolean;
+      last_attempt: components["schemas"]["QueueAttempt"] | null;
     };
     /**
      * QuickCard
@@ -13796,6 +13918,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UpdatesOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  local_queue_api_v1_local_queue_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LocalQueueOverview"];
         };
       };
       /** @description Validation Error */

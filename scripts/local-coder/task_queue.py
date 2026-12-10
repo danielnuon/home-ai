@@ -18,6 +18,13 @@ Folder (``~/home-ai/queue`` unless ``--root``):
   these, under the queue lock.
 - ``logs/``: ``supervisor.log`` and one log per attempt. ``events.jsonl``: every transition.
 - ``STATUS.md`` and ``status.json``: the handoff, rewritten on every transition.
+- ``REVIEW-*.md``: review lists Claude threads write by hand; the queue only reads them.
+
+Brain's read-only view: on every status write the queue also writes ``queue.json`` to the export
+folder (``/var/aiplatform/localqueue``, made by install.sh as ``owner:aiportal 750``). It holds an
+allowlisted, size-capped copy of the task states, the latest events and the review lists, and
+nothing else: no pids, paths, logs or specs. Brain (aiportal) reads that one file and never the
+Owner's queue folder, and nothing flows back (decision in ``export_status``).
 
 States: ``pending`` -> ``running`` -> ``review`` (branch pushed, waiting for Claude) -> ``done``.
 A failed attempt goes back to ``pending`` until ``max_attempts``, then ``blocked``. A task runs
@@ -58,6 +65,14 @@ INTERRUPT_CAP = 3
 """Restarts that may interrupt one task before it is blocked, so a crash loop cannot spin."""
 INFRA_BACKOFF_S = 900
 """Wait after a failure outside the task (model server, Docker, git), before it is tried again."""
+EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
+EXPORT_EVENTS = 40
+"""How many of the latest events Brain shows."""
+EXPORT_TEXT_CAP = 300
+"""Longest title or note exported; agent output can end up in a note."""
+EXPORT_REVIEW_CAP = 16_000
+"""Longest review list exported, in characters; at most ``EXPORT_REVIEWS`` of them."""
+EXPORT_REVIEWS = 8
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 Task = dict[str, Any]
 Outcome = dict[str, Any]
@@ -129,9 +144,10 @@ def orphan_run(pid: int) -> bool:
 class Queue:
     """The queue's folder and the state transitions on it. One process holds it at a time."""
 
-    def __init__(self, root: Path) -> None:
-        """Use (and create) the queue folder at ``root``."""
+    def __init__(self, root: Path, export_dir: Path | None = None) -> None:
+        """Use (and create) the queue folder at ``root``; export Brain's view to ``export_dir``."""
         self.root = root
+        self.export_dir = export_dir
         for sub in ("inbox", "control", "tasks", "logs"):
             (root / sub).mkdir(parents=True, exist_ok=True)
         self._mutex = threading.Lock()
@@ -300,6 +316,12 @@ class Queue:
         summary = {"updated": now(), "counts": counts, "tasks": tasks}
         (self.root / "status.json").write_text(json.dumps(summary, indent=2) + "\n")
         (self.root / "STATUS.md").write_text(render_status(tasks, by_id, counts, self))
+        if self.export_dir is None:
+            return
+        try:
+            export_status(self.export_dir, export_view(self, tasks, by_id, counts))
+        except (OSError, TypeError, ValueError) as err:  # Brain's view must never stop the queue
+            self.log(f"export to {self.export_dir} failed: {err}")
 
 
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
@@ -355,6 +377,115 @@ def render_status(
             f"| {t['id']} | {t['state']} | {t['attempts']}/{t['max_attempts']} | {deps} | {note} |"
         )
     return "\n".join(lines) + "\n"
+
+
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def clean(value: Any, cap: int = EXPORT_TEXT_CAP) -> str:
+    """Text for Brain: no control characters (newlines and tabs kept), at most ``cap`` long."""
+    return CONTROL_CHARS.sub("", str(value or ""))[:cap]
+
+
+def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
+    """One task as Brain sees it: an allowlist of fields, never the state file as it is."""
+    last = (task.get("history") or [{}])[-1]
+    waiting = q.waiting_reason(task, by_id) if task["state"] == "pending" else None
+    return {
+        "id": clean(task["id"], 64),
+        "title": clean(task.get("title") or task["id"]),
+        "state": clean(task["state"], 16),
+        "waiting": clean(waiting) if waiting else None,
+        "depends_on": [clean(d, 64) for d in task.get("depends_on", [])][:20],
+        "priority": int(task.get("priority", 50)),
+        "attempts": int(task.get("attempts", 0)),
+        "max_attempts": int(task.get("max_attempts", 2)),
+        "minutes": int(task.get("minutes", 30)),
+        "branch": clean(task["branch"], 80) if task.get("branch") else None,
+        "note": clean(task.get("note")),
+        "created": clean(task.get("created"), 40) or None,
+        "started": clean(task.get("started"), 40) or None,
+        "updated": clean(task.get("updated"), 40) or None,
+        "last_attempt": {
+            "ok": bool(last.get("ok")),
+            "exit_status": clean(last.get("exit_status"), 40) or None,
+            "steps": int(last.get("steps") or 0),
+            "minutes": float(last.get("minutes") or 0),
+            "note": clean(last.get("note")),
+            "time": clean(last.get("time"), 40) or None,
+        }
+        if last
+        else None,
+    }
+
+
+def recent_events(path: Path, count: int = EXPORT_EVENTS) -> list[dict[str, str]]:
+    """The last ``count`` events, newest first, read from the file's tail."""
+    try:
+        with path.open("rb") as src:
+            src.seek(max(0, src.seek(0, os.SEEK_END) - 64_000))
+            lines = src.read().decode(errors="replace").splitlines()[-count:]
+    except OSError:
+        return []
+    events = []
+    for line in reversed(lines):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue  # the first line of the tail may be cut
+        if isinstance(event, dict):
+            event["note"] = re.sub(r"\bpid \d+ ?", "", str(event.get("note") or ""))
+            keys = ("time", "id", "event", "note")
+            events.append(
+                {k: clean(event.get(k), 64 if k != "note" else EXPORT_TEXT_CAP) for k in keys}
+            )
+    return events
+
+
+def review_lists(root: Path) -> list[dict[str, str]]:
+    """The hand-written ``REVIEW-*.md`` lists in the queue folder, as plain text."""
+    out = []
+    for path in sorted(root.glob("REVIEW-*.md"))[:EXPORT_REVIEWS]:
+        if path.is_file() and not path.is_symlink():
+            text = path.read_text(errors="replace")
+            out.append({"name": clean(path.stem, 64), "text": clean(text, EXPORT_REVIEW_CAP)})
+    return out
+
+
+def export_view(
+    q: Queue, tasks: list[Task], by_id: dict[str, Task], counts: dict[str, int]
+) -> dict[str, Any]:
+    """Everything Brain's Local agents page shows, built from scratch from allowlisted fields."""
+    return {
+        "version": 1,
+        "updated": now(),
+        "counts": {clean(k, 16): int(v) for k, v in counts.items()},
+        "tasks": [export_task(t, by_id, q) for t in tasks],
+        "events": recent_events(q.root / "events.jsonl"),
+        "reviews": review_lists(q.root),
+    }
+
+
+def export_status(folder: Path, view: dict[str, Any]) -> bool:
+    """Write ``queue.json`` for Brain, atomically and mode 640; False if the folder is missing.
+
+    The folder is ``owner:aiportal 750`` (install.sh), so a new file takes the aiportal group and
+    Brain can read it but not change it. Brain gets nothing it could act on, and the queue reads
+    nothing from Brain.
+    """
+    if not folder.is_dir():
+        return False
+    tmp = folder / f".queue.json.{os.getpid()}.{threading.get_ident()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
+    try:
+        os.fchmod(fd, 0o640)
+        with os.fdopen(fd, "w") as out:
+            json.dump(view, out)
+        tmp.replace(folder / "queue.json")
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return True
 
 
 def last_json(text: str) -> dict[str, Any] | None:
@@ -558,7 +689,7 @@ def main() -> None:
     ap.add_argument("--root", type=Path, default=ROOT)
     ap.add_argument("--workers", type=int, default=2)
     args = ap.parse_args()
-    q = Queue(args.root)
+    q = Queue(args.root, EXPORT_DIR)
     if args.command == "status":
         q.write_status()
         sys.stdout.write((q.root / "STATUS.md").read_text())
