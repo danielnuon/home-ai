@@ -11,8 +11,7 @@ import hmac
 import re
 import sqlite3
 from dataclasses import dataclass
-
-from aiplatform.development._stub import not_written
+from typing import Any
 
 STATUSES: tuple[str, ...] = (
     "open",
@@ -119,9 +118,81 @@ class ReviewRequests:
 
         Raises:
             ReviewError: Neither or both owners, a bad or equal commit, or an empty diff.
-        """  # noqa: DOC502 raised by the body queue task rr1 writes
-        _ = (repo, base_commit, head_commit, diff, work_item_id, finding_id, ci_evidence_path)
-        not_written("rr1")
+        """
+        # Validate exactly one owner
+        if (work_item_id is None) == (finding_id is None):
+            raise ReviewError("Exactly one of work_item_id and finding_id is required")
+
+        # Validate commits
+        if not COMMIT.match(base_commit):
+            raise ReviewError(f"Invalid base_commit: {base_commit}")
+        if not COMMIT.match(head_commit):
+            raise ReviewError(f"Invalid head_commit: {head_commit}")
+        if base_commit == head_commit:
+            raise ReviewError("base_commit and head_commit must differ")
+
+        # Validate diff is not empty
+        if not diff:
+            raise ReviewError("diff must not be empty")
+
+        # Hash the diff
+        diff_hash = diff_sha256(diff)
+
+        # Generate a new id
+        new_id = "RR-" + hashlib.sha256(diff_hash.encode()).hexdigest()[:8].upper()
+
+        # Supersede any earlier open/approved/changes_requested requests for the same repo+owner
+        if work_item_id is not None:
+            self.conn.execute(
+                "UPDATE review_requests SET status = 'superseded' "
+                "WHERE repo = ? AND work_item_id = ? AND status IN "
+                "('open', 'approved', 'changes_requested') AND id != ?",
+                (repo, work_item_id, new_id),
+            )
+        else:
+            self.conn.execute(
+                "UPDATE review_requests SET status = 'superseded' "
+                "WHERE repo = ? AND finding_id = ? AND status IN "
+                "('open', 'approved', 'changes_requested') AND id != ?",
+                (repo, finding_id, new_id),
+            )
+
+        # Insert the new request
+        self.conn.execute(
+            "INSERT INTO review_requests "
+            "(id, work_item_id, finding_id, repo, base_commit, head_commit, diff_sha256, "
+            "ci_evidence_path, review_path, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
+            (
+                new_id,
+                work_item_id,
+                finding_id,
+                repo,
+                base_commit,
+                head_commit,
+                diff_hash,
+                ci_evidence_path,
+                None,
+            ),
+        )
+
+        return new_id
+
+    @staticmethod
+    def _row(row: Any) -> ReviewRequest:
+        """Convert a DB row dict to a ReviewRequest dataclass."""
+        return ReviewRequest(
+            id=row["id"],
+            work_item_id=row["work_item_id"],
+            finding_id=row["finding_id"],
+            repo=row["repo"],
+            base_commit=row["base_commit"],
+            head_commit=row["head_commit"],
+            diff_sha256=row["diff_sha256"],
+            ci_evidence_path=row["ci_evidence_path"],
+            review_path=row["review_path"],
+            status=row["status"],
+        )
 
     def get(self, request_id: str) -> ReviewRequest:
         """One request.
@@ -134,14 +205,26 @@ class ReviewRequests:
 
         Raises:
             KeyError: No such request.
-        """  # noqa: DOC502 raised by the body queue task rr1 writes
-        _ = request_id
-        not_written("rr1")
+        """
+        row = self.conn.execute(
+            "SELECT id, work_item_id, finding_id, repo, base_commit, head_commit, "
+            "diff_sha256, ci_evidence_path, review_path, status "
+            "FROM review_requests WHERE id = ?",
+            (request_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(request_id)
+        return self._row(row)
 
     def for_work_item(self, work_item_id: str) -> list[ReviewRequest]:
         """The work item's requests, oldest first (by ``rowid``); unknown ids give ``[]``."""
-        _ = work_item_id
-        not_written("rr2")
+        rows = self.conn.execute(
+            "SELECT id, work_item_id, finding_id, repo, base_commit, head_commit, "
+            "diff_sha256, ci_evidence_path, review_path, status "
+            "FROM review_requests WHERE work_item_id = ? ORDER BY rowid",
+            (work_item_id,),
+        ).fetchall()
+        return [self._row(row) for row in rows]
 
     def set_status(self, request_id: str, status: str, *, review_path: str | None = None) -> None:
         """Move a request to ``status`` when ``may_move`` allows it.
@@ -157,6 +240,29 @@ class ReviewRequests:
         Raises:
             KeyError: No such request.
             ReviewError: The change is not allowed, or a verdict has no review path.
-        """  # noqa: DOC502 raised by the body queue task rr3 writes
-        _ = (request_id, status, review_path)
-        not_written("rr3")
+        """
+        # Look up the request
+        row = self.conn.execute(
+            "SELECT id, status, review_path FROM review_requests WHERE id = ?",
+            (request_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(request_id)
+
+        old_status = row["status"]
+
+        # Check if the move is allowed
+        if not may_move(old_status, status):
+            raise ReviewError(f"Cannot move from {old_status!r} to {status!r}")
+
+        # approved and changes_requested require a non-empty review_path
+        if status in ("approved", "changes_requested") and (
+            review_path is None or not review_path.strip()
+        ):
+            raise ReviewError(f"review_path is required for status {status!r}")
+
+        # Update the status and review_path
+        self.conn.execute(
+            "UPDATE review_requests SET status = ?, review_path = ? WHERE id = ?",
+            (status, review_path, request_id),
+        )
