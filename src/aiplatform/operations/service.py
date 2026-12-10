@@ -16,10 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from aiplatform.audit_logger.chain import Json
-from aiplatform.operations import prune
+from aiplatform.operations import finance_ops, prune
 from aiplatform.operations.modes import BY_ID, paused_by
+from aiplatform.operations.schedule import TZ
 from aiplatform.operations.scheduler import Conditions, JobRefusedError, Scheduler
 from aiplatform.personal import brief_job
+from aiplatform.personal.restricted import RESTRICTED_PATH
 
 PRUNE_AGAIN_AFTER = timedelta(hours=1)
 BRAIN_OPS = frozenset(
@@ -34,6 +36,8 @@ BRAIN_OPS = frozenset(
         "prune.plan",
         "prune.discard",
         "briefs.recent",
+        "finance.overview",
+        "finance.sources",
     }
 )
 
@@ -69,6 +73,7 @@ class OpsService:
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     plan: PrunePlan | None = None
     brief_dir: Path = brief_job.BRIEF_DIR
+    restricted_path: Path = RESTRICTED_PATH
     _last_auto_prune: datetime | None = None
     _gate_cache: dict[str, Any] = field(default_factory=dict)
 
@@ -128,7 +133,7 @@ class OpsService:
             return {"ok": False, "error": "refused"}
         try:
             return {"ok": True, "result": self._dispatch(str(op), request)}
-        except JobRefusedError as exc:
+        except (JobRefusedError, finance_ops.FinanceRefusedError) as exc:
             return {"ok": False, "error": "conflict", "message": str(exc)}
 
     def _read(self, op: str) -> Any:
@@ -142,7 +147,22 @@ class OpsService:
         reader = readers.get(op)
         return None if reader is None else reader()
 
+    def _finance(self, op: str, request: Json) -> Json:
+        """Answer a Finance read for Brain (``finance_ops``)."""
+        today = self.clock().astimezone(TZ).date()
+        principal = str(request.get("principal", ""))
+        if op == "finance.overview":
+            return finance_ops.overview(
+                principal, self.settings(), path=self.restricted_path, today=today
+            )
+        figure = str(request.get("figure_id", ""))
+        return finance_ops.sources(
+            principal, figure, self.settings(), path=self.restricted_path, today=today
+        )
+
     def _dispatch(self, op: str, request: Json) -> Any:
+        if op.startswith("finance."):
+            return self._finance(op, request)
         now = self.clock()
         job = str(request.get("job", ""))
         if op == "schedule.pause":
