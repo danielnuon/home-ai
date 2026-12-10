@@ -1,8 +1,10 @@
 """Tests for parse_ofx (p2b)."""
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from aiplatform.personal.finance_import import StatementError
 from aiplatform.personal.finance_ofx import parse_ofx
 
 
@@ -131,3 +133,15 @@ def test_emoji_payee():
     result = parse_ofx(text)
     assert len(result.rows) == 1
     assert result.rows[0].payee == "\u2615 Coffee"
+
+
+@pytest.mark.parametrize(
+    ("posted", "amount"),
+    [("20261301", "1.00"), ("20260230", "1.00"), ("20261101", "1e2"), ("20261101", "NaN"),
+     ("20261101", "Infinity"), ("20261101", "--1"), ("20261101", "1 000")],
+)  # fmt: skip
+def test_bad_dates_and_amounts_raise_statement_error(posted: str, amount: str) -> None:
+    """Impossible dates and non-plain decimals are refused."""
+    text = f"<OFX><STMTTRN><DTPOSTED>{posted}<TRNAMT>{amount}<NAME>x</STMTTRN></OFX>"
+    with pytest.raises(StatementError):
+        parse_ofx(text)

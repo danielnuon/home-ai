@@ -1,6 +1,7 @@
 """OFX and QFX statement exports into a `ParsedStatement` (spec 20.9; decision 232)."""
 
 import re
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from aiplatform.personal.finance_import import ParsedRow, ParsedStatement, StatementError
@@ -25,14 +26,23 @@ def _unescape(text: str) -> str:
     )
 
 
+_DECIMAL = re.compile(r"-?(?:\d+(?:\.\d*)?|\.\d+)")
+"""A plain decimal: no exponent, NaN, infinity, spaces or second sign."""
+
+
 def _parse_date(raw: str, i: int) -> str:
     if len(raw) < 8 or not raw[:8].isdigit():
         raise StatementError(f"bad DTPOSTED '{raw}' in block #{i}")
-    return f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}"
+    try:
+        return date(int(raw[:4]), int(raw[4:6]), int(raw[6:8])).isoformat()
+    except ValueError:
+        raise StatementError(f"bad DTPOSTED '{raw}' in block #{i}") from None
 
 
 def _parse_amount(raw: str, i: int) -> int:
-    raw = raw.strip().lstrip("+")
+    raw = raw.strip().removeprefix("+")
+    if not _DECIMAL.fullmatch(raw):
+        raise StatementError(f"bad TRNAMT '{raw}' in block #{i}")
     try:
         d = Decimal(raw)
     except InvalidOperation:
@@ -92,6 +102,9 @@ def parse_ofx(text: str) -> ParsedStatement:
 
     Returns:
         The rows in file order and the ledger balance.
+
+    Raises:
+        StatementError: The file breaks one of the rules above.
     """
     if not re.search(r"<OFX>", text, re.IGNORECASE):
         raise StatementError("no <OFX> tag found")

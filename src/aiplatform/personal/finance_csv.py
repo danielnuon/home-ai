@@ -5,10 +5,14 @@ Banks differ: one amount column with signs, or separate debit and credit columns
 format; each account's mapping is kept in ``connectors.yaml`` (20.4).
 """
 
+import csv
+import io
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
-from aiplatform.personal.finance_import import ParsedRow, ParsedStatement
+from aiplatform.personal.finance_import import ParsedRow, ParsedStatement, StatementError
 
 
 @dataclass(frozen=True)
@@ -54,8 +58,6 @@ def parse_amount(text: str) -> int:
     Raises:
         StatementError: If the text is not a valid amount format.
     """
-    from aiplatform.personal.finance_import import StatementError
-
     text = text.strip()
     if not text:
         raise StatementError(f"empty amount: {text!r}")
@@ -107,8 +109,6 @@ def _parse_row_amount(row: dict[str, str], columns: CsvColumns) -> int:
     Raises:
         StatementError: If the amount is bad or no amount column is configured.
     """
-    from aiplatform.personal.finance_import import StatementError
-
     if columns.amount is not None:
         try:
             return parse_amount(row[columns.amount])
@@ -132,10 +132,6 @@ def _parse_date(cell: str, fmt: str, line_num: int) -> str:
     Raises:
         StatementError: If the date is invalid.
     """
-    from datetime import datetime
-
-    from aiplatform.personal.finance_import import StatementError
-
     try:
         return datetime.strptime(cell.strip(), fmt).date().isoformat()
     except (ValueError, KeyError) as exc:
@@ -148,8 +144,6 @@ def _parse_payee(cell: str, line_num: int) -> str:
     Raises:
         StatementError: If the payee is empty.
     """
-    from aiplatform.personal.finance_import import StatementError
-
     payee = cell.strip()
     if not payee:
         raise StatementError(f"empty payee at line {line_num}")
@@ -164,8 +158,6 @@ def _process_row(row: dict[str, str], columns: CsvColumns, line_num: int) -> Par
     Raises:
         StatementError: If the row has a bad date, empty payee, or bad amount.
     """
-    from aiplatform.personal.finance_import import StatementError
-
     # Parse date
     date_str = _parse_date(row[columns.date], columns.date_format, line_num)
 
@@ -190,6 +182,25 @@ def _process_row(row: dict[str, str], columns: CsvColumns, line_num: int) -> Par
     )
 
 
+def _check_headers(fieldnames: Sequence[str] | None, columns: CsvColumns) -> None:
+    """Raise ``StatementError`` naming the first header in ``columns`` that the file lacks.
+
+    Raises:
+        StatementError: A named header is missing.
+    """
+    if fieldnames is None:
+        raise StatementError(f"missing header: {columns.date!r}")
+    for name in (columns.date, columns.payee):
+        if name not in fieldnames:
+            raise StatementError(f"missing header: {name!r}")
+    if columns.amount is not None and columns.amount not in fieldnames:
+        raise StatementError(f"missing header: {columns.amount!r}")
+    if columns.debit is not None and columns.debit not in fieldnames:
+        raise StatementError(f"missing header: {columns.debit!r}")
+    if columns.credit is not None and columns.credit not in fieldnames:
+        raise StatementError(f"missing header: {columns.credit!r}")
+
+
 def parse_csv(text: str, columns: CsvColumns) -> ParsedStatement:
     """Parse a whole CSV export with ``csv.DictReader``.
 
@@ -212,35 +223,23 @@ def parse_csv(text: str, columns: CsvColumns) -> ParsedStatement:
         StatementError: If a required header is missing, or a row has a bad date, empty payee,
             or bad amount.
     """
-    import csv
-    import io
-
-    from aiplatform.personal.finance_import import ParsedRow, StatementError
-
     reader = csv.DictReader(io.StringIO(text))
     rows: list[ParsedRow] = []
 
     # Check required headers
-    if reader.fieldnames is None:
-        raise StatementError(f"missing header: {columns.date!r}")
-    for name in (columns.date, columns.payee):
-        if name not in reader.fieldnames:
-            raise StatementError(f"missing header: {name!r}")
-    if columns.amount is not None and columns.amount not in reader.fieldnames:
-        raise StatementError(f"missing header: {columns.amount!r}")
-    if columns.debit is not None and columns.debit not in reader.fieldnames:
-        raise StatementError(f"missing header: {columns.debit!r}")
-    if columns.credit is not None and columns.credit not in reader.fieldnames:
-        raise StatementError(f"missing header: {columns.credit!r}")
+    _check_headers(reader.fieldnames, columns)
 
-    for row in reader:
-        # Skip blank lines (DictReader may produce empty dicts)
-        if not any(v.strip() for v in row.values()):
-            continue
-
-        line_num = reader.line_num
-        parsed = _process_row(row, columns, line_num)
-        if parsed is not None:
-            rows.append(parsed)
+    try:
+        for row in reader:
+            line_num = reader.line_num
+            if None in row or any(v is None for v in row.values()):
+                raise StatementError(f"wrong number of columns at line {line_num}")
+            if not any(v.strip() for v in row.values()):
+                continue
+            parsed = _process_row(row, columns, line_num)
+            if parsed is not None:
+                rows.append(parsed)
+    except csv.Error as exc:
+        raise StatementError(f"malformed CSV near line {reader.line_num}: {exc}") from exc
 
     return ParsedStatement(rows=tuple(rows))

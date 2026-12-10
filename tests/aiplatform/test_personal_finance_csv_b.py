@@ -128,3 +128,16 @@ def test_quoted_comma_payee():
     assert len(result.rows) == 1
     assert result.rows[0].payee == "Smith, J"
     assert result.rows[0].amount_cents == -1250
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["01/02/2026,Shop\n", "01/02/2026,Shop,1.00,extra\n", '01/02/2026,"Shop\r,1.00\n'],
+    ids=["short-row", "extra-field", "malformed"],
+)
+def test_malformed_rows_raise_statement_error(body: str) -> None:
+    """Short, long or malformed rows are refused as statement errors, never other exceptions."""
+    with pytest.raises(StatementError):
+        parse_csv(
+            "Date,Desc,Amount\n" + body, CsvColumns(date="Date", payee="Desc", amount="Amount")
+        )
