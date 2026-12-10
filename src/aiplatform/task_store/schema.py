@@ -224,9 +224,50 @@ CREATE INDEX gates_by_work_item ON gates(work_item_id, gate);
 """
 """Phase 11 (decision 234): titles for Work's boards, and the lookups the stage machine makes."""
 
+_V4_PIPELINES = """
+ALTER TABLE ideas ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE ideas ADD COLUMN paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1));
+ALTER TABLE ideas ADD COLUMN withdrawn INTEGER NOT NULL DEFAULT 0 CHECK (withdrawn IN (0, 1));
+ALTER TABLE ideas ADD COLUMN parked_from TEXT;
+ALTER TABLE ideas ADD COLUMN experiment_loops INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ideas ADD COLUMN pivots INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE idea_events (
+  id TEXT PRIMARY KEY, idea_id TEXT NOT NULL REFERENCES ideas(id), action TEXT NOT NULL,
+  from_state TEXT, to_state TEXT NOT NULL, owner_ref TEXT, evidence_path TEXT,
+  reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
+);
+CREATE INDEX idea_events_by_idea ON idea_events(idea_id, at);
+CREATE INDEX gates_by_idea ON gates(idea_id, gate);
+CREATE INDEX assumptions_by_idea ON assumptions(idea_id);
+CREATE TRIGGER ideas_restricted_local_insert BEFORE INSERT ON ideas
+WHEN NEW.data_class = 'restricted' AND NEW.cloud <> 0
+BEGIN SELECT RAISE(ABORT, 'a restricted idea runs on local models only'); END;
+CREATE TRIGGER ideas_restricted_local_update BEFORE UPDATE ON ideas
+WHEN NEW.data_class = 'restricted' AND NEW.cloud <> 0
+BEGIN SELECT RAISE(ABORT, 'a restricted idea runs on local models only'); END;
+DROP TABLE findings;
+CREATE TABLE findings (
+  id TEXT PRIMARY KEY, repo TEXT NOT NULL, fingerprint TEXT NOT NULL, title TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', category TEXT NOT NULL,
+  severity INTEGER NOT NULL CHECK (severity BETWEEN 1 AND 5),
+  confidence INTEGER NOT NULL CHECK (confidence BETWEEN 1 AND 5),
+  blast_radius INTEGER NOT NULL CHECK (blast_radius BETWEEN 1 AND 5),
+  effort INTEGER NOT NULL CHECK (effort BETWEEN 1 AND 5),
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL CHECK (status IN
+    ('open','unconfirmed','fix-in-review','fixed','proposed','wont-fix')),
+  link TEXT, reason TEXT, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, updated TEXT NOT NULL,
+  UNIQUE (repo, fingerprint)
+);
+"""
+"""Phases 12 and 14 (decision 237): the ideas board's columns and the idea decision log (16.2,
+16.7 rule 5), restricted ideas held to local models in the database itself (16.9), and the
+findings register rebuilt with scored fields (18.7); nothing wrote the version-1 table."""
+
 MIGRATIONS: tuple[str, ...] = (
     (_V1_THREADS + _V1_WORK + _V1_LIVE) % _VOCABULARY,
     _V2_FRONT_DOOR,
     _V3_DEVELOPMENT,
+    _V4_PIPELINES,
 )
 """Each entry moves the schema up one version; entry 0 creates version 1."""
