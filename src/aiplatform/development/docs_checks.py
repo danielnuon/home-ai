@@ -189,6 +189,70 @@ def _strip_quotes(value: str) -> str:
     return value
 
 
+def _check_cadence(path: str, cadence: str | list[str]) -> list[str]:
+    """Check review_cadence_days is a positive integer."""
+    if not isinstance(cadence, str):
+        return [f"{path}: review_cadence_days must be a positive integer"]
+    try:
+        val = int(cadence)
+        if val <= 0:
+            return [f"{path}: review_cadence_days must be positive"]
+    except (ValueError, TypeError):
+        return [f"{path}: review_cadence_days must be a positive integer"]
+    return []
+
+
+def _check_date(path: str, date_key: str, value: str | list[str]) -> list[str]:
+    """Check a date field matches the DATE pattern."""
+    if not isinstance(value, str) or not DATE.match(value):
+        return [f"{path}: {date_key} does not match DATE"]
+    return []
+
+
+def _check_list_key(path: str, key: str, value: str | list[str]) -> list[str]:
+    """Check a LIST_KEYS value is a list."""
+    if not isinstance(value, list):
+        return [f"{path}: {key} must be a list"]
+    return []
+
+
+def _check_non_list_key(path: str, key: str, value: str | list[str]) -> list[str]:
+    """Check a non-LIST_KEYS value is not a list."""
+    if isinstance(value, list):
+        return [f"{path}: {key} must not be a list"]
+    return []
+
+
+def _check_dates(path: str, meta: dict[str, str | list[str]]) -> list[str]:
+    """Check created and last_reviewed match DATE."""
+    problems: list[str] = []
+    for date_key in ("created", "last_reviewed"):
+        if date_key in meta:
+            problems.extend(_check_date(path, date_key, meta[date_key]))
+    return problems
+
+
+def _check_list_keys(path: str, meta: dict[str, str | list[str]]) -> list[str]:
+    """Check LIST_KEYS values are lists and other keys are not."""
+    problems: list[str] = []
+    for key in sorted(LIST_KEYS):
+        if key in meta:
+            problems.extend(_check_list_key(path, key, meta[key]))
+    for key in sorted(meta.keys()):
+        if key not in LIST_KEYS:
+            problems.extend(_check_non_list_key(path, key, meta[key]))
+    return problems
+
+
+def _check_adr_id(path: str, meta: dict[str, str | list[str]]) -> list[str]:
+    """Check ADR id matches ADR_ID pattern."""
+    if "type" in meta and meta["type"] == "adr" and "id" in meta:
+        id_val = meta["id"]
+        if isinstance(id_val, str) and not ADR_ID.match(id_val):
+            return [f"{path}: id does not match ADR_ID"]
+    return []
+
+
 def frontmatter_problems(meta: dict[str, str | list[str]], *, path: str) -> list[str]:
     """Problems with one document's frontmatter, as ``"<path>: <problem>"`` strings.
 
@@ -206,8 +270,39 @@ def frontmatter_problems(meta: dict[str, str | list[str]], *, path: str) -> list
     Returns:
         The problems; empty when the frontmatter is valid.
     """
-    _ = (meta, path)
-    not_written("fm2")
+    problems: list[str] = []
+
+    # 1. Missing required keys
+    for key in REQUIRED_KEYS:
+        if key not in meta:
+            problems.append(f"{path}: missing {key}")
+
+    # 2. type not in DOC_TYPES
+    if "type" in meta and meta["type"] not in DOC_TYPES:
+        problems.append(f"{path}: type not in {sorted(DOC_TYPES)}")
+
+    # 3. status not in DOC_STATUSES
+    if "status" in meta and meta["status"] not in DOC_STATUSES:
+        problems.append(f"{path}: status not in {sorted(DOC_STATUSES)}")
+
+    # 4. created or last_reviewed not matching DATE
+    problems.extend(_check_dates(path, meta))
+
+    # 5. review_cadence_days not a positive integer
+    if "review_cadence_days" in meta:
+        problems.extend(_check_cadence(path, meta["review_cadence_days"]))
+
+    # 6. data_class not one of public, internal, restricted
+    if "data_class" in meta and meta["data_class"] not in ("public", "internal", "restricted"):
+        problems.append(f"{path}: data_class must be public, internal, or restricted")
+
+    # 7. ADR id check
+    problems.extend(_check_adr_id(path, meta))
+
+    # 8. LIST_KEYS check and any other key with list value
+    problems.extend(_check_list_keys(path, meta))
+
+    return problems
 
 
 def headings(body: str) -> list[str]:
