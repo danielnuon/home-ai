@@ -16,8 +16,8 @@ checks:
 
 ## Goal
 `thread_items` in `src/aiplatform/personal/brief_inputs.py` (spec 15.8.9, decision 231) still
-has the body `raise NotImplementedError`. Implement it exactly as its docstring says, with one
-SQL query, and test it and `gather` in a new file `tests/aiplatform/test_personal_brief_threads.py`.
+has the body `_not_written()`. Implement it exactly as its docstring says, with one
+SQL query, then delete `_not_written` and the `NoReturn` import (nothing uses them by then), and test it and `gather` in a new file `tests/aiplatform/test_personal_brief_threads.py`.
 
 ## How to work
 - Read only `thread_items`, `OWNER_STATES`, `STATE_WORDS`, `Sources`, `gather`, `_threads` and
@@ -32,6 +32,7 @@ SQL query, and test it and `gather` in a new file `tests/aiplatform/test_persona
 ```python
 import sqlite3
 from aiplatform.task_store.store import migrate
+
 
 def db(*rows: tuple[str, str | None, str, str | None, str, int]) -> sqlite3.Connection:
     """rows: (id, title, state, blocked_code, last_activity, temporary)."""

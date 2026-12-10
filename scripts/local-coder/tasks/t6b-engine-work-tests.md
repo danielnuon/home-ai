@@ -27,16 +27,20 @@ wraps. Write tests for both in a new file `tests/control_center/test_engine_work
 from typing import Any
 from datetime import UTC, datetime
 
+
 class FakeEndpoints:
     def __init__(self, answer: dict[str, Any]) -> None:
         self.answer, self.calls = answer, []
+
     def handle(self, uid: int, request: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((uid, request))
         return self.answer
 
+
 class FakeInner:
     def __init__(self) -> None:
         self.asked: list[str] = []
+
     def directory(self) -> str:
         self.asked.append("directory")
         return "the directory"

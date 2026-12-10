@@ -11,7 +11,7 @@ engine's gate enforcement (15.8.10, R3), so they are written by Claude in a late
 import os
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NoReturn
 
 from aiplatform.pipeline_engine.endpoints import STATE_ORDER, ChatEndpoints  # noqa: F401 (overview)
 from control_center.backends.engine.chat import thread_contract  # noqa: F401 (overview)
@@ -26,6 +26,15 @@ Stands in for ``work.archive_after_days`` until the ``work.*`` settings are wire
 """
 
 NOT_YET = "Resolving, reopening and moving threads from Work isn't built yet."
+
+
+def _not_written() -> NoReturn:
+    """Stand in for a body a queued local-agent task writes (t6a); delete once written.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError("written by queue task t6a")
 
 
 def overview(views: list[dict[str, Any]], now: datetime) -> ThreadsOverview:
@@ -55,7 +64,7 @@ def overview(views: list[dict[str, Any]], now: datetime) -> ThreadsOverview:
     Returns:
         The three lists.
     """
-    raise NotImplementedError
+    _not_written()
 
 
 class EngineWork:

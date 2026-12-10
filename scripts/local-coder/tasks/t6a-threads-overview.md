@@ -15,8 +15,8 @@ checks:
 
 ## Goal
 `overview` in `src/control_center/backends/engine/work.py` (spec 15.8.9, Phase 9 slice 6,
-decision 231) still has the body `raise NotImplementedError`. Implement it exactly as its
-docstring says, and test it in a new file `tests/control_center/test_engine_work.py`.
+decision 231) still has the body `_not_written()`. Implement it exactly as its
+docstring says, delete `_not_written` and the `NoReturn` import, and test it in a new file `tests/control_center/test_engine_work.py`.
 
 ## How to work
 - Read only `work.py` (it is short), `STATE_ORDER` in
@@ -35,17 +35,35 @@ from typing import Any
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 
-def view(tid: str, state: str, *, last: datetime = NOW, resolved: datetime | None = None,
-         archived: datetime | None = None) -> dict[str, Any]:
+
+def view(
+    tid: str,
+    state: str,
+    *,
+    last: datetime = NOW,
+    resolved: datetime | None = None,
+    archived: datetime | None = None,
+) -> dict[str, Any]:
     return {
-        "id": tid, "title": f"Thread {tid}", "lead": "atlas", "kind": "conversation",
-        "state": state, "data_class": "internal", "temporary": False, "learn": True,
-        "parent_thread": None, "created": "2026-12-01T09:00:00+00:00",
-        "last_activity": last.isoformat(), "outcome": "done" if resolved else None,
+        "id": tid,
+        "title": f"Thread {tid}",
+        "lead": "atlas",
+        "kind": "conversation",
+        "state": state,
+        "data_class": "internal",
+        "temporary": False,
+        "learn": True,
+        "parent_thread": None,
+        "created": "2026-12-01T09:00:00+00:00",
+        "last_activity": last.isoformat(),
+        "outcome": "done" if resolved else None,
         "resolved_at": resolved.isoformat() if resolved else None,
         "archived_at": archived.isoformat() if archived else None,
-        "blocked_code": None, "waiting_on": None, "sessions": [],
+        "blocked_code": None,
+        "waiting_on": None,
+        "sessions": [],
     }
+
 
 def ids(threads) -> list[str]:
     return [t.id for t in threads]

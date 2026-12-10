@@ -23,7 +23,7 @@ import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from aiplatform.personal.brief import Inputs, Item
 
@@ -40,6 +40,15 @@ TASKS_DOWN = Item("Threads could not be read from tasks.db", None, "tasks.db")
 
 type GateCall = Callable[[str], Any]
 """The gate client's ``call``: an op name in, its result out; raises when the gate is down."""
+
+
+def _not_written() -> NoReturn:
+    """Stand in for a body a queued local-agent task writes (bi1, bi2); delete once written.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError("written by queue task bi1 or bi2")
 
 
 def approval_items(rows: Iterable[Mapping[str, Any]]) -> tuple[Item, ...]:
@@ -70,7 +79,7 @@ def approval_items(rows: Iterable[Mapping[str, Any]]) -> tuple[Item, ...]:
     Returns:
         The lines, in the rows' order.
     """
-    raise NotImplementedError
+    _not_written()
 
 
 def thread_items(conn: sqlite3.Connection) -> tuple[Item, ...]:
@@ -96,7 +105,7 @@ def thread_items(conn: sqlite3.Connection) -> tuple[Item, ...]:
     Returns:
         The lines.
     """
-    raise NotImplementedError
+    _not_written()
 
 
 @dataclass(frozen=True)

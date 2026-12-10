@@ -15,7 +15,7 @@ checks:
 
 ## Goal
 `src/aiplatform/personal/brief_inputs.py` (spec 20.13, decision 231) feeds the daily brief.
-`approval_items` still has the body `raise NotImplementedError`. Implement it exactly as its
+`approval_items` still has the body `_not_written()`. Implement it exactly as its
 docstring says, and write its tests in a new file `tests/aiplatform/test_personal_brief_inputs.py`.
 
 ## How to work
@@ -59,7 +59,7 @@ Tests (about 9):
 - `dates-and-times.md`: D5 does not apply; times stay UTC and the brief's renderer shows them.
 
 ## Do not
-Change `thread_items`, `gather`, `Sources`, any other file, or any docstring or signature.
+Change `thread_items` (it keeps calling `_not_written()`, so keep that function and the `NoReturn` import), `gather`, `Sources`, any other file, or any docstring or signature.
 
 ## Done when
 Every command under `checks` passes.
