@@ -94,13 +94,11 @@ def test_statuses_filter_out_wont_fix(register: Findings) -> None:
     r2 = rec(
         rule="ruff:F402", location="b.py:1", severity=2, confidence=5, blast_radius=1, effort=1
     )
-    register.record(r1)
-    register.record(r2)
-    conn = register.conn
-    conn.execute("UPDATE findings SET status = 'wont-fix' WHERE status = 'open' LIMIT 1")
+    closed, _ = register.record(r1)
+    kept, _ = register.record(r2)
+    register.set_status(closed, "wont-fix", reason="vendored")
     findings = register.register("demo", statuses=("open",))
-    assert len(findings) == 1
-    assert findings[0].status == "open"
+    assert [f.id for f in findings] == [kept]
 
 
 def test_another_repos_findings_left_out(register: Findings) -> None:

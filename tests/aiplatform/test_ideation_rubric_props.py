@@ -33,8 +33,8 @@ def test_readiness_total_and_min_dimension(scores, assumptions):
 def test_passes_matches_oracle(scores, assumptions):
     """Passes is True exactly when scores pass and no bad assumptions exist."""
     r = rubric.readiness(scores, assumptions)
-    min_ok = min(scores.values()) >= rubric.MIN_DIMENSION
-    total_ok = sum(scores.values()) >= rubric.MIN_TOTAL
+    min_ok = min(scores.values()) >= 2  # spec 16.6, not the constant under test
+    total_ok = sum(scores.values()) >= 24  # spec 16.6
     no_bad_assumptions = all(
         not (a.impact == "high" and a.grade in ("E0", "E1") and not a.accepted_by_owner)
         for a in assumptions
@@ -104,3 +104,13 @@ def test_out_of_range_score_raises(score):
     scores["problem_clarity"] = score
     with pytest.raises(rubric.RubricError):
         rubric.check_scores(scores)
+
+
+def test_pass_boundaries_follow_16_6() -> None:
+    """A total of 23 fails and 24 passes; one dimension at 1 fails even with a high total."""
+    twos = dict.fromkeys(rubric.DIMENSIONS, 2)
+    names = list(rubric.DIMENSIONS)
+    assert not rubric.readiness(twos | dict.fromkeys(names[:3], 3), []).passes
+    assert rubric.readiness(twos | dict.fromkeys(names[:4], 3), []).passes
+    threes = dict.fromkeys(rubric.DIMENSIONS, 3)
+    assert not rubric.readiness(threes | {names[0]: 1}, []).passes

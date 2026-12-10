@@ -265,7 +265,7 @@ def parse_record(line: str, repo: str) -> FindingRecord:
     if extra:
         raise FindingError(f"unknown keys {extra}")
     category = record.get("category")
-    if category not in CHANGE_TYPES:
+    if not isinstance(category, str) or category not in CHANGE_TYPES:
         raise FindingError(f"unknown category {category!r}")
     location = _text(record, "location", required=False)
     if not safe_location(location):
@@ -375,51 +375,32 @@ class Findings:
                     ),
                 )
                 return (fid, True)
-            else:
-                if row["status"] == "fixed":
-                    self.conn.execute(
-                        "UPDATE findings SET title = ?, detail = ?, location = ?, "
-                        "category = ?, severity = ?, confidence = ?, blast_radius = ?, "
-                        "effort = ?, evidence_json = ?, status = 'open', link = NULL, "
-                        "reason = 'seen again after fix', last_seen = ?, updated = ? "
-                        "WHERE id = ?",
-                        (
-                            finding.title,
-                            finding.detail,
-                            finding.location,
-                            finding.category,
-                            finding.severity,
-                            finding.confidence,
-                            finding.blast_radius,
-                            finding.effort,
-                            json.dumps(list(finding.evidence)),
-                            self.now(),
-                            self.now(),
-                            row["id"],
-                        ),
-                    )
-                else:
-                    self.conn.execute(
-                        "UPDATE findings SET title = ?, detail = ?, location = ?, "
-                        "category = ?, severity = ?, confidence = ?, blast_radius = ?, "
-                        "effort = ?, evidence_json = ?, last_seen = ?, updated = ? "
-                        "WHERE id = ?",
-                        (
-                            finding.title,
-                            finding.detail,
-                            finding.location,
-                            finding.category,
-                            finding.severity,
-                            finding.confidence,
-                            finding.blast_radius,
-                            finding.effort,
-                            json.dumps(list(finding.evidence)),
-                            self.now(),
-                            self.now(),
-                            row["id"],
-                        ),
-                    )
-                return (row["id"], False)
+            regression = row["status"] == "fixed"
+            now = self.now()
+            self.conn.execute(
+                "UPDATE findings SET title = ?, detail = ?, severity = ?, confidence = ?, "
+                "blast_radius = ?, effort = ?, evidence_json = ?, last_seen = ?, updated = ?, "
+                "status = CASE WHEN ? THEN 'open' ELSE status END, "
+                "link = CASE WHEN ? THEN NULL ELSE link END, "
+                "reason = CASE WHEN ? THEN 'seen again after fix' ELSE reason END "
+                "WHERE id = ?",
+                (
+                    finding.title,
+                    finding.detail,
+                    finding.severity,
+                    finding.confidence,
+                    finding.blast_radius,
+                    finding.effort,
+                    json.dumps(list(finding.evidence)),
+                    now,
+                    now,
+                    regression,
+                    regression,
+                    regression,
+                    row["id"],
+                ),
+            )
+            return (row["id"], False)
 
     def register(self, repo: str, *, statuses: tuple[str, ...] = STATUSES) -> list[Finding]:
         """The repository's findings in ``statuses``, highest ``priority`` first.
@@ -464,10 +445,9 @@ class Findings:
         Returns:
             The text.
         """
-        with self._write() as conn:
-            rows = conn.execute(
-                "SELECT * FROM findings WHERE repo = ? ORDER BY id", (repo,)
-            ).fetchall()
+        rows = self.conn.execute(
+            "SELECT * FROM findings WHERE repo = ? ORDER BY id", (repo,)
+        ).fetchall()
         dicts = []
         for row in rows:
             f = _finding(row)

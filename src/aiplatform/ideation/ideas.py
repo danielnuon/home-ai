@@ -208,7 +208,7 @@ class Ideas:
 
         Raises:
             KeyError: No such idea.
-        """
+        """  # noqa: DOC502 KeyError from get
         self.get(idea_id)
         rows = self.conn.execute(
             "SELECT action, from_state, to_state, owner_ref, evidence_path, reason, at "
@@ -234,7 +234,7 @@ class Ideas:
         Raises:
             IdeaError: The idea is closed, the text is blank, or impact or grade is unknown.
             KeyError: No such idea.
-        """
+        """  # noqa: DOC503 KeyError from _open
         text = text.strip()
         if not text:
             raise IdeaError("text must not be blank")
@@ -274,7 +274,7 @@ class Ideas:
             IdeaError: Unknown flag, blank ``owner_ref``, a closed idea, pausing a withdrawn
                 idea, or no change.
             KeyError: No such idea.
-        """
+        """  # noqa: DOC503 KeyError from get
         _need(owner_ref, "owner_ref")
         flag_map = {"paused": "paused", "withdrawn": "withdrawn"}
         if flag not in flag_map:
@@ -293,7 +293,7 @@ class Ideas:
                 raise IdeaError(f"no change: {flag} is already {value}")
             self.conn.execute(
                 f"UPDATE ideas SET {column} = ?, updated = ? WHERE id = ?",
-                (value, self.now(), idea_id),
+                (int(value), self.now(), idea_id),
             )
             self._event(idea, action, idea.state, owner_ref=owner_ref)
 
