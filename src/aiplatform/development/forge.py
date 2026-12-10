@@ -138,13 +138,20 @@ class MockForge:
 
     def mirror_merged(self, slug: str, number: int, merged_commit: str) -> None:
         """Mark a pull request as merged."""
-        _ = merged_commit
+        if not re.fullmatch(r"[0-9a-f]{40}", merged_commit):
+            raise ForgeError(f"invalid commit {merged_commit}")
         if (slug, number) not in self.prs:
             raise ForgeError(f"PR {number} not found")
-        self.prs[(slug, number)].merged = True
+        pr = self.prs[(slug, number)]
+        if pr.merged:
+            raise ForgeError(f"PR {number} is closed")
+        pr.merged = True
+        pr.head_commit = merged_commit
+        if slug in self.repos:
+            self.repos[slug].head_commit = merged_commit
 
     def archive(self, slug: str) -> None:
         """Archive a repository."""
         if slug not in self.repos:
             raise ForgeError(f"repo {slug} not found")
-        del self.repos[slug]
+        self.repos[slug].archived = True
