@@ -261,8 +261,52 @@ def import_states(
     Returns:
         The states; empty when the principal has no finance accounts.
     """
-    _ = (conn, principal, today)
-    _not_written()
+    rows = conn.execute(
+        """
+        SELECT a.id, a.institution, a.last4
+        FROM accounts a
+        WHERE a.domain = 'finance'
+          AND a.principal = ?
+        ORDER BY a.id
+        """,
+        (principal,),
+    ).fetchall()
+
+    result: list[ImportState] = []
+    for acc in rows:
+        batch = conn.execute(
+            """
+            SELECT imported, source_file
+            FROM import_batches
+            WHERE account_id = ?
+            ORDER BY imported DESC
+            LIMIT 1
+            """,
+            (acc["id"],),
+        ).fetchone()
+
+        last_imported = batch["imported"] if batch else None
+        last_file = batch["source_file"] if batch else None
+
+        if last_imported is None:
+            status: Literal["current", "due", "waiting"] = "waiting"
+        else:
+            import_date = dt.date.fromisoformat(last_imported[:10])
+            delta = (today - import_date).days
+            status = "due" if delta > DUE_AFTER_DAYS else "current"
+
+        result.append(
+            ImportState(
+                account_id=acc["id"],
+                institution=acc["institution"],
+                last4=acc["last4"],
+                last_imported=last_imported,
+                last_file=last_file,
+                status=status,
+            )
+        )
+
+    return tuple(result)
 
 
 def view(
