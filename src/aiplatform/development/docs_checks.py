@@ -89,8 +89,96 @@ def split_frontmatter(text: str) -> tuple[dict[str, str | list[str]], str] | Non
         ``(frontmatter, body)``, or None when there is no frontmatter, it is not closed, a line
         is not of the forms above, or a key repeats.
     """
-    _ = text
-    not_written("fm1")
+    lines = text.replace("\r\n", "\n").split("\n")
+
+    # Find opening ---
+    if not lines or lines[0].strip() != "---":
+        return None
+
+    # Find closing ---
+    close_idx = _find_closing_dashes(lines)
+    if close_idx is None:
+        return None
+
+    # Parse frontmatter lines
+    frontmatter: dict[str, str | list[str]] = {}
+    key_re = re.compile(r"^[a-z_]+$")
+
+    for i in range(1, close_idx):
+        line = lines[i]
+
+        # Skip blank lines
+        if line.strip() == "":
+            continue
+
+        # Skip comment lines
+        if line.strip().startswith("#"):
+            continue
+
+        # Must be key: value
+        colon_idx = line.find(":")
+        if colon_idx < 0:
+            return None
+
+        key = line[:colon_idx]
+        value = line[colon_idx + 1 :]
+
+        # Key must match pattern with no surrounding spaces
+        if not key_re.match(key):
+            return None
+
+        # Remove trailing comment (space then #)
+        value = _strip_comment(value)
+
+        # Strip value
+        value = value.strip()
+
+        # Check for repeated key
+        if key in frontmatter:
+            return None
+
+        # Parse list values
+        if value.startswith("[") and value.endswith("]"):
+            frontmatter[key] = _parse_list(value)
+        else:
+            frontmatter[key] = _strip_quotes(value)
+
+    body = "\n".join(lines[close_idx + 1 :])
+    return (frontmatter, body)
+
+
+def _find_closing_dashes(lines: list[str]) -> int | None:
+    """Return the index of the closing --- or None."""
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return i
+    return None
+
+
+def _strip_comment(value: str) -> str:
+    """Remove a trailing `` # comment`` from a value."""
+    idx = value.find(" #")
+    if idx >= 0:
+        return value[:idx]
+    return value
+
+
+def _parse_list(value: str) -> list[str]:
+    """Parse a ``[a, b]`` value into a list of stripped non-empty items."""
+    inner = value[1:-1].strip()
+    if inner == "":
+        return []
+    items = [item.strip() for item in inner.split(",")]
+    return [item for item in items if item]
+
+
+def _strip_quotes(value: str) -> str:
+    """Remove surrounding quotes from a scalar value."""
+    if (value.startswith('"') and value.endswith('"')) or (
+        value.startswith("'") and value.endswith("'")
+    ):
+        return value[1:-1]
+    return value
 
 
 def frontmatter_problems(meta: dict[str, str | list[str]], *, path: str) -> list[str]:
