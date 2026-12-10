@@ -56,6 +56,8 @@ def test_a_good_record_parses_under_the_callers_repo() -> None:
         "[]",
         json.dumps(GOOD | {"repo": "other"}),
         json.dumps(GOOD | {"category": "rewrite"}),
+        json.dumps(GOOD | {"category": []}),
+        json.dumps(GOOD | {"category": {"a": 1}}),
         json.dumps(GOOD | {"severity": 6}),
         json.dumps(GOOD | {"severity": True}),
         json.dumps(GOOD | {"effort": 0}),

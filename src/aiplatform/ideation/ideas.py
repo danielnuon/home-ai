@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.ideation import lifecycle, rubric
 from aiplatform.task_store.store import migrate
@@ -37,15 +37,6 @@ from aiplatform.task_store.store import migrate
 
 class IdeaError(RuntimeError):
     """A change the ideation pipeline's rules refuse."""
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task (i1-i5) writes; delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
 
 
 @dataclass(frozen=True)
@@ -138,9 +129,50 @@ class Ideas:
 
         Raises:
             IdeaError: The slug is invalid or already used, or the title is blank.
-        """  # noqa: DOC502 raised by the body queue task i1 writes
-        _ = (slug, title, summary, thread_id)
-        _not_written()
+        """
+        if not valid_slug(slug):
+            raise IdeaError(f"invalid slug: {slug!r}")
+        stripped_title = title.strip()
+        if not stripped_title:
+            raise IdeaError("title must not be blank")
+        stripped_summary = summary.strip()
+        with self._write():
+            if self.conn.execute("SELECT 1 FROM ideas WHERE slug = ?", (slug,)).fetchone():
+                raise IdeaError(f"slug already used: {slug!r}")
+            idea_id = new_id()
+            now = self.now()
+            self.conn.execute(
+                "INSERT INTO ideas (id, slug, title, summary, state, data_class, cloud, "
+                "thread_id, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    idea_id,
+                    slug,
+                    stripped_title,
+                    stripped_summary,
+                    "CAPTURED",
+                    lifecycle.DEFAULT_DATA_CLASS,
+                    0,
+                    thread_id,
+                    now,
+                    now,
+                ),
+            )
+            self.conn.execute(
+                "INSERT INTO idea_events (id, idea_id, action, from_state, to_state, "
+                "owner_ref, evidence_path, reason, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    f"IE-{secrets.token_hex(4).upper()}",
+                    idea_id,
+                    "capture",
+                    None,
+                    "CAPTURED",
+                    None,
+                    None,
+                    "",
+                    now,
+                ),
+            )
+        return idea_id
 
     def list_ideas(self, *, include_closed: bool = False) -> list[Idea]:
         """Every idea for the ideas board, newest ``updated`` first, then by id.
@@ -151,8 +183,18 @@ class Ideas:
         Returns:
             The ideas.
         """
-        _ = include_closed
-        _not_written()
+        if include_closed:
+            sql = "SELECT * FROM ideas ORDER BY updated DESC, id"
+            params: tuple[str, ...] = ()
+        else:
+            closed = sorted(lifecycle.CLOSED)
+            sql = (
+                "SELECT * FROM ideas WHERE withdrawn = 0 "
+                "AND state NOT IN (?, ?) ORDER BY updated DESC, id"
+            )
+            params = tuple(closed)
+        rows = self.conn.execute(sql, params).fetchall()
+        return [_idea(row) for row in rows]
 
     def history(self, idea_id: str) -> list[dict[str, Any]]:
         """The idea's decision log, oldest first (``rowid`` order).
@@ -166,9 +208,14 @@ class Ideas:
 
         Raises:
             KeyError: No such idea.
-        """  # noqa: DOC502 raised by the body queue task i3 writes
-        _ = idea_id
-        _not_written()
+        """  # noqa: DOC502 KeyError from get
+        self.get(idea_id)
+        rows = self.conn.execute(
+            "SELECT action, from_state, to_state, owner_ref, evidence_path, reason, at "
+            "FROM idea_events WHERE idea_id = ? ORDER BY rowid",
+            (idea_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def add_assumption(self, idea_id: str, text: str, impact: str, grade: str = "E0") -> str:
         """Add an assumption to the idea's ledger and return its id, ``A-`` and six hex digits.
@@ -187,9 +234,24 @@ class Ideas:
         Raises:
             IdeaError: The idea is closed, the text is blank, or impact or grade is unknown.
             KeyError: No such idea.
-        """  # noqa: DOC502 raised by the body queue task i4 writes
-        _ = (idea_id, text, impact, grade)
-        _not_written()
+        """  # noqa: DOC503 KeyError from _open
+        text = text.strip()
+        if not text:
+            raise IdeaError("text must not be blank")
+        if impact not in rubric.IMPACTS:
+            raise IdeaError(f"impact {impact!r} not in {rubric.IMPACTS}")
+        if grade not in rubric.GRADES:
+            raise IdeaError(f"grade {grade!r} not in {rubric.GRADES}")
+        with self._write():
+            self._open(idea_id)
+            aid = f"A-{secrets.token_hex(3).upper()}"
+            self.conn.execute(
+                "INSERT INTO assumptions "
+                "(id, idea_id, text, impact, evidence_grade, status, accepted_by_owner) "
+                "VALUES (?, ?, ?, ?, ?, 'open', 0)",
+                (aid, idea_id, text, impact, grade),
+            )
+            return aid
 
     def set_flag(self, idea_id: str, flag: str, value: bool, *, owner_ref: str) -> None:
         """Pause or resume work on an idea, or withdraw or reopen it, from the ideas board.
@@ -212,9 +274,28 @@ class Ideas:
             IdeaError: Unknown flag, blank ``owner_ref``, a closed idea, pausing a withdrawn
                 idea, or no change.
             KeyError: No such idea.
-        """  # noqa: DOC502 raised by the body queue task i5 writes
-        _ = (idea_id, flag, value, owner_ref)
-        _not_written()
+        """  # noqa: DOC503 KeyError from get
+        _need(owner_ref, "owner_ref")
+        flag_map = {"paused": "paused", "withdrawn": "withdrawn"}
+        if flag not in flag_map:
+            raise IdeaError(f"unknown flag: {flag}")
+        column = flag_map[flag]
+        action_map = {"paused": ("pause", "unpause"), "withdrawn": ("withdraw", "reopen")}
+        action_true, action_false = action_map[flag]
+        action = action_true if value else action_false
+        with self._write():
+            idea = self.get(idea_id)
+            if idea.state in lifecycle.CLOSED:
+                raise IdeaError(f"idea is closed: {idea.state}")
+            if flag == "paused" and idea.withdrawn:
+                raise IdeaError("cannot pause a withdrawn idea")
+            if getattr(idea, flag) == value:
+                raise IdeaError(f"no change: {flag} is already {value}")
+            self.conn.execute(
+                f"UPDATE ideas SET {column} = ?, updated = ? WHERE id = ?",
+                (int(value), self.now(), idea_id),
+            )
+            self._event(idea, action, idea.state, owner_ref=owner_ref)
 
     # Written by Claude ---------------------------------------------------------------------
 

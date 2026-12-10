@@ -20,7 +20,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import NoReturn
 
 from aiplatform.task_store.store import migrate
 
@@ -266,7 +265,7 @@ def parse_record(line: str, repo: str) -> FindingRecord:
     if extra:
         raise FindingError(f"unknown keys {extra}")
     category = record.get("category")
-    if category not in CHANGE_TYPES:
+    if not isinstance(category, str) or category not in CHANGE_TYPES:
         raise FindingError(f"unknown category {category!r}")
     location = _text(record, "location", required=False)
     if not safe_location(location):
@@ -288,15 +287,6 @@ def parse_record(line: str, repo: str) -> FindingRecord:
         effort=_score(record, "effort"),
         evidence=items,
     )
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task (f1-f3) writes; delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
 
 
 class Findings:
@@ -352,8 +342,65 @@ class Findings:
         Returns:
             The finding's id, and whether it was new.
         """
-        _ = finding
-        _not_written()
+        with self._write():
+            row = self.conn.execute(
+                "SELECT id, status FROM findings WHERE repo = ? AND fingerprint = ?",
+                (finding.repo, finding.fingerprint),
+            ).fetchone()
+            if row is None:
+                fid = new_id()
+                now = self.now()
+                self.conn.execute(
+                    "INSERT INTO findings "
+                    "(id, repo, fingerprint, title, detail, location, category, "
+                    "severity, confidence, blast_radius, effort, evidence_json, "
+                    "status, link, reason, first_seen, last_seen, updated) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, NULL, ?, ?, ?)",
+                    (
+                        fid,
+                        finding.repo,
+                        finding.fingerprint,
+                        finding.title,
+                        finding.detail,
+                        finding.location,
+                        finding.category,
+                        finding.severity,
+                        finding.confidence,
+                        finding.blast_radius,
+                        finding.effort,
+                        json.dumps(list(finding.evidence)),
+                        now,
+                        now,
+                        now,
+                    ),
+                )
+                return (fid, True)
+            regression = row["status"] == "fixed"
+            now = self.now()
+            self.conn.execute(
+                "UPDATE findings SET title = ?, detail = ?, severity = ?, confidence = ?, "
+                "blast_radius = ?, effort = ?, evidence_json = ?, last_seen = ?, updated = ?, "
+                "status = CASE WHEN ? THEN 'open' ELSE status END, "
+                "link = CASE WHEN ? THEN NULL ELSE link END, "
+                "reason = CASE WHEN ? THEN 'seen again after fix' ELSE reason END "
+                "WHERE id = ?",
+                (
+                    finding.title,
+                    finding.detail,
+                    finding.severity,
+                    finding.confidence,
+                    finding.blast_radius,
+                    finding.effort,
+                    json.dumps(list(finding.evidence)),
+                    now,
+                    now,
+                    regression,
+                    regression,
+                    regression,
+                    row["id"],
+                ),
+            )
+            return (row["id"], False)
 
     def register(self, repo: str, *, statuses: tuple[str, ...] = STATUSES) -> list[Finding]:
         """The repository's findings in ``statuses``, highest ``priority`` first.
@@ -370,9 +417,18 @@ class Findings:
 
         Raises:
             FindingError: An unknown status.
-        """  # noqa: DOC502 raised by the body queue task f2 writes
-        _ = (repo, statuses)
-        _not_written()
+        """
+        for s in statuses:
+            if s not in STATUSES:
+                raise FindingError(f"unknown status: {s!r}")
+        if not statuses:
+            return []
+        placeholders = ",".join("?" * len(statuses))
+        sql = f"SELECT * FROM findings WHERE repo = ? AND status IN ({placeholders})"
+        rows = self.conn.execute(sql, (repo, *statuses)).fetchall()
+        findings = [_finding(row) for row in rows]
+        findings.sort(key=lambda f: (-f.priority, f.first_seen, f.id))
+        return findings
 
     def export_jsonl(self, repo: str) -> str:
         """The repository's register as ``findings.jsonl`` text, one finding per line by ``id``.
@@ -389,8 +445,30 @@ class Findings:
         Returns:
             The text.
         """
-        _ = repo
-        _not_written()
+        rows = self.conn.execute(
+            "SELECT * FROM findings WHERE repo = ? ORDER BY id", (repo,)
+        ).fetchall()
+        dicts = []
+        for row in rows:
+            f = _finding(row)
+            d = {
+                "id": f.id,
+                "category": f.category,
+                "title": f.title,
+                "location": f.location,
+                "severity": f.severity,
+                "confidence": f.confidence,
+                "blast_radius": f.blast_radius,
+                "effort": f.effort,
+                "priority": round(f.priority, 2),
+                "evidence": list(f.evidence),
+                "status": f.status,
+                "link": f.link,
+                "first_seen": f.first_seen,
+                "last_seen": f.last_seen,
+            }
+            dicts.append(d)
+        return "".join(json.dumps(d, sort_keys=True) + "\n" for d in dicts)
 
     # Written by Claude ---------------------------------------------------------------------
 
