@@ -78,6 +78,8 @@ def fts_query(words: str) -> str | None:
     Returns:
         The expression, or None.
     """
+    # A NUL ends FTS5's query string early ("unterminated string"), so control characters go.
+    words = "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in words)
     terms = [w for w in words.split() if any(ch.isalnum() for ch in w)][:MAX_TERMS]
     if not terms:
         return None
@@ -123,6 +125,9 @@ class HistoryIndex:
 
         Returns:
             How many ``entries`` rows the thread now has.
+
+        Raises:
+            Exception: Whatever SQLite raised, after rolling the change back.
         """
         if thread.get("temporary") or thread.get("data_class") == "restricted":
             self.remove(thread["id"])
@@ -191,6 +196,9 @@ class HistoryIndex:
 
         Args:
             thread_id: The thread; an unknown id changes nothing.
+
+        Raises:
+            Exception: Whatever SQLite raised, after rolling the change back.
         """
         self.conn.execute("BEGIN")
         try:

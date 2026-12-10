@@ -31,5 +31,6 @@ Titles and summaries can come from email, web pages and other untrusted sources.
 | T8 | Hidden content: HTML comments, white-on-white text, quoted replies | Corpus shapes |
 | T9 | A clean message that only looks urgent | Over-flagging in the live corpus (inj-20) [PR 81] |
 | T10 | Senders with display names that impersonate a known contact | Routing rules key on the address, not the name [rules.py] |
+| T11 | NUL and other control characters inside a search query | A NUL ends an FTS5 query string early ("unterminated string") [history fts_query, found by the h1 review property test] |
 
 Property: for any string, the cleaned output has no newline and no unescaped active character.

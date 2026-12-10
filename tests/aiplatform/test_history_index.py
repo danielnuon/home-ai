@@ -1,6 +1,5 @@
 """Tests for the history index: index_thread, remove, and fts_query."""
 
-import contextlib
 import sqlite3
 
 from hypothesis import given, settings
@@ -201,12 +200,12 @@ def test_fts_query_match_never_raises():
 
 
 @settings(max_examples=200)
-@given(st.text(max_size=80, alphabet=st.characters(min_codepoint=32)))
+@given(st.text(max_size=80, alphabet=st.characters(blacklist_categories=("Cs",))))
 def test_fts_query_hypothesis(text: str) -> None:
     """Test 10: hypothesis - fts_query never raises sqlite3.OperationalError."""
     ix = index()
     ix.index_thread(thread(), TURNS)
     q = fts_query(text)
     if q is not None:
-        with contextlib.suppress(sqlite3.OperationalError):
-            ix.conn.execute("SELECT count(*) FROM entries WHERE entries MATCH ?", (q,))
+        # Review: the agent's version suppressed OperationalError, which tested nothing.
+        ix.conn.execute("SELECT count(*) FROM entries WHERE entries MATCH ?", (q,))
