@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.development import lifecycle
 from aiplatform.task_store.store import migrate
@@ -57,15 +57,6 @@ def evidence_in_folder(work_item_id: str, evidence_path: str) -> bool:
 
 class GateError(RuntimeError):
     """A stage or gate change the pipeline's rules refuse."""
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (wi1-wi3); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
 
 
 @dataclass(frozen=True)
@@ -206,7 +197,7 @@ class WorkItems:
         return [_item(row) for row in self.conn.execute(sql, args)]
 
     def stage_history(self, work_item_id: str) -> list[dict[str, Any]]:
-        """Every ``stages`` row of the item, oldest ``started`` first, then ``id``.
+        """Every ``stages`` row of the item, oldest ``started`` first, then insertion order.
 
         Each dict has the keys ``stage``, ``role``, ``status``, ``started``, ``finished`` and
         ``evidence_path``. An unknown id gives an empty list.
@@ -217,8 +208,13 @@ class WorkItems:
         Returns:
             The rows as dicts.
         """
-        _ = work_item_id
-        _not_written()
+        rows = self.conn.execute(
+            "SELECT stage, role, status, started, finished, evidence_path "
+            "FROM stages WHERE work_item_id = ? "
+            "ORDER BY started, rowid",
+            (work_item_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     # Rules (Claude) ------------------------------------------------------------------------
 
