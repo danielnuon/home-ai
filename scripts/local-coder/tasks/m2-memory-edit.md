@@ -2,12 +2,12 @@
 id: m2-memory-edit
 kind: fix
 priority: 51
-depends_on: [m1-memory-save]
+depends_on: [m1b-memory-save]
 allowed_paths:
   - src/aiplatform/personal/memory.py
   - tests/aiplatform/test_personal_memory_edit.py
 checks:
-  - python -m pytest -q tests/aiplatform/test_personal_memory_edit.py tests/aiplatform/test_personal_memory_save.py
+  - python -m pytest -q tests/aiplatform/test_personal_memory_edit.py
   - ruff check src/aiplatform/personal/memory.py tests/aiplatform/test_personal_memory_edit.py
   - ruff format --check src/aiplatform/personal/memory.py tests/aiplatform/test_personal_memory_edit.py
   - mypy src/aiplatform/personal/memory.py
