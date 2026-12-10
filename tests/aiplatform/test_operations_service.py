@@ -114,7 +114,7 @@ def test_the_socket_answers_brain_and_refuses_anyone_else(
     JsonLineServer(path, service.handle).start_in_thread()
     answer = call(path, {"op": "schedule.overview"})
     jobs = {j["id"]: j for j in answer["result"]["jobs"]}
-    assert jobs["backup-check"]["built"] and not jobs["weekly-review"]["built"]
+    assert jobs["backup-check"]["built"] and not jobs["monthly-close"]["built"]
     assert answer["result"]["quiet_hours"] == "22:00–06:00"
     moved = call(path, {"op": "schedule.time", "job": "pruning", "at": "04:30"})
     assert moved["ok"] is False and "already starts at 04:30" in moved["message"]
