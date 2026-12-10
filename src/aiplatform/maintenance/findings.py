@@ -352,8 +352,84 @@ class Findings:
         Returns:
             The finding's id, and whether it was new.
         """
-        _ = finding
-        _not_written()
+        with self._write():
+            row = self.conn.execute(
+                "SELECT id, status FROM findings WHERE repo = ? AND fingerprint = ?",
+                (finding.repo, finding.fingerprint),
+            ).fetchone()
+            if row is None:
+                fid = new_id()
+                now = self.now()
+                self.conn.execute(
+                    "INSERT INTO findings "
+                    "(id, repo, fingerprint, title, detail, location, category, "
+                    "severity, confidence, blast_radius, effort, evidence_json, "
+                    "status, link, reason, first_seen, last_seen, updated) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, NULL, ?, ?, ?)",
+                    (
+                        fid,
+                        finding.repo,
+                        finding.fingerprint,
+                        finding.title,
+                        finding.detail,
+                        finding.location,
+                        finding.category,
+                        finding.severity,
+                        finding.confidence,
+                        finding.blast_radius,
+                        finding.effort,
+                        json.dumps(list(finding.evidence)),
+                        now,
+                        now,
+                        now,
+                    ),
+                )
+                return (fid, True)
+            else:
+                if row["status"] == "fixed":
+                    self.conn.execute(
+                        "UPDATE findings SET title = ?, detail = ?, location = ?, "
+                        "category = ?, severity = ?, confidence = ?, blast_radius = ?, "
+                        "effort = ?, evidence_json = ?, status = 'open', link = NULL, "
+                        "reason = 'seen again after fix', last_seen = ?, updated = ? "
+                        "WHERE id = ?",
+                        (
+                            finding.title,
+                            finding.detail,
+                            finding.location,
+                            finding.category,
+                            finding.severity,
+                            finding.confidence,
+                            finding.blast_radius,
+                            finding.effort,
+                            json.dumps(list(finding.evidence)),
+                            self.now(),
+                            self.now(),
+                            row["id"],
+                        ),
+                    )
+                else:
+                    self.conn.execute(
+                        "UPDATE findings SET title = ?, detail = ?, location = ?, "
+                        "category = ?, severity = ?, confidence = ?, blast_radius = ?, "
+                        "effort = ?, evidence_json = ?, last_seen = ?, updated = ? "
+                        "WHERE id = ?",
+                        (
+                            finding.title,
+                            finding.detail,
+                            finding.location,
+                            finding.category,
+                            finding.severity,
+                            finding.confidence,
+                            finding.blast_radius,
+                            finding.effort,
+                            json.dumps(list(finding.evidence)),
+                            self.now(),
+                            self.now(),
+                            row["id"],
+                        ),
+                    )
+                return (row["id"], False)
 
     def register(self, repo: str, *, statuses: tuple[str, ...] = STATUSES) -> list[Finding]:
         """The repository's findings in ``statuses``, highest ``priority`` first.
