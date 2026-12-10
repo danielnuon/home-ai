@@ -10,9 +10,10 @@ only maps.
 import os
 from typing import Any, NoReturn
 
+from aiplatform.personal.memory import PINNED_MAX
 from aiplatform.pipeline_engine.tools import LEADS
 from control_center.backends.errors import ConflictError, NotFoundError
-from control_center.contract.memory import MemoryItem, MemoryKind, MemoryOverview
+from control_center.contract.memory import ForgottenItem, MemoryItem, MemoryKind, MemoryOverview
 from control_center.contract.today import SearchResults
 from control_center.events import EventBus
 
@@ -65,8 +66,45 @@ def item_contract(
     Returns:
         The item.
     """
-    _ = (row, threads, rows)
-    _not_written()
+    tid = row["source_thread_id"]
+    source_thread_title: str | None = None
+    source_lead_id: str | None = None
+    if tid is not None and tid in threads:
+        source_thread_title = threads[tid]["title"]
+        source_lead_id = threads[tid]["lead"]
+
+    kind: MemoryKind = "avoid" if row["kind"] == "avoid" else "note"
+    lead_id: str | None = row["scope_id"] if row["scope"] == "lead" else None
+    how = HOW[row["source"]]
+    source: str | None = "from an import" if row["source"] == "imported" else None
+
+    # Find superseded_by: first row whose supersedes_id matches this row's id
+    superseded_by: str | None = None
+    for r in rows:
+        if r.get("supersedes_id") == row["id"]:
+            superseded_by = r["id"]
+            break
+
+    return MemoryItem(
+        id=row["id"],
+        text=row["text"],
+        kind=kind,
+        scope=row["scope"],
+        scope_label=SCOPE_LABELS[row["scope"]],
+        lead_id=lead_id,
+        principal="owner",
+        status=row["status"],
+        how=how,  # type: ignore[arg-type]
+        pinned=bool(row["pinned"]),
+        source_thread_id=row["source_thread_id"],
+        source_thread_title=source_thread_title,
+        source_lead_id=source_lead_id,
+        source=source,
+        saved_at=row["created"],
+        last_used=row["last_used"],
+        use_count=row["use_count"],
+        superseded_by=superseded_by,
+    )
 
 
 SCOPE_LABELS = {
@@ -103,8 +141,17 @@ def overview_contract(answer: dict[str, Any]) -> MemoryOverview:
     Returns:
         The view.
     """
-    _ = answer
-    _not_written()
+    items = [item_contract(row, answer["threads"], answer["items"]) for row in answer["items"]]
+    forgotten = [
+        ForgottenItem(id=f["id"], text=f["text"], undo_until=f["undo_until"])
+        for f in answer["forgotten"]
+    ]
+    return MemoryOverview(
+        items=items,
+        paused=answer["paused"],
+        pinned_max=PINNED_MAX,
+        forgotten=forgotten,
+    )
 
 
 def search_contract(query: str, answer: dict[str, Any] | None) -> SearchResults:
