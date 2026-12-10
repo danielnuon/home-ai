@@ -27,9 +27,16 @@ new file `tests/aiplatform/test_personal_bills.py`.
 
 ```python
 def bill(r, principal: str, dollars: float, due: str | None) -> str:
-    values = {"domain": "finance", "principal": principal, "title": "Water bill",
-              "source": "email", "expected_amount": dollars, "due": due,
-              "created": "2026-11-01T00:00:00Z", "updated": "2026-11-01T00:00:00Z"}
+    values = {
+        "domain": "finance",
+        "principal": principal,
+        "title": "Water bill",
+        "source": "email",
+        "expected_amount": dollars,
+        "due": due,
+        "created": "2026-11-01T00:00:00Z",
+        "updated": "2026-11-01T00:00:00Z",
+    }
     return r.insert("cases", values, actor="PO-9")
 ```
 - Test setup: `from tests.aiplatform.restricted_world import world, account, txn, balance, lease, ledger`. Read `tests/aiplatform/restricted_world.py` (about 90 lines) for their signatures. `world()` gives a `Records` over an in-memory restricted store with principals `me`, `mom` and `dad`; `r.conn` is its connection.
