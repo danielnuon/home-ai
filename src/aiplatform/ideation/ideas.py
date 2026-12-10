@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.ideation import lifecycle, rubric
 from aiplatform.task_store.store import migrate
@@ -37,15 +37,6 @@ from aiplatform.task_store.store import migrate
 
 class IdeaError(RuntimeError):
     """A change the ideation pipeline's rules refuse."""
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task (i1-i5) writes; delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
 
 
 @dataclass(frozen=True)
@@ -283,9 +274,28 @@ class Ideas:
             IdeaError: Unknown flag, blank ``owner_ref``, a closed idea, pausing a withdrawn
                 idea, or no change.
             KeyError: No such idea.
-        """  # noqa: DOC502 raised by the body queue task i5 writes
-        _ = (idea_id, flag, value, owner_ref)
-        _not_written()
+        """
+        _need(owner_ref, "owner_ref")
+        flag_map = {"paused": "paused", "withdrawn": "withdrawn"}
+        if flag not in flag_map:
+            raise IdeaError(f"unknown flag: {flag}")
+        column = flag_map[flag]
+        action_map = {"paused": ("pause", "unpause"), "withdrawn": ("withdraw", "reopen")}
+        action_true, action_false = action_map[flag]
+        action = action_true if value else action_false
+        with self._write():
+            idea = self.get(idea_id)
+            if idea.state in lifecycle.CLOSED:
+                raise IdeaError(f"idea is closed: {idea.state}")
+            if flag == "paused" and idea.withdrawn:
+                raise IdeaError("cannot pause a withdrawn idea")
+            if getattr(idea, flag) == value:
+                raise IdeaError(f"no change: {flag} is already {value}")
+            self.conn.execute(
+                f"UPDATE ideas SET {column} = ?, updated = ? WHERE id = ?",
+                (value, self.now(), idea_id),
+            )
+            self._event(idea, action, idea.state, owner_ref=owner_ref)
 
     # Written by Claude ---------------------------------------------------------------------
 
