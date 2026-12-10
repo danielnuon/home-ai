@@ -31,6 +31,30 @@ runs:
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ hashFiles('src/control_center/web/pnpm-lock.yaml') }}
+    # Some ubuntu-26.04 runners (image 20261207.23.1) boot with an empty ubuntu.sources, so apt
+    # sees only packages.microsoft.com and Playwright's --with-deps fails with "Unable to locate
+    # package" (actions/runner-images#15501). Write the standard Ubuntu sources back when empty.
+    - name: Repair an empty Ubuntu apt source
+      if: inputs.browser == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        src=/etc/apt/sources.list.d/ubuntu.sources
+        if [ -s "$src" ] || [ -s /etc/apt/sources.list ]; then exit 0; fi
+        echo "::warning::$src is empty on this runner (actions/runner-images#15501); writing the Ubuntu archive back"
+        . /etc/os-release
+        sudo tee "$src" >/dev/null <<SOURCES
+        Types: deb
+        URIs: http://archive.ubuntu.com/ubuntu/
+        Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-backports
+        Components: main restricted universe multiverse
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+        Types: deb
+        URIs: http://security.ubuntu.com/ubuntu/
+        Suites: ${VERSION_CODENAME}-security
+        Components: main restricted universe multiverse
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+        SOURCES
     - name: Install the browser and its system libraries
       if: inputs.browser == 'true'
       shell: bash
