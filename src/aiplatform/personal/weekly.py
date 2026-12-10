@@ -98,7 +98,17 @@ def stale_cases(conn: sqlite3.Connection, today: dt.date) -> list[Item]:
     Returns:
         The items, unsorted.
     """
-    _not_written()
+    from aiplatform.personal.brief import CLOSED
+
+    cutoff = (today - dt.timedelta(days=STALE_DAYS)).isoformat()
+    marks = ", ".join("?" * len(CLOSED))
+    sql = (
+        "SELECT title, updated, id, domain FROM cases "
+        "WHERE status NOT IN (" + marks + ") "
+        "AND SUBSTR(updated, 1, 10) <= ?"
+    )
+    rows = conn.execute(sql, (*CLOSED, cutoff)).fetchall()
+    return [Item(r["title"], r["updated"], r["id"], r["domain"]) for r in rows]
 
 
 def renewals(conn: sqlite3.Connection, today: dt.date) -> list[Item]:
@@ -116,7 +126,27 @@ def renewals(conn: sqlite3.Connection, today: dt.date) -> list[Item]:
     Returns:
         The items, unsorted.
     """
-    _not_written()
+    low = (today - dt.timedelta(days=RENEWAL_DAYS)).isoformat()
+    high = (today + dt.timedelta(days=RENEWAL_DAYS)).isoformat()
+    items: list[Item] = []
+    for r in conn.execute(
+        "SELECT name, warranty_end, id, domain FROM assets "
+        "WHERE warranty_end IS NOT NULL "
+        "AND SUBSTR(warranty_end, 1, 10) >= ? "
+        "AND SUBSTR(warranty_end, 1, 10) <= ?",
+        (low, high),
+    ).fetchall():
+        items.append(Item(f"{r['name']} warranty ends", r["warranty_end"], r["id"], r["domain"]))
+    for r in conn.execute(
+        "SELECT kind, expires, id, domain FROM documents "
+        "WHERE expires IS NOT NULL "
+        "AND SUBSTR(expires, 1, 10) >= ? "
+        "AND SUBSTR(expires, 1, 10) <= ?",
+        (low, high),
+    ).fetchall():
+        kind = r["kind"] if r["kind"] is not None else "Document"
+        items.append(Item(f"{kind} expires", r["expires"], r["id"], r["domain"]))
+    return items
 
 
 def open_leads(conn: sqlite3.Connection) -> list[Item]:
@@ -130,7 +160,10 @@ def open_leads(conn: sqlite3.Connection) -> list[Item]:
     Returns:
         The items, unsorted.
     """
-    _not_written()
+    marks = ", ".join("?" * len(CLOSED_LEADS))
+    sql = f"SELECT name, updated, id, domain FROM leads WHERE LOWER(status) NOT IN ({marks})"
+    rows = conn.execute(sql, CLOSED_LEADS).fetchall()
+    return [Item(r["name"], r["updated"], r["id"], r["domain"]) for r in rows]
 
 
 def rules_to_confirm(conn: sqlite3.Connection) -> list[Item]:
@@ -142,7 +175,10 @@ def rules_to_confirm(conn: sqlite3.Connection) -> list[Item]:
     Returns:
         The items, unsorted.
     """
-    _not_written()
+    rows = conn.execute(
+        "SELECT kind, source, created, id FROM rules WHERE confirmed = 0"
+    ).fetchall()
+    return [Item(f"{r['kind']} rule from {r['source']}", r["created"], r["id"]) for r in rows]
 
 
 SECTIONS = (
