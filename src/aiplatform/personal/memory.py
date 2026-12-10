@@ -294,12 +294,30 @@ class MemoryStore:
         Refusals, each a ``MemoryError``: no such item (``GONE_REASON``), or the new text fails
         the checks (``RESTRICTED.search`` gives ``RESTRICTED_REASON``).
 
+        Raises:
+            MemoryError: When the item does not exist, or the new text is empty, too long,
+                a standing order, a secret, or matches the restricted pattern.
+
         Args:
             item_id: The item.
             text: Its new text.
             actor: Who changed it, for the event row.
         """
-        _not_written()
+        row = self.get(item_id)
+        if row is None:
+            raise MemoryError(GONE_REASON)
+        new_text = self.check_text(text)
+        if RESTRICTED.search(new_text):
+            raise MemoryError(RESTRICTED_REASON)
+        old_text = row["text"]
+        if new_text == old_text:
+            return
+        now = self._clock()
+        self.conn.execute(
+            "UPDATE memories SET text = ?, updated = ? WHERE id = ?",
+            (new_text, now, item_id),
+        )
+        self._event(item_id, "edit", old_text, new_text, actor)
 
     def set_pinned(self, item_id: str, pinned: bool, *, actor: str) -> None:
         """Pin or unpin an item, recording ``_event(item_id, "pin", None, None, actor)``.
@@ -311,12 +329,37 @@ class MemoryStore:
 
         Refusals, each a ``MemoryError``: No such item (``GONE_REASON``), or as above.
 
+        Raises:
+            MemoryError: When the item does not exist, is not active (pinning), or the
+                pin limit is reached.
+
         Args:
             item_id: The item.
             pinned: Pin (True) or unpin (False).
             actor: Who changed it, for the event row.
         """
-        _not_written()
+        row = self.get(item_id)
+        if row is None:
+            raise MemoryError(GONE_REASON)
+        if pinned and row["status"] != "active":
+            raise MemoryError("Only active notes can be pinned.")
+        if bool(row["pinned"]) == pinned:
+            return
+        if pinned:
+            # Count currently pinned active items with same scope and scope_id
+            # NULL matches NULL
+            rows = self.conn.execute(
+                "SELECT COUNT(*) AS cnt FROM memories WHERE status = 'active' AND pinned = 1"
+                " AND scope = ? AND ((scope_id = ?) OR (scope_id IS NULL AND ? IS NULL))",
+                (row["scope"], row["scope_id"], row["scope_id"]),
+            ).fetchone()
+            if rows["cnt"] >= PINNED_MAX:
+                raise MemoryError(f"At most {PINNED_MAX} notes can be pinned here.")
+        self.conn.execute(
+            "UPDATE memories SET pinned = ? WHERE id = ?",
+            (1 if pinned else 0, item_id),
+        )
+        self._event(item_id, "pin", None, None, actor)
 
     def confirm(self, item_id: str, *, actor: str) -> None:
         """Make a ``proposed`` item ``active`` (``_event(item_id, "confirm", None, None, actor)``).
@@ -324,11 +367,23 @@ class MemoryStore:
         Refusals, each a ``MemoryError``: No such item (``GONE_REASON``), or it is not
                 proposed (``"That note is not waiting for you."``).
 
+        Raises:
+            MemoryError: When the item does not exist or is not proposed.
+
         Args:
             item_id: The item.
             actor: Who confirmed it, for the event row.
         """
-        _not_written()
+        row = self.get(item_id)
+        if row is None:
+            raise MemoryError(GONE_REASON)
+        if row["status"] != "proposed":
+            raise MemoryError("That note is not waiting for you.")
+        self.conn.execute(
+            "UPDATE memories SET status = 'active' WHERE id = ?",
+            (item_id,),
+        )
+        self._event(item_id, "confirm", None, None, actor)
 
     def forget(self, item_id: str, *, actor: str) -> dict[str, Any]:
         """Delete an item and return its row, so Brain can offer Undo for ``UNDO_MINUTES``.
