@@ -31,10 +31,22 @@ class Area:
     """Status and note when Brain reads the operations daemon (`BRAIN_OPS=socket`, Phase 8)."""
     held_with_ops: tuple[str, ...] = ()
     """API paths that stay `not_built` when `with_ops` opens the page only in part."""
+    with_engine: tuple[Status, str] | None = None
+    """Status and note when Brain runs on the pipeline engine (`BRAIN_ENGINE` standin or local)."""
+    held_with_engine: tuple[str, ...] = ()
+    """API paths that stay `not_built` when `with_engine` opens the page only in part."""
 
-    def resolved(self, ops: bool) -> tuple[Status, str]:
-        """The status and note in force, given whether the operations daemon is connected."""
+    def resolved(self, ops: bool, engine: bool = False) -> tuple[Status, str]:
+        """The status and note in force, given the operations daemon and the engine."""
+        if engine and self.with_engine:
+            return self.with_engine
         return self.with_ops if ops and self.with_ops else (self.status, self.note)
+
+    def held(self, ops: bool, engine: bool = False) -> tuple[str, ...]:
+        """API paths still refused while the page is open only in part."""
+        if engine and self.with_engine:
+            return self.held_with_engine
+        return self.held_with_ops if ops and self.with_ops else ()
 
 
 AREAS: tuple[Area, ...] = (
@@ -70,6 +82,13 @@ AREAS: tuple[Area, ...] = (
         "Phases 9 and 11",
         "Threads, ideas, work items and products.",
         ("/work", "/work-items", "/ideas", "/products", "/threads", "/proposals"),
+        with_engine=(
+            "partial",
+            "Threads lists your chats with the leads, by state. Resolving, reopening and moving "
+            "a thread, and the Boards view (work items, reviews, ideas, products), arrive later "
+            "in Phase 9 and with Phase 11.",
+        ),
+        held_with_engine=("/work-items", "/ideas", "/products", "/threads", "/proposals"),
     ),
     Area(
         "/chat",
@@ -99,7 +118,8 @@ AREAS: tuple[Area, ...] = (
         ),
         (
             "partial",
-            "The daily brief is filed by the 06:15 job and listed here. Cases, obligations, "
+            "The daily brief (06:15) and the weekly review (Sunday 18:00) are filed and listed "
+            "here. Cases, obligations, "
             "domains, rules and sync arrive with the rest of Phase 9.",
         ),
         (
@@ -290,7 +310,7 @@ class BuildStatus(ContractModel):
     areas: list[AreaStatus]
 
 
-def build_status(live: bool, *, ops: bool = False) -> BuildStatus:
+def build_status(live: bool, *, ops: bool = False, engine: bool = False) -> BuildStatus:
     """Every page's status; with mock data every page counts as built."""
     return BuildStatus(
         live=live,
@@ -298,29 +318,29 @@ def build_status(live: bool, *, ops: bool = False) -> BuildStatus:
             AreaStatus(
                 path=a.path,
                 name=a.name,
-                status=a.resolved(ops)[0] if live else "built",
+                status=a.resolved(ops, engine)[0] if live else "built",
                 phase=a.phase,
-                note=a.resolved(ops)[1],
+                note=a.resolved(ops, engine)[1],
             )
             for a in AREAS
         ],
     )
 
 
-def blocked_api(*, ops: bool = False) -> dict[str, Area]:
+def blocked_api(*, ops: bool = False, engine: bool = False) -> dict[str, Area]:
     """Every API prefix that answers `not_built`, with the area that owns it."""
     blocked: dict[str, Area] = {}
     for area in AREAS:
-        if area.resolved(ops)[0] == "not_built":
+        if area.resolved(ops, engine)[0] == "not_built":
             blocked.update(dict.fromkeys(area.api, area))
-        elif ops and area.with_ops:
-            blocked.update(dict.fromkeys(area.held_with_ops, area))
+        else:
+            blocked.update(dict.fromkeys(area.held(ops, engine), area))
     return blocked
 
 
-def blocked_prefix(api_path: str, *, ops: bool = False) -> Area | None:
+def blocked_prefix(api_path: str, *, ops: bool = False, engine: bool = False) -> Area | None:
     """The unbuilt area that owns `api_path` (after the API prefix), if any."""
-    for prefix, area in blocked_api(ops=ops).items():
+    for prefix, area in blocked_api(ops=ops, engine=engine).items():
         if api_path == prefix or api_path.startswith(prefix + "/"):
             return area
     return None

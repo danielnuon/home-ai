@@ -48,15 +48,19 @@ def _last(job: dict[str, Any]) -> StatusLabel:
 
 
 def _brief(data: dict[str, Any]) -> Brief:
-    """A filed daily brief as the Personal page lists it."""
+    """A filed daily brief or weekly review as the Personal page lists it."""
     day = str(data.get("date", ""))
+    weekly = data.get("kind") == "weekly"
+    name, at, kind = (
+        ("Weekly review", "18:00", "weekly") if weekly else ("Daily brief", "06:15", "daily")
+    )
     try:
-        title = f"Daily brief · {date.fromisoformat(day).strftime('%a %b %-d')} 06:15"
+        title = f"{name} · {date.fromisoformat(day).strftime('%a %b %-d')} {at}"
     except ValueError:
-        title = "Daily brief"
+        title = name
     return Brief(
-        id=str(data.get("id", f"daily-{day}")),
-        kind="daily",
+        id=str(data.get("id", f"{kind}-{day}")),
+        kind=kind,  # type: ignore[arg-type]
         title=title,
         summary=str(data.get("summary", "")),
         items=[str(item) for item in data.get("items") or []],

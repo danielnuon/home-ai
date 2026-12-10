@@ -45,7 +45,7 @@ from control_center.security import (
     SessionExpiredError,
     SessionStore,
 )
-from control_center.wiring import build_mock_backends
+from control_center.wiring import ENGINE_THREADS, build_mock_backends
 
 VERSION = "0.1.0"
 
@@ -95,6 +95,7 @@ def create_app(config: Config) -> FastAPI:
     gate_socket = config.gate_socket if config.backends == "gate" else None
     live = config.data == "live"
     ops_socket = config.ops_socket if config.ops == "socket" else None
+    engine = config.engine in ENGINE_THREADS
     backends, world = build_mock_backends(
         gate_socket,
         config.engine,
@@ -124,7 +125,7 @@ def create_app(config: Config) -> FastAPI:
     app.state.backends = backends
     app.state.sessions = SessionStore()
     if live:
-        app.add_middleware(NotBuiltMiddleware, ops=ops_socket is not None)
+        app.add_middleware(NotBuiltMiddleware, ops=ops_socket is not None, engine=engine)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_exception_handler(BackendError, _backend_error)
     app.add_exception_handler(SessionExpiredError, _session_expired)
@@ -147,7 +148,7 @@ def create_app(config: Config) -> FastAPI:
         api.include_router(module.router)
     api.add_api_route(
         "/build",
-        lambda: build_status(live, ops=ops_socket is not None),
+        lambda: build_status(live, ops=ops_socket is not None, engine=engine),
         methods=["GET"],
         response_model=BuildStatus,
     )
@@ -208,16 +209,17 @@ def _serve_front_end(app: FastAPI, dist: Path) -> None:
 class NotBuiltMiddleware:
     """On the installed Brain, an unbuilt page's API answers 404 `not_built` (decision 222)."""
 
-    def __init__(self, app: ASGIApp, *, ops: bool = False) -> None:
-        """Wrap `app`; `ops` says whether the Phase 8 pages read the operations daemon."""
+    def __init__(self, app: ASGIApp, *, ops: bool = False, engine: bool = False) -> None:
+        """Wrap `app`; `ops` and `engine` say which partly built pages are open."""
         self.app = app
         self.ops = ops
+        self.engine = engine
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Refuse a request for an unbuilt area; pass everything else on."""
         path = scope.get("path", "") if scope["type"] == "http" else ""
         area = (
-            blocked_prefix(path.removeprefix(API_PREFIX), ops=self.ops)
+            blocked_prefix(path.removeprefix(API_PREFIX), ops=self.ops, engine=self.engine)
             if path.startswith(API_PREFIX)
             else None
         )
