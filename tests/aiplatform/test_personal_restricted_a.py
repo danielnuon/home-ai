@@ -14,6 +14,7 @@ from aiplatform.personal.restricted import (
     open_restricted,
     restricted_records,
 )
+from aiplatform.personal.schema import RESTRICTED_MIGRATIONS
 from aiplatform.personal.store import (
     RecordError,
     Records,
@@ -78,12 +79,12 @@ class TestOpenRestrictedNew:
         assert mode == 0o600
         conn.close()
 
-    def test_user_version_is_2(self, tmp_path, owner_caller):
-        """PRAGMA user_version is 2 on a new restricted file."""
+    def test_user_version_is_latest(self, tmp_path, owner_caller):
+        """PRAGMA user_version is the number of restricted migrations on a new file."""
         path = tmp_path / "personal-restricted.db"
         conn = open_restricted(owner_caller, path)
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        assert version == 2
+        assert version == len(RESTRICTED_MIGRATIONS)
         conn.close()
 
     def test_application_id(self, tmp_path, owner_caller):
@@ -131,7 +132,7 @@ class TestOpenTwice:
         conn1.close()
         conn2 = open_restricted(owner_caller, path)
         version = int(conn2.execute("PRAGMA user_version").fetchone()[0])
-        assert version == 2
+        assert version == len(RESTRICTED_MIGRATIONS)
         conn2.close()
 
 

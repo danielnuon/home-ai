@@ -280,15 +280,30 @@ WHEN NEW.principal IS NOT OLD.principal
 BEGIN SELECT RAISE(ABORT, 'principal separation: account already has transactions'); END;
 """
 
+_R3 = """
+CREATE TABLE budgets (
+  id TEXT PRIMARY KEY, principal TEXT NOT NULL REFERENCES principals(id),
+  category TEXT NOT NULL CHECK (length(category) > 0),
+  cents INTEGER NOT NULL CHECK (cents >= 0),
+  start_month TEXT NOT NULL CHECK (start_month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'),
+  end_month TEXT CHECK (end_month IS NULL OR end_month >= start_month)
+);
+CREATE UNIQUE INDEX one_budget_per_start ON budgets(principal, category, start_month);
+"""
+"""Monthly budgets per principal and category (20.9, decision 233). A budget applies from
+``start_month`` until ``end_month`` (inclusive) or open-ended; for a month, the row with the
+latest ``start_month`` that covers it wins. Owner-only: agents never write budgets."""
+
 RESTRICTED_MIGRATIONS: tuple[str, ...] = (
     MIGRATIONS[0],
     _R2 % {"import_format": _IMPORT_FORMAT, "lease_status": _LEASE_STATUS, "rent_kind": _RENT_KIND},
+    _R3,
 )
 """``personal-restricted.db``: the internal schema (version 1) plus the restricted registers."""
 
 RESTRICTED_ONLY = frozenset(
     {"import_batches", "transactions", "balances", "holdings", "units", "leases", "tenants",
-     "rent_ledger"}
+     "rent_ledger", "budgets"}
 )  # fmt: skip
 """Tables that exist only in the restricted file (23.5); ``personal.db`` never has them."""
 
