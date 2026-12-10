@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from control_center.backends.errors import (
     RefusedError,
     StepUpRequiredError,
 )
+from control_center.backends.local_queue import FileLocalQueue
 from control_center.backends.mock.activity import simulate_activity
 from control_center.backends.protocols import Backends
 from control_center.build import BuildStatus, blocked_prefix, build_status
@@ -27,6 +29,7 @@ from control_center.contract.version import API_PREFIX
 from control_center.routes import (
     accounts,
     gate,
+    local_queue,
     memory,
     ops,
     people,
@@ -80,14 +83,19 @@ UPDATES_POLL_SECONDS = 5.0
 
 
 async def watch_updates(backends: Backends) -> None:
-    """Publish `changed: updates` when the watcher's or applier's file changes (decision 225)."""
+    """Publish `changed` when the update files (decision 225) or the queue's export change."""
     last = backends.releases.fingerprint()
+    last_queue = backends.local_queue.fingerprint()
     while True:
         await asyncio.sleep(UPDATES_POLL_SECONDS)
         now = backends.releases.fingerprint()
         if now != last:
             last = now
             backends.bus.changed("updates")
+        queue = backends.local_queue.fingerprint()
+        if queue != last_queue:  # the Local agents page (decision 230)
+            last_queue = queue
+            backends.bus.changed("local-queue")
 
 
 def create_app(config: Config) -> FastAPI:
@@ -103,6 +111,8 @@ def create_app(config: Config) -> FastAPI:
         ops_socket=ops_socket,
         engine_dir=config.engine_dir,
     )
+    if live:  # Local agents reads the queue's export where the config says (decision 230)
+        backends = replace(backends, local_queue=FileLocalQueue(config.queue_export))
     started_at = datetime.now(UTC)
 
     @asynccontextmanager
@@ -144,6 +154,7 @@ def create_app(config: Config) -> FastAPI:
         ops,
         accounts,
         updates,
+        local_queue,
     ):
         api.include_router(module.router)
     api.add_api_route(

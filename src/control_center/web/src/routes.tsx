@@ -9,6 +9,7 @@
  * appears once the offline library is turned on (spec 7.2).
  */
 import {
+  Bot,
   Activity,
   BookOpen,
   BookUser,
@@ -87,6 +88,7 @@ export const ROUTES: PageRoute[] = [
   route("/schedule", "Schedule", CalendarClock, () => import("./pages/Schedule")),
   route("/backups", "Backups", HardDrive, () => import("./pages/Backups"), { badge: "backups" }),
   route("/maintenance", "Maintenance", Wrench, () => import("./pages/Maintenance")),
+  route("/agents", "Local agents", Bot, () => import("./pages/LocalAgents")),
   route("/security", "Security", Shield, () => import("./pages/Security")),
   route("/updates", "Updates", Download, () => import("./pages/Updates")),
   route("/docs", "Docs", BookOpen, () => import("./pages/Docs")),

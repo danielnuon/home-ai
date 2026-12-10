@@ -24,7 +24,7 @@ export const MORE_GROUPS: { title: string; paths: string[] }[] = [
   { title: "Your household", paths: ["/personal", "/finance", "/contacts", "/schedule"] },
   {
     title: "The Mac",
-    paths: ["/system", "/models", "/services", "/backups", "/maintenance", "/updates"],
+    paths: ["/system", "/models", "/services", "/backups", "/maintenance", "/agents", "/updates"],
   },
   { title: "Accounts and money", paths: ["/connections", "/spend", "/security"] },
   { title: "Help and setup", paths: ["/setup", "/docs", "/library", "/settings"] },

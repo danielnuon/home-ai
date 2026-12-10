@@ -90,6 +90,9 @@ export const useSchedule = () => useResource<T.ScheduleOverview>(["schedule"], "
 export const useSecurity = () => useResource<T.SecurityOverview>(["security"], "/security");
 /** Backups page. */
 export const useBackups = () => useResource<T.BackupsOverview>(["backups"], "/backups");
+/** Local agents: the local coding agents' task queue, read-only (decision 230). */
+export const useLocalQueue = () =>
+  useResource<T.LocalQueueOverview>(["local-queue"], "/local-queue");
 /** Maintenance page. */
 export const useMaintenance = () =>
   useResource<T.MaintenanceOverview>(["maintenance"], "/maintenance");

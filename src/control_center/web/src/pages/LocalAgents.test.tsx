@@ -1,0 +1,113 @@
+/**
+ * @file Local agents: each task under its state, failures with their attempts, Claude's review
+ * lists, a stale report flagged, and no control that changes the queue (decision 230).
+ */
+import { screen, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import type { LocalQueueOverview, QueueTask } from "../api/types";
+import { fakeServer, renderPage } from "../test/render";
+import LocalAgents, { ago, countLine, taskMeta, taskStatus } from "./LocalAgents";
+
+const NOW = new Date().toISOString();
+
+const task = (overrides: Partial<QueueTask>): QueueTask => ({
+  id: "t1",
+  title: "A task",
+  state: "pending",
+  waiting: null,
+  depends_on: [],
+  priority: 50,
+  attempts: 0,
+  max_attempts: 2,
+  branch: null,
+  note: "",
+  started: null,
+  updated: NOW,
+  overdue: false,
+  last_attempt: null,
+  ...overrides,
+});
+
+const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOverview => ({
+  available: true,
+  problem: null,
+  updated: NOW,
+  stale: false,
+  counts: { running: 1, review: 1, blocked: 1, pending: 1, done: 1 },
+  tasks: [
+    task({ id: "i1", title: "Create an idea", state: "running", attempts: 1, started: NOW }),
+    task({ id: "wi2", title: "List work items", state: "review", branch: "local/wi2" }),
+    task({
+      id: "p2",
+      title: "Parse OFX",
+      state: "blocked",
+      attempts: 2,
+      note: "prompt outgrew the CODE context",
+      last_attempt: {
+        ok: false,
+        exit_status: "LimitsExceeded",
+        steps: 60,
+        minutes: 30,
+        note: "",
+        time: NOW,
+      },
+    }),
+    task({ id: "i2", title: "List ideas", waiting: "waits for i1 (running)" }),
+    task({ id: "wi1", title: "Create a work item", state: "done" }),
+  ],
+  events: [{ time: NOW, task: "i1", event: "claimed", note: "attempt 1" }],
+  reviews: [{ name: "REVIEW-phase11", text: "# Phase 11\n- local/wi2" }],
+  ...overrides,
+});
+
+const section = (name: string) =>
+  screen.getByRole("heading", { name }).closest("section") as HTMLElement;
+
+test("each task shows under its state, with what it waits on and how it failed", async () => {
+  const sent = fakeServer({ "GET /api/v1/local-queue": () => overview() });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("heading", { name: "Local agents" })).toBeInTheDocument();
+  expect(within(section("Working now")).getByText("Create an idea")).toBeInTheDocument();
+  expect(within(section("Ready for Claude's review")).getByText(/local\/wi2/)).toBeInTheDocument();
+  const failed = section("Failed");
+  expect(within(failed).getByText(/LimitsExceeded/)).toBeInTheDocument();
+  expect(within(failed).getByText(/tried 2 of 2/)).toBeInTheDocument();
+  expect(within(section("Queued")).getByText(/waits for i1 \(running\)/)).toBeInTheDocument();
+  expect(screen.getByText(/# Phase 11/)).toBeInTheDocument();
+  expect(screen.getByText("1 merged or cancelled")).toBeInTheDocument();
+  // Read-only: no button changes the queue, and nothing but the one GET was sent.
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+  expect(sent.every((r) => r.method === "GET")).toBe(true);
+});
+
+test("a stale report is flagged", async () => {
+  const old = new Date(Date.now() - 3 * 3600_000).toISOString();
+  fakeServer({ "GET /api/v1/local-queue": () => overview({ stale: true, updated: old }) });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByText(/has not reported since 3 h ago/)).toBeInTheDocument();
+});
+
+test("with no report, the page says why instead of showing tasks", async () => {
+  fakeServer({
+    "GET /api/v1/local-queue": () =>
+      overview({ available: false, problem: "The queue has not reported yet.", tasks: [] }),
+  });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByText("The queue has not reported yet.")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Working now" })).not.toBeInTheDocument();
+});
+
+test("words for times, counts and states", () => {
+  const now = Date.parse("2026-12-10T19:00:00Z");
+  expect(ago("2026-12-10T18:48:00Z", now)).toBe("12 min ago");
+  expect(ago("2026-12-10T16:00:00Z", now)).toBe("3 h ago");
+  expect(ago(null, now)).toBe("never");
+  expect(countLine({ running: 2, pending: 31, blocked: 7 })).toBe(
+    "2 running · 31 queued · 7 failed",
+  );
+  expect(countLine({})).toBe("No tasks");
+  expect(taskStatus(task({ state: "running", overdue: true })).label).toBe("Running long");
+  expect(taskMeta(task({ attempts: 1, waiting: null }))).toBe(
+    "t1 · next in line · attempt 1 of 2 failed",
+  );
+});

@@ -475,6 +475,9 @@ phase4_install() {
   ensure_dir /var/aiplatform/gate/control/release aigate aigate 755
   ensure_dir /var/aiplatform/release root wheel 755
   ensure_dir /var/aiplatform/updates "$OWNER" staff 755
+  # The local task queue (Owner) exports a read-only copy of its state for Brain's Local agents
+  # page (decision 230): the Owner writes, aiportal reads, nobody else sees it.
+  ensure_dir /var/aiplatform/localqueue "$OWNER" aiportal 750
   ensure_dir /var/log/aiplatform/config-applier root wheel 755
   install_config "$CURRENT/src/config/settings.defaults.yaml" settings.defaults.yaml
   # The desk CLI: sudo aigate <command>.
