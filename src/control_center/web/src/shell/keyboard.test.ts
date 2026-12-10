@@ -111,3 +111,20 @@ test("startKeyboardWatch with coarse pointer", () => {
   stop();
   expect(document.documentElement.style.getPropertyValue("--keyboard-inset")).toBe("");
 });
+
+test("startKeyboardWatch measures the covered height against the layout viewport", () => {
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  vi.stubGlobal("visualViewport", Object.assign(new EventTarget(), { height: 500, offsetTop: 0 }));
+  vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(844);
+  window.matchMedia = vi.fn().mockReturnValue({ matches: true });
+  const stop = startKeyboardWatch();
+  const input = document.createElement("input");
+  document.body.appendChild(input);
+  input.focus();
+  expect(document.documentElement.style.getPropertyValue("--keyboard-inset")).toBe("344px");
+  stop();
+});
