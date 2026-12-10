@@ -11,7 +11,8 @@ import datetime as dt
 import sqlite3
 from dataclasses import dataclass
 
-from aiplatform.personal.brief import Item
+from aiplatform.personal.brief import CLOSED, Item
+from aiplatform.personal.brief_render import clean, line
 from aiplatform.personal.store import Records
 
 STALE_DAYS = 14
@@ -88,8 +89,6 @@ def stale_cases(conn: sqlite3.Connection, today: dt.date) -> list[Item]:
     Returns:
         The items, unsorted.
     """
-    from aiplatform.personal.brief import CLOSED
-
     cutoff = (today - dt.timedelta(days=STALE_DAYS)).isoformat()
     marks = ", ".join("?" * len(CLOSED))
     sql = (
@@ -195,8 +194,6 @@ def render_weekly(review: WeeklyReview) -> str:
     Returns:
         The Markdown.
     """
-    from aiplatform.personal.brief_render import clean, line
-
     parts = [f"# Weekly review, {review.date}"]
     for attr, heading in SECTIONS:
         items = getattr(review, attr)

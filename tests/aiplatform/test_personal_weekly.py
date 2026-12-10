@@ -406,3 +406,35 @@ class TestWeeklySummary:
         assert weekly.weekly_summary(review) == (
             "2 stale cases, 0 renewals, 0 leads, 3 rules to confirm"
         )
+
+
+# Added in review: boundaries and order the first tests left open.
+
+
+def test_document_expiry_window_both_ends(conn: sqlite3.Connection) -> None:
+    """Document expiries at day(-30) and day(30) are in; day(-31) and day(31) are out."""
+    for doc_id, offset in (("d-30", -30), ("d30", 30), ("d-31", -31), ("d31", 31)):
+        conn.execute(
+            "INSERT INTO documents (id, domain, principal, path, sha256, expires) "
+            "VALUES (?, 'legal', 'me', ?, ?, ?)",
+            (doc_id, f"/doc/{doc_id}", "0" * 64, day(offset)),
+        )
+    assert sorted(i.ref for i in weekly.renewals(conn, TODAY)) == ["d-30", "d30"]
+
+
+def test_collect_sorts_by_when_then_title(conn: sqlite3.Connection) -> None:
+    """Sections are ordered by date first, then title."""
+    for lead_id, name, updated in (("l1", "Alpha", day(-1)), ("l2", "Zulu", day(-5))):
+        conn.execute(
+            "INSERT INTO leads (id, principal, name, status, created, updated) "
+            "VALUES (?, 'me', ?, 'new', ?, ?)",
+            (lead_id, name, updated, updated),
+        )
+    review = weekly.collect_weekly(Records(conn), TODAY)
+    assert [i.title for i in review.leads] == ["Zulu", "Alpha"]
+
+
+def test_budget_line_is_escaped() -> None:
+    """The budget line goes through clean, so Markdown in it is escaped."""
+    text = weekly.render_weekly(weekly.WeeklyReview(date="2026-12-13", budget="*over* budget"))
+    assert text.endswith("## Budget\n\\*over\\* budget\n")
