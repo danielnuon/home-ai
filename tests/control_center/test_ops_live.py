@@ -118,7 +118,7 @@ def test_schedule_is_the_real_schedule(live: TestClient) -> None:
     schedule = live.get(f"{API}/schedule").json()
     jobs = {j["id"]: j for j in schedule["jobs"]}
     assert jobs["restore-drill"]["when"] == "First Sun 06:30"
-    assert jobs["weekly-review"]["last_run"]["label"] == "Not built yet"
+    assert jobs["monthly-close"]["last_run"]["label"] == "Not built yet"
     assert jobs["backup-check"]["last_run"]["label"] == "not run yet"
     assert schedule["lock"]["label"] == "Free"
     paused = live.put(f"{API}/schedule/pruning/paused", json={"paused": True}).json()
