@@ -16,13 +16,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import NoReturn
 
+UNCATEGORIZED = "uncategorized"
+
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (p4, p5); delete once written."""
-    raise NotImplementedError("written by queue tasks p4 and p5")
+    """Stand in for a body a queued local-agent task writes (p5); delete once written.
 
-
-UNCATEGORIZED = "uncategorized"
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError("written by queue task p5")
 
 
 class FigureError(ValueError):

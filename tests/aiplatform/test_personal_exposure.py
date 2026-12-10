@@ -243,7 +243,7 @@ class TestRenderDigest:
         # Finance item at full shows title
         assert "Zebra Water Bill" in lines[0]
         # Rental items counted: "Rental: 2 items"
-        assert "Rental: 2 items" in lines[1]
+        assert lines[1] == "Rental: 2 items"
 
 
 # ── 7. Lowering a level changes output at once ───────────────────────────────
@@ -276,7 +276,7 @@ class TestLoweringLevel:
         # counts: only a count line
         lines_counts = render_digest(items, {"finance": "counts"})
         assert "Zebra Water Bill" not in lines_counts[0]
-        assert "Finance: 1 item" in lines_counts[0]
+        assert lines_counts[0] == "Finance: 1 item"
 
 
 # ── 8. Default: finance item with no level set ───────────────────────────────

@@ -155,24 +155,20 @@ class TestSpendingByCategory:
         me_acct = account(r, "me", "me_acct")
         mom_acct = account(r, "mom", "mom_acct")
 
-        me_txn_id = txn(r, me_acct, "2026-11-05", -5000, "Transfer")
-        mom_txn_id = txn(r, mom_acct, "2026-11-05", 5000, "Transfer")
+        me_txn_id = txn(r, me_acct, "2026-11-05", -5000, "Transfer", category="Transfer")
+        mom_txn_id = txn(r, mom_acct, "2026-11-05", 5000, "Transfer", category="Transfer")
+        mom_out = txn(r, mom_acct, "2026-11-06", -700, "Pharmacy", category="Health")
 
-        with r.conn:
-            r.conn.execute(
-                "UPDATE transactions SET inter_principal_link = ? WHERE id = ?",
-                (mom_txn_id, me_txn_id),
-            )
-            r.conn.execute(
-                "UPDATE transactions SET inter_principal_link = ? WHERE id = ?",
-                (me_txn_id, mom_txn_id),
-            )
+        with r.transaction():
+            r.update("transactions", me_txn_id, {"inter_principal_link": mom_txn_id}, actor="t")
+            r.update("transactions", mom_txn_id, {"inter_principal_link": me_txn_id}, actor="t")
 
         me_result = spending_by_category(r.conn, "me", "2026-11")
         mom_result = spending_by_category(r.conn, "mom", "2026-11")
 
-        assert "Transfer" not in me_result
-        assert "Transfer" not in mom_result
+        assert me_result == {}
+        assert list(mom_result) == ["Health"]
+        assert mom_result["Health"].sources == (f"transactions:{mom_out}",)
 
     def test_null_category_uncategorized(self):
         """Test 6: NULL category counts as 'uncategorized'."""
