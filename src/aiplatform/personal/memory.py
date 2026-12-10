@@ -18,12 +18,13 @@ The engine's source check on ``memory.save`` (the reference must be an Owner mes
 thread) is gate enforcement and stays in the engine (R3); this store trusts ``source``.
 """
 
+import datetime as dt
 import hashlib
 import re
 import secrets
 import sqlite3
 from collections.abc import Callable
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.personal.store import utc_now
 
@@ -88,15 +89,6 @@ class MemoryError(ValueError):
 def text_hash(text: str | None) -> str | None:
     """Return the SHA-256 hex digest of ``text`` as UTF-8, or None for None."""
     return None if text is None else hashlib.sha256(text.encode()).hexdigest()
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (m1 to m3); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue tasks m1 to m3")
 
 
 class MemoryStore:
@@ -396,13 +388,27 @@ class MemoryStore:
         Returns:
             The deleted row with an extra key ``"forgotten_at"`` set to ``self._clock()``.
 
-        Refusals, each a ``MemoryError``: No such item (``GONE_REASON``).
+        Raises:
+            MemoryError: No such item (``GONE_REASON``).
 
         Args:
             item_id: The item.
             actor: Who forgot it, for the event row.
         """
-        _not_written()
+        row = self.get(item_id)
+        if row is None:
+            raise MemoryError(GONE_REASON)
+        text = row["text"]
+        # Clear supersedes_id on any item pointing at this one
+        self.conn.execute(
+            "UPDATE memories SET supersedes_id = NULL WHERE supersedes_id = ?",
+            (item_id,),
+        )
+        self._event(item_id, "forget", text, None, actor)
+        self.conn.execute("DELETE FROM memories WHERE id = ?", (item_id,))
+        out = dict(row)
+        out["forgotten_at"] = self._clock()
+        return out
 
     def restore(self, forgotten: dict[str, Any], *, actor: str) -> None:
         """Put back a row ``forget`` returned, if ``UNDO_MINUTES`` have not passed.
@@ -413,10 +419,43 @@ class MemoryStore:
         back.")``. Otherwise insert every column of the row except ``forgotten_at``, and record
         ``_event(id, "save", None, text, actor)``.
 
-        Refusals, each a ``MemoryError``: As above.
+        Raises:
+            MemoryError: As above.
 
         Args:
             forgotten: The row ``forget`` returned.
             actor: Who restored it, for the event row.
         """
-        _not_written()
+        forgotten_at = dt.datetime.fromisoformat(forgotten["forgotten_at"])
+        now = dt.datetime.fromisoformat(self._clock())
+        if (now - forgotten_at).total_seconds() >= UNDO_MINUTES * 60:
+            raise MemoryError("Too late to undo: that note is gone.")
+        item_id = forgotten["id"]
+        if self.get(item_id) is not None:
+            raise MemoryError("That note is already back.")
+        cols = [
+            "id",
+            "scope",
+            "scope_id",
+            "domain",
+            "principal",
+            "kind",
+            "text",
+            "source",
+            "source_thread_id",
+            "source_message_sha256",
+            "status",
+            "supersedes_id",
+            "pinned",
+            "created",
+            "updated",
+            "last_used",
+            "use_count",
+        ]
+        values = [forgotten[c] for c in cols]
+        placeholders = ", ".join("?" for _ in cols)
+        self.conn.execute(
+            f"INSERT INTO memories ({', '.join(cols)}) VALUES ({placeholders})",
+            values,
+        )
+        self._event(item_id, "save", None, forgotten["text"], actor)
