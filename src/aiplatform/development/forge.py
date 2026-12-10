@@ -53,6 +53,7 @@ class PullRequest:
     head: str
     base: str
     merged: bool = False
+    head_commit: str | None = None
 
 
 @dataclass
@@ -61,6 +62,8 @@ class MockRepo:
 
     name: str
     remote: str | None = None
+    archived: bool = False
+    head_commit: str | None = None
 
 
 @dataclass
@@ -74,16 +77,29 @@ class MockForge:
 
     def create_repo(self, slug: str, *, private: bool = True) -> MockRepo:
         """Create a new repository."""
-        _ = private
+        if not valid_slug(slug):
+            raise ForgeError(f"invalid slug {slug}")
+        if slug in self.repos:
+            raise ForgeError(f"repo {slug} already exists")
+        if not private:
+            raise ForgeError("private repos only")
         self.repos[slug] = MockRepo(name=slug)
         return self.repos[slug]
 
     def push(self, slug: str, branch: str, commit: str) -> None:
         """Push a commit to a branch."""
-        _ = (branch, commit)
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ForgeError(f"invalid commit {commit}")
         if slug not in self.repos:
             raise ForgeError(f"repo {slug} not found")
-        self.repos[slug].remote = f"refs/heads/{branch}"
+        repo = self.repos[slug]
+        if repo.archived:
+            raise ForgeError(f"repo {slug} is archived")
+        repo.remote = f"refs/heads/{branch}"
+        repo.head_commit = commit
+        for pr in self.prs.values():
+            if pr.head == branch and not pr.merged:
+                pr.head_commit = commit
 
     def open_pull(self, slug: str, head: str, base: str, title: str) -> int:
         """Open a new pull request."""
