@@ -187,6 +187,9 @@ class MemoryStore:
 
         Returns:
             The new item's id.
+
+        Raises:
+            MemoryError: When the item is restricted or the source is unknown.
         """
         text = self.check_text(text)
         row = self.conn.execute(
