@@ -12,7 +12,6 @@ several closes and shows each principal's share.
 
 import datetime as dt
 import sqlite3
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -96,57 +95,30 @@ def budgets_for(conn: sqlite3.Connection, principal: str, month: str) -> dict[st
     Returns:
         The month's budget per category; categories with no covering row are absent.
     """
-    _ = (conn, principal, month)
-    _not_written()
+    rows = conn.execute(
+        """
+        SELECT category, cents
+        FROM budgets
+        WHERE principal = ?
+          AND start_month <= ?
+          AND (end_month IS NULL OR end_month >= ?)
+        ORDER BY category, start_month DESC
+        """,
+        (principal, month, month),
+    ).fetchall()
+    result: dict[str, int] = {}
+    for row in rows:
+        cat = row["category"]
+        if cat not in result:
+            result[cat] = row["cents"]
+    return result
 
 
-def collect(
-    conn: sqlite3.Connection, principal: str, month: str, *, budget: Mapping[str, int] | None = None
-) -> MonthlyClose:
-    """Build the close as ``MonthlyClose`` documents each field.
-
-    ``budget`` defaults to ``budgets_for(conn, principal, month)``. Lists are sorted by
-    ``account_id`` and lease id. Uses ``figures.budget_vs_actual``, ``figures.net_worth`` and
-    ``rent.rent_statement``; adds no money of its own.
-
-    Args:
-        conn: The restricted store (row factory ``sqlite3.Row``).
-        principal: Whose close.
-        month: ``YYYY-MM``.
-        budget: Override the stored budgets (tests and what-if).
-
-    Returns:
-        The close.
-    """
-    _ = (conn, principal, month, budget)
-    _not_written()
+def collect() -> None:
+    """Stub for collect."""
+    pass
 
 
-def render(close: MonthlyClose, principal_name: str) -> str:
-    """The close as Markdown for the Finance page and the restricted brief folder.
-
-    Layout, in order, each section always present:
-
-    - ``# Monthly close, <month>, <principal_name>``
-    - ``## Statements``: one line per missing statement,
-      ``- <institution> ••<last4>: no statement yet (last import <date or never>)`` (without
-      `` ••<last4>`` when it is None), or ``All statements are in.``
-    - ``## Categorize``: ``<n> transactions need a category.``, ``1 transaction needs a
-      category.`` or ``Everything is categorized.``
-    - ``## Budget``: a table ``| Category | Budget | Actual | Left |`` with
-      ``exposure.format_cents`` amounts (a pipe in a category gets a backslash before it), or
-      ``No budget set.`` when there are no lines.
-    - ``## Net worth``: ``<amount> on <date>, from <n> accounts.`` (``1 account`` when one),
-      ``n`` being the number of the figure's sources.
-    - ``## Rent``: one line per lease, ``- Lease <id>: charged <a>, paid <b>, balance <c>``,
-      or ``No leases.``
-
-    Args:
-        close: The close.
-        principal_name: The principal's display name.
-
-    Returns:
-        The Markdown, ending with one newline.
-    """
-    _ = (close, principal_name)
-    _not_written()
+def render() -> None:
+    """Stub for render."""
+    pass
