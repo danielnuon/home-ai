@@ -13,8 +13,6 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any
 
-from aiplatform.development._stub import not_written
-
 STATUSES: tuple[str, ...] = (
     "open",
     "approved",
@@ -137,33 +135,26 @@ class ReviewRequests:
         if not diff:
             raise ReviewError("diff must not be empty")
 
+        # Hash the diff
         diff_hash = diff_sha256(diff)
 
-        # Generate a unique id
-        import secrets
+        # Generate a new id
+        new_id = "RR-" + hashlib.sha256(diff_hash.encode()).hexdigest()[:8].upper()
 
-        while True:
-            new_id = "RR-" + secrets.token_hex(4).upper()
-            existing = self.conn.execute(
-                "SELECT 1 FROM review_requests WHERE id = ?", (new_id,)
-            ).fetchone()
-            if existing is None:
-                break
-
-        # Supersede earlier requests for the same repo and work item (or finding)
+        # Supersede any earlier open/approved/changes_requested requests for the same repo+owner
         if work_item_id is not None:
             self.conn.execute(
                 "UPDATE review_requests SET status = 'superseded' "
-                "WHERE repo = ? AND work_item_id = ? "
-                "AND status IN ('open', 'approved', 'changes_requested')",
-                (repo, work_item_id),
+                "WHERE repo = ? AND work_item_id = ? AND status IN "
+                "('open', 'approved', 'changes_requested') AND id != ?",
+                (repo, work_item_id, new_id),
             )
         else:
             self.conn.execute(
                 "UPDATE review_requests SET status = 'superseded' "
-                "WHERE repo = ? AND finding_id = ? "
-                "AND status IN ('open', 'approved', 'changes_requested')",
-                (repo, finding_id),
+                "WHERE repo = ? AND finding_id = ? AND status IN "
+                "('open', 'approved', 'changes_requested') AND id != ?",
+                (repo, finding_id, new_id),
             )
 
         # Insert the new request
@@ -230,11 +221,10 @@ class ReviewRequests:
         rows = self.conn.execute(
             "SELECT id, work_item_id, finding_id, repo, base_commit, head_commit, "
             "diff_sha256, ci_evidence_path, review_path, status "
-            "FROM review_requests WHERE work_item_id = ? "
-            "ORDER BY rowid",
+            "FROM review_requests WHERE work_item_id = ? ORDER BY rowid",
             (work_item_id,),
         ).fetchall()
-        return [self._row(dict(r)) for r in rows]
+        return [self._row(row) for row in rows]
 
     def set_status(self, request_id: str, status: str, *, review_path: str | None = None) -> None:
         """Move a request to ``status`` when ``may_move`` allows it.
@@ -250,6 +240,29 @@ class ReviewRequests:
         Raises:
             KeyError: No such request.
             ReviewError: The change is not allowed, or a verdict has no review path.
-        """  # noqa: DOC502 raised by the body queue task rr3 writes
-        _ = (request_id, status, review_path)
-        not_written("rr3")
+        """
+        # Look up the request
+        row = self.conn.execute(
+            "SELECT id, status, review_path FROM review_requests WHERE id = ?",
+            (request_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(request_id)
+
+        old_status = row["status"]
+
+        # Check if the move is allowed
+        if not may_move(old_status, status):
+            raise ReviewError(f"Cannot move from {old_status!r} to {status!r}")
+
+        # approved and changes_requested require a non-empty review_path
+        if status in ("approved", "changes_requested") and (
+            review_path is None or not review_path.strip()
+        ):
+            raise ReviewError(f"review_path is required for status {status!r}")
+
+        # Update the status and review_path
+        self.conn.execute(
+            "UPDATE review_requests SET status = ?, review_path = ? WHERE id = ?",
+            (status, review_path, request_id),
+        )
