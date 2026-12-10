@@ -335,6 +335,7 @@ def render_status(
     needs = [t for t in tasks if t["state"] in ("review", "blocked")]
     for t in needs:
         what = f"review branch `{t['branch']}`" if t["state"] == "review" else t["note"]
+        what = " ".join(str(what).split())
         lines.append(f"- `{t['id']}` {t['state']}: {what}")
     if not needs:
         lines.append("- nothing")
@@ -346,7 +347,7 @@ def render_status(
         "|---|---|---|---|---|",
     ]
     for t in tasks:
-        note = t["note"]
+        note = " ".join(str(t["note"]).split()).replace("|", "/")  # one table cell
         if t["state"] == "pending":
             note = q.waiting_reason(t, by_id) or "ready"
         deps = ", ".join(t.get("depends_on", [])) or "-"
@@ -482,6 +483,8 @@ def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -
         raise AttemptFailed("git fetch of main failed", infra=True)
     result, output = run_agent(task, base, log, q)
     if result is None:
+        if "context target" in output:  # the task outgrew the model's context: split the spec
+            raise AttemptFailed("prompt outgrew the CODE context; split the spec (R-67)")
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
     brief.update({k: result.get(k) for k in ("exit_status", "steps", "minutes", "task_dir")})
     if result.get("exit_status") != "Submitted":
