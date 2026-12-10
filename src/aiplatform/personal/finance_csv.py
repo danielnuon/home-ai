@@ -76,7 +76,9 @@ def parse_amount(text: str) -> int:
     if not m:
         raise StatementError(f"invalid amount: {text!r}")
 
-    # Validate: no sign + parens together
+    # Validate: no sign + parens together, and parentheses come in pairs
+    if bool(m.group("parens")) != bool(m.group("parens_close")):
+        raise StatementError(f"invalid amount: {text!r}")
     if m.group("sign") and m.group("parens"):
         raise StatementError(f"invalid amount: {text!r}")
 

@@ -16,14 +16,11 @@ def _value(block: str, tag: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+_ENTITIES = {"&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'"}
+
+
 def _unescape(text: str) -> str:
-    return (
-        text.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", '"')
-        .replace("&apos;", "'")
-    )
+    return re.sub(r"&(?:amp|lt|gt|quot|apos);", lambda m: _ENTITIES[m.group(0)], text)
 
 
 _DECIMAL = re.compile(r"-?(?:\d+(?:\.\d*)?|\.\d+)")
@@ -109,8 +106,12 @@ def parse_ofx(text: str) -> ParsedStatement:
     if not re.search(r"<OFX>", text, re.IGNORECASE):
         raise StatementError("no <OFX> tag found")
 
+    blocks = _blocks(text, "STMTTRN")
+    opened = len(re.findall(r"<STMTTRN>", text, re.IGNORECASE))
+    if opened != len(blocks):
+        raise StatementError(f"{opened - len(blocks)} STMTTRN block(s) are not closed")
     rows: list[ParsedRow] = []
-    for i, block in enumerate(_blocks(text, "STMTTRN"), start=1):
+    for i, block in enumerate(blocks, start=1):
         row = _make_row(block, i)
         if row is not None:
             rows.append(row)

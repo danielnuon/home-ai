@@ -2,7 +2,7 @@
 
 import pytest
 
-from aiplatform.personal.finance_csv import CsvColumns, parse_csv
+from aiplatform.personal.finance_csv import CsvColumns, parse_amount, parse_csv
 from aiplatform.personal.finance_import import StatementError
 
 
@@ -141,3 +141,10 @@ def test_malformed_rows_raise_statement_error(body: str) -> None:
         parse_csv(
             "Date,Desc,Amount\n" + body, CsvColumns(date="Date", payee="Desc", amount="Amount")
         )
+
+
+@pytest.mark.parametrize("text", ["(12.00", "12.00)", "($5"])
+def test_unbalanced_parentheses_refused(text: str) -> None:
+    """A parenthesis without its partner is not a negative amount."""
+    with pytest.raises(StatementError):
+        parse_amount(text)

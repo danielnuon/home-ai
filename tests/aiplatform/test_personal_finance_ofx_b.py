@@ -145,3 +145,19 @@ def test_bad_dates_and_amounts_raise_statement_error(posted: str, amount: str) -
     text = f"<OFX><STMTTRN><DTPOSTED>{posted}<TRNAMT>{amount}<NAME>x</STMTTRN></OFX>"
     with pytest.raises(StatementError):
         parse_ofx(text)
+
+
+def test_entities_unescaped_once() -> None:
+    """``&amp;lt;`` is the text ``&lt;``, not ``<``."""
+    text = "<OFX><STMTTRN><DTPOSTED>20261101<TRNAMT>-1.00<NAME>A &amp;lt; B</STMTTRN></OFX>"
+    assert parse_ofx(text).rows[0].payee == "A &lt; B"
+
+
+def test_unclosed_transaction_block_refused() -> None:
+    """A transaction block without its closing tag is an error, not a silently lost row."""
+    text = (
+        "<OFX><STMTTRN><DTPOSTED>20261101<TRNAMT>-1.00<NAME>A</STMTTRN>"
+        "<STMTTRN><DTPOSTED>20261102<TRNAMT>-2.00<NAME>B</OFX>"
+    )
+    with pytest.raises(StatementError, match="not closed"):
+        parse_ofx(text)
