@@ -192,8 +192,18 @@ class Ideas:
         Returns:
             The ideas.
         """
-        _ = include_closed
-        _not_written()
+        if include_closed:
+            sql = "SELECT * FROM ideas ORDER BY updated DESC, id"
+            params: tuple[str, ...] = ()
+        else:
+            closed = sorted(lifecycle.CLOSED)
+            sql = (
+                "SELECT * FROM ideas WHERE withdrawn = 0 "
+                "AND state NOT IN (?, ?) ORDER BY updated DESC, id"
+            )
+            params = tuple(closed)
+        rows = self.conn.execute(sql, params).fetchall()
+        return [_idea(row) for row in rows]
 
     def history(self, idea_id: str) -> list[dict[str, Any]]:
         """The idea's decision log, oldest first (``rowid`` order).
