@@ -28,15 +28,7 @@ def test_create_returns_valid_id(conn: sqlite3.Connection) -> None:
     """A successful create returns an id matching the RR-HEX8 pattern."""
     rr = ReviewRequests(conn)
     diff = b"diff content"
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rid = rr.create("myrepo", A, B, diff, work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rid = rr.create("myrepo", A, B, diff, work_item_id="WI-1")
     assert ID_RE.match(rid)
 
 
@@ -46,15 +38,7 @@ def test_create_stores_diff_sha256_and_status_open(conn: sqlite3.Connection) -> 
 
     rr = ReviewRequests(conn)
     diff = b"diff content"
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, B, diff, work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rr.create("myrepo", A, B, diff, work_item_id="WI-1")
     row = conn.execute("SELECT diff_sha256, status FROM review_requests").fetchone()
     assert row["diff_sha256"] == diff_sha256(diff)
     assert row["status"] == "open"
@@ -120,25 +104,9 @@ def test_create_supersedes_open_and_approved(conn: sqlite3.Connection) -> None:
     rr = ReviewRequests(conn)
     diff1 = b"diff1"
     diff2 = b"diff2"
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, B, diff1, work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rr.create("myrepo", A, B, diff1, work_item_id="WI-1")
     conn.execute("UPDATE review_requests SET status = 'approved' WHERE status = 'open'")
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, C, diff2, work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rr.create("myrepo", A, C, diff2, work_item_id="WI-1")
     rows = conn.execute("SELECT status FROM review_requests ORDER BY rowid").fetchall()
     assert rows[0]["status"] == "superseded"
     assert rows[1]["status"] == "open"
@@ -149,25 +117,9 @@ def test_create_does_not_touch_merged_or_closed(conn: sqlite3.Connection) -> Non
     rr = ReviewRequests(conn)
     diff1 = b"diff1"
     diff2 = b"diff2"
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, B, diff1, work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rr.create("myrepo", A, B, diff1, work_item_id="WI-1")
     conn.execute("UPDATE review_requests SET status = 'merged' WHERE status = 'open'")
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, C, diff2, work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rr.create("myrepo", A, C, diff2, work_item_id="WI-1")
     rows = conn.execute("SELECT status FROM review_requests ORDER BY rowid").fetchall()
     assert rows[0]["status"] == "merged"
     assert rows[1]["status"] == "open"
@@ -178,33 +130,9 @@ def test_create_does_not_touch_other_repo_or_work_item(conn: sqlite3.Connection)
     rr = ReviewRequests(conn)
     diff1 = b"diff1"
     diff2 = b"diff2"
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, B, diff1, work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("otherrepo", A, C, diff2, work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, C, diff2, work_item_id="WI-2")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rr.create("myrepo", A, B, diff1, work_item_id="WI-1")
+    rr.create("otherrepo", A, C, diff2, work_item_id="WI-1")
+    rr.create("myrepo", A, C, diff2, work_item_id="WI-2")
     rows = conn.execute("SELECT status FROM review_requests ORDER BY rowid").fetchall()
     assert all(r["status"] == "open" for r in rows)
 
@@ -214,25 +142,9 @@ def test_create_supersedes_by_finding_id(conn: sqlite3.Connection) -> None:
     rr = ReviewRequests(conn)
     diff1 = b"diff1"
     diff2 = b"diff2"
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, B, diff1, finding_id="F-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rr.create("myrepo", A, B, diff1, finding_id="F-1")
     conn.execute("UPDATE review_requests SET status = 'approved' WHERE status = 'open'")
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rr.create("myrepo", A, C, diff2, finding_id="F-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rr.create("myrepo", A, C, diff2, finding_id="F-1")
     rows = conn.execute("SELECT status FROM review_requests ORDER BY rowid").fetchall()
     assert rows[0]["status"] == "superseded"
     assert rows[1]["status"] == "open"
@@ -268,15 +180,7 @@ def test_create_G_in_commit_raises(conn: sqlite3.Connection) -> None:
 def test_create_one_byte_diff_allowed(conn: sqlite3.Connection) -> None:
     r"""A diff of one byte b'\n' is allowed."""
     rr = ReviewRequests(conn)
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rid = rr.create("myrepo", A, B, b"\n", work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rid = rr.create("myrepo", A, B, b"\n", work_item_id="WI-1")
     assert ID_RE.match(rid)
     row = conn.execute("SELECT status FROM review_requests").fetchone()
     assert row["status"] == "open"

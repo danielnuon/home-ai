@@ -29,15 +29,7 @@ def conn() -> sqlite3.Connection:
 def _create_open_request(conn: sqlite3.Connection) -> str:
     """Create an open review request and return its id."""
     rr = ReviewRequests(conn)
-    with conn:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        rid = rr.create("myrepo", A, B, b"diff", work_item_id="WI-1")
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
+    rid = rr.create("myrepo", A, B, b"diff", work_item_id="WI-1")
     return rid
 
 

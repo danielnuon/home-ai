@@ -150,7 +150,7 @@ class WorkItems:
             raise ValueError("title must not be empty after stripping")
         if origin not in ORIGINS:
             raise ValueError(f"unknown origin: {origin!r}")
-        if budget_usd < 0:
+        if not budget_usd >= 0:  # also refuses NaN
             raise ValueError("budget_usd must not be negative")
         if risk_class not in lifecycle.ACCEPTED_CLASSES:
             raise lifecycle.RiskClassError(f"{risk_class!r} is not accepted")

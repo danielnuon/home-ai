@@ -74,7 +74,7 @@ def parse_rows(markdown: str) -> list[Row]:
         if not in_table:
             # This is the header row
             in_table = True
-            if cells[0] != "Standard":
+            if not cells or cells[0] != "Standard":
                 # Skip this table, look for next one
                 in_table = False
                 continue

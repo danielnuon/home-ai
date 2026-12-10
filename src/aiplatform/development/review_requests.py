@@ -9,6 +9,7 @@ request but carries no authority.
 import hashlib
 import hmac
 import re
+import secrets
 import sqlite3
 from dataclasses import dataclass
 from typing import Any
@@ -118,15 +119,15 @@ class ReviewRequests:
 
         Raises:
             ReviewError: Neither or both owners, a bad or equal commit, or an empty diff.
-        """
+        """  # noqa: DOC503 the bare raise re-raises after ROLLBACK
         # Validate exactly one owner
         if (work_item_id is None) == (finding_id is None):
             raise ReviewError("Exactly one of work_item_id and finding_id is required")
 
-        # Validate commits
-        if not COMMIT.match(base_commit):
+        # Validate commits (fullmatch: "$" in COMMIT would accept a trailing newline)
+        if not COMMIT.fullmatch(base_commit):
             raise ReviewError(f"Invalid base_commit: {base_commit}")
-        if not COMMIT.match(head_commit):
+        if not COMMIT.fullmatch(head_commit):
             raise ReviewError(f"Invalid head_commit: {head_commit}")
         if base_commit == head_commit:
             raise ReviewError("base_commit and head_commit must differ")
@@ -138,26 +139,48 @@ class ReviewRequests:
         # Hash the diff
         diff_hash = diff_sha256(diff)
 
-        # Generate a new id
-        new_id = "RR-" + hashlib.sha256(diff_hash.encode()).hexdigest()[:8].upper()
+        # A random id: re-requesting the same diff must not collide with or reuse an old row
+        new_id = f"RR-{secrets.token_hex(4).upper()}"
+        owner_column = "work_item_id" if work_item_id is not None else "finding_id"
+        owner = work_item_id if work_item_id is not None else finding_id
 
-        # Supersede any earlier open/approved/changes_requested requests for the same repo+owner
-        if work_item_id is not None:
+        # Supersede earlier live requests and insert the new one in one transaction
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
             self.conn.execute(
-                "UPDATE review_requests SET status = 'superseded' "
-                "WHERE repo = ? AND work_item_id = ? AND status IN "
-                "('open', 'approved', 'changes_requested') AND id != ?",
-                (repo, work_item_id, new_id),
+                f"UPDATE review_requests SET status = 'superseded' "
+                f"WHERE repo = ? AND {owner_column} = ? "
+                "AND status IN ('open', 'approved', 'changes_requested')",
+                (repo, owner),
             )
-        else:
-            self.conn.execute(
-                "UPDATE review_requests SET status = 'superseded' "
-                "WHERE repo = ? AND finding_id = ? AND status IN "
-                "('open', 'approved', 'changes_requested') AND id != ?",
-                (repo, finding_id, new_id),
+            self._insert(
+                new_id,
+                repo,
+                base_commit,
+                head_commit,
+                diff_hash,
+                ci_evidence_path,
+                work_item_id,
+                finding_id,
             )
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        self.conn.execute("COMMIT")
+        return new_id
 
-        # Insert the new request
+    def _insert(  # noqa: PLR0913, PLR0917 one row's columns
+        self,
+        new_id: str,
+        repo: str,
+        base_commit: str,
+        head_commit: str,
+        diff_hash: str,
+        ci_evidence_path: str | None,
+        work_item_id: str | None,
+        finding_id: str | None,
+    ) -> None:
+        """Insert an ``open`` row (inside the caller's transaction)."""
         self.conn.execute(
             "INSERT INTO review_requests "
             "(id, work_item_id, finding_id, repo, base_commit, head_commit, diff_sha256, "
@@ -175,8 +198,6 @@ class ReviewRequests:
                 None,
             ),
         )
-
-        return new_id
 
     @staticmethod
     def _row(row: Any) -> ReviewRequest:
@@ -240,8 +261,17 @@ class ReviewRequests:
         Raises:
             KeyError: No such request.
             ReviewError: The change is not allowed, or a verdict has no review path.
-        """
-        # Look up the request
+        """  # noqa: DOC502, DOC503 raised in _set_status; the bare raise re-raises after ROLLBACK
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self._set_status(request_id, status, review_path)
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        self.conn.execute("COMMIT")
+
+    def _set_status(self, request_id: str, status: str, review_path: str | None) -> None:
+        """``set_status``'s checks and write, inside its transaction."""
         row = self.conn.execute(
             "SELECT id, status, review_path FROM review_requests WHERE id = ?",
             (request_id,),
@@ -261,8 +291,9 @@ class ReviewRequests:
         ):
             raise ReviewError(f"review_path is required for status {status!r}")
 
-        # Update the status and review_path
+        # Keep the stored review.md when a later move (merged, superseded) names none
         self.conn.execute(
-            "UPDATE review_requests SET status = ?, review_path = ? WHERE id = ?",
+            "UPDATE review_requests SET status = ?, review_path = COALESCE(?, review_path) "
+            "WHERE id = ?",
             (status, review_path, request_id),
         )
