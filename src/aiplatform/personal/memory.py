@@ -187,9 +187,48 @@ class MemoryStore:
 
         Returns:
             The new item's id.
+
+        Raises:
+            MemoryError: When the item is restricted or the source is unknown.
         """
-        _ = (scope_id, message_sha256)  # used once m1 writes the body
-        _not_written()
+        text = self.check_text(text)
+        row = self.conn.execute(
+            "SELECT relationship FROM principals WHERE id = ?", (principal,)
+        ).fetchone()
+        if (
+            domain in RESTRICTED_DOMAINS
+            or RESTRICTED.search(text)
+            or row is None
+            or row["relationship"] != "self"
+        ):
+            raise MemoryError(RESTRICTED_REASON)
+        if source not in SOURCE_EVENT:
+            raise MemoryError(f"unknown source: {source}")
+        item_id = self.new_id()
+        now = self._clock()
+        status = "proposed" if source in PROPOSED_SOURCES else "active"
+        self.conn.execute(
+            "INSERT INTO memories (id, scope, scope_id, domain, principal, kind, text, source,"
+            " source_thread_id, source_message_sha256, status, pinned, created, updated,"
+            " use_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0)",
+            (
+                item_id,
+                scope,
+                scope_id,
+                domain,
+                principal,
+                kind,
+                text,
+                source,
+                thread_id,
+                message_sha256,
+                status,
+                now,
+                now,
+            ),
+        )
+        self._event(item_id, SOURCE_EVENT[source], None, text, actor, thread_id)
+        return item_id
 
     @staticmethod
     def check_text(text: str) -> str:
