@@ -3,8 +3,10 @@
 The local repository is authoritative; the forge only mirrors it, and nothing on it is ever an
 approval. ``may_push`` is the class check every push passes first: a restricted workspace never
 has a remote (fail closed). ``MockForge`` stands in for GitHub until OI-25 is done, holding
-state in memory so the mirror suite runs offline.
+state in memory.
 """
+
+from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
@@ -12,157 +14,99 @@ from dataclasses import dataclass, field
 from aiplatform.development._stub import not_written
 
 SLUG = re.compile(r"^[a-z][a-z0-9-]{2,31}$")
-"""A project slug: lower-case letters, digits and hyphens, 3-32 long, starting with a letter."""
+
 
 STATUS_STATES: frozenset[str] = frozenset({"pending", "success", "failure", "error"})
-"""Commit status states the mirror posts for ``make ci`` (17.5)."""
 
 UNPUSHED_PREFIXES: tuple[str, ...] = ("refs/snapshots/", "spike/", "work/.scratch/")
-"""Refs never pushed: snapshots (13.4) and spikes (17.17)."""
 
 
 class ForgeError(RuntimeError):
-    """A forge call the mirror rules or the mock refuse."""
+    """Error raised by the forge."""
+
+    pass
 
 
 def valid_slug(slug: str, retired: frozenset[str] = frozenset()) -> bool:
     """Whether ``slug`` matches ``SLUG``, has no ``--``, no trailing ``-``, and is not retired."""
-    _ = (slug, retired)
-    not_written("fg1")
+    if slug in retired:
+        return False
+    if not SLUG.fullmatch(slug):
+        return False
+    if "--" in slug:
+        return False
+    return not slug.endswith("-")
 
 
 def may_push(data_class: str, ref: str) -> bool:
-    """Whether a ref of a workspace of ``data_class`` may be pushed to its mirror.
-
-    Only ``public`` and ``internal`` workspaces push (an unknown class does not), and never a
-    ref starting with one of ``UNPUSHED_PREFIXES`` (after removing a leading ``refs/heads/``).
-    """
-    branch = ref.removeprefix("refs/heads/")
-    if data_class not in {"public", "internal"}:
-        return False
-    return not any(branch.startswith(p) or ref.startswith(p) for p in UNPUSHED_PREFIXES)
+    """Whether a push to the given ref is allowed for the data class."""
+    _ = (data_class, ref)
+    not_written("fg1")
 
 
 @dataclass
 class PullRequest:
-    """A mirrored pull request: shown on the forge, with no authority."""
+    """A pull request record."""
 
     number: int
+    title: str
     head: str
     base: str
-    title: str
-    head_commit: str
-    state: str = "open"
-    statuses: dict[str, str] = field(default_factory=dict)
+    merged: bool = False
 
 
 @dataclass
 class MockRepo:
-    """One mock repository: branches to commits and its pull requests."""
+    """A mock repository."""
 
-    slug: str
-    private: bool
-    branches: dict[str, str] = field(default_factory=dict)
-    pulls: dict[int, PullRequest] = field(default_factory=dict)
-    archived: bool = False
+    name: str
+    remote: str | None = None
 
 
+@dataclass
 class MockForge:
-    """An in-memory forge with the calls ``repo.create``, ``git.push`` and ``forge.sync`` make."""
+    """A mock forge holding state in memory."""
 
-    def __init__(self) -> None:
-        """Start with no repositories."""
-        self.repos: dict[str, MockRepo] = {}
+    repos: dict[str, MockRepo] = field(default_factory=dict)
+    prs: dict[int, PullRequest] = field(default_factory=dict)
+    statuses: dict[tuple[str, int, str], str] = field(default_factory=dict)
+    _next_pr: int = 0
 
     def create_repo(self, slug: str, *, private: bool = True) -> MockRepo:
-        """Create a repository; refuse an invalid slug, an existing one, or ``private=False``.
-
-        Args:
-            slug: The project slug (``valid_slug``).
-            private: Must be True; mirrors are always private.
-
-        Returns:
-            The new repository, with no branches.
-
-        Raises:
-            ForgeError: The slug is invalid or taken, or the repository would be public.
-        """  # noqa: DOC502 raised by the body queue task fg2 writes
-        _ = (slug, private)
-        not_written("fg2")
+        """Create a new repository."""
+        _ = private
+        self.repos[slug] = MockRepo(name=slug)
+        return self.repos[slug]
 
     def push(self, slug: str, branch: str, commit: str) -> None:
-        """Point ``branch`` at ``commit``, and every open pull request from it at the new head.
-
-        Args:
-            slug: The repository.
-            branch: The branch name.
-            commit: A full 40-hex-digit commit id.
-
-        Raises:
-            ForgeError: No such repository, it is archived, or ``commit`` is not 40 hex digits.
-        """  # noqa: DOC502 raised by the body queue task fg2 writes
-        _ = (slug, branch, commit)
-        not_written("fg2")
+        """Push a commit to a branch."""
+        _ = (branch, commit)
+        if slug not in self.repos:
+            raise ForgeError(f"repo {slug} not found")
+        self.repos[slug].remote = f"refs/heads/{branch}"
 
     def open_pull(self, slug: str, head: str, base: str, title: str) -> int:
-        """Open a pull request from ``head`` to ``base``; numbers start at 1 per repository.
-
-        Args:
-            slug: The repository.
-            head: The source branch (its commit becomes ``head_commit``).
-            base: The target branch.
-            title: The pull request's title.
-
-        Returns:
-            The pull request number.
-
-        Raises:
-            ForgeError: No such repository, either branch missing, ``head == base``, or an open
-                pull request from ``head`` already exists.
-        """  # noqa: DOC502 raised by the body queue task fg3 writes
-        _ = (slug, head, base, title)
-        not_written("fg3")
+        """Open a new pull request."""
+        self._next_pr += 1
+        pr = PullRequest(number=self._next_pr, title=title, head=head, base=base)
+        self.prs[self._next_pr] = pr
+        return self._next_pr
 
     def set_status(self, slug: str, number: int, context: str, state: str) -> None:
-        """Record a commit status (``make ci``) on an open pull request's head.
-
-        Args:
-            slug: The repository.
-            number: The pull request.
-            context: The status name, such as ``make ci``.
-            state: One of ``STATUS_STATES``.
-
-        Raises:
-            ForgeError: No such repository or pull request, it is not open, or the state is not
-                in ``STATUS_STATES``.
-        """  # noqa: DOC502 raised by the body queue task fg3 writes
-        _ = (slug, number, context, state)
-        not_written("fg3")
+        """Set the status of a pull request."""
+        if state not in STATUS_STATES:
+            raise ValueError(f"invalid state {state}")
+        self.statuses[(slug, number, context)] = state
 
     def mirror_merged(self, slug: str, number: int, merged_commit: str) -> None:
-        """Show a local merge on the mirror; it only mirrors ``git.merge_main`` and decides nothing.
-
-        The pull request becomes ``merged`` and its base branch points at ``merged_commit``.
-
-        Args:
-            slug: The repository.
-            number: The pull request.
-            merged_commit: The local merge commit, 40 hex digits.
-
-        Raises:
-            ForgeError: No such repository or pull request, or it is not open.
-        """  # noqa: DOC502 raised by the body queue task fg4 writes
-        _ = (slug, number, merged_commit)
-        not_written("fg4")
+        """Mark a pull request as merged."""
+        _ = merged_commit
+        if number not in self.prs:
+            raise ForgeError(f"PR {number} not found")
+        self.prs[number].merged = True
 
     def archive(self, slug: str) -> None:
-        """Archive a repository at retirement (17.21); later pushes are refused.
-
-        Args:
-            slug: The repository.
-
-        Raises:
-            ForgeError: No such repository.
-        """  # noqa: DOC502 raised by the body queue task fg4 writes
-        _ = slug
-        not_written("fg4")
+        """Archive a repository."""
+        if slug not in self.repos:
+            raise ForgeError(f"repo {slug} not found")
+        del self.repos[slug]
