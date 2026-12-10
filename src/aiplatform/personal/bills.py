@@ -113,8 +113,10 @@ def match_bills(records: Records, *, actor: str) -> BillResult:
                     tzinfo=None
                 )
                 diff = abs((txn_dt - due_dt).days)
-            else:
-                diff = 0  # no due: earliest date wins (already ordered)
+            # no due: earliest date wins (already ordered by date, id)
+            elif best is None:
+                best = (txn_date, txn_id)
+                break
             if best is None or diff < best[0] or (diff == best[0] and txn_id < best[1]):
                 best = (diff, txn_id)
 
