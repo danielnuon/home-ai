@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from aiplatform import control_records
+from aiplatform.approval_gate import outbound
 from aiplatform.approval_gate.approvals import ApprovalDesk, ApprovalError, requirement
 from aiplatform.approval_gate.settings import (
     ChangeRequest,
@@ -89,6 +90,7 @@ class Gate:
         self.step_up = StepUpDesk(parts.db, parts.rp, parts.clock)
         self.approvals = ApprovalDesk(parts.db, parts.clock)
         self.settings = SettingsStore(parts.db, parts.specs, parts.limits, parts.clock)
+        self.allowlist = outbound.Allowlist(parts.db, parts.clock)
 
     # Plumbing -----------------------------------------------------------------------------
 
@@ -317,6 +319,8 @@ class Gate:
             if self.is_stopped(action.get("workspace")):
                 raise GateError("stopped", "The platform is stopped; nothing can be requested.")
             action = {**action, "requested_by": requester}
+            if action.get("tool") in outbound.OUTBOUND_TOOLS:
+                self._check_send(action)
             try:
                 card = self.approvals.request(action)
             except ApprovalError as error:
@@ -346,7 +350,10 @@ class Gate:
         with self._lock:
             try:
                 row = self.approvals.get(approval_id)
-                needs = requirement(row["class"], row["data_class"])
+                tool = json.loads(row["action_json"]).get("tool")
+                needs = requirement(
+                    row["class"], row["data_class"], sends=tool in outbound.OUTBOUND_TOOLS
+                )
                 needed = approve and getattr(needs, ask.channel, "none") != "none"
                 proof = self._prove(ask, needed)
                 via = {
@@ -403,12 +410,122 @@ class Gate:
         with self._lock:
             if self.is_stopped(action.get("workspace")):
                 raise GateError("stopped", "The platform is stopped.")
+            if action.get("tool") in outbound.OUTBOUND_TOOLS:
+                self._sending_enabled(str(action["tool"]))
             try:
                 self.approvals.redeem(approval_id, token, {**action, "requested_by": requester})
             except ApprovalError as error:
                 self.audit("approval_redeem", None, approval_id, error.code)
                 raise GateError(error.code, str(error)) from None
             self.audit("approval_redeem", None, approval_id, "used")
+
+    # Send path (Phase 16) -----------------------------------------------------------------
+
+    def _sending_enabled(self, tool: str) -> None:
+        """Refuse a send tool whose setting is not ``on``.
+
+        Args:
+            tool: One of ``outbound.OUTBOUND_TOOLS``.
+
+        Raises:
+            GateError: Sending with this tool is off.
+        """
+        if self.settings.value(outbound.OUTBOUND_TOOLS[tool]) != "on":
+            raise GateError("sending_disabled", f"{tool} is turned off.")
+
+    def _check_send(self, action: dict[str, Any]) -> None:
+        """Refuse a send request whose stated tier or class is below the gate's own (11.6).
+
+        Args:
+            action: The structured action, with ``tier`` and ``class``.
+
+        Raises:
+            GateError: Sending is off, the action is malformed, or it understates its tier.
+        """
+        tool = str(action["tool"])
+        self._sending_enabled(tool)
+        args = action.get("args")
+        if not isinstance(args, dict):
+            raise GateError("bad_send", "A send's args are an object.")
+        try:
+            found = outbound.recipients(tool, args)
+            tier = outbound.classify(
+                tool, args, self.allowlist.lookup(found), self.allowlist.flags(found)
+            )
+        except outbound.OutboundError as error:
+            self.audit("approval_request", None, tool, "bad_send", reason=str(error))
+            raise GateError("bad_send", str(error)) from None
+        if action.get("principal") != args.get("principal"):
+            raise GateError("bad_send", "The action and its args name different principals.")
+        stated = (action.get("tier"), action.get("class"))
+        if tier.tier == "T3" and stated != ("T3", "C"):
+            self.audit("approval_request", None, tool, "tier_understated", reasons=tier.reasons)
+            raise GateError("wrong_tier", "This send is T3: " + "; ".join(tier.reasons))
+        if tier.tier == "T2" and stated not in {("T2", "R"), ("T3", "C")}:
+            raise GateError("wrong_tier", "This send is T2 (class R).")
+
+    def allow_contact(
+        self, approval_id: str, token: str, action: dict[str, Any], requester: str
+    ) -> None:
+        """Add an allowlist entry by redeeming its approved ``contacts.allow`` card (11.6).
+
+        Args:
+            approval_id: The approved class P card.
+            token: Its single-use token.
+            action: The card's action: tool ``contacts.allow``, class ``P``, the entry in args.
+            requester: The requesting account.
+
+        Raises:
+            GateError: The action is not a class P ``contacts.allow``, its entry is invalid,
+                or the token or action is refused.
+        """
+        if action.get("tool") != outbound.ALLOW_TOOL or action.get("class") != "P":
+            raise GateError("bad_request", "An allowlist entry needs a class P contacts.allow.")
+        try:
+            entry = outbound.entry_from_args(action.get("args") or {})
+        except outbound.OutboundError as error:
+            raise GateError("bad_request", str(error)) from None
+        with self._lock:
+            try:
+                self.approvals.redeem(approval_id, token, {**action, "requested_by": requester})
+            except ApprovalError as error:
+                self.audit("allowlist_add", None, entry.address, error.code)
+                raise GateError(error.code, str(error)) from None
+            self.allowlist.add(entry, approval_id)
+            self.audit("allowlist_add", None, entry.address, "ok", approval=approval_id)
+
+    def remove_contact(self, address: str, ask: Ask) -> bool:
+        """Remove an allowlist entry at once; tightening needs no proof.
+
+        Args:
+            address: The address.
+            ask: Who asks.
+
+        Returns:
+            Whether an entry was removed.
+        """
+        with self._lock:
+            removed = self.allowlist.remove(address)
+            self.audit("allowlist_remove", ask, address, "ok" if removed else "absent")
+            return removed
+
+    def flag_recipient(self, address: str, flag: str, requester: str) -> None:
+        """Register a recipient as a tenant or lead, so every message to them is T3.
+
+        Args:
+            address: The address.
+            flag: ``tenant`` or ``lead``.
+            requester: The requesting account.
+
+        Raises:
+            GateError: The address or flag is refused.
+        """
+        with self._lock:
+            try:
+                self.allowlist.flag(address, flag)
+            except outbound.OutboundError as error:
+                raise GateError("bad_request", str(error)) from None
+            self.audit("recipient_flag", Ask("cli", requester), address, flag)
 
     # Settings -----------------------------------------------------------------------------
 

@@ -3,7 +3,8 @@
 The tables follow 23.2. Five more hold the gate's short-lived working state: `challenges` and
 `proofs` for step-ups, `release_challenges` for installs (decision 225; a table of its
 own, so an existing `gate.db` needs no migration), `desk_codes` for the first passkey, and
-`request_log` for the approval-fatigue limit (spec 11.4). Tokens, proofs and desk codes are
+`request_log` for the approval-fatigue limit (spec 11.4), and `recipient_flags` for tenants
+and leads, whose messages are always T3 (11.6, Phase 16). Tokens, proofs and desk codes are
 stored as SHA-256 hashes only, so a copy of the database grants nothing.
 """
 
@@ -85,6 +86,12 @@ CREATE TABLE IF NOT EXISTS contacts_allowlist (
     principal TEXT NOT NULL,
     allowed_kinds TEXT NOT NULL,
     approval_id TEXT NOT NULL,
+    added REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recipient_flags (
+    address TEXT PRIMARY KEY,
+    flag TEXT NOT NULL CHECK (flag IN ('tenant', 'lead')),
     added REAL NOT NULL
 );
 
