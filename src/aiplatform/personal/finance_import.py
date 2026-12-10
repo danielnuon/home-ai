@@ -68,12 +68,12 @@ class ImportResult:
 
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (r3); delete once written.
+    """Stand in for a body a queued local-agent task writes (p3); delete once written.
 
     Raises:
         NotImplementedError: Always.
     """
-    raise NotImplementedError("written by queue task r3")
+    raise NotImplementedError("written by queue task p3")
 
 
 def normalized_payee(payee: str) -> str:

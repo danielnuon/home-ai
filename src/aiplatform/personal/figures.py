@@ -20,12 +20,12 @@ UNCATEGORIZED = "uncategorized"
 
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (r4, r5); delete once written.
+    """Stand in for a body a queued local-agent task writes (p4, p5); delete once written.
 
     Raises:
         NotImplementedError: Always.
     """
-    raise NotImplementedError("written by queue tasks r4 and r5")
+    raise NotImplementedError("written by queue tasks p4 and p5")
 
 
 class FigureError(ValueError):

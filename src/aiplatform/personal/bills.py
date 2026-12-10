@@ -17,12 +17,12 @@ WINDOW_DAYS = 15
 
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (r8); delete once written.
+    """Stand in for a body a queued local-agent task writes (p8); delete once written.
 
     Raises:
         NotImplementedError: Always.
     """
-    raise NotImplementedError("written by queue task r8")
+    raise NotImplementedError("written by queue task p8")
 
 
 @dataclass(frozen=True)

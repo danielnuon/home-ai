@@ -12,12 +12,12 @@ from aiplatform.personal.finance_import import ParsedStatement
 
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (r1); delete once written.
+    """Stand in for a body a queued local-agent task writes (p1); delete once written.
 
     Raises:
         NotImplementedError: Always.
     """
-    raise NotImplementedError("written by queue task r1")
+    raise NotImplementedError("written by queue task p1")
 
 
 @dataclass(frozen=True)

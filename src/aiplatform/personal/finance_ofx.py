@@ -11,12 +11,12 @@ from aiplatform.personal.finance_import import ParsedStatement
 
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (r2); delete once written.
+    """Stand in for a body a queued local-agent task writes (p2); delete once written.
 
     Raises:
         NotImplementedError: Always.
     """
-    raise NotImplementedError("written by queue task r2")
+    raise NotImplementedError("written by queue task p2")
 
 
 def parse_ofx(text: str) -> ParsedStatement:

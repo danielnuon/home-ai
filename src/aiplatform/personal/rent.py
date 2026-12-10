@@ -16,12 +16,12 @@ PAID_KINDS = ("payment", "credit")
 
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (r6); delete once written.
+    """Stand in for a body a queued local-agent task writes (p6); delete once written.
 
     Raises:
         NotImplementedError: Always.
     """
-    raise NotImplementedError("written by queue task r6")
+    raise NotImplementedError("written by queue task p6")
 
 
 class RentError(LookupError):

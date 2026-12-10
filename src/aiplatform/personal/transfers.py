@@ -14,12 +14,12 @@ from aiplatform.personal.store import Records
 
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (r7); delete once written.
+    """Stand in for a body a queued local-agent task writes (p7); delete once written.
 
     Raises:
         NotImplementedError: Always.
     """
-    raise NotImplementedError("written by queue task r7")
+    raise NotImplementedError("written by queue task p7")
 
 
 def find_pairs(conn: sqlite3.Connection, *, window_days: int = 3) -> list[tuple[str, str]]:
