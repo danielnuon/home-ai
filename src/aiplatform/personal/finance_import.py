@@ -136,8 +136,8 @@ def import_statement(  # noqa: PLR0913 -- one import's provenance
 
     Raises:
         StatementError: When ``fmt`` is not in ``FORMATS``, the account is unknown, or the file
-            was already imported.
-        sqlite3.IntegrityError: When a row fails a schema CHECK constraint.
+            was already imported. A row that fails a schema check raises
+            ``sqlite3.IntegrityError`` from the insert, and the whole import rolls back.
     """
     with records.transaction():
         # Step 1: Refusals
