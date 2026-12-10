@@ -294,3 +294,115 @@ class TestCollectWeekly:
         assert len(review.stale_cases) == 2
         assert review.stale_cases[0].title == "A case"
         assert review.stale_cases[1].title == "Z case"
+
+
+class TestRenderWeekly:
+    """Tests for render_weekly."""
+
+    def test_empty_review(self) -> None:
+        """An empty review renders exactly the expected Markdown."""
+        review = weekly.WeeklyReview(date="2026-12-13")
+        result = weekly.render_weekly(review)
+        expected = (
+            "# Weekly review, 2026-12-13\n"
+            "\n"
+            "## Stale cases\n"
+            "Nothing.\n"
+            "\n"
+            "## Upcoming renewals\n"
+            "Nothing.\n"
+            "\n"
+            "## Open leads\n"
+            "Nothing.\n"
+            "\n"
+            "## Rules to confirm\n"
+            "Nothing.\n"
+            "\n"
+            "## Budget\n"
+            "Budget status is not built yet (spec 20.9).\n"
+        )
+        assert result == expected
+
+    def test_one_stale_case(self) -> None:
+        """A review with one stale case shows the line under Stale cases."""
+        review = weekly.WeeklyReview(
+            date="2026-12-13",
+            stale_cases=(Item("Fix roof", "2026-11-20T09:00:00Z", "c1", None),),
+        )
+        result = weekly.render_weekly(review)
+        assert "- Fix roof (2026-11-20)" in result
+        assert "## Upcoming renewals\nNothing." in result
+        assert "## Open leads\nNothing." in result
+        assert "## Rules to confirm\nNothing." in result
+
+    def test_section_order(self) -> None:
+        """Section order follows SECTIONS."""
+        review = weekly.WeeklyReview(date="2026-12-13")
+        result = weekly.render_weekly(review)
+        lines = result.split("\n")
+        headings = [i for i in lines if i.startswith("## ")]
+        assert headings == [
+            "## Stale cases",
+            "## Upcoming renewals",
+            "## Open leads",
+            "## Rules to confirm",
+            "## Budget",
+        ]
+
+    def test_markdown_escaping_in_titles(self) -> None:
+        """Markdown in titles is escaped."""
+        review = weekly.WeeklyReview(
+            date="2026-12-13",
+            leads=(Item("*VIP* lead", "2026-12-10T09:00:00Z", "l1", None),),
+        )
+        result = weekly.render_weekly(review)
+        assert r"\*VIP\* lead" in result
+
+    def test_text_ends_with_one_newline(self) -> None:
+        """The text ends with exactly one newline."""
+        review = weekly.WeeklyReview(date="2026-12-13")
+        result = weekly.render_weekly(review)
+        assert result.endswith("\n")
+        assert not result.endswith("\n\n")
+
+
+class TestWeeklySummary:
+    """Tests for weekly_summary."""
+
+    def test_empty_summary(self) -> None:
+        """Empty gives all zeros."""
+        review = weekly.WeeklyReview(date="2026-12-13")
+        assert weekly.weekly_summary(review) == (
+            "0 stale cases, 0 renewals, 0 leads, 0 rules to confirm"
+        )
+
+    def test_one_of_each(self) -> None:
+        """One of each gives singular nouns."""
+        review = weekly.WeeklyReview(
+            date="2026-12-13",
+            stale_cases=(Item("Fix roof", "2026-11-20T09:00:00Z", "c1", None),),
+            renewals=(Item("Warranty", "2026-12-20T09:00:00Z", "r1", None),),
+            leads=(Item("Lead", "2026-12-10T09:00:00Z", "l1", None),),
+            rules_to_confirm=(Item("Rule", "2026-12-01T09:00:00Z", "ru1", None),),
+        )
+        assert weekly.weekly_summary(review) == (
+            "1 stale case, 1 renewal, 1 lead, 1 rule to confirm"
+        )
+
+    def test_two_stale_three_rules(self) -> None:
+        """Two stale cases and three rules."""
+        review = weekly.WeeklyReview(
+            date="2026-12-13",
+            stale_cases=(
+                Item("Fix roof", "2026-11-20T09:00:00Z", "c1", None),
+                Item("Fix fence", "2026-11-15T09:00:00Z", "c2", None),
+            ),
+            rules_to_confirm=(
+                Item("Rule1", "2026-12-01T09:00:00Z", "ru1", None),
+                Item("Rule2", "2026-12-02T09:00:00Z", "ru2", None),
+                Item("Rule3", "2026-12-03T09:00:00Z", "ru3", None),
+            ),
+        )
+        assert weekly.weekly_summary(review) == (
+            "2 stale cases, 0 renewals, 0 leads, 3 rules to confirm"
+        )

@@ -10,7 +10,6 @@ records of 20.9, which are not built yet, so the review says so rather than show
 import datetime as dt
 import sqlite3
 from dataclasses import dataclass
-from typing import NoReturn
 
 from aiplatform.personal.brief import Item
 from aiplatform.personal.store import Records
@@ -68,15 +67,6 @@ def collect_weekly(records: Records, today: dt.date) -> WeeklyReview:
         leads=_by_when(open_leads(records.conn)),
         rules_to_confirm=_by_when(rules_to_confirm(records.conn)),
     )
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (w1, w2); delete once all are written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue task w1 or w2")
 
 
 def _by_when(items: list[Item]) -> tuple[Item, ...]:
@@ -205,7 +195,21 @@ def render_weekly(review: WeeklyReview) -> str:
     Returns:
         The Markdown.
     """
-    _not_written()
+    from aiplatform.personal.brief_render import clean, line
+
+    parts = [f"# Weekly review, {review.date}"]
+    for attr, heading in SECTIONS:
+        items = getattr(review, attr)
+        parts.append("")
+        parts.append(f"## {heading}")
+        if items:
+            parts.extend(line(item) for item in items)
+        else:
+            parts.append("Nothing.")
+    parts.append("")
+    parts.append("## Budget")
+    parts.append(clean(review.budget))
+    return "\n".join(parts) + "\n"
 
 
 def weekly_summary(review: WeeklyReview) -> str:
@@ -219,4 +223,16 @@ def weekly_summary(review: WeeklyReview) -> str:
     Returns:
         The summary.
     """
-    _not_written()
+    counts = [
+        (len(review.stale_cases), "stale case", "stale cases"),
+        (len(review.renewals), "renewal", "renewals"),
+        (len(review.leads), "lead", "leads"),
+        (len(review.rules_to_confirm), "rule to confirm", "rules to confirm"),
+    ]
+    parts = []
+    for count, singular, plural in counts:
+        if count == 1:
+            parts.append(f"{count} {singular}")
+        else:
+            parts.append(f"{count} {plural}")
+    return ", ".join(parts)
