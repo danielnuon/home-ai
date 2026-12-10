@@ -71,9 +71,9 @@ class MockForge:
     """A mock forge holding state in memory."""
 
     repos: dict[str, MockRepo] = field(default_factory=dict)
-    prs: dict[int, PullRequest] = field(default_factory=dict)
+    prs: dict[tuple[str, int], PullRequest] = field(default_factory=dict)
     statuses: dict[tuple[str, int, str], str] = field(default_factory=dict)
-    _next_pr: int = 0
+    _next_pr: dict[str, int] = field(default_factory=dict)
 
     def create_repo(self, slug: str, *, private: bool = True) -> MockRepo:
         """Create a new repository."""
@@ -97,29 +97,51 @@ class MockForge:
             raise ForgeError(f"repo {slug} is archived")
         repo.remote = f"refs/heads/{branch}"
         repo.head_commit = commit
-        for pr in self.prs.values():
-            if pr.head == branch and not pr.merged:
+        for (s, _), pr in self.prs.items():
+            if s == slug and pr.head == branch and not pr.merged:
                 pr.head_commit = commit
 
     def open_pull(self, slug: str, head: str, base: str, title: str) -> int:
         """Open a new pull request."""
-        self._next_pr += 1
-        pr = PullRequest(number=self._next_pr, title=title, head=head, base=base)
-        self.prs[self._next_pr] = pr
-        return self._next_pr
+        if slug not in self.repos:
+            raise ForgeError(f"repo {slug} not found")
+        repo = self.repos[slug]
+        expected_remote = f"refs/heads/{head}"
+        if repo.remote != expected_remote:
+            raise ForgeError(f"branch {head} not found")
+        if head == base:
+            raise ForgeError("head and base must differ")
+        for (s, _), pr in self.prs.items():
+            if s == slug and pr.head == head and not pr.merged:
+                raise ForgeError(f"open PR from {head} already exists")
+        self._next_pr[slug] = self._next_pr.get(slug, 0) + 1
+        pr = PullRequest(
+            number=self._next_pr[slug],
+            title=title,
+            head=head,
+            base=base,
+            head_commit=repo.head_commit,
+        )
+        self.prs[(slug, self._next_pr[slug])] = pr
+        return self._next_pr[slug]
 
     def set_status(self, slug: str, number: int, context: str, state: str) -> None:
         """Set the status of a pull request."""
         if state not in STATUS_STATES:
             raise ValueError(f"invalid state {state}")
+        if (slug, number) not in self.prs:
+            raise ForgeError(f"PR {number} not found")
+        pr = self.prs[(slug, number)]
+        if pr.merged:
+            raise ForgeError(f"PR {number} is closed")
         self.statuses[(slug, number, context)] = state
 
     def mirror_merged(self, slug: str, number: int, merged_commit: str) -> None:
         """Mark a pull request as merged."""
         _ = merged_commit
-        if number not in self.prs:
+        if (slug, number) not in self.prs:
             raise ForgeError(f"PR {number} not found")
-        self.prs[number].merged = True
+        self.prs[(slug, number)].merged = True
 
     def archive(self, slug: str) -> None:
         """Archive a repository."""
