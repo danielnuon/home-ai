@@ -127,14 +127,19 @@ def render(close: MonthlyClose, principal_name: str) -> str:
 
     Layout, in order, each section always present:
 
-    ``# Monthly close, <month>, <principal_name>``; ``## Statements`` (one line per missing
-    statement ``- <institution> ••<last4>: no statement yet (last import <date or never>)``,
-    or ``All statements are in.``); ``## Categorize`` (``<n> transactions need a category.``,
-    ``1 transaction needs a category.`` or ``Everything is categorized.``); ``## Budget`` (a table ``| Category | Budget | Actual |
-    Left |`` with ``exposure.format_cents`` amounts, or ``No budget set.`` when there are no
-    lines; a pipe in a category is written with a backslash before it); ``## Net worth`` (``<amount> on <date>,
-    from <n> accounts.``, ``1 account`` when one, taking ``n`` from the figure's sources); ``## Rent`` (one line per lease ``- Lease <id>: charged <a>, paid <b>,
-    balance <c>``, or ``No leases.``).
+    - ``# Monthly close, <month>, <principal_name>``
+    - ``## Statements``: one line per missing statement,
+      ``- <institution> ••<last4>: no statement yet (last import <date or never>)`` (without
+      `` ••<last4>`` when it is None), or ``All statements are in.``
+    - ``## Categorize``: ``<n> transactions need a category.``, ``1 transaction needs a
+      category.`` or ``Everything is categorized.``
+    - ``## Budget``: a table ``| Category | Budget | Actual | Left |`` with
+      ``exposure.format_cents`` amounts (a pipe in a category gets a backslash before it), or
+      ``No budget set.`` when there are no lines.
+    - ``## Net worth``: ``<amount> on <date>, from <n> accounts.`` (``1 account`` when one),
+      ``n`` being the number of the figure's sources.
+    - ``## Rent``: one line per lease, ``- Lease <id>: charged <a>, paid <b>, balance <c>``,
+      or ``No leases.``
 
     Args:
         close: The close.
