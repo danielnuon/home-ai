@@ -127,6 +127,41 @@ def open_restricted(
     return conn
 
 
+def read_restricted(
+    caller: Caller, path: Path = RESTRICTED_PATH, *, stepup_restricted_views: bool = True
+) -> sqlite3.Connection | None:
+    """Check the caller, then open the restricted file read-only, or None if it is absent.
+
+    For readers that run as another user (the scheduler daemon runs as root): opening read-only
+    never creates, migrates or chowns the file or its WAL files. ``stepup_restricted_views``
+    defaults to on, so a caller that could not read the setting fails closed.
+
+    Args:
+        caller: Who is asking.
+        path: The ``personal-restricted.db`` file.
+        stepup_restricted_views: The ``stepup.restricted_views`` setting.
+
+    Returns:
+        A read-only connection (row factory ``sqlite3.Row``), or None before the first import.
+
+    Raises:
+        RestrictedAccessError: The caller is refused, or the file is readable by group or others.
+        WrongStoreError: The file is not a restricted store, or not at the current migration.
+    """
+    check_access(caller, stepup_restricted_views=stepup_restricted_views)
+    if not path.exists():
+        return None
+    if stat.S_IMODE(os.stat(path).st_mode) & 0o077:
+        raise RestrictedAccessError(f"{path} is readable beyond its owner; refusing")
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if application_id(conn) != RESTRICTED_APPLICATION_ID or version != len(RESTRICTED_MIGRATIONS):
+        conn.close()
+        raise WrongStoreError(f"{path} is not the restricted store at version {version}")
+    return conn
+
+
 def restricted_records(conn: sqlite3.Connection, *, clock: Callable[[], str] = utc_now) -> Records:
     """`Records` over the restricted file, allowing writes to its registers."""
     return Records(conn, clock=clock, tracked=RESTRICTED_TRACKED)
