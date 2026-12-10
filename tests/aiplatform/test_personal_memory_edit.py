@@ -256,3 +256,22 @@ def test_superseded_not_counted() -> None:
     s.set_pinned(new_id, True, actor="owner")
     row = s.get(new_id)
     assert row["pinned"] == 1
+
+
+def test_unpin_an_unpinned_item_records_nothing() -> None:
+    """Setting pinned to the value it has changes nothing, for unpin too."""
+    s = store()
+    item = save(s)
+    before = s.conn.execute("SELECT count(*) FROM memory_events").fetchone()[0]
+    s.set_pinned(item, False, actor="owner")
+    assert s.conn.execute("SELECT count(*) FROM memory_events").fetchone()[0] == before
+
+
+def test_null_scope_id_does_not_count_other_scope_ids() -> None:
+    """Pins under scope_id 'atlas' don't fill the NULL scope_id group."""
+    s = store()
+    for i in range(PINNED_MAX):
+        s.set_pinned(save(s, f"Note {i}", scope="lead", scope_id="atlas"), True, actor="owner")
+    loose = save(s, "Loose note", scope="lead")
+    s.set_pinned(loose, True, actor="owner")
+    assert s.get(loose)["pinned"] == 1  # type: ignore[index]

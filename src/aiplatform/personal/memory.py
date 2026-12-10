@@ -343,7 +343,7 @@ class MemoryStore:
             raise MemoryError(GONE_REASON)
         if pinned and row["status"] != "active":
             raise MemoryError("Only active notes can be pinned.")
-        if pinned and row["pinned"]:
+        if bool(row["pinned"]) == pinned:
             return
         if pinned:
             # Count currently pinned active items with same scope and scope_id
