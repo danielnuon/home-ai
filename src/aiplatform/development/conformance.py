@@ -49,8 +49,46 @@ def parse_rows(markdown: str) -> list[Row]:
     Returns:
         The rows in order; ``[]`` when there is no such table.
     """
-    _ = markdown
-    not_written("cf1")
+    lines = markdown.splitlines()
+    in_table = False
+    rows: list[Row] = []
+
+    for line in lines:
+        stripped = line.strip()
+
+        # Lines that do not start with | end the table
+        if not stripped.startswith("|"):
+            if in_table:
+                break
+            continue
+
+        # Split on | and drop first and last empty pieces
+        cells = stripped.split("|")[1:-1]
+        cells = [c.strip() for c in cells]
+
+        # Check if this is a separator row (all cells made of -, :, and spaces)
+        is_separator = all(all(c in "-: " for c in cell) for cell in cells)
+
+        if is_separator:
+            continue
+
+        if not in_table:
+            # This is the header row
+            in_table = True
+            if cells[0] != "Standard":
+                # Skip this table, look for next one
+                in_table = False
+                continue
+            continue
+
+        # This is a data row
+        standard = cells[0] if len(cells) >= 1 else ""
+        verdict = cells[1].lower() if len(cells) >= 2 else ""
+        note = cells[2] if len(cells) >= 3 else ""
+
+        rows.append(Row(standard=standard, verdict=verdict, note=note))
+
+    return rows
 
 
 def conformance_problems(rows: list[Row]) -> list[str]:
@@ -94,6 +132,6 @@ def checklist_problems(markdown: str, *, gate: str, risk_class: str) -> list[str
 
     Raises:
         ValueError: ``gate`` is neither ``G2`` nor ``G3``.
-    """  # noqa: DOC502 raised by the body queue task ck1 writes
+    """
     _ = (markdown, gate, risk_class)
     not_written("ck1")
