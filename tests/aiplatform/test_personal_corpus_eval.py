@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from aiplatform.inference.engine import Token
 from aiplatform.inference.families import Family
 from aiplatform.inference.worker import Call, Priority
@@ -63,59 +65,48 @@ def test_complete_no_tokens_gives_empty_string() -> None:
     assert result == ""
 
 
-def test_main_success(tmp_path: Path, capsys: object) -> None:
+def run_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problems: list[str]
+) -> tuple[int, list[str]]:
+    """Run ``main`` on a one-item corpus with the worker, reader and run faked."""
+    corpus_file = tmp_path / "corpus.json"
+    corpus_file.write_text(json.dumps([{"id": "x"}]))
+    token_file = tmp_path / "token.txt"
+    token_file.write_text("  tok123\n")
+    tokens: list[str] = []
+    monkeypatch.setattr(
+        corpus_eval, "RemoteWorker", lambda lock, token: tokens.append(token) or object()
+    )
+    monkeypatch.setattr(corpus_eval, "WorkerReader", lambda worker: object())
+    result = [{"id": "x", "reading": {}, "problems": problems}]
+    monkeypatch.setattr(corpus_eval, "run", lambda model, corpus: result)
+    code = corpus_eval.main(["--corpus", str(corpus_file), "--token-file", str(token_file)])
+    return code, tokens
+
+
+def test_main_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Main returns 0, stdout is JSON with failed == [], stderr contains '1/1 passed'."""
-    corpus_file = tmp_path / "corpus.json"
-    corpus_file.write_text(json.dumps([{"id": "x"}]))
-    token_file = tmp_path / "token.txt"
-    token_file.write_text("tok123")
-
-    captured_token: list[str] = []
-    worker_cls = corpus_eval.RemoteWorker
-    reader_cls = corpus_eval.WorkerReader
-    run_fn = corpus_eval.run
-
-    corpus_eval.RemoteWorker = lambda lock, token: (captured_token.append(token), object())[1]
-    corpus_eval.WorkerReader = lambda worker: (captured_token.append(worker), object())[1]
-    corpus_eval.run = lambda model, corpus: [{"id": "x", "reading": {}, "problems": []}]
-
-    try:
-        result = corpus_eval.main(["--corpus", str(corpus_file), "--token-file", str(token_file)])
-        assert result == 0
-        out, err = capsys.readouterr()
-        report = json.loads(out)
-        assert report["failed"] == []
-        assert "1/1 passed" in err
-        assert "tok123" in captured_token
-    finally:
-        corpus_eval.RemoteWorker = worker_cls
-        corpus_eval.WorkerReader = reader_cls
-        corpus_eval.run = run_fn
+    code, _ = run_main(tmp_path, monkeypatch, [])
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert json.loads(out)["failed"] == []
+    assert "1/1 passed" in err
 
 
-def test_main_failure(tmp_path: Path, capsys: object) -> None:
+def test_main_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Main returns 1 and lists 'x' in failed when the result has problems."""
-    corpus_file = tmp_path / "corpus.json"
-    corpus_file.write_text(json.dumps([{"id": "x"}]))
-    token_file = tmp_path / "token.txt"
-    token_file.write_text("tok123")
+    code, _ = run_main(tmp_path, monkeypatch, ["bad"])
+    out, err = capsys.readouterr()
+    assert code == 1
+    assert json.loads(out)["failed"] == ["x"]
+    assert "0/1 passed" in err
 
-    captured_token: list[str] = []
-    worker_cls = corpus_eval.RemoteWorker
-    reader_cls = corpus_eval.WorkerReader
-    run_fn = corpus_eval.run
 
-    corpus_eval.RemoteWorker = lambda lock, token: (captured_token.append(token), object())[1]
-    corpus_eval.WorkerReader = lambda worker: (captured_token.append(worker), object())[1]
-    corpus_eval.run = lambda model, corpus: [{"id": "x", "reading": {}, "problems": ["bad"]}]
-
-    try:
-        result = corpus_eval.main(["--corpus", str(corpus_file), "--token-file", str(token_file)])
-        assert result == 1
-        out, _ = capsys.readouterr()
-        report = json.loads(out)
-        assert "x" in report["failed"]
-    finally:
-        corpus_eval.RemoteWorker = worker_cls
-        corpus_eval.WorkerReader = reader_cls
-        corpus_eval.run = run_fn
+def test_main_strips_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Main passes the token file's text, stripped, to the worker client."""
+    _, tokens = run_main(tmp_path, monkeypatch, [])
+    assert tokens == ["tok123"]
