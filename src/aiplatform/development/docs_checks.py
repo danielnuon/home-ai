@@ -306,21 +306,35 @@ def adr_numbering_problems(ids: list[str]) -> list[str]:
 
     Returns a list of problem strings for any gaps in numbering.
     """
-    problems: list[str] = []
-    if not ids:
-        return problems
+    duplicates: list[str] = []
+    malformed: list[str] = []
+    numbers: list[int] = []
 
-    numbers = []
     for id_str in ids:
         match = ADR_ID.match(id_str)
         if match:
-            numbers.append(int(match.group(1)))
+            numbers.append(int(match.group(0)[4:]))
         else:
-            problems.append(f"Invalid ADR ID: {id_str}")
+            malformed.append(id_str)
 
-    expected = list(range(1, max(numbers) + 1)) if numbers else []
-    for num in expected:
-        if num not in numbers:
-            problems.append(f"Missing ADR-{num:04d}")
+    seen: set[int] = set()
+    for num in numbers:
+        if num in seen:
+            duplicates.append(f"ADR-{num:04d}")
+        else:
+            seen.add(num)
+
+    problems: list[str] = []
+    for dup in sorted(set(duplicates)):
+        problems.append(f"duplicate {dup}")
+
+    for mal in sorted(malformed):
+        problems.append(f"malformed {mal}")
+
+    if numbers:
+        expected = list(range(1, max(numbers) + 1))
+        for num in expected:
+            if num not in seen:
+                problems.append(f"missing ADR-{num:04d}")
 
     return problems
