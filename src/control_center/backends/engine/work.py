@@ -10,11 +10,11 @@ engine's gate enforcement (15.8.10, R3), so they are written by Claude in a late
 
 import os
 from collections.abc import Callable
-from datetime import UTC, datetime
-from typing import Any, NoReturn
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from aiplatform.pipeline_engine.endpoints import STATE_ORDER, ChatEndpoints  # noqa: F401 (overview)
-from control_center.backends.engine.chat import thread_contract  # noqa: F401 (overview)
+from aiplatform.pipeline_engine.endpoints import STATE_ORDER, ChatEndpoints
+from control_center.backends.engine.chat import thread_contract
 from control_center.backends.errors import ConflictError
 from control_center.backends.protocols import PipelineEngine
 from control_center.contract.work import Thread, ThreadsOverview, WorkBoard
@@ -26,15 +26,6 @@ Stands in for ``work.archive_after_days`` until the ``work.*`` settings are wire
 """
 
 NOT_YET = "Resolving, reopening and moving threads from Work isn't built yet."
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (t6a); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue task t6a")
 
 
 def overview(views: list[dict[str, Any]], now: datetime) -> ThreadsOverview:
@@ -64,7 +55,61 @@ def overview(views: list[dict[str, Any]], now: datetime) -> ThreadsOverview:
     Returns:
         The three lists.
     """
-    _not_written()
+    open_threads: list[tuple[int, datetime, Thread]] = []
+    recently_resolved: list[tuple[datetime, Thread]] = []
+    archived: list[tuple[datetime, Thread]] = []
+
+    state_index = {s: i for i, s in enumerate(STATE_ORDER)}
+    cutoff = now - timedelta(days=RECENT_DAYS)
+
+    for view in views:
+        state = view["state"]
+
+        # Skip unknown states (not in STATE_ORDER and not "archived")
+        if state not in state_index and state != "archived":
+            continue
+
+        if state == "archived":
+            # archived state goes to archived list, pass a copy with state="resolved"
+            view_copy = {**view, "state": "resolved"}
+            thread = thread_contract(view_copy)
+            resolved_at = (
+                datetime.fromisoformat(view["resolved_at"]) if view.get("resolved_at") else now
+            )
+            archived.append((resolved_at, thread))
+        elif state == "resolved":
+            thread = thread_contract(view)
+            resolved_at = (
+                datetime.fromisoformat(view["resolved_at"]) if view.get("resolved_at") else now
+            )
+            archived_at = view.get("archived_at")
+            if archived_at is None and resolved_at > cutoff:
+                recently_resolved.append((resolved_at, thread))
+            else:
+                archived.append((resolved_at, thread))
+        else:
+            # Open state
+            thread = thread_contract(view)
+            last_activity = datetime.fromisoformat(view["last_activity"])
+            open_threads.append((state_index[state], last_activity, thread))
+
+    # Sort open by STATE_ORDER index ascending, then last_activity newest first
+    open_threads.sort(key=lambda x: (x[0], -x[1].timestamp()))
+    open_result = [t[2] for t in open_threads]
+
+    # Sort recently_resolved by resolved_at newest first
+    recently_resolved.sort(key=lambda x: x[0], reverse=True)
+    recently_resolved_result = [t[1] for t in recently_resolved]
+
+    # Sort archived by resolved_at newest first
+    archived.sort(key=lambda x: x[0], reverse=True)
+    archived_result = [t[1] for t in archived]
+
+    return ThreadsOverview(
+        open=open_result,
+        recently_resolved=recently_resolved_result,
+        archived=archived_result,
+    )
 
 
 class EngineWork:
