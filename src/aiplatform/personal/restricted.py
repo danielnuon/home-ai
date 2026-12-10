@@ -42,6 +42,14 @@ RESTRICTED_DOMAINS = frozenset({"health", "finance", "investing", "taxes", "rent
 rental property). Data class follows the domain, never the principal (20.4)."""
 
 
+INTERNAL_DOMAINS = frozenset({"admin", "home", "career", "business"})
+"""The internal domains of spec 20.1 (calendar and personal admin, home and auto, career, side
+business). A domain in neither set is unknown and refused, so a near-name such as ``Finance``
+cannot route restricted records into ``personal.db`` (decision 233)."""
+
+DOMAINS = INTERNAL_DOMAINS | RESTRICTED_DOMAINS
+
+
 class RestrictedAccessError(PermissionError):
     """The caller may not open the restricted store, or the file's mode is too open."""
 

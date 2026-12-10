@@ -20,6 +20,7 @@ from aiplatform.tool_server.containers import (
 from aiplatform.tool_server.identity import DataClass, Identity
 from aiplatform.tool_server.lanes import Lanes
 from aiplatform.tool_server.scratch import ScratchArea
+from aiplatform.tool_server.records_tools import RecordTools
 from aiplatform.tool_server.server import EgressTokens, Sessions, ToolHttpServer, ToolServer
 
 DEFAULT_DOCKER = Path("/var/aiplatform/docker/docker.sock")
@@ -89,7 +90,11 @@ def main(argv: list[str] | None = None) -> int:
         audit.emit({"event": "docker.unavailable_at_start", "reason": str(exc)})
     runner = ContainerRunner(docker, policy, Lanes(policy), on_event=audit.emit)
     tools = ToolServer(
-        policy=policy, audit=audit, runner=runner, egress=EgressTokens(args.egress_control)
+        policy=policy,
+        audit=audit,
+        runner=runner,
+        egress=EgressTokens(args.egress_control),
+        records=RecordTools(),
     )
     sessions = Sessions()
     JsonLineServer(
