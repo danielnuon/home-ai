@@ -1,0 +1,99 @@
+"""G3's design standards conformance record and the D1/D2 checklists (spec 17.16, 17.17, 19.7).
+
+G2 and G3 fail on a missing checklist line, and G3 refuses a conformance record that marks a
+row not applicable without a reason or waived without the Owner's approval id. These are the
+deterministic halves of those gates; the reviewing roles judge the content. Decision 235.
+"""
+
+from dataclasses import dataclass
+
+from aiplatform.development._stub import not_written
+
+STANDARDS: tuple[str, ...] = (
+    "Performance per unit of hardware", "Free by default", "Fail closed",
+    "Two layers of configuration", "Hostile text is displayed, never executed", "Observable",
+    "Still Water", "Intuitive by familiarity", "Undo beats confirmation", "Mobile first",
+    "Calm motion", "Within the performance budget", "Accessible", "Documented as code",
+)  # fmt: skip
+"""The rows of 17.16, in order."""
+
+VERDICTS: frozenset[str] = frozenset({"met", "not applicable", "waived"})
+"""What a conformance row may say."""
+
+D1_LINES = 7
+"""Numbered items in the D1 checklist (17.17); G2 needs every one."""
+
+D2_LINES = 11
+"""Numbered items in the D2 checklist (17.17); G3 needs every one (9 only for R2)."""
+
+
+@dataclass(frozen=True)
+class Row:
+    """One conformance-record row: ``| standard | verdict | evidence or reason |``."""
+
+    standard: str
+    verdict: str
+    note: str
+
+
+def parse_rows(markdown: str) -> list[Row]:
+    """The rows of the first Markdown table whose header's first cell is ``Standard``.
+
+    Header and ``---`` separator rows are skipped. Each cell is stripped; ``verdict`` is
+    lower-cased. Rows with fewer than 3 cells get ``""`` for the missing ones; extra cells are
+    ignored. Lines that do not start with ``|`` end the table.
+
+    Args:
+        markdown: The conformance record document.
+
+    Returns:
+        The rows in order; ``[]`` when there is no such table.
+    """
+    _ = markdown
+    not_written("cf1")
+
+
+def conformance_problems(rows: list[Row]) -> list[str]:
+    """Why G3 refuses this record, as messages; empty when it passes.
+
+    In this order: each ``STANDARDS`` entry with no row (``missing: <standard>``), matched
+    case-insensitively after stripping; each row whose standard is not in ``STANDARDS``
+    (``unknown: <standard>``); each repeated standard (``duplicate: <standard>``); each verdict
+    not in ``VERDICTS`` (``bad verdict: <standard>``); ``met`` with an empty note (``no
+    evidence: <standard>``); ``not applicable`` with an empty note (``no reason: <standard>``);
+    ``waived`` whose note does not contain an approval id ``AP-`` followed by at least 6
+    letters or digits (``no approval: <standard>``).
+
+    Args:
+        rows: From ``parse_rows``.
+
+    Returns:
+        The problems.
+    """
+    _ = rows
+    not_written("cf2")
+
+
+def checklist_problems(markdown: str, *, gate: str, risk_class: str) -> list[str]:
+    """Missing lines of the D1 (``gate="G2"``) or D2 (``gate="G3"``) checklist.
+
+    The checklist is the section whose level-2 heading is ``D1 checklist`` or ``D2 checklist``
+    (case-insensitive). A line counts when it is ``- [x] <n>.`` followed by text (``x`` or
+    ``X``), for ``n`` from 1 to ``D1_LINES`` or ``D2_LINES``. For G3 with ``risk_class`` other
+    than ``R2``, line 9 is not required. Messages: ``no D1 checklist`` / ``no D2 checklist``
+    when the section is absent (and nothing else), otherwise ``unchecked: <n>`` for each
+    required number with no checked line, ascending.
+
+    Args:
+        markdown: ``plan.md`` for G2, the design document for G3.
+        gate: ``G2`` or ``G3``.
+        risk_class: The work item's class.
+
+    Returns:
+        The problems.
+
+    Raises:
+        ValueError: ``gate`` is neither ``G2`` nor ``G3``.
+    """  # noqa: DOC502 raised by the body queue task ck1 writes
+    _ = (markdown, gate, risk_class)
+    not_written("ck1")
