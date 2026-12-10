@@ -14,18 +14,8 @@ accounts, shown as a positive number. A transaction labeled inter-principal
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import NoReturn
 
 UNCATEGORIZED = "uncategorized"
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (p5); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue task p5")
 
 
 class FigureError(ValueError):
@@ -187,5 +177,30 @@ def net_worth(conn: sqlite3.Connection, principal: str, as_of: str) -> Figure:
     Returns:
         The figure; zero with no sources when no account has a balance yet.
     """
-    _ = (conn, principal, as_of)
-    _not_written()
+    rows = conn.execute(
+        """
+        SELECT b.id, b.balance_cents
+        FROM balances b
+        JOIN accounts a ON a.id = b.account_id
+        WHERE a.principal = ?
+          AND b.as_of <= ?
+          AND b.as_of = (
+              SELECT MAX(b2.as_of)
+              FROM balances b2
+              WHERE b2.account_id = b.account_id
+                AND b2.as_of <= ?
+          )
+        """,
+        (principal, as_of, as_of),
+    ).fetchall()
+
+    total = sum(row["balance_cents"] for row in rows)
+    sources = tuple(sorted(f"balances:{row['id']}" for row in rows))
+    n = len(rows)
+    return Figure(
+        label=f"Net worth {as_of}",
+        principal=principal,
+        cents=total,
+        formula=f"sum of latest balances of {n} accounts",
+        sources=sources,
+    )
