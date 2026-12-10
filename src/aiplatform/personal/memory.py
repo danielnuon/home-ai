@@ -201,10 +201,8 @@ class MemoryStore:
         ``SECRET.search`` (``SECRET_REASON``).
 
         Raises:
-            MemoryError: When the text is empty after stripping.
-            MemoryError: When the text is longer than ``ITEM_MAX_CHARS`` characters.
-            MemoryError: When the text matches the standing order pattern.
-            MemoryError: When the text matches the secret pattern.
+            MemoryError: When the text is empty after stripping, longer than
+                ``ITEM_MAX_CHARS``, or matches the standing-order or secret pattern.
 
         Args:
             text: The note as given.

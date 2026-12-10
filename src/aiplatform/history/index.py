@@ -12,7 +12,7 @@ quoted terms, so a query cannot use ``NEAR``, column filters or other operators.
 
 import sqlite3
 from dataclasses import dataclass
-from typing import Any, NoReturn
+from typing import Any
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS threads (
@@ -84,15 +84,6 @@ def fts_query(words: str) -> str | None:
     if not terms:
         return None
     return " ".join('"' + term.replace('"', '""') + '"' for term in terms)
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (h1, h2); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue tasks h1 and h2")
 
 
 class HistoryIndex:
@@ -239,4 +230,48 @@ class HistoryIndex:
         Returns:
             The hits.
         """
-        _not_written()
+        query = fts_query(words)
+        if query is None:
+            return []
+        limit = max(1, min(limit, LIMIT))
+        best: dict[str, float] = {}
+        for row in self.conn.execute(
+            "SELECT thread_id, rank FROM entries WHERE entries MATCH ?", (query,)
+        ):
+            tid = row["thread_id"]
+            best[tid] = min(best.get(tid, row["rank"]), row["rank"])
+        threads = []
+        for tid, score in best.items():
+            t = self.conn.execute("SELECT * FROM threads WHERE id = ?", (tid,)).fetchone()
+            day = t["last_activity"][:10]
+            if lead is not None and t["lead"] != lead:
+                continue
+            if since is not None and day < since[:10]:
+                continue
+            if until is not None and day > until[:10]:
+                continue
+            threads.append((score, t))
+        # Best score first; ties: newer last_activity first, then id.
+        threads.sort(key=lambda pair: pair[1]["id"])
+        threads.sort(key=lambda pair: pair[1]["last_activity"], reverse=True)
+        threads.sort(key=lambda pair: pair[0])
+        hits = []
+        for _score, t in threads[:limit]:
+            excerpts = self.conn.execute(
+                "SELECT turn_id, snippet(entries, 0, '[', ']', '…', ?) AS text FROM entries"
+                " WHERE entries MATCH ? AND thread_id = ? ORDER BY rank LIMIT ?",
+                (EXCERPT_TOKENS, query, t["id"], EXCERPTS),
+            ).fetchall()
+            hits.append(
+                Hit(
+                    t["id"],
+                    t["title"],
+                    t["lead"],
+                    t["state"],
+                    t["created"],
+                    t["last_activity"],
+                    t["closing_summary"],
+                    tuple(Excerpt(e["turn_id"], e["text"]) for e in excerpts),
+                )
+            )
+        return hits
