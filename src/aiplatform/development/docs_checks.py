@@ -296,8 +296,9 @@ def _heading_matches_section(heading: str, section: str) -> bool:
     if heading_lower == section_lower:
         return True
 
-    # Check if heading starts with section followed by space, colon, or open paren
-    return any(heading_lower.startswith(section_lower + suffix) for suffix in (" ", ":", "("))
+    # Check if section appears as a whole word in the heading
+    pattern = r"\b" + re.escape(section_lower) + r"\b"
+    return bool(re.search(pattern, heading_lower))
 
 
 def adr_numbering_problems(ids: list[str]) -> list[str]:
