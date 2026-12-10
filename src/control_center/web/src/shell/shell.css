@@ -448,24 +448,31 @@
   outline-offset: 2px;
 }
 
-/* Content blurs as it nears the bottom, as if slipping under the bar, with no dark band: the
-   blur builds over a short band above the nav and is full behind it, so the whole bar and strip
-   sit on blurred content and nothing has a visible start (decisions 132, 133, 205). */
-.shell-phone {
-  --tab-shade-fade: var(--space-4);
-  --tab-shade-nav: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
-}
 
-.shell-phone:has(.tab-strip) {
-  --tab-shade-nav: calc(
-    var(--tab-bar-height) + var(--tab-strip-height) + var(--tab-bar-gap) +
-      env(safe-area-inset-bottom)
+/*
+ * The scroll edge (decision 238, replacing the blur of decisions 132, 133 and 205): a short
+ * fade of the page's own colour where content meets the bottom of the screen, reaching
+ * halfway up the bar's row, or halfway up the message pill while it rests above the bar. The
+ * bar, the strip and the pill carry their own glass, so text between them stays readable.
+ */
+.shell-phone {
+  --tab-shade-height: calc(
+    env(safe-area-inset-bottom) + var(--tab-bar-gap) + var(--tab-bar-size) / 2
   );
 }
 
-/* Stepped back, the strip has moved into the bar's row, so the shade drops back to that one row. */
-.shell-phone:has(.tab-strip[data-back]) {
-  --tab-shade-nav: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+.shell-phone:has(.composer) {
+  --tab-shade-height: calc(
+    env(safe-area-inset-bottom) + 2 * var(--tab-bar-gap) + var(--tab-bar-size) +
+      var(--composer-height) / 2
+  );
+}
+
+/* Stepped back, the pill sits in the bar's row, so the fade drops back to that row. */
+.shell-phone:has(.composer):has(.tab-bar[data-back]) {
+  --tab-shade-height: calc(
+    env(safe-area-inset-bottom) + var(--tab-bar-gap) + var(--tab-bar-size) / 2
+  );
 }
 
 .tab-shade {
@@ -474,11 +481,12 @@
   right: 0;
   bottom: 0;
   z-index: 39;
-  height: calc(var(--tab-shade-nav) + var(--tab-shade-fade));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--tab-shade-fade));
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--tab-shade-fade));
+  height: var(--tab-shade-height);
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--bg) 85%, transparent)
+  );
   pointer-events: none;
   transition: height var(--tab-glide);
 }
@@ -498,8 +506,7 @@
   }
 
   .tab-shade {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    background: linear-gradient(to bottom, transparent, var(--bg));
   }
 }
 
