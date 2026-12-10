@@ -106,7 +106,7 @@ test("words for times, counts and states", () => {
     "2 running · 31 queued · 7 failed",
   );
   expect(countLine({})).toBe("No tasks");
-  expect(taskStatus(task({ state: "running", overdue: true })).label).toBe("Over its time limit");
+  expect(taskStatus(task({ state: "running", overdue: true })).label).toBe("Running long");
   expect(taskMeta(task({ attempts: 1, waiting: null }))).toBe(
     "t1 · next in line · attempt 1 of 2 failed",
   );

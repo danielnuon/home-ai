@@ -124,30 +124,32 @@ def test_text_is_capped_and_control_characters_dropped() -> None:
 
 
 def test_non_numbers_become_zero() -> None:
-    """Counts, attempts and priorities that are not whole numbers read as 0."""
-    data = export(counts={"running": "9", "done": True, "review": 2})
+    """Attempts and priorities that are not whole numbers read as 0."""
+    data = export()
     data["tasks"][0]["attempts"] = "lots"
+    data["tasks"][1]["priority"] = True
     view = parse_export(data, NOW)
-    assert view.counts == {"running": 0, "done": 0, "review": 2}
     assert view.tasks[0].attempts == 0
+    assert view.tasks[1].priority == 0
 
 
 def test_stale_when_silent_for_hours() -> None:
     """An export over two hours old is stale; one with no time is too."""
     old = (NOW - timedelta(hours=3)).isoformat()
-    assert parse_export(export(updated=old), NOW).stale
+    idle = [t for t in fixture(NOW)["tasks"] if t["state"] != "running"]
+    assert parse_export(export(updated=old, tasks=idle), NOW).stale
     assert parse_export(export(updated=None), NOW).stale
     assert not parse_export(export(updated=(NOW - timedelta(minutes=50)).isoformat()), NOW).stale
 
 
 def test_running_task_past_its_limit_is_overdue() -> None:
-    """A run past its minutes plus the queue's 20-minute grace is flagged overdue."""
+    """A run past its minutes plus 90 minutes (kill margin, checks, push) is flagged overdue."""
     data = export()
     run = next(t for t in data["tasks"] if t["state"] == "running")
     run["minutes"] = 30
-    run["started"] = (NOW - timedelta(minutes=49)).isoformat()
+    run["started"] = (NOW - timedelta(minutes=119)).isoformat()
     assert not next(t for t in parse_export(data, NOW).tasks if t.state == "running").overdue
-    run["started"] = (NOW - timedelta(minutes=51)).isoformat()
+    run["started"] = (NOW - timedelta(minutes=121)).isoformat()
     assert next(t for t in parse_export(data, NOW).tasks if t.state == "running").overdue
 
 
@@ -265,3 +267,104 @@ def test_mock_brain_shows_the_fixture(client: TestClient) -> None:
     body = client.get(f"{API}/local-queue").json()
     assert body["available"] is True
     assert {t["state"] for t in body["tasks"]} >= {"running", "review", "blocked", "pending"}
+
+
+# ── Adversarial review cases ───────────────────────────────────────────────
+
+
+def test_deep_nesting_shows_a_problem_not_a_500(tmp_path: Path) -> None:
+    """JSON nested past Python's recursion limit is a problem line, not a crash."""
+    view = write(tmp_path / "queue.json", "[" * 100_000).overview()
+    assert not view.available
+
+
+@pytest.mark.parametrize("minutes", [10**400, float("nan"), float("inf"), True, "5"])
+def test_odd_minutes_read_as_zero(minutes: Any) -> None:
+    """Huge, NaN, infinite, boolean or text minutes read as 0 and the page still serializes."""
+    data = export()
+    done = next(t for t in data["tasks"] if t["last_attempt"])
+    done["last_attempt"]["minutes"] = minutes
+    view = parse_export(data, NOW)
+    assert next(t for t in view.tasks if t.id == done["id"]).last_attempt.minutes == 0.0  # type: ignore[union-attr]
+    view.model_dump_json()
+
+
+def test_nan_in_the_file_still_answers(live: tuple[TestClient, Path]) -> None:
+    """A NaN written into the export still gives the page, not a 500."""
+    client, path = live
+    path.write_text(json.dumps(export()).replace('"minutes": 3.3', '"minutes": NaN'))
+    assert client.get(f"{API}/local-queue").status_code == 200
+
+
+def test_counts_come_from_the_tasks_shown() -> None:
+    """Brain counts the tasks it shows; the export's own counts are ignored."""
+    data = export(counts={"running": 99})
+    data["tasks"].append({"id": "x", "state": "exploded"})
+    view = parse_export(data, NOW)
+    assert view.counts["running"] == 1
+    assert sum(view.counts.values()) == len(view.tasks)
+
+
+def test_stale_allows_a_long_run_but_not_a_future_time() -> None:
+    """A long healthy run is not stale; an export dated in the future is."""
+    data = export(updated=(NOW - timedelta(hours=3)).isoformat())
+    run = next(t for t in data["tasks"] if t["state"] == "running")
+    run["minutes"], run["started"] = 240, (NOW - timedelta(hours=3)).isoformat()
+    assert not parse_export(data, NOW).stale
+    assert parse_export(export(updated=(NOW + timedelta(hours=1)).isoformat()), NOW).stale
+
+
+def test_export_cuts_paths_and_agent_output(tmp_path: Path) -> None:
+    """Notes lose paths and the agent's output tail before they reach Brain's copy."""
+    q = tq.Queue(tmp_path / "q")
+    (q.root / "inbox" / "a.md").write_text("---\nid: a\nmax_attempts: 5\n---\n# A\n")
+    q.ingest()
+    for note in (
+        "run.py gave no result: SECRET AGENT OUTPUT",
+        "supervisor error: FileNotFoundError('/Users/owner/home-ai/repo/x')",
+    ):
+        q.finish(q.claim(q.load("a")), {"ok": False, "note": note})
+        task = tq.export_task(q.load("a"), {"a": q.load("a")}, q)
+        text = json.dumps(task)
+        assert "SECRET" not in text and "/Users/owner" not in text, text
+
+
+def test_review_lists_skip_links_dirs_and_unreadable(tmp_path: Path) -> None:
+    """Only plain, single-link REVIEW files are exported; the others are skipped, not fatal."""
+    root = tmp_path / "q"
+    root.mkdir()
+    other = tmp_path / "secret.txt"
+    other.write_text("owner secret")
+    (root / "REVIEW-a.md").write_text("good")
+    (root / "REVIEW-b.md").mkdir()
+    (root / "REVIEW-c.md").symlink_to(other)
+    os.link(other, root / "REVIEW-d.md")
+    unreadable = root / "REVIEW-e.md"
+    unreadable.write_text("x")
+    unreadable.chmod(0)
+    lists = tq.review_lists(root)
+    assert [r["name"] for r in lists][:1] == ["REVIEW-a"]
+    assert "owner secret" not in json.dumps(lists)
+
+
+def test_export_failure_never_stops_the_queue(tmp_path: Path, monkeypatch: Any) -> None:
+    """Any error while building Brain's copy is logged; the queue's own save goes through."""
+    out = tmp_path / "export"
+    out.mkdir()
+    q = tq.Queue(tmp_path / "q", out)
+
+    def boom(*_: Any) -> None:
+        raise KeyError("odd history")
+
+    monkeypatch.setattr(tq, "export_view", boom)
+    (q.root / "inbox" / "a.md").write_text("---\nid: a\n---\n# A\n")
+    q.ingest()
+    assert q.load("a")["state"] == "pending"
+    assert "export to" in (q.root / "logs" / "supervisor.log").read_text()
+
+
+def test_export_refuses_nan_and_leaves_no_temp_file(tmp_path: Path) -> None:
+    """The queue never writes NaN for Brain, and a refused write leaves nothing behind."""
+    with pytest.raises(ValueError):
+        tq.export_status(tmp_path, {"minutes": float("nan")})
+    assert list(tmp_path.iterdir()) == []

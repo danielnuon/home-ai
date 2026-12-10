@@ -8,6 +8,7 @@ capped again here, so a bad or hostile export shows as a problem, not as page co
 """
 
 import json
+import math
 import os
 import stat
 from datetime import UTC, datetime, timedelta
@@ -30,8 +31,10 @@ MAX_BYTES = 1_000_000
 """The export is ~100 KB with a hundred tasks; anything far larger is refused unread."""
 STALE_AFTER = timedelta(hours=2)
 """launchd starts the queue every 15 minutes and it reports each time, so two hours is silence."""
-GRACE = timedelta(minutes=20)
-"""The queue kills a run at its minutes plus 20; past that the run is overdue."""
+GRACE = timedelta(minutes=90)
+"""Beyond the agent's minutes: the queue's 20-minute kill margin, then the fetch, the re-run
+checks (up to 15 minutes each) and the push. Past that the run is overdue."""
+FUTURE_SLACK = timedelta(minutes=5)
 TEXT_CAP = 300
 REVIEW_CAP = 16_000
 MAX_TASKS = 1_000
@@ -96,13 +99,22 @@ def _int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _finite(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0.0
+    try:
+        number = float(value)
+    except OverflowError:
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
 def _attempt(last: dict[str, Any]) -> QueueAttempt:
-    minutes = last.get("minutes")
     return QueueAttempt(
         ok=last.get("ok") is True,
         exit_status=_text(last.get("exit_status"), 40) or None,
         steps=_int(last.get("steps")),
-        minutes=float(minutes) if isinstance(minutes, int | float) else 0.0,
+        minutes=_finite(last.get("minutes")),
         note=_text(last.get("note")),
         time=_when(last.get("time")),
     )
@@ -146,6 +158,15 @@ def _tasks(raw: list[Any], now: datetime) -> list[QueueTask]:
     return out
 
 
+def _stale(updated: datetime | None, tasks: list[QueueTask], now: datetime) -> bool:
+    """Silent too long. The queue writes only on transitions, so a long run is allowed for."""
+    if updated is None or updated > now + FUTURE_SLACK:
+        return True
+    if any(t.state == "running" and not t.overdue for t in tasks):
+        return False
+    return now - updated > STALE_AFTER
+
+
 def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
     """The page from a decoded export; raises ValueError or ValidationError on a bad shape.
 
@@ -164,17 +185,18 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
     tasks, events, reviews = data.get("tasks"), data.get("events"), data.get("reviews")
     if not (isinstance(tasks, list) and isinstance(events, list) and isinstance(reviews, list)):
         raise ValueError("tasks, events and reviews must be lists")
-    counts = data.get("counts")
     updated = _when(data.get("updated"))
+    shown = _tasks(tasks[:MAX_TASKS], now)
+    counts: dict[str, int] = {}
+    for task in shown:  # from the tasks shown, not the export's own counts
+        counts[task.state] = counts.get(task.state, 0) + 1
     return LocalQueueOverview(
         available=True,
         problem=None,
         updated=updated,
-        stale=updated is None or now - updated > STALE_AFTER,
-        counts={_text(k, 16): _int(v) for k, v in counts.items()}
-        if isinstance(counts, dict)
-        else {},
-        tasks=_tasks(tasks[:MAX_TASKS], now),
+        stale=_stale(updated, shown, now),
+        counts=counts,
+        tasks=shown,
         events=[
             QueueEvent(
                 time=_when(e.get("time")),
@@ -213,7 +235,7 @@ class FileLocalQueue:
             return empty("The queue's report could not be read: it is not a plain, small file.")
         try:
             return parse_export(json.loads(data), datetime.now(UTC))
-        except (ValueError, ValidationError):  # JSONDecodeError is a ValueError
+        except (ValueError, ValidationError, RecursionError):  # JSONDecodeError is a ValueError
             return empty("The queue's report is not in a shape Brain understands.")
 
     def fingerprint(self) -> str:

@@ -41,10 +41,12 @@ import argparse
 import datetime
 import fcntl
 import json
+import math
 import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -320,7 +322,7 @@ class Queue:
             return
         try:
             export_status(self.export_dir, export_view(self, tasks, by_id, counts))
-        except (OSError, TypeError, ValueError) as err:  # Brain's view must never stop the queue
+        except Exception as err:  # noqa: BLE001 (Brain's view is best-effort; it never stops the queue)
             self.log(f"export to {self.export_dir} failed: {err}")
 
 
@@ -380,11 +382,33 @@ def render_status(
 
 
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+PATHS = re.compile(r"(?:/(?:Users|var|private|tmp|opt|Volumes|home)/|~/)\S*")
+"""Paths in a note (log tails, errors) are cut from Brain's copy."""
+
+
+def finite(value: Any) -> float:
+    """A float for Brain: 0 for anything that is not a finite number."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0.0
+    try:
+        number = float(value)
+    except OverflowError:
+        return 0.0
+    return number if math.isfinite(number) else 0.0
 
 
 def clean(value: Any, cap: int = EXPORT_TEXT_CAP) -> str:
     """Text for Brain: no control characters (newlines and tabs kept), at most ``cap`` long."""
     return CONTROL_CHARS.sub("", str(value or ""))[:cap]
+
+
+def clean_note(value: Any) -> str:
+    """A note for Brain: ``clean`` with paths and pids cut, and agent output tails dropped."""
+    text = str(value or "")
+    if text.startswith("run.py gave no result"):
+        text = "run.py gave no result"  # the rest is the agent's own output
+    text = re.sub(r"\bpid \d+ ?", "", PATHS.sub("…", text))
+    return clean(text)
 
 
 def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
@@ -402,7 +426,7 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
         "max_attempts": int(task.get("max_attempts", 2)),
         "minutes": int(task.get("minutes", 30)),
         "branch": clean(task["branch"], 80) if task.get("branch") else None,
-        "note": clean(task.get("note")),
+        "note": clean_note(task.get("note")),
         "created": clean(task.get("created"), 40) or None,
         "started": clean(task.get("started"), 40) or None,
         "updated": clean(task.get("updated"), 40) or None,
@@ -410,8 +434,8 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
             "ok": bool(last.get("ok")),
             "exit_status": clean(last.get("exit_status"), 40) or None,
             "steps": int(last.get("steps") or 0),
-            "minutes": float(last.get("minutes") or 0),
-            "note": clean(last.get("note")),
+            "minutes": finite(last.get("minutes")),
+            "note": clean_note(last.get("note")),
             "time": clean(last.get("time"), 40) or None,
         }
         if last
@@ -434,20 +458,39 @@ def recent_events(path: Path, count: int = EXPORT_EVENTS) -> list[dict[str, str]
         except ValueError:
             continue  # the first line of the tail may be cut
         if isinstance(event, dict):
-            event["note"] = re.sub(r"\bpid \d+ ?", "", str(event.get("note") or ""))
-            keys = ("time", "id", "event", "note")
-            events.append(
-                {k: clean(event.get(k), 64 if k != "note" else EXPORT_TEXT_CAP) for k in keys}
-            )
+            keys = ("time", "id", "event")
+            events.append({k: clean(event.get(k), 64) for k in keys})
+            events[-1]["note"] = clean_note(event.get("note"))
     return events
+
+
+def read_plain(path: Path, cap: int) -> str | None:
+    """Up to ``cap`` bytes of a plain file with one link, as text; None for anything else.
+
+    No symlink, hard link, FIFO or device, so a ``REVIEW-*.md`` name cannot export another
+    Owner file to Brain.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return None
+        return os.read(fd, cap).decode(errors="replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def review_lists(root: Path) -> list[dict[str, str]]:
     """The hand-written ``REVIEW-*.md`` lists in the queue folder, as plain text."""
     out = []
-    for path in sorted(root.glob("REVIEW-*.md"))[:EXPORT_REVIEWS]:
-        if path.is_file() and not path.is_symlink():
-            text = path.read_text(errors="replace")
+    for path in sorted(root.glob("REVIEW-*.md")):
+        text = read_plain(path, EXPORT_REVIEW_CAP * 4)
+        if text is not None and len(out) < EXPORT_REVIEWS:
             out.append({"name": clean(path.stem, 64), "text": clean(text, EXPORT_REVIEW_CAP)})
     return out
 
@@ -480,7 +523,7 @@ def export_status(folder: Path, view: dict[str, Any]) -> bool:
     try:
         os.fchmod(fd, 0o640)
         with os.fdopen(fd, "w") as out:
-            json.dump(view, out)
+            json.dump(view, out, allow_nan=False)
         tmp.replace(folder / "queue.json")
     except BaseException:
         tmp.unlink(missing_ok=True)

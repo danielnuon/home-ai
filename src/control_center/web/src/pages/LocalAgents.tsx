@@ -33,7 +33,7 @@ const STATE_LABEL: Record<QueueTask["state"], StatusLabel> = {
 
 /** The status words for a task; a run past its time limit is flagged. */
 export function taskStatus(task: QueueTask): StatusLabel {
-  if (task.overdue) return { status: "attention", label: "Over its time limit" };
+  if (task.overdue) return { status: "attention", label: "Running long" };
   return STATE_LABEL[task.state];
 }
 
