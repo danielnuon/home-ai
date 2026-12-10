@@ -217,9 +217,14 @@ class Ideas:
 
         Raises:
             KeyError: No such idea.
-        """  # noqa: DOC502 raised by the body queue task i3 writes
-        _ = idea_id
-        _not_written()
+        """
+        self.get(idea_id)
+        rows = self.conn.execute(
+            "SELECT action, from_state, to_state, owner_ref, evidence_path, reason, at "
+            "FROM idea_events WHERE idea_id = ? ORDER BY rowid",
+            (idea_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def add_assumption(self, idea_id: str, text: str, impact: str, grade: str = "E0") -> str:
         """Add an assumption to the idea's ledger and return its id, ``A-`` and six hex digits.
