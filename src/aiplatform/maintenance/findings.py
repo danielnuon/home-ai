@@ -446,9 +446,18 @@ class Findings:
 
         Raises:
             FindingError: An unknown status.
-        """  # noqa: DOC502 raised by the body queue task f2 writes
-        _ = (repo, statuses)
-        _not_written()
+        """
+        for s in statuses:
+            if s not in STATUSES:
+                raise FindingError(f"unknown status: {s!r}")
+        if not statuses:
+            return []
+        placeholders = ",".join("?" * len(statuses))
+        sql = f"SELECT * FROM findings WHERE repo = ? AND status IN ({placeholders})"
+        rows = self.conn.execute(sql, (repo, *statuses)).fetchall()
+        findings = [_finding(row) for row in rows]
+        findings.sort(key=lambda f: (-f.priority, f.first_seen, f.id))
+        return findings
 
     def export_jsonl(self, repo: str) -> str:
         """The repository's register as ``findings.jsonl`` text, one finding per line by ``id``.
