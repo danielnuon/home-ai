@@ -216,5 +216,17 @@ CREATE TABLE thread_summaries (
 tree for edit and regenerate, 15.9.8) and the summaries a session wakes from (15.8.2) move in.
 """
 
-MIGRATIONS: tuple[str, ...] = ((_V1_THREADS + _V1_WORK + _V1_LIVE) % _VOCABULARY, _V2_FRONT_DOOR)
+_V3_DEVELOPMENT = """
+ALTER TABLE work_items ADD COLUMN title TEXT NOT NULL DEFAULT '';
+ALTER TABLE ideas ADD COLUMN title TEXT NOT NULL DEFAULT '';
+CREATE INDEX stages_by_work_item ON stages(work_item_id, started);
+CREATE INDEX gates_by_work_item ON gates(work_item_id, gate);
+"""
+"""Phase 11 (decision 234): titles for Work's boards, and the lookups the stage machine makes."""
+
+MIGRATIONS: tuple[str, ...] = (
+    (_V1_THREADS + _V1_WORK + _V1_LIVE) % _VOCABULARY,
+    _V2_FRONT_DOOR,
+    _V3_DEVELOPMENT,
+)
 """Each entry moves the schema up one version; entry 0 creates version 1."""
