@@ -15,6 +15,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ from aiplatform.tool_server.containers import ContainerRunner, Mount, RunSpec, g
 from aiplatform.tool_server.identity import PROFILES, Identity
 from aiplatform.tool_server.lanes import lane_for
 from aiplatform.tool_server.policy_engine import PolicyEngine, Verdict
+from aiplatform.tool_server.records_tools import RecordTools
 
 type Handler = Callable[[Identity, dict[str, Any]], dict[str, Any]]
 
@@ -113,8 +115,17 @@ class ToolServer:
         audit: AuditSink,
         runner: ContainerRunner | None = None,
         egress: EgressTokens | None = None,
+        records: RecordTools | None = None,
     ) -> None:
-        """Enforce ``policy``; run containers with ``runner`` and tokens from ``egress``."""
+        """Enforce ``policy`` and carry out calls with the given helpers.
+
+        Args:
+            policy: The ceiling.
+            audit: Where every call is recorded.
+            runner: Runs ``exec.run`` containers.
+            egress: Issues network tokens.
+            records: The personal-store tools, when given (decision 233).
+        """
         self.policy = policy
         self.engine = PolicyEngine(policy)
         self.audit = audit
@@ -126,6 +137,8 @@ class ToolServer:
             "fs.write": self._fs_write,
             "exec.run": self._exec_run,
         }
+        if records is not None:
+            self.handlers.update(records.handlers())
 
     def tools_for(self, who: Identity) -> list[str]:
         """The tools the caller may name (``tools/list``)."""
@@ -170,7 +183,7 @@ class ToolServer:
             return {"status": "not_built", "reason": f"{tool} arrives in a later phase"}
         try:
             result = handler(who, args)
-        except (ToolError, OSError, ValueError) as exc:
+        except (ToolError, OSError, ValueError, sqlite3.Error) as exc:
             self.audit.emit(record | {"status": "error"})
             return {"status": "error", "reason": str(exc)}
         self.audit.emit(record | {"status": "ok"})
