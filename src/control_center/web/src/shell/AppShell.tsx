@@ -1,6 +1,6 @@
 /**
  * @file The frame around every page: navigation for the current layout, global banners, the
- * search field with the help button, the floating Wayfinder button, the pull-down to ask, the
+ * search field with the help button, the floating Wayfinder button, the pull-down to refresh, the
  * ambient background, and the page itself.
  */
 import { Search } from "lucide-react";
@@ -15,7 +15,7 @@ import { GuideProvider, WayfinderButton } from "./Guide";
 import { HelpMenu } from "./Help";
 import { startKeyboardWatch } from "./keyboard";
 import { Sidebar, TabBar } from "./Navigation";
-import { PullToAsk } from "./PullToAsk";
+import { PullToRefresh } from "./PullToRefresh";
 import { useScrollMemory } from "./scroll";
 import { TrailProvider } from "./trail";
 
@@ -69,7 +69,7 @@ export function AppShell() {
         {layout === "desktop" && <Sidebar />}
         {layout === "tablet" && <Sidebar rail />}
         <main className="content">
-          {layout !== "desktop" && <PullToAsk />}
+          {layout !== "desktop" && <PullToRefresh />}
           <Banners />
           <div className="top-bar">
             <SearchField />
