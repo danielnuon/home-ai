@@ -24,7 +24,7 @@ import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.personal.brief import Inputs, Item
 
@@ -41,15 +41,6 @@ TASKS_DOWN = Item("Threads could not be read from tasks.db", None, "tasks.db")
 
 type GateCall = Callable[[str], Any]
 """The gate client's ``call``: an op name in, its result out; raises when the gate is down."""
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (bi1, bi2); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue task bi1 or bi2")
 
 
 def _one_line(text: str) -> str:
@@ -133,7 +124,40 @@ def thread_items(conn: sqlite3.Connection) -> tuple[Item, ...]:
     Returns:
         The lines.
     """
-    _not_written()
+    rows = conn.execute(
+        "SELECT id, title, state, blocked_code, last_activity "
+        "FROM threads "
+        "WHERE state IN ('blocked', 'needs_owner') AND temporary = 0"
+    ).fetchall()
+
+    result: list[Item] = []
+    for row in rows:
+        tid = row["id"]
+        title = row["title"]
+        state = row["state"]
+        blocked_code = row["blocked_code"]
+        last_activity = row["last_activity"]
+
+        name = title if title else tid
+        state_word = STATE_WORDS[state]
+        line_title = f"{name} · {state_word}"
+
+        if state == "blocked" and blocked_code:
+            line_title += f" ({blocked_code.replace('_', ' ')})"
+
+        result.append(Item(line_title, last_activity, tid, ""))
+
+    # Build a lookup from id to (state, last_activity) for sorting
+    id_info = {row["id"]: (row["state"], row["last_activity"]) for row in rows}
+
+    result.sort(
+        key=lambda item: (
+            OWNER_STATES.index(id_info[item.ref][0]),
+            id_info[item.ref][1],
+        )
+    )
+
+    return tuple(result)
 
 
 @dataclass(frozen=True)
