@@ -60,18 +60,17 @@ class Hit:
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    """Create the index's tables if they are missing."""
+    """Create the index's tables from ``SCHEMA``."""
     conn.executescript(SCHEMA)
 
 
 def fts_query(words: str) -> str | None:
-    """Return an FTS5 MATCH expression for ``words``, or None when nothing is left to search.
+    """Turn ``words`` into an FTS5 MATCH expression.
 
-    Splits on whitespace, keeps at most ``MAX_TERMS`` terms, wraps each in double quotes with
-    any ``"`` inside doubled, and joins them with spaces (FTS5's implicit AND). A term that has
-    no letter or digit after removing quotes is dropped.
-
-    For example ``oil NEAR(x)`` becomes ``"oil" "NEAR(x)"``.
+    - Split on whitespace, keep only words with at least one alphanumeric
+      character, and keep at most ``MAX_TERMS`` of them.
+    - Each kept word is double-quoted (escaping internal ``"`` as ``""``).
+    - Returns ``None`` when no terms survive.
 
     Args:
         words: The query in plain words.
@@ -125,7 +124,67 @@ class HistoryIndex:
         Returns:
             How many ``entries`` rows the thread now has.
         """
-        _not_written()
+        if thread.get("temporary") or thread.get("data_class") == "restricted":
+            self.remove(thread["id"])
+            return 0
+
+        tid = thread["id"]
+        title = thread.get("title") or tid
+        closing_summary = thread.get("summary")
+
+        self.conn.execute("BEGIN")
+        try:
+            # Delete old entries for this thread
+            self.conn.execute("DELETE FROM entries WHERE thread_id = ?", (tid,))
+
+            # Upsert the threads row
+            self.conn.execute(
+                "INSERT INTO threads "
+                "(id, title, lead, state, created, last_activity, closing_summary) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET "
+                "title = excluded.title, "
+                "lead = excluded.lead, "
+                "state = excluded.state, "
+                "created = excluded.created, "
+                "last_activity = excluded.last_activity, "
+                "closing_summary = excluded.closing_summary",
+                (
+                    tid,
+                    title,
+                    thread["lead"],
+                    thread["state"],
+                    thread["created"],
+                    thread["last_activity"],
+                    closing_summary,
+                ),
+            )
+
+            # Insert indexed turns
+            count = 0
+            for turn in turns:
+                if turn["author"] in INDEXED_AUTHORS and turn["text"].strip():
+                    self.conn.execute(
+                        "INSERT INTO entries "
+                        "(text, thread_id, turn_id, author) "
+                        "VALUES (?, ?, ?, ?)",
+                        (turn["text"], tid, turn["id"], turn["author"]),
+                    )
+                    count += 1
+
+            # Insert summary row if non-empty
+            if closing_summary:
+                self.conn.execute(
+                    "INSERT INTO entries (text, thread_id, turn_id, author) VALUES (?, ?, ?, ?)",
+                    (closing_summary, tid, "summary", "lead"),
+                )
+                count += 1
+
+            self.conn.execute("COMMIT")
+            return count
+        except Exception:
+            self.conn.execute("ROLLBACK")
+            raise
 
     def remove(self, thread_id: str) -> None:
         """Drop a thread and its entries (forgotten, purged or made temporary, 15.9.4).
@@ -133,7 +192,14 @@ class HistoryIndex:
         Args:
             thread_id: The thread; an unknown id changes nothing.
         """
-        _not_written()
+        self.conn.execute("BEGIN")
+        try:
+            self.conn.execute("DELETE FROM entries WHERE thread_id = ?", (thread_id,))
+            self.conn.execute("DELETE FROM threads WHERE id = ?", (thread_id,))
+            self.conn.execute("COMMIT")
+        except Exception:
+            self.conn.execute("ROLLBACK")
+            raise
 
     def search(
         self,
