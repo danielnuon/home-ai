@@ -17,6 +17,7 @@ from aiplatform.operations import prune
 from aiplatform.operations.schedule import TZ
 from aiplatform.operations.scheduler import RunContext, Runner
 from aiplatform.personal import brief_job
+from aiplatform.personal.brief_inputs import TASKS_DB, GateCall, Sources
 from aiplatform.personal.store import DEFAULT_PATH as PERSONAL_DB
 
 BACKUP_SCRIPT = Path("/opt/aiplatform/bin/starter-backup.sh")
@@ -53,6 +54,7 @@ class Paths:
     drill_script: Path = DRILL_SCRIPT
     personal_db: Path = PERSONAL_DB
     brief_dir: Path = brief_job.BRIEF_DIR
+    tasks_db: Path = TASKS_DB
 
 
 def _timeout(context: RunContext) -> float | None:
@@ -106,12 +108,19 @@ def drill_runner(paths: Paths, command: Command = run_command) -> Runner:
     return run
 
 
-def daily_brief_runner(paths: Paths) -> Runner:
-    """Collect and file today's brief from ``personal.db`` (20.13; daily 06:15)."""
+def daily_brief_runner(paths: Paths, gate: GateCall | None = None) -> Runner:
+    """Collect and file today's brief (20.13; daily 06:15).
+
+    ``gate`` is the gate client's ``call``, for approvals waiting and away mode; threads come
+    from ``paths.tasks_db`` (decision 231).
+    """
+    sources = Sources(gate=gate, tasks_db=paths.tasks_db)
 
     def run(context: RunContext) -> str:
         today = context.started.astimezone(TZ).date()
-        return brief_job.run_daily(today, db=paths.personal_db, folder=paths.brief_dir)
+        return brief_job.run_daily(
+            today, db=paths.personal_db, folder=paths.brief_dir, sources=sources
+        )
 
     return run
 
@@ -126,12 +135,14 @@ def weekly_review_runner(paths: Paths) -> Runner:
     return run
 
 
-def built_runners(paths: Paths, command: Command = run_command) -> dict[str, Runner]:
-    """Every runner in this release, by job id."""
+def built_runners(
+    paths: Paths, command: Command = run_command, gate: GateCall | None = None
+) -> dict[str, Runner]:
+    """Every runner in this release, by job id; ``gate`` feeds the daily brief."""
     return {
         "backup-check": backup_runner(paths, command),
         "pruning": prune_runner(paths),
         "restore-drill": drill_runner(paths, command),
-        "daily-brief": daily_brief_runner(paths),
+        "daily-brief": daily_brief_runner(paths, gate),
         "weekly-review": weekly_review_runner(paths),
     }

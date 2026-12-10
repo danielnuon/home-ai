@@ -1,6 +1,7 @@
 """Which implementation of each backend Brain uses. The only place that names the mocks."""
 
 from pathlib import Path
+from typing import cast
 
 from aiplatform.approval_gate.client import GateClient
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
@@ -8,6 +9,7 @@ from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_la
 from aiplatform.pipeline_engine.standin import StandInOptions, build_standin
 from control_center.backends.engine.chat import EngineLeadChat
 from control_center.backends.engine.status import EngineStatus
+from control_center.backends.engine.work import EngineWork
 from control_center.backends.gate.bridge import GateBridge
 from control_center.backends.gate.releases import FileReleases
 from control_center.backends.mock.chat import MockLeadChat
@@ -70,15 +72,18 @@ def build_mock_backends(
     )
     chat: LeadChat = MockLeadChat(world)
     status: StatusAggregator = MockStatusAggregator(world)
+    endpoints = None
     if engine == "standin":
         settings = LoopSettings(word_delay_s=STANDIN_WORD_DELAY_SECONDS)
         standin = build_standin(StandInOptions(settings=settings))
         chat = EngineLeadChat(standin.endpoints, bus)
+        endpoints = standin.endpoints
         status = EngineStatus(world, standin)
     if engine == "local":
         local = build_local(LocalOptions(data_dir=engine_dir or Path("/var/lib/aiplatform/portal")))
         label = model_label(local.router.worker.arbiter.lock)
         chat = EngineLeadChat(local.endpoints, bus, note=f"{label} · on this Mac · nothing sent")
+        endpoints = local.endpoints
         status = EngineStatus(world, local)
     pipeline: PipelineEngine = MockPipelineEngine(world)
     if ops_socket is not None:
@@ -87,6 +92,10 @@ def build_mock_backends(
         world.degraded_banners = ops_status.banners
         world.prune_by_hand = False
         status, pipeline = ops_status, OpsEngine(world, client)
+    if endpoints is not None:
+        # Threads come from the engine (slice 6, decision 231); the rest stays where it was.
+        # EngineWork forwards the other calls with __getattr__, which mypy cannot follow.
+        pipeline = cast(PipelineEngine, EngineWork(pipeline, endpoints))
     backends = Backends(
         gate=gate,
         engine=pipeline,

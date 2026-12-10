@@ -128,3 +128,15 @@ def test_an_unknown_engine_is_refused_at_start_up() -> None:
     """Config: only the mock and the stand-in engine exist."""
     with pytest.raises(ConfigError):
         load_config({"BRAIN_DEV_IDENTITY": "1", "BRAIN_ENGINE": "real"})
+
+
+def test_work_and_today_list_the_engines_threads(engine_client: TestClient) -> None:
+    """On the engine, Work's Threads view and Today come from tasks.db (slice 6, decision 231)."""
+    sent = engine_client.post("/api/v1/chat/atlas", json={"text": "Renew my passport"}).json()
+    thread = sent["thread"]["id"]
+    settled(engine_client, "atlas", thread)
+    board = engine_client.get("/api/v1/work").json()
+    assert [t["id"] for t in board["threads"]["open"]] == [thread]
+    assert engine_client.get("/api/v1/today").status_code == 200
+    refused = engine_client.post(f"/api/v1/threads/{thread}/resolve")
+    assert refused.status_code == 409

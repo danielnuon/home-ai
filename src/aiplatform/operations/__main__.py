@@ -42,7 +42,7 @@ def _serve(args: argparse.Namespace) -> int:
     scheduler = Scheduler(
         load_schedule(args.schedule),
         OpsStore(args.db),
-        built_runners(paths),
+        built_runners(paths, gate=gate.call),
         MaintenanceLock(RUN / "maintenance.lock"),
         audit,
     )

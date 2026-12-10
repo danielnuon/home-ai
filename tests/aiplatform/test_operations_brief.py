@@ -13,6 +13,7 @@ from aiplatform.operations.scheduler import RunContext, Scheduler
 from aiplatform.operations.service import BRAIN_OPS, OpsService
 from aiplatform.operations.store import OpsStore
 from aiplatform.personal.store import Records, migrate
+from aiplatform.pipeline_engine.store import WorkStore
 from tests.aiplatform.conftest import RecordingAudit
 
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "schedule.yaml"
@@ -151,3 +152,56 @@ def test_briefs_recent_refused_caller(tmp_path: Path) -> None:
         os.getuid(), {"op": "briefs.recent"}
     )
     assert result == {"ok": False, "error": "refused"}
+
+
+def test_runner_reads_approvals_threads_and_away_mode(tmp_path: Path) -> None:
+    """With the gate and tasks.db, the brief lists approvals and threads; away shortens it."""
+    tasks = tmp_path / "tasks.db"
+    store = WorkStore(sqlite3.connect(tasks, isolation_level=None))
+    thread = store.open_thread("atlas", "Renew passport")
+    store.conn.execute("UPDATE threads SET state = 'needs_owner' WHERE id = ?", (thread,))
+    store.conn.close()
+    away = {"away_mode": "off"}
+    pending = [
+        {
+            "id": "ap_1",
+            "requested_by": "Atlas",
+            "action_json": '{"tool": "mail.send"}',
+            "data_class": "internal",
+            "requested_at": 1796882340.0,
+        }
+    ]
+    answers = {"pending": lambda: pending, "settings": lambda: away}
+    run = built_runners(
+        Paths(
+            audit_log=tmp_path / "a.jsonl",
+            data_root=tmp_path,
+            personal_db=tmp_path / "personal.db",
+            brief_dir=tmp_path / "briefs",
+            tasks_db=tasks,
+        ),
+        gate=lambda op: answers[op](),
+    )["daily-brief"]
+    started = datetime(2026, 12, 10, 14, 15, tzinfo=UTC)
+    run(RunContext(job=JOB, started=started, deadline=None))
+    brief = json.loads((tmp_path / "briefs" / "daily-2026-12-10.json").read_text())["brief"]
+    assert [a["ref"] for a in brief["approvals"]] == ["ap_1"]
+    assert [t["title"] for t in brief["threads"]] == ["Renew passport · needs you"]
+    away["away_mode"] = "on"
+    run(RunContext(job=JOB, started=started, deadline=None))
+    brief = json.loads((tmp_path / "briefs" / "daily-2026-12-10.json").read_text())["brief"]
+    assert brief["away"] is True
+    assert brief["threads"] == []
+    assert [a["ref"] for a in brief["approvals"]] == ["ap_1"]
+
+
+def test_runner_says_when_the_gate_is_down(tmp_path: Path) -> None:
+    """A gate that does not answer gives one line saying so, never a silent empty list."""
+
+    def down(_op: str) -> object:
+        raise RuntimeError("down")
+
+    run = built_runners(paths(tmp_path), gate=down)["daily-brief"]
+    run(RunContext(job=JOB, started=datetime(2026, 12, 10, 14, 15, tzinfo=UTC), deadline=None))
+    brief = json.loads((tmp_path / "briefs" / "daily-2026-12-10.json").read_text())["brief"]
+    assert [a["ref"] for a in brief["approvals"]] == ["gate"]
