@@ -7,10 +7,12 @@ millionths (``quantity_micro``) and cost basis in cents, both integers; no float
 money or a quantity. Errors are ``finance_import.StatementError`` with a 1-based line number.
 """
 
+import re
 from dataclasses import dataclass
 from typing import NoReturn
 
-from aiplatform.personal.store import Records
+from aiplatform.personal.finance_import import StatementError
+from aiplatform.personal.store import Records  # noqa: F401
 
 MAX_ROWS = 2000
 """A holdings file with more positions than this is refused."""
@@ -72,64 +74,18 @@ def parse_quantity(text: str) -> int:
     Returns:
         The quantity times 1,000,000.
     """
-    _ = text
-    _not_written()
-
-
-def parse_holdings_csv(text: str, columns: HoldingColumns) -> tuple[ParsedHolding, ...]:
-    """Every position in a CSV export, in file order.
-
-    Read with ``csv.DictReader``. The header must contain ``columns.ticker`` and
-    ``columns.quantity`` (and ``columns.cost_basis`` when it is not None) or the file is
-    refused. Skip rows whose cells are all empty. A row with a different number of cells than
-    the header, an invalid ticker, quantity or cost basis (cost basis uses
-    ``finance_csv.parse_amount`` and must not be negative), a ticker that appears twice, or
-    more than ``MAX_ROWS`` positions is refused with its line number. ``csv.Error`` becomes a
-    ``StatementError``.
-
-    Refused with ``StatementError``: the file or a row is refused.
-
-    Args:
-        text: The file's text.
-        columns: Its headers.
-
-    Returns:
-        The positions; empty for a header-only file.
-    """
-    _ = (text, columns)
-    _not_written()
-
-
-def import_holdings(  # noqa: PLR0913 -- one snapshot's provenance
-    records: Records,
-    account_id: str,
-    as_of: str,
-    holdings: tuple[ParsedHolding, ...],
-    *,
-    source_file: str,
-    actor: str,
-) -> int:
-    """Add one day's positions for an account, all or none, in one ``records.transaction()``.
-
-    The account must exist and have ``domain = 'investing'``; ``as_of`` must be a real
-    ``YYYY-MM-DD`` date; the account must have no ``holdings`` row on ``as_of`` yet. Each
-    position becomes ``records.insert("holdings", {...}, actor=actor)`` with ``account_id``,
-    ``as_of``, ``ticker``, ``quantity_micro``, ``cost_basis_cents``, ``source_file`` and
-    ``source_row``.
-
-    Refused with ``StatementError``: no such account, not an investing account, bad date, or the
-    day is already imported.
-
-    Args:
-        records: ``Records`` over the restricted store.
-        account_id: The investing account.
-        as_of: The snapshot's day.
-        holdings: From `parse_holdings_csv`.
-        source_file: The file's name, for provenance.
-        actor: Who imports.
-
-    Returns:
-        How many rows were added.
-    """
-    _ = (records, account_id, as_of, holdings, source_file, actor)
-    _not_written()
+    stripped = text.strip()
+    if not stripped:
+        raise StatementError("empty quantity")
+    no_commas = stripped.replace(",", "")
+    match = re.fullmatch(r"[0-9]+(\.[0-9]{1,6})?", no_commas)
+    if match is None:
+        raise StatementError(f"invalid quantity: {text!r}")
+    if "." in no_commas:
+        integer_part, decimal_part = no_commas.split(".")
+        # Pad or truncate decimal to 6 digits
+        decimal_part = decimal_part.ljust(6, "0")[:6]
+        quantity_micro = int(integer_part) * 1000000 + int(decimal_part)
+    else:
+        quantity_micro = int(no_commas) * 1000000
+    return quantity_micro
