@@ -942,6 +942,36 @@
      {
       "category": "Operations",
       "ceiling": null,
+      "choices": [],
+      "cost_note": "",
+      "default": "off",
+      "history": [],
+      "key": "outbound.calendar_invite",
+      "kind": "switch",
+      "label": "Sending invitations",
+      "note": "Off until Phase 16; invitations to other people follow action tiers",
+      "on_is_loosening": true,
+      "owner_page": "settings",
+      "value": "off"
+     },
+     {
+      "category": "Operations",
+      "ceiling": null,
+      "choices": [],
+      "cost_note": "",
+      "default": "off",
+      "history": [],
+      "key": "outbound.messages_send",
+      "kind": "switch",
+      "label": "Sending texts",
+      "note": "Off until Phase 16; iMessage and SMS follow action tiers",
+      "on_is_loosening": true,
+      "owner_page": "settings",
+      "value": "off"
+     },
+     {
+      "category": "Operations",
+      "ceiling": null,
       "choices": [
        "off",
        "on"
@@ -38271,6 +38301,36 @@
       "kind": "switch",
       "label": "Sending email",
       "note": "Off until Phase 16; sending still follows action tiers",
+      "on_is_loosening": true,
+      "owner_page": "settings",
+      "value": "off"
+     },
+     {
+      "category": "Operations",
+      "ceiling": null,
+      "choices": [],
+      "cost_note": "",
+      "default": "off",
+      "history": [],
+      "key": "outbound.calendar_invite",
+      "kind": "switch",
+      "label": "Sending invitations",
+      "note": "Off until Phase 16; invitations to other people follow action tiers",
+      "on_is_loosening": true,
+      "owner_page": "settings",
+      "value": "off"
+     },
+     {
+      "category": "Operations",
+      "ceiling": null,
+      "choices": [],
+      "cost_note": "",
+      "default": "off",
+      "history": [],
+      "key": "outbound.messages_send",
+      "kind": "switch",
+      "label": "Sending texts",
+      "note": "Off until Phase 16; iMessage and SMS follow action tiers",
       "on_is_loosening": true,
       "owner_page": "settings",
       "value": "off"

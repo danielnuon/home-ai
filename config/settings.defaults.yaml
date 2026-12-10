@@ -262,13 +262,13 @@
       "on_is_loosening": true
     },
     {
-      "key": "outbound.calendar_invite",
+      "key": "outbound.mail_send",
       "kind": "switch",
       "default": "off",
       "on_is_loosening": true
     },
     {
-      "key": "outbound.mail_send",
+      "key": "outbound.calendar_invite",
       "kind": "switch",
       "default": "off",
       "on_is_loosening": true

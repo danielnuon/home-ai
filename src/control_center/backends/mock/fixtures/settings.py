@@ -366,6 +366,26 @@ def _operation_settings(now: datetime) -> list[Setting]:
             default="off",
             owner_page="settings",
         ),
+        Setting(
+            key="outbound.calendar_invite",
+            label="Sending invitations",
+            note="Off until Phase 16; invitations to other people follow action tiers",
+            category="Operations",
+            kind="switch",
+            value="off",
+            default="off",
+            owner_page="settings",
+        ),
+        Setting(
+            key="outbound.messages_send",
+            label="Sending texts",
+            note="Off until Phase 16; iMessage and SMS follow action tiers",
+            category="Operations",
+            kind="switch",
+            value="off",
+            default="off",
+            owner_page="settings",
+        ),
     ]
 
 
