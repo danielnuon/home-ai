@@ -2,7 +2,7 @@
 id: mc2-monthly-render
 kind: fix
 priority: 45
-depends_on: [mc1-monthly-collect]
+depends_on: [mc1b-monthly-collect]
 allowed_paths:
   - src/aiplatform/personal/monthly.py
   - tests/aiplatform/test_personal_monthly_render.py
