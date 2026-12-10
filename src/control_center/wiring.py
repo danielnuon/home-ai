@@ -34,6 +34,9 @@ from control_center.events import EventBus
 STANDIN_WORD_DELAY_SECONDS = 0.06
 """Pause between streamed words on the stand-in, as the mock chat streams (8.1)."""
 
+ENGINE_THREADS = frozenset({"standin", "local"})
+"""Engines whose threads Work lists (slice 6), which opens Work in part on the installed Brain."""
+
 
 def build_mock_backends(
     gate_socket: Path | None = None,

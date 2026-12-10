@@ -129,3 +129,13 @@ def test_brief_bad_date_and_edge_cases() -> None:
 
     result = _brief({"date": "2026-12-10", "items": [1, 2]})
     assert result.items == ["1", "2"]
+
+
+def test_weekly_review_keeps_its_kind_and_title() -> None:
+    """A filed weekly review lists as weekly, titled for Sunday 18:00, not as a daily brief."""
+    result = _brief({"id": "weekly-2026-12-13", "kind": "weekly", "date": "2026-12-13"})
+    assert result.kind == "weekly"
+    assert result.title == "Weekly review · Sun Dec 13 18:00"
+    assert _brief({"kind": "weekly", "date": "bad"}).title == "Weekly review"
+    assert _brief({"kind": "weekly", "date": "2026-12-13"}).id == "weekly-2026-12-13"
+    assert _brief({"date": "2026-12-10"}).kind == "daily"

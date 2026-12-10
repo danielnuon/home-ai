@@ -140,3 +140,39 @@ def test_work_and_today_list_the_engines_threads(engine_client: TestClient) -> N
     assert engine_client.get("/api/v1/today").status_code == 200
     refused = engine_client.post(f"/api/v1/threads/{thread}/resolve")
     assert refused.status_code == 409
+
+
+def test_installed_brain_opens_work_in_part_on_the_engine() -> None:
+    """Live data on the engine: Work is partly built, its threads answer, the rest stay held."""
+    config = replace(
+        make_config(dev_identity=False, owner_login="owner@example.com"),
+        engine="standin",
+        data="live",
+    )
+    owner = {"Tailscale-User-Login": "owner@example.com"}
+    with TestClient(create_app(config), headers=owner) as live:
+        live.headers["X-CSRF-Token"] = live.get("/api/v1/session").json()["csrf_token"]
+        areas = {a["path"]: a for a in live.get("/api/v1/build").json()["areas"]}
+        assert areas["/work"]["status"] == "partial"
+        assert "Threads" in areas["/work"]["note"]
+        assert live.get("/api/v1/work").status_code == 200
+        for method, path in (
+            ("POST", "/ideas"),
+            ("GET", "/work-items/WI-1"),
+            ("POST", "/products/P-1/retire"),
+            ("POST", "/threads/TH-1/resolve"),
+            ("POST", "/proposals/PR-1/decision"),
+        ):
+            answer = live.request(method, f"/api/v1{path}", json={})
+            assert answer.status_code == 404, path
+            assert answer.json()["error"] == "not_built", path
+
+
+def test_mock_engine_keeps_work_unbuilt_on_the_installed_brain() -> None:
+    """Without the engine there are no real threads, so Work stays not built."""
+    config = replace(make_config(dev_identity=False, owner_login="owner@example.com"), data="live")
+    owner = {"Tailscale-User-Login": "owner@example.com"}
+    with TestClient(create_app(config), headers=owner) as live:
+        areas = {a["path"]: a for a in live.get("/api/v1/build").json()["areas"]}
+        assert areas["/work"]["status"] == "not_built"
+        assert live.get("/api/v1/work").status_code == 404

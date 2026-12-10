@@ -187,3 +187,17 @@ def test_personal_lists_the_filed_briefs_only(live: TestClient) -> None:
     for key in ("cases", "obligations", "domains", "rules", "sync", "checklist"):
         assert personal[key] == [], key
     assert live.get(f"{API}/cases").status_code == 404
+
+
+def test_weekly_review_lists_as_weekly(live: TestClient) -> None:
+    """A run of the Sunday job files a weekly review that Personal titles as one."""
+    assert live.post(f"{API}/schedule/weekly-review/run").status_code == 200
+    for _ in range(50):
+        briefs = live.get(f"{API}/personal").json()["briefs"]
+        if briefs:
+            break
+        time.sleep(0.1)
+    (review,) = briefs
+    assert review["kind"] == "weekly"
+    assert review["title"].startswith("Weekly review · ")
+    assert review["title"].endswith(" 18:00")
