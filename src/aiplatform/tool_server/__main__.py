@@ -19,8 +19,8 @@ from aiplatform.tool_server.containers import (
 )
 from aiplatform.tool_server.identity import DataClass, Identity
 from aiplatform.tool_server.lanes import Lanes
-from aiplatform.tool_server.scratch import ScratchArea
 from aiplatform.tool_server.records_tools import RecordTools
+from aiplatform.tool_server.scratch import ScratchArea
 from aiplatform.tool_server.server import EgressTokens, Sessions, ToolHttpServer, ToolServer
 
 DEFAULT_DOCKER = Path("/var/aiplatform/docker/docker.sock")
