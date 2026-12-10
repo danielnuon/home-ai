@@ -189,9 +189,10 @@ class EngineLeadChat:
         return self.thread(lead_id, thread_id)
 
     def remember(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
-        """Conversation memory arrives in Phase 9 (15.9); refused with the reason until then."""  # noqa: DOC201, DOC501
-        self._call("chat.thread", lead=lead_id, thread=thread_id)
-        raise ConflictError(f"Memory arrives in Phase 9; {message_id} was not saved.")
+        """Save one of the Owner's messages to memory: the engine checks it is theirs (15.9.3)."""
+        self._call("memory.save", lead=lead_id, thread=thread_id, message=message_id)
+        self._bus.changed("memory")
+        return self.thread(lead_id, thread_id)
 
     # Streaming
 

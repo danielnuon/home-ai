@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from control_center.backends.engine.work import NOT_YET, EngineWork
+from control_center.backends.engine.work import EngineWork
 from control_center.backends.errors import ConflictError
 from control_center.contract.work import ThreadsOverview
 
@@ -133,24 +133,6 @@ def test_directory_forwarded() -> None:
     engine = EngineWork(inner, ep)
     assert engine.directory() == "the directory"
     assert inner.asked == ["directory"]
-
-
-# Test 4: resolve_thread, reopen_thread, move_thread raise ConflictError with NOT_YET
-@pytest.mark.parametrize(
-    "action",
-    [
-        lambda e: e.resolve_thread("TH-1"),
-        lambda e: e.reopen_thread("TH-1"),
-        lambda e: e.move_thread("TH-1", "spark"),
-    ],
-)
-def test_resolve_reopen_move_not_yet(action: Any) -> None:
-    """resolve_thread, reopen_thread, move_thread raise ConflictError with NOT_YET."""
-    ep = FakeEndpoints(OK_EMPTY)
-    engine = EngineWork(FakeInner(), ep)
-    with pytest.raises(ConflictError) as exc_info:
-        action(engine)
-    assert str(exc_info.value) == NOT_YET
 
 
 # Test 5: work_board() over mock inner backend with OK_EMPTY
