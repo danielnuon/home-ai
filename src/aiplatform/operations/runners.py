@@ -116,6 +116,16 @@ def daily_brief_runner(paths: Paths) -> Runner:
     return run
 
 
+def weekly_review_runner(paths: Paths) -> Runner:
+    """Collect and file the weekly review from ``personal.db`` (20.13; Sunday 18:00)."""
+
+    def run(context: RunContext) -> str:
+        today = context.started.astimezone(TZ).date()
+        return brief_job.run_weekly(today, db=paths.personal_db, folder=paths.brief_dir)
+
+    return run
+
+
 def built_runners(paths: Paths, command: Command = run_command) -> dict[str, Runner]:
     """Every runner in this release, by job id."""
     return {
@@ -123,4 +133,5 @@ def built_runners(paths: Paths, command: Command = run_command) -> dict[str, Run
         "pruning": prune_runner(paths),
         "restore-drill": drill_runner(paths, command),
         "daily-brief": daily_brief_runner(paths),
+        "weekly-review": weekly_review_runner(paths),
     }

@@ -1,4 +1,4 @@
-"""The 06:15 daily brief job (spec 20.13): collect, render and file the brief.
+"""The 06:15 daily brief and weekly review jobs (spec 20.13): collect, render and file them.
 
 The scheduler runs as root, so the job only reads ``personal.db`` (read-only; an absent database
 gives an empty brief rather than being created with root's ownership) and writes the brief into
@@ -17,6 +17,7 @@ from typing import Any
 from aiplatform.personal.brief import Brief, Inputs, collect
 from aiplatform.personal.brief_render import plain_lines, render, summary
 from aiplatform.personal.store import DEFAULT_PATH, Records, migrate
+from aiplatform.personal.weekly import WeeklyReview, collect_weekly, render_weekly, weekly_summary
 
 BRIEF_DIR = DEFAULT_PATH.parent / "briefs"
 KEEP = 14
@@ -72,6 +73,37 @@ def write_brief(brief: Brief, folder: Path) -> Path:
     return target
 
 
+def write_weekly(review: WeeklyReview, folder: Path) -> Path:
+    """Write the weekly review as JSON and Markdown, each readable by owner and group only.
+
+    Args:
+        review: The collected weekly review.
+        folder: The briefs folder; created if missing.
+
+    Returns:
+        The JSON file's path.
+    """
+    folder.mkdir(mode=0o750, parents=True, exist_ok=True)
+    data = {
+        "id": f"weekly-{review.date}",
+        "kind": "weekly",
+        "date": review.date,
+        "summary": weekly_summary(review),
+        "items": [],
+        "review": asdict(review),
+    }
+    target = folder / f"weekly-{review.date}.json"
+    for path, text in (
+        (target, json.dumps(data, indent=1)),
+        (target.with_suffix(".md"), render_weekly(review)),
+    ):
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(text)
+        os.chmod(tmp, 0o640)
+        tmp.replace(path)
+    return target
+
+
 def run_daily(
     today: dt.date, *, db: Path = DEFAULT_PATH, folder: Path = BRIEF_DIR, away: bool = False
 ) -> str:
@@ -95,6 +127,26 @@ def run_daily(
     return f"brief for {brief.date}: {summary(brief)}"
 
 
+def run_weekly(today: dt.date, *, db: Path = DEFAULT_PATH, folder: Path = BRIEF_DIR) -> str:
+    """Collect, write and describe today's weekly review.
+
+    Args:
+        today: The review's date in the Owner's time zone.
+        db: ``personal.db``.
+        folder: The briefs folder.
+
+    Returns:
+        The run's one-line outcome.
+    """
+    records = open_read_only(db)
+    try:
+        review = collect_weekly(records, today)
+    finally:
+        records.conn.close()
+    write_weekly(review, folder)
+    return f"weekly review for {review.date}: {weekly_summary(review)}"
+
+
 def recent(folder: Path = BRIEF_DIR, keep: int = KEEP) -> list[dict[str, Any]]:
     """Return the newest briefs' id, kind, date, summary and items, newest first.
 
@@ -106,7 +158,11 @@ def recent(folder: Path = BRIEF_DIR, keep: int = KEEP) -> list[dict[str, Any]]:
         One dict per brief; unreadable files are skipped.
     """
     found: list[dict[str, Any]] = []
-    for path in sorted(folder.glob("daily-*.json"), reverse=True):
+    for path in sorted(
+        [*folder.glob("daily-*.json"), *folder.glob("weekly-*.json")],
+        key=lambda p: p.name.split("-", 1)[1],
+        reverse=True,
+    ):
         if len(found) >= keep:
             break
         try:
