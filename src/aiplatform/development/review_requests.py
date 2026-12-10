@@ -119,9 +119,72 @@ class ReviewRequests:
 
         Raises:
             ReviewError: Neither or both owners, a bad or equal commit, or an empty diff.
-        """  # noqa: DOC502 raised by the body queue task rr1 writes
-        _ = (repo, base_commit, head_commit, diff, work_item_id, finding_id, ci_evidence_path)
-        not_written("rr1")
+        """
+        # Validate exactly one owner
+        if (work_item_id is None) == (finding_id is None):
+            raise ReviewError("Exactly one of work_item_id and finding_id is required")
+
+        # Validate commits
+        if not COMMIT.match(base_commit):
+            raise ReviewError(f"Invalid base_commit: {base_commit}")
+        if not COMMIT.match(head_commit):
+            raise ReviewError(f"Invalid head_commit: {head_commit}")
+        if base_commit == head_commit:
+            raise ReviewError("base_commit and head_commit must differ")
+
+        # Validate diff is not empty
+        if not diff:
+            raise ReviewError("diff must not be empty")
+
+        diff_hash = diff_sha256(diff)
+
+        # Generate a unique id
+        import secrets
+
+        while True:
+            new_id = "RR-" + secrets.token_hex(4).upper()
+            existing = self.conn.execute(
+                "SELECT 1 FROM review_requests WHERE id = ?", (new_id,)
+            ).fetchone()
+            if existing is None:
+                break
+
+        # Supersede earlier requests for the same repo and work item (or finding)
+        if work_item_id is not None:
+            self.conn.execute(
+                "UPDATE review_requests SET status = 'superseded' "
+                "WHERE repo = ? AND work_item_id = ? "
+                "AND status IN ('open', 'approved', 'changes_requested')",
+                (repo, work_item_id),
+            )
+        else:
+            self.conn.execute(
+                "UPDATE review_requests SET status = 'superseded' "
+                "WHERE repo = ? AND finding_id = ? "
+                "AND status IN ('open', 'approved', 'changes_requested')",
+                (repo, finding_id),
+            )
+
+        # Insert the new request
+        self.conn.execute(
+            "INSERT INTO review_requests "
+            "(id, work_item_id, finding_id, repo, base_commit, head_commit, diff_sha256, "
+            "ci_evidence_path, review_path, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
+            (
+                new_id,
+                work_item_id,
+                finding_id,
+                repo,
+                base_commit,
+                head_commit,
+                diff_hash,
+                ci_evidence_path,
+                None,
+            ),
+        )
+
+        return new_id
 
     def get(self, request_id: str) -> ReviewRequest:
         """One request.
@@ -134,9 +197,27 @@ class ReviewRequests:
 
         Raises:
             KeyError: No such request.
-        """  # noqa: DOC502 raised by the body queue task rr1 writes
-        _ = request_id
-        not_written("rr1")
+        """
+        row = self.conn.execute(
+            "SELECT id, work_item_id, finding_id, repo, base_commit, head_commit, "
+            "diff_sha256, ci_evidence_path, review_path, status "
+            "FROM review_requests WHERE id = ?",
+            (request_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(request_id)
+        return ReviewRequest(
+            id=row["id"],
+            work_item_id=row["work_item_id"],
+            finding_id=row["finding_id"],
+            repo=row["repo"],
+            base_commit=row["base_commit"],
+            head_commit=row["head_commit"],
+            diff_sha256=row["diff_sha256"],
+            ci_evidence_path=row["ci_evidence_path"],
+            review_path=row["review_path"],
+            status=row["status"],
+        )
 
     def for_work_item(self, work_item_id: str) -> list[ReviewRequest]:
         """The work item's requests, oldest first (by ``rowid``); unknown ids give ``[]``."""
