@@ -195,8 +195,15 @@ class WorkItems:
         Returns:
             One ``WorkItem`` per row (``paused`` as a bool).
         """
-        _ = (product, include_closed)
-        _not_written()
+        sql = "SELECT * FROM work_items WHERE 1 = 1"
+        args: list[object] = []
+        if product is not None:
+            sql += " AND product = ?"
+            args.append(product)
+        if not include_closed:
+            sql += " AND state NOT IN ('done', 'cancelled')"
+        sql += " ORDER BY updated DESC, id ASC"
+        return [_item(row) for row in self.conn.execute(sql, args)]
 
     def stage_history(self, work_item_id: str) -> list[dict[str, Any]]:
         """Every ``stages`` row of the item, oldest ``started`` first, then ``id``.
