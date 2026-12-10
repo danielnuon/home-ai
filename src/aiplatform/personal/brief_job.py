@@ -42,6 +42,15 @@ def open_read_only(path: Path) -> Records:
     return Records(conn)
 
 
+def _write_pair(target: Path, data: dict[str, Any], markdown: str) -> None:
+    """Write ``data`` as JSON at ``target`` and ``markdown`` beside it, each mode 0o640."""
+    for path, text in ((target, json.dumps(data, indent=1)), (target.with_suffix(".md"), markdown)):
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(text)
+        os.chmod(tmp, 0o640)
+        tmp.replace(path)
+
+
 def write_brief(brief: Brief, folder: Path) -> Path:
     """Write the brief as JSON and Markdown, each readable by owner and group only.
 
@@ -62,14 +71,7 @@ def write_brief(brief: Brief, folder: Path) -> Path:
         "brief": asdict(brief),
     }
     target = folder / f"daily-{brief.date}.json"
-    for path, text in (
-        (target, json.dumps(data, indent=1)),
-        (target.with_suffix(".md"), render(brief)),
-    ):
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(text)
-        os.chmod(tmp, 0o640)
-        tmp.replace(path)
+    _write_pair(target, data, render(brief))
     return target
 
 
@@ -93,14 +95,7 @@ def write_weekly(review: WeeklyReview, folder: Path) -> Path:
         "review": asdict(review),
     }
     target = folder / f"weekly-{review.date}.json"
-    for path, text in (
-        (target, json.dumps(data, indent=1)),
-        (target.with_suffix(".md"), render_weekly(review)),
-    ):
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(text)
-        os.chmod(tmp, 0o640)
-        tmp.replace(path)
+    _write_pair(target, data, render_weekly(review))
     return target
 
 
