@@ -85,14 +85,23 @@ def new_id() -> str:
 class WorkItems:
     """Pipeline B's view of ``tasks.db``."""
 
-    def __init__(self, conn: sqlite3.Connection, clock: Callable[[], datetime] | None = None):
-        """Migrate ``conn`` (autocommit mode) and keep it; ``clock`` gives UTC now by default."""
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        clock: Callable[[], datetime] | None = None,
+        lock: "threading.RLock | None" = None,
+    ):
+        """Migrate ``conn`` (autocommit mode) and keep it; ``clock`` gives UTC now by default.
+
+        Pass the lock of whatever else writes through ``conn`` (the engine's ``WorkStore.lock``)
+        so the two never interleave transactions on one connection.
+        """
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         migrate(conn)
         self.conn = conn
         self.clock = clock or (lambda: datetime.now(UTC))
-        self.lock = threading.RLock()
+        self.lock = lock or threading.RLock()
 
     def now(self) -> str:
         """The current time as stored."""
@@ -480,6 +489,49 @@ class WorkItems:
             (gate_id, work_item_id, gate, status, approval, evidence),
         )
         return gate_id
+
+    def set_paused(self, work_item_id: str, paused: bool) -> None:
+        """The Owner's pause (7.10): sessions hold at their next step, nothing advances.
+
+        Args:
+            work_item_id: The item.
+            paused: True to pause, False to resume.
+
+        Raises:
+            GateError: The item is done or cancelled.
+        """
+        with self._write() as conn:
+            item = self.get(work_item_id)
+            if item.state in {"done", "cancelled"}:
+                raise GateError(f"{item.id} is {item.state}")
+            conn.execute(
+                "UPDATE work_items SET paused = ?, updated = ? WHERE id = ?",
+                (int(paused), self.now(), item.id),
+            )
+
+    def cancel(self, work_item_id: str) -> None:
+        """Cancel the item: its running stage is ``returned`` and it never advances again.
+
+        Args:
+            work_item_id: The item.
+
+        Raises:
+            GateError: The item is already done or cancelled.
+        """
+        with self._write() as conn:
+            item = self.get(work_item_id)
+            if item.state in {"done", "cancelled"}:
+                raise GateError(f"{item.id} is {item.state}")
+            now = self.now()
+            conn.execute(
+                "UPDATE stages SET status = 'returned', finished = ? "
+                "WHERE work_item_id = ? AND status = 'running'",
+                (now, item.id),
+            )
+            conn.execute(
+                "UPDATE work_items SET state = 'cancelled', updated = ? WHERE id = ?",
+                (now, item.id),
+            )
 
     def _start_stage(self, work_item_id: str, stage: str, now: str) -> None:
         """Insert a running ``stages`` row and point the item at it (inside a transaction)."""

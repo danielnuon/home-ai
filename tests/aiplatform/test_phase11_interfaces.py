@@ -31,6 +31,8 @@ DOCSTRINGS = {
     ("aiplatform.development.forge", "MockForge.archive"): "41b949163710fb7b",
     ("aiplatform.pipeline_engine.work_item_ops", "item_summary"): "63f786fda4f03ba1",
     ("aiplatform.pipeline_engine.work_item_ops", "item_detail"): "12dd826317478295",
+    ("control_center.backends.engine.work_items", "stage_rail"): "10a4a8844065c0a5",
+    ("control_center.backends.engine.work_items", "to_work_item"): "90794fd5da893889",
 }
 """sha256 prefix of each public docstring as Claude wrote it."""
 
@@ -76,6 +78,13 @@ def test_constants_are_unchanged(module: str, name: str) -> None:
         value = sorted(value)
     pattern = getattr(value, "pattern", None)
     assert _digest(repr(pattern if pattern is not None else value)) == CONSTANTS[(module, name)]
+
+
+def test_brain_card_statuses_are_unchanged() -> None:
+    """The card status vocabulary stays as Claude set it."""
+    from control_center.backends.engine.work_items import STATE_STATUS
+
+    assert _digest(repr(sorted(STATE_STATUS.items()))) == "9de7ca268295c47d"
 
 
 def test_forge_shapes_are_unchanged() -> None:
