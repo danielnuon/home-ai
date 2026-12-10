@@ -5,6 +5,7 @@ row not applicable without a reason or waived without the Owner's approval id. T
 deterministic halves of those gates; the reviewing roles judge the content. Decision 235.
 """
 
+import re
 from dataclasses import dataclass
 
 from aiplatform.development._stub import not_written
@@ -108,8 +109,49 @@ def conformance_problems(rows: list[Row]) -> list[str]:
     Returns:
         The problems.
     """
-    _ = rows
-    not_written("cf2")
+    # Build a mapping from stripped-lowercase standard to list of rows
+    standard_to_rows: dict[str, list[Row]] = {}
+    for row in rows:
+        key = row.standard.strip().lower()
+        standard_to_rows.setdefault(key, []).append(row)
+
+    problems: list[str] = []
+
+    # 1. Missing standards (in STANDARDS order)
+    for std in STANDARDS:
+        if std.strip().lower() not in standard_to_rows:
+            problems.append(f"missing: {std}")
+
+    # 2. Unknown standards
+    known = {s.strip().lower() for s in STANDARDS}
+    for row in rows:
+        if row.standard.strip().lower() not in known:
+            problems.append(f"unknown: {row.standard}")
+
+    # 3. Duplicate standards
+    for std in STANDARDS:
+        if len(standard_to_rows.get(std.strip().lower(), [])) > 1:
+            problems.append(f"duplicate: {std}")
+
+    # 4-7. Row-level checks
+    approval_re = re.compile(r"AP-[A-Za-z0-9]{6,}")
+    for row in rows:
+        _check_row(row, approval_re, problems)
+
+    return problems
+
+
+def _check_row(row: Row, approval_re: re.Pattern[str], problems: list[str]) -> None:
+    """Check a single row for verdict and note issues."""
+    if row.verdict not in VERDICTS:
+        problems.append(f"bad verdict: {row.standard}")
+        return
+    if row.verdict == "met" and row.note.strip() == "":
+        problems.append(f"no evidence: {row.standard}")
+    elif row.verdict == "not applicable" and row.note.strip() == "":
+        problems.append(f"no reason: {row.standard}")
+    elif row.verdict == "waived" and not approval_re.search(row.note):
+        problems.append(f"no approval: {row.standard}")
 
 
 def checklist_problems(markdown: str, *, gate: str, risk_class: str) -> list[str]:
