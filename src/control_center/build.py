@@ -96,7 +96,7 @@ AREAS: tuple[Area, ...] = (
         "built",
         "Phase 2 (R-28)",
         "Chat runs on the lead loop and the local model on this Mac; nothing is sent anywhere. "
-        "Saving to memory and past-chat search arrive with Phase 9.",
+        "Remember saves your message to Memory, and Search finds past chats.",
         ("/chat",),
     ),
     Area(
@@ -286,10 +286,28 @@ AREAS: tuple[Area, ...] = (
         "Phase 9",
         "Search across records and chats.",
         ("/search", "/guide"),
+        with_engine=(
+            "partial",
+            "Search finds your past chats with the leads. Cases, documents, contacts and the "
+            "Guide arrive later in Phase 9.",
+        ),
+        held_with_engine=("/guide",),
     ),
     Area("/trash", "Recently deleted", "not_built", "Phase 9", "The 30-day trash.", ("/trash",)),
     Area("/offline", "Offline pack", "not_built", "Phase 17", "The phone's offline pack.", ()),
-    Area("/memory", "Memory", "not_built", "Phase 9", "Conversation memory.", ("/memory",)),
+    Area(
+        "/memory",
+        "Memory",
+        "not_built",
+        "Phase 9",
+        "Conversation memory.",
+        ("/memory",),
+        with_engine=(
+            "partial",
+            "Notes you save with Remember in Chat or add here are kept on this Mac. Learning from "
+            "chats and Used memory under a reply arrive later in Phase 9.",
+        ),
+    ),
 )
 
 

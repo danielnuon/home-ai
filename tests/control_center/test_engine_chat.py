@@ -191,3 +191,44 @@ def test_mock_engine_keeps_work_unbuilt_on_the_installed_brain() -> None:
         areas = {a["path"]: a for a in live.get("/api/v1/build").json()["areas"]}
         assert areas["/work"]["status"] == "not_built"
         assert live.get("/api/v1/work").status_code == 404
+
+
+def test_installed_brain_opens_memory_and_search_on_the_engine() -> None:
+    """Live data on the engine: a remembered message shows in Memory, a chat is found by Search."""
+    config = replace(
+        make_config(dev_identity=False, owner_login="owner@example.com"),
+        engine="standin",
+        data="live",
+    )
+    owner = {"Tailscale-User-Login": "owner@example.com"}
+    with TestClient(create_app(config), headers=owner) as live:
+        live.headers["X-CSRF-Token"] = live.get("/api/v1/session").json()["csrf_token"]
+        areas = {a["path"]: a for a in live.get("/api/v1/build").json()["areas"]}
+        assert (areas["/memory"]["status"], areas["/search"]["status"]) == ("partial", "partial")
+        assert live.get("/api/v1/memory").json()["items"] == []
+
+        sent = live.post("/api/v1/chat/atlas", json={"text": "I like oolong tea"}).json()
+        thread = sent["thread"]["id"]
+        mine = settled(live, "atlas", thread)["messages"][0]
+        assert (
+            live.post(f"/api/v1/chat/atlas/{thread}/messages/{mine['id']}/remember").status_code
+            == 200
+        )
+        (item,) = live.get("/api/v1/memory").json()["items"]
+        assert (item["text"], item["how"], item["source_lead_id"]) == (
+            "I like oolong tea",
+            "said",
+            "atlas",
+        )
+        forgotten = live.post(f"/api/v1/memory/{item['id']}/forget").json()
+        assert [f["id"] for f in forgotten["forgotten"]] == [item["id"]]
+        assert (
+            live.post(f"/api/v1/memory/{item['id']}/restore").json()["items"][0]["id"] == item["id"]
+        )
+
+        (section,) = live.get("/api/v1/search", params={"q": "oolong"}).json()["sections"]
+        assert section["name"] == "Past chats"
+        assert [r["href"] for r in section["results"]] == [f"/chat?lead=atlas&thread={thread}"]
+        assert (
+            live.post("/api/v1/guide/ask", json={"question": "hi", "path": "/"}).status_code == 404
+        )
