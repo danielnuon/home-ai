@@ -20,12 +20,12 @@ UNCATEGORIZED = "uncategorized"
 
 
 def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (p4, p5); delete once written.
+    """Stand in for a body a queued local-agent task writes (p5); delete once written.
 
     Raises:
         NotImplementedError: Always.
     """
-    raise NotImplementedError("written by queue tasks p4 and p5")
+    raise NotImplementedError("written by queue task p5")
 
 
 class FigureError(ValueError):
@@ -92,8 +92,36 @@ def spending_by_category(conn: sqlite3.Connection, principal: str, month: str) -
     Returns:
         Category name to figure.
     """
-    _ = (conn, principal, month)
-    _not_written()
+    rows = conn.execute(
+        """
+        SELECT t.id, t.category, t.amount_cents
+        FROM transactions t
+        JOIN accounts a ON a.id = t.account_id
+        WHERE a.principal = ?
+          AND t.date LIKE ? || '-%'
+          AND t.amount_cents < 0
+          AND t.inter_principal_link IS NULL
+        """,
+        (principal, month),
+    ).fetchall()
+
+    categories: dict[str, list[tuple[str, int]]] = {}
+    for row in rows:
+        cat = row["category"] if row["category"] is not None else UNCATEGORIZED
+        categories.setdefault(cat, []).append((row["id"], -row["amount_cents"]))
+
+    result: dict[str, Figure] = {}
+    for cat, entries in categories.items():
+        total = sum(e[1] for e in entries)
+        sources = tuple(sorted(f"transactions:{e[0]}" for e in entries))
+        result[cat] = Figure(
+            label=f"{cat} spending {month}",
+            principal=principal,
+            cents=total,
+            formula=f"sum of {len(entries)} payments out",
+            sources=sources,
+        )
+    return result
 
 
 def budget_vs_actual(
@@ -114,8 +142,32 @@ def budget_vs_actual(
     Returns:
         One line per category.
     """
-    _ = (conn, principal, month, budget)
-    _not_written()
+    spending = spending_by_category(conn, principal, month)
+
+    all_categories = sorted(set(budget.keys()) | set(spending.keys()))
+
+    result: list[BudgetLine] = []
+    for cat in all_categories:
+        if cat in spending:
+            actual = spending[cat]
+        else:
+            actual = Figure(
+                label=f"{cat} spending {month}",
+                principal=principal,
+                cents=0,
+                formula="no payments out",
+                sources=(),
+            )
+        budget_cents = budget.get(cat, 0)
+        result.append(
+            BudgetLine(
+                category=cat,
+                budget_cents=budget_cents,
+                actual=actual,
+                remaining_cents=budget_cents - actual.cents,
+            )
+        )
+    return result
 
 
 def net_worth(conn: sqlite3.Connection, principal: str, as_of: str) -> Figure:
