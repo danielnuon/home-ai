@@ -9,13 +9,14 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from aiplatform.operations.schedule import TZ
-from control_center.backends.errors import ConflictError
+from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.mock.engine import MockPipelineEngine
 from control_center.backends.mock.world import MockWorld
+from control_center.backends.ops import finance
 from control_center.backends.ops.client import OpsClient, OpsUnavailableError
-from control_center.contract.common import StatusLabel
-from control_center.contract.personal import PersonalOverview
-from control_center.contract.records import Brief
+from control_center.contract.common import Principal, StatusLabel
+from control_center.contract.personal import FinanceOverview, PersonalOverview
+from control_center.contract.records import Brief, FigureSources
 from control_center.contract.status import Job, ScheduleOverview
 
 NOT_BUILT = StatusLabel(status="neutral", label="Not built yet")
@@ -144,6 +145,38 @@ class OpsEngine(MockPipelineEngine):
         if self._world.live:
             update |= {key: [] for key in LIVE_EMPTY}
         return overview.model_copy(update=update)
+
+    def finance(self, principal: Principal) -> FinanceOverview:
+        """The Finance page, computed by the scheduler daemon from the restricted store.
+
+        Args:
+            principal: Whose finances.
+
+        Returns:
+            The page in whole dollars; empty before the first statement import.
+        """
+        found = self._client.call("finance.overview", principal=principal)
+        view = found.get("view") if isinstance(found, dict) else None
+        return finance.overview(principal, view, datetime.now(UTC).astimezone(TZ).date())
+
+    def figure_sources(self, principal: Principal, figure_id: str) -> FigureSources:
+        """The rows behind one Finance figure, from the scheduler daemon.
+
+        Args:
+            principal: Whose finances.
+            figure_id: The figure.
+
+        Returns:
+            The figure and its rows.
+
+        Raises:
+            NotFoundError: No figure has that id.
+        """
+        found = self._client.call("finance.sources", principal=principal, figure_id=figure_id)
+        rows = found.get("figure") if isinstance(found, dict) else None
+        if not isinstance(rows, dict):
+            raise NotFoundError("That figure has no sources here.")
+        return finance.figure(rows)
 
     def run_restore_drill(self) -> None:
         """Start the restore drill now (13.5)."""
