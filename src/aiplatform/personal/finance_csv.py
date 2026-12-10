@@ -5,6 +5,7 @@ Banks differ: one amount column with signs, or separate debit and credit columns
 format; each account's mapping is kept in ``connectors.yaml`` (20.4).
 """
 
+import re
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -59,9 +60,55 @@ def parse_amount(text: str) -> int:
 
     Returns:
         The amount in cents, for example ``"-$1,234.5"`` gives ``-123450``.
+
+    Raises:
+        StatementError: If the text is not a valid amount format.
     """
-    _ = text
-    _not_written()
+    from aiplatform.personal.finance_import import StatementError
+
+    text = text.strip()
+    if not text:
+        raise StatementError(f"empty amount: {text!r}")
+
+    # Match: optional sign, optional parens, optional $, digits with commas, optional decimal
+    # Parentheses indicate negative
+    m = re.match(
+        r"^(?P<sign>[+-])?"
+        r"(?P<parens>\((?P<sign2>[+-])?)?"
+        r"(?P<currency>\$)?"
+        r"(?P<int>\d{1,3}(?:,\d{3})*|\d+)"
+        r"(?:\.(?P<dec>\d{1,2}))?"
+        r"(?P<parens_close>\))?$",
+        text,
+    )
+    if not m:
+        raise StatementError(f"invalid amount: {text!r}")
+
+    # Validate: no sign + parens together
+    if m.group("sign") and m.group("parens"):
+        raise StatementError(f"invalid amount: {text!r}")
+
+    # Determine sign
+    negative = False
+    if m.group("sign") == "-":
+        negative = True
+    elif m.group("parens"):
+        negative = True
+        if m.group("sign2") == "-":
+            raise StatementError(f"invalid amount: {text!r}")
+
+    # Build the number string without commas
+    int_part = m.group("int").replace(",", "")
+    dec_part = m.group("dec") or "00"
+    # Pad decimal to 2 digits
+    dec_part = dec_part.ljust(2, "0")
+
+    # Combine as integer cents
+    cents = int(int_part) * 100 + int(dec_part)
+    if negative:
+        cents = -cents
+
+    return cents
 
 
 def parse_csv(text: str, columns: CsvColumns) -> ParsedStatement:
