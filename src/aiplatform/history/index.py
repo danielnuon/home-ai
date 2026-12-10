@@ -1,0 +1,168 @@
+"""The conversation history index: keyword search over past threads (spec 15.9.4; decision 231).
+
+``history.db`` (internal threads; 3.x table: ``/var/lib/aiplatform/index/history/``) holds one
+FTS5 row per Owner message, lead reply and closing summary of every non-temporary thread, and a
+plain ``threads`` table with what a result shows. This is the keyword half of the hybrid
+retrieval of 15.9.4; local embeddings join it once the EMBED family is wired. Restricted threads
+are never indexed here: their index, ``history-restricted.db``, arrives with Phase 10.
+
+The Owner's or a lead's words never reach FTS5's query language: ``fts_query`` turns them into
+quoted terms, so a query cannot use ``NEAR``, column filters or other operators.
+"""
+
+import sqlite3
+from dataclasses import dataclass
+from typing import Any, NoReturn
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS threads (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, lead TEXT NOT NULL, state TEXT NOT NULL,
+  created TEXT NOT NULL, last_activity TEXT NOT NULL, closing_summary TEXT
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS entries USING fts5(
+  text, thread_id UNINDEXED, turn_id UNINDEXED, author UNINDEXED,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+"""
+
+INDEXED_AUTHORS = ("owner", "lead")
+"""Turn authors that are indexed; tool turns never are (15.9.4)."""
+
+LIMIT = 10
+EXCERPTS = 3
+EXCERPT_TOKENS = 12
+"""Words of context ``snippet`` keeps around a match."""
+
+MAX_TERMS = 12
+"""Words of a query used; the rest are dropped."""
+
+
+@dataclass(frozen=True)
+class Excerpt:
+    """One matching message: its turn id (``"summary"`` for the closing summary) and text."""
+
+    turn_id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Hit:
+    """One matching thread, as ``history.search`` returns it."""
+
+    thread_id: str
+    title: str
+    lead: str
+    state: str
+    created: str
+    last_activity: str
+    closing_summary: str | None
+    excerpts: tuple[Excerpt, ...]
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Create the index's tables if they are missing."""
+    conn.executescript(SCHEMA)
+
+
+def fts_query(words: str) -> str | None:
+    """Return an FTS5 MATCH expression for ``words``, or None when nothing is left to search.
+
+    Splits on whitespace, keeps at most ``MAX_TERMS`` terms, wraps each in double quotes with
+    any ``"`` inside doubled, and joins them with spaces (FTS5's implicit AND). A term that has
+    no letter or digit after removing quotes is dropped.
+
+    For example ``oil NEAR(x)`` becomes ``"oil" "NEAR(x)"``.
+
+    Args:
+        words: The query in plain words.
+
+    Returns:
+        The expression, or None.
+    """
+    terms = [w for w in words.split() if any(ch.isalnum() for ch in w)][:MAX_TERMS]
+    if not terms:
+        return None
+    return " ".join('"' + term.replace('"', '""') + '"' for term in terms)
+
+
+def _not_written() -> NoReturn:
+    """Stand in for a body a queued local-agent task writes (h1, h2); delete once written.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError("written by queue tasks h1 and h2")
+
+
+class HistoryIndex:
+    """``history.db``: index threads, drop them, search them."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        """Use ``conn`` (autocommit) and create the tables if needed."""
+        conn.row_factory = sqlite3.Row
+        migrate(conn)
+        self.conn = conn
+
+    def index_thread(self, thread: dict[str, Any], turns: list[dict[str, Any]]) -> int:
+        """Replace everything indexed for ``thread`` with its current turns; return rows indexed.
+
+        ``thread`` is a ``tasks.db`` thread row as a dict (``id``, ``title``, ``lead``,
+        ``state``, ``created``, ``last_activity``, ``temporary``, ``data_class``, ``outcome``,
+        ``summary``); ``turns`` are dicts with ``id``, ``author`` and ``text``.
+
+        - A thread with ``temporary`` true or ``data_class == "restricted"`` is removed from the
+          index (as ``remove``) and 0 is returned.
+        - Otherwise, in one transaction: delete the thread's ``entries`` rows, upsert its
+          ``threads`` row (``title`` falls back to the id when empty or None; ``closing_summary``
+          is ``thread.get("summary")``), and insert one ``entries`` row per turn whose ``author``
+          is in ``INDEXED_AUTHORS`` and whose ``text.strip()`` is not empty, plus one row with
+          ``turn_id = "summary"`` and ``author = "lead"`` for a non-empty closing summary.
+
+        Args:
+            thread: The thread row.
+            turns: Its turns, in any order.
+
+        Returns:
+            How many ``entries`` rows the thread now has.
+        """
+        _not_written()
+
+    def remove(self, thread_id: str) -> None:
+        """Drop a thread and its entries (forgotten, purged or made temporary, 15.9.4).
+
+        Args:
+            thread_id: The thread; an unknown id changes nothing.
+        """
+        _not_written()
+
+    def search(
+        self,
+        words: str,
+        *,
+        lead: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        limit: int = LIMIT,
+    ) -> list[Hit]:
+        """Return up to ``limit`` threads matching every word, best first.
+
+        - ``fts_query(words)`` None gives ``[]``. ``limit`` is clamped to 1..``LIMIT``.
+        - Match with ``entries MATCH ?``; rank threads by their best (lowest) ``bm25(entries)``,
+          ties broken by newer ``last_activity``, then ``thread_id``.
+        - ``lead`` keeps only that lead's threads; ``since`` and ``until`` (ISO date or
+          date-time) keep threads whose ``last_activity[:10]`` is ``>= since[:10]`` and
+          ``<= until[:10]``. Filters apply before ``limit``.
+        - Each hit carries at most ``EXCERPTS`` excerpts, best first, each
+          ``snippet(entries, 0, '[', ']', '…', EXCERPT_TOKENS)``.
+
+        Args:
+            words: The query in plain words.
+            lead: Only this lead's threads.
+            since: Earliest last-activity date.
+            until: Latest last-activity date.
+            limit: Most threads returned.
+
+        Returns:
+            The hits.
+        """
+        _not_written()
