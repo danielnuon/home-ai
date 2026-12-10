@@ -1,0 +1,139 @@
+"""Figures from code: every money figure an agent shows is computed here (spec 20.9, 25.2).
+
+Phase 10, decision 232. The model explains figures but never calculates them. Each `Figure`
+carries its formula and the ids of the rows it was computed from, so an answer can show its
+sources, and the "figures from code" suite compares each with an independent computation for
+an exact match. Figures are always for one principal (20.4: no mixing); a combined view is
+built by the caller from per-principal figures and shows each share.
+
+Spending rules (20.4, 20.9): spending is money out (``amount_cents < 0``) of the principal's
+accounts, shown as a positive number. A transaction labeled inter-principal
+(``inter_principal_link`` set) is never spending or income for either side.
+"""
+
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import NoReturn
+
+UNCATEGORIZED = "uncategorized"
+
+
+def _not_written() -> NoReturn:
+    """Stand in for a body a queued local-agent task writes (r4, r5); delete once written.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError("written by queue tasks r4 and r5")
+
+
+class FigureError(ValueError):
+    """A figure was built without its provenance."""
+
+
+@dataclass(frozen=True)
+class Figure:
+    """One computed amount with where it came from.
+
+    Attributes:
+        label: What it is, for example ``"Groceries spending 2026-11"``.
+        principal: Whose figure it is.
+        cents: The value in integer cents.
+        formula: How it was computed, in words a person can check.
+        sources: ``"<table>:<id>"`` for every row used, sorted; empty only when ``cents`` is 0.
+    """
+
+    label: str
+    principal: str
+    cents: int
+    formula: str
+    sources: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        """Refuse a figure without a label, principal or formula, or a non-zero one without rows.
+
+        Raises:
+            FigureError: The figure lacks provenance.
+        """
+        if not self.label or not self.principal or not self.formula:
+            raise FigureError("a figure needs a label, a principal and a formula")
+        if self.cents != 0 and not self.sources:
+            raise FigureError(f"{self.label}: a non-zero figure needs its source rows")
+        if list(self.sources) != sorted(self.sources):
+            raise FigureError(f"{self.label}: sources must be sorted")
+
+
+@dataclass(frozen=True)
+class BudgetLine:
+    """One category of a month's budget against actual spending."""
+
+    category: str
+    budget_cents: int
+    actual: Figure
+    remaining_cents: int
+
+
+def spending_by_category(conn: sqlite3.Connection, principal: str, month: str) -> dict[str, Figure]:
+    """The principal's spending in ``month`` (``YYYY-MM``) per category.
+
+    Rows: ``transactions`` joined to ``accounts`` where ``accounts.principal = principal``,
+    ``date`` starts with ``month + "-"``, ``amount_cents < 0`` and ``inter_principal_link IS
+    NULL``. A NULL category counts as ``UNCATEGORIZED``. Each category's figure: ``cents`` =
+    the sum of ``-amount_cents``; ``label`` = ``f"{category} spending {month}"``; ``formula`` =
+    ``f"sum of {n} payments out"``; ``sources`` = sorted ``"transactions:<id>"``. Categories with
+    no rows are absent. Use SQL only to select rows; add them in Python.
+
+    Args:
+        conn: The restricted store.
+        principal: Whose spending.
+        month: ``YYYY-MM``.
+
+    Returns:
+        Category name to figure.
+    """
+    _ = (conn, principal, month)
+    _not_written()
+
+
+def budget_vs_actual(
+    conn: sqlite3.Connection, principal: str, month: str, budget: Mapping[str, int]
+) -> list[BudgetLine]:
+    """Each category in ``budget`` or in `spending_by_category`, sorted by name.
+
+    ``actual`` is the spending figure, or for a budgeted category with no spending a zero
+    ``Figure`` (``formula`` ``"no payments out"``, no sources). ``budget_cents`` is 0 for a
+    category with spending but no budget. ``remaining_cents = budget_cents - actual.cents``.
+
+    Args:
+        conn: The restricted store.
+        principal: Whose budget.
+        month: ``YYYY-MM``.
+        budget: Category to budgeted cents for the month.
+
+    Returns:
+        One line per category.
+    """
+    _ = (conn, principal, month, budget)
+    _not_written()
+
+
+def net_worth(conn: sqlite3.Connection, principal: str, as_of: str) -> Figure:
+    """The principal's net worth on ``as_of`` (``YYYY-MM-DD``) from account balances.
+
+    For each account with ``principal``, take its ``balances`` row with the latest ``as_of`` on
+    or before the date (ties cannot happen: one per day). Sum their ``balance_cents`` (a credit
+    card's balance is stored negative by its import). ``label`` = ``f"Net worth {as_of}"``;
+    ``formula`` = ``f"sum of latest balances of {n} accounts"``; ``sources`` = sorted
+    ``"balances:<id>"``. Accounts with no balance by then are left out of ``n``.
+
+    Args:
+        conn: The restricted store.
+        principal: Whose net worth.
+        as_of: ``YYYY-MM-DD``.
+
+    Returns:
+        The figure; zero with no sources when no account has a balance yet.
+    """
+    _ = (conn, principal, as_of)
+    _not_written()
