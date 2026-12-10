@@ -243,9 +243,24 @@ class Ideas:
         Raises:
             IdeaError: The idea is closed, the text is blank, or impact or grade is unknown.
             KeyError: No such idea.
-        """  # noqa: DOC502 raised by the body queue task i4 writes
-        _ = (idea_id, text, impact, grade)
-        _not_written()
+        """
+        text = text.strip()
+        if not text:
+            raise IdeaError("text must not be blank")
+        if impact not in rubric.IMPACTS:
+            raise IdeaError(f"impact {impact!r} not in {rubric.IMPACTS}")
+        if grade not in rubric.GRADES:
+            raise IdeaError(f"grade {grade!r} not in {rubric.GRADES}")
+        with self._write():
+            self._open(idea_id)
+            aid = f"A-{secrets.token_hex(3).upper()}"
+            self.conn.execute(
+                "INSERT INTO assumptions "
+                "(id, idea_id, text, impact, evidence_grade, status, accepted_by_owner) "
+                "VALUES (?, ?, ?, ?, ?, 'open', 0)",
+                (aid, idea_id, text, impact, grade),
+            )
+            return aid
 
     def set_flag(self, idea_id: str, flag: str, value: bool, *, owner_ref: str) -> None:
         """Pause or resume work on an idea, or withdraw or reopen it, from the ideas board.
