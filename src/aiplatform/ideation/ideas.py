@@ -138,9 +138,50 @@ class Ideas:
 
         Raises:
             IdeaError: The slug is invalid or already used, or the title is blank.
-        """  # noqa: DOC502 raised by the body queue task i1 writes
-        _ = (slug, title, summary, thread_id)
-        _not_written()
+        """
+        if not valid_slug(slug):
+            raise IdeaError(f"invalid slug: {slug!r}")
+        stripped_title = title.strip()
+        if not stripped_title:
+            raise IdeaError("title must not be blank")
+        stripped_summary = summary.strip()
+        with self._write():
+            if self.conn.execute("SELECT 1 FROM ideas WHERE slug = ?", (slug,)).fetchone():
+                raise IdeaError(f"slug already used: {slug!r}")
+            idea_id = new_id()
+            now = self.now()
+            self.conn.execute(
+                "INSERT INTO ideas (id, slug, title, summary, state, data_class, cloud, "
+                "thread_id, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    idea_id,
+                    slug,
+                    stripped_title,
+                    stripped_summary,
+                    "CAPTURED",
+                    lifecycle.DEFAULT_DATA_CLASS,
+                    0,
+                    thread_id,
+                    now,
+                    now,
+                ),
+            )
+            self.conn.execute(
+                "INSERT INTO idea_events (id, idea_id, action, from_state, to_state, "
+                "owner_ref, evidence_path, reason, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    f"IE-{secrets.token_hex(4).upper()}",
+                    idea_id,
+                    "capture",
+                    None,
+                    "CAPTURED",
+                    None,
+                    None,
+                    "",
+                    now,
+                ),
+            )
+        return idea_id
 
     def list_ideas(self, *, include_closed: bool = False) -> list[Idea]:
         """Every idea for the ideas board, newest ``updated`` first, then by id.
