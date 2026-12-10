@@ -200,7 +200,9 @@ class MemoryStore:
         (``TOO_LONG_REASON``); ``STANDING_ORDER.search`` (``STANDING_ORDER_REASON``);
         ``SECRET.search`` (``SECRET_REASON``).
 
-        Refusals, each a ``MemoryError``: As above.
+        Raises:
+            MemoryError: When the text is empty after stripping, longer than
+                ``ITEM_MAX_CHARS``, or matches the standing-order or secret pattern.
 
         Args:
             text: The note as given.
@@ -208,7 +210,16 @@ class MemoryStore:
         Returns:
             The stripped text.
         """
-        _not_written()
+        text = text.strip()
+        if not text:
+            raise MemoryError(EMPTY_REASON)
+        if len(text) > ITEM_MAX_CHARS:
+            raise MemoryError(TOO_LONG_REASON)
+        if STANDING_ORDER.search(text):
+            raise MemoryError(STANDING_ORDER_REASON)
+        if SECRET.search(text):
+            raise MemoryError(SECRET_REASON)
+        return text
 
     def items(self, *, status: str | None = None, scope: str | None = None) -> list[dict[str, Any]]:
         """Return items as dicts, pinned first, then newest ``updated`` first, then by ``id``.
@@ -220,7 +231,20 @@ class MemoryStore:
         Returns:
             The rows.
         """
-        _not_written()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if scope is not None:
+            clauses.append("scope = ?")
+            params.append(scope)
+        where = ""
+        if clauses:
+            where = "WHERE " + " AND ".join(clauses)
+        sql = f"SELECT * FROM memories {where} ORDER BY pinned DESC, updated DESC, id"
+        rows = self.conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
 
     def edit(self, item_id: str, text: str, *, actor: str) -> None:
         """Replace an item's text after ``check_text`` and the ``RESTRICTED`` text pattern.
