@@ -196,3 +196,20 @@ def test_forget_restore_in_items() -> None:
     items = s.items()
     ids = [i["id"] for i in items]
     assert item_id in ids
+
+
+def test_restore_brings_back_every_column_and_logs_a_save() -> None:
+    """A restored row equals the forgotten one, last_used and use_count included."""
+    s = store()
+    item_id = save(s)
+    s.conn.execute(
+        "UPDATE memories SET last_used = ?, use_count = 3, pinned = 1 WHERE id = ?",
+        ("2026-12-09T10:00:00+00:00", item_id),
+    )
+    before = s.get(item_id)
+    forgotten = s.forget(item_id, actor="owner")
+    s.restore(forgotten, actor="brain")
+    assert s.get(item_id) == before
+    last = s.conn.execute("SELECT * FROM memory_events ORDER BY id DESC LIMIT 1").fetchone()
+    assert (last["memory_id"], last["action"], last["actor"]) == (item_id, "save", "brain")
+    assert last["after_sha256"] == text_hash("Likes window seats")
