@@ -14,7 +14,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from aiplatform.personal.brief import Brief, Inputs, collect
+from aiplatform.personal.brief import Brief, collect
+from aiplatform.personal.brief_inputs import Sources, gather
 from aiplatform.personal.brief_render import plain_lines, render, summary
 from aiplatform.personal.store import DEFAULT_PATH, Records, migrate
 from aiplatform.personal.weekly import WeeklyReview, collect_weekly, render_weekly, weekly_summary
@@ -100,7 +101,11 @@ def write_weekly(review: WeeklyReview, folder: Path) -> Path:
 
 
 def run_daily(
-    today: dt.date, *, db: Path = DEFAULT_PATH, folder: Path = BRIEF_DIR, away: bool = False
+    today: dt.date,
+    *,
+    db: Path = DEFAULT_PATH,
+    folder: Path = BRIEF_DIR,
+    sources: Sources | None = None,
 ) -> str:
     """Collect, write and describe today's brief.
 
@@ -108,14 +113,16 @@ def run_daily(
         today: The brief's date in the Owner's time zone.
         db: ``personal.db``.
         folder: The briefs folder.
-        away: Away mode (7.5).
+        sources: The gate and ``tasks.db`` for approvals, threads and away mode (decision 231);
+            None reads neither, which gives a brief from ``personal.db`` alone.
 
     Returns:
         The run's one-line outcome.
     """
+    inputs = gather(today, sources or Sources(gate=None, tasks_db=None))
     records = open_read_only(db)
     try:
-        brief = collect(records, Inputs(today, away=away))
+        brief = collect(records, inputs)
     finally:
         records.conn.close()
     write_brief(brief, folder)

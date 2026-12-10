@@ -19,11 +19,12 @@ missing source never looks like an empty one.
 """
 
 import datetime as dt
+import json
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.personal.brief import Inputs, Item
 
@@ -42,13 +43,8 @@ type GateCall = Callable[[str], Any]
 """The gate client's ``call``: an op name in, its result out; raises when the gate is down."""
 
 
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (bi1, bi2); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue task bi1 or bi2")
+def _one_line(text: str) -> str:
+    return "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in text)
 
 
 def approval_items(rows: Iterable[Mapping[str, Any]]) -> tuple[Item, ...]:
@@ -79,7 +75,30 @@ def approval_items(rows: Iterable[Mapping[str, Any]]) -> tuple[Item, ...]:
     Returns:
         The lines, in the rows' order.
     """
-    _not_written()
+    result: list[Item] = []
+    for row in rows:
+        requested_by = _one_line(row["requested_by"])
+        ref = row["id"]
+        requested_at = row["requested_at"]
+        when = dt.datetime.fromtimestamp(requested_at, dt.UTC).isoformat(timespec="seconds")
+        data_class = row.get("data_class", "internal")
+
+        try:
+            action = json.loads(row["action_json"])
+        except (ValueError, TypeError):
+            action = None
+
+        if isinstance(action, dict) and "tool" in action and isinstance(action["tool"], str):
+            tool = _one_line(action["tool"])
+            if data_class == "restricted":
+                title = f"{requested_by} asks for a restricted approval"
+            else:
+                title = f"{requested_by} asks to run {tool}"
+        else:
+            title = f"{requested_by} asks for an approval"
+
+        result.append(Item(title, when, ref, ""))
+    return tuple(result)
 
 
 def thread_items(conn: sqlite3.Connection) -> tuple[Item, ...]:
@@ -105,7 +124,40 @@ def thread_items(conn: sqlite3.Connection) -> tuple[Item, ...]:
     Returns:
         The lines.
     """
-    _not_written()
+    rows = conn.execute(
+        "SELECT id, title, state, blocked_code, last_activity "
+        "FROM threads "
+        "WHERE state IN ('blocked', 'needs_owner') AND temporary = 0"
+    ).fetchall()
+
+    result: list[Item] = []
+    for row in rows:
+        tid = row["id"]
+        title = row["title"]
+        state = row["state"]
+        blocked_code = row["blocked_code"]
+        last_activity = row["last_activity"]
+
+        name = title if title else tid
+        state_word = STATE_WORDS[state]
+        line_title = f"{name} · {state_word}"
+
+        if state == "blocked" and blocked_code:
+            line_title += f" ({blocked_code.replace('_', ' ')})"
+
+        result.append(Item(line_title, last_activity, tid, ""))
+
+    # Build a lookup from id to (state, last_activity) for sorting
+    id_info = {row["id"]: (row["state"], row["last_activity"]) for row in rows}
+
+    result.sort(
+        key=lambda item: (
+            OWNER_STATES.index(id_info[item.ref][0]),
+            id_info[item.ref][1],
+        )
+    )
+
+    return tuple(result)
 
 
 @dataclass(frozen=True)
