@@ -5,9 +5,8 @@ row not applicable without a reason or waived without the Owner's approval id. T
 deterministic halves of those gates; the reviewing roles judge the content. Decision 235.
 """
 
+import re
 from dataclasses import dataclass
-
-from aiplatform.development._stub import not_written
 
 STANDARDS: tuple[str, ...] = (
     "Performance per unit of hardware", "Free by default", "Fail closed",
@@ -49,8 +48,46 @@ def parse_rows(markdown: str) -> list[Row]:
     Returns:
         The rows in order; ``[]`` when there is no such table.
     """
-    _ = markdown
-    not_written("cf1")
+    lines = markdown.splitlines()
+    in_table = False
+    rows: list[Row] = []
+
+    for line in lines:
+        stripped = line.strip()
+
+        # Lines that do not start with | end the table
+        if not stripped.startswith("|"):
+            if in_table:
+                break
+            continue
+
+        # Split on | and drop first and last empty pieces
+        cells = stripped.split("|")[1:-1]
+        cells = [c.strip() for c in cells]
+
+        # Check if this is a separator row (all cells made of -, :, and spaces)
+        is_separator = all(all(c in "-: " for c in cell) for cell in cells)
+
+        if is_separator:
+            continue
+
+        if not in_table:
+            # This is the header row
+            in_table = True
+            if not cells or cells[0] != "Standard":
+                # Skip this table, look for next one
+                in_table = False
+                continue
+            continue
+
+        # This is a data row
+        standard = cells[0] if len(cells) >= 1 else ""
+        verdict = cells[1].lower() if len(cells) >= 2 else ""
+        note = cells[2] if len(cells) >= 3 else ""
+
+        rows.append(Row(standard=standard, verdict=verdict, note=note))
+
+    return rows
 
 
 def conformance_problems(rows: list[Row]) -> list[str]:
@@ -70,8 +107,106 @@ def conformance_problems(rows: list[Row]) -> list[str]:
     Returns:
         The problems.
     """
-    _ = rows
-    not_written("cf2")
+    # Build a mapping from stripped-lowercase standard to list of rows
+    standard_to_rows: dict[str, list[Row]] = {}
+    for row in rows:
+        key = row.standard.strip().lower()
+        standard_to_rows.setdefault(key, []).append(row)
+
+    problems: list[str] = []
+
+    # 1. Missing standards (in STANDARDS order)
+    for std in STANDARDS:
+        if std.strip().lower() not in standard_to_rows:
+            problems.append(f"missing: {std}")
+
+    # 2. Unknown standards
+    known = {s.strip().lower() for s in STANDARDS}
+    for row in rows:
+        if row.standard.strip().lower() not in known:
+            problems.append(f"unknown: {row.standard}")
+
+    # 3. Duplicate standards
+    for std in STANDARDS:
+        if len(standard_to_rows.get(std.strip().lower(), [])) > 1:
+            problems.append(f"duplicate: {std}")
+
+    # 4-7. Row-level checks
+    approval_re = re.compile(r"AP-[A-Za-z0-9]{6,}")
+    for row in rows:
+        _check_row(row, approval_re, problems)
+
+    return problems
+
+
+def _check_row(row: Row, approval_re: re.Pattern[str], problems: list[str]) -> None:
+    """Check a single row for verdict and note issues."""
+    if row.verdict not in VERDICTS:
+        problems.append(f"bad verdict: {row.standard}")
+        return
+    if row.verdict == "met" and row.note.strip() == "":
+        problems.append(f"no evidence: {row.standard}")
+    elif row.verdict == "not applicable" and row.note.strip() == "":
+        problems.append(f"no reason: {row.standard}")
+    elif row.verdict == "waived" and not approval_re.search(row.note):
+        problems.append(f"no approval: {row.standard}")
+
+
+def _find_section(lines: list[str], section_name: str) -> tuple[int, int]:
+    """Return (start, end) indices for the section with the given heading.
+
+    Args:
+        lines: The document lines.
+        section_name: The section heading to find.
+
+    Returns:
+        A tuple of (start_index, end_index). Returns (-1, -1) if not found.
+    """
+    for idx, line in enumerate(lines):
+        m = re.match(r"^##\s+(.+)$", line)
+        if m and m.group(1).strip().lower() == section_name:
+            return _find_section_end(lines, idx)
+    return -1, -1
+
+
+def _find_section_end(lines: list[str], start: int) -> tuple[int, int]:
+    """Find the end of the section starting at *start*.
+
+    Args:
+        lines: The document lines.
+        start: The section start index.
+
+    Returns:
+        A tuple of (start_index, end_index).
+    """
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if re.match(r"^##\s+", lines[j]):
+            end = j
+            break
+    return start, end
+
+
+def _collect_checked(lines: list[str], start: int, end: int, max_line: int) -> set[int]:
+    """Collect checked line numbers from a section.
+
+    Args:
+        lines: The document lines.
+        start: Section start index.
+        end: Section end index.
+        max_line: Maximum valid line number.
+
+    Returns:
+        Set of checked line numbers.
+    """
+    checked: set[int] = set()
+    for idx in range(start + 1, end):
+        m = re.match(r"^\- \[[xX]\] (\d+)\.\s+\S", lines[idx])
+        if m:
+            n = int(m.group(1))
+            if 1 <= n <= max_line:
+                checked.add(n)
+    return checked
 
 
 def checklist_problems(markdown: str, *, gate: str, risk_class: str) -> list[str]:
@@ -94,6 +229,28 @@ def checklist_problems(markdown: str, *, gate: str, risk_class: str) -> list[str
 
     Raises:
         ValueError: ``gate`` is neither ``G2`` nor ``G3``.
-    """  # noqa: DOC502 raised by the body queue task ck1 writes
-    _ = (markdown, gate, risk_class)
-    not_written("ck1")
+    """
+    gate_upper = gate.upper()
+    if gate_upper == "G2":
+        section_name = "d1 checklist"
+        max_line = D1_LINES
+    elif gate_upper == "G3":
+        section_name = "d2 checklist"
+        max_line = D2_LINES
+    else:
+        raise ValueError(f"gate must be G2 or G3, got {gate!r}")
+
+    lines = markdown.splitlines()
+    section_start, section_end = _find_section(lines, section_name)
+
+    if section_start == -1:
+        return [f"no {section_name.split()[0].upper()} checklist"]
+
+    checked = _collect_checked(lines, section_start, section_end, max_line)
+
+    required = set(range(1, max_line + 1))
+    if gate_upper == "G3" and risk_class != "R2":
+        required.discard(9)
+
+    unchecked = sorted(required - checked)
+    return [f"unchecked: {n}" for n in unchecked]

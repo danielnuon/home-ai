@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.development import lifecycle
 from aiplatform.task_store.store import migrate
@@ -57,15 +57,6 @@ def evidence_in_folder(work_item_id: str, evidence_path: str) -> bool:
 
 class GateError(RuntimeError):
     """A stage or gate change the pipeline's rules refuse."""
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (wi1-wi3); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
 
 
 @dataclass(frozen=True)
@@ -151,8 +142,37 @@ class WorkItems:
             ValueError: An empty product or title, an unknown origin or a negative budget.
             lifecycle.RiskClassError: The class is not accepted (R2 before Phase 13, R3, other).
         """  # noqa: DOC502 raised by the body queue task wi1 writes
-        _ = (product, title, origin, risk_class, budget_usd)
-        _not_written()
+        # Validate every argument BEFORE writing anything
+        if not product:
+            raise ValueError("product must not be empty")
+        stripped_title = title.strip()
+        if not stripped_title:
+            raise ValueError("title must not be empty after stripping")
+        if origin not in ORIGINS:
+            raise ValueError(f"unknown origin: {origin!r}")
+        if not budget_usd >= 0:  # also refuses NaN
+            raise ValueError("budget_usd must not be negative")
+        if risk_class not in lifecycle.ACCEPTED_CLASSES:
+            raise lifecycle.RiskClassError(f"{risk_class!r} is not accepted")
+
+        with self._write() as conn:
+            work_item_id = new_id()
+            conn.execute(
+                "INSERT INTO work_items (id, product, title, origin, risk_class, "
+                "state, current_stage, paused, spent_usd, budget_usd, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, 'active', NULL, 0, 0.0, ?, ?, ?)",
+                (
+                    work_item_id,
+                    product,
+                    stripped_title,
+                    origin,
+                    risk_class,
+                    budget_usd,
+                    self.now(),
+                    self.now(),
+                ),
+            )
+            return work_item_id
 
     def list_items(
         self, *, product: str | None = None, include_closed: bool = False
@@ -166,11 +186,18 @@ class WorkItems:
         Returns:
             One ``WorkItem`` per row (``paused`` as a bool).
         """
-        _ = (product, include_closed)
-        _not_written()
+        sql = "SELECT * FROM work_items WHERE 1 = 1"
+        args: list[object] = []
+        if product is not None:
+            sql += " AND product = ?"
+            args.append(product)
+        if not include_closed:
+            sql += " AND state NOT IN ('done', 'cancelled')"
+        sql += " ORDER BY updated DESC, id ASC"
+        return [_item(row) for row in self.conn.execute(sql, args)]
 
     def stage_history(self, work_item_id: str) -> list[dict[str, Any]]:
-        """Every ``stages`` row of the item, oldest ``started`` first, then ``id``.
+        """Every ``stages`` row of the item, oldest ``started`` first, then insertion order.
 
         Each dict has the keys ``stage``, ``role``, ``status``, ``started``, ``finished`` and
         ``evidence_path``. An unknown id gives an empty list.
@@ -181,8 +208,13 @@ class WorkItems:
         Returns:
             The rows as dicts.
         """
-        _ = work_item_id
-        _not_written()
+        rows = self.conn.execute(
+            "SELECT stage, role, status, started, finished, evidence_path "
+            "FROM stages WHERE work_item_id = ? "
+            "ORDER BY started, rowid",
+            (work_item_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     # Rules (Claude) ------------------------------------------------------------------------
 
