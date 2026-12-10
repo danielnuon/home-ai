@@ -132,7 +132,7 @@ def render(close: MonthlyClose, principal_name: str) -> str:
     or ``All statements are in.``); ``## Categorize`` (``<n> transactions need a category.``,
     ``1 transaction needs a category.`` or ``Everything is categorized.``); ``## Budget`` (a table ``| Category | Budget | Actual |
     Left |`` with ``exposure.format_cents`` amounts, or ``No budget set.`` when there are no
-    lines; a ``|`` in a category is written ``\\|``); ``## Net worth`` (``<amount> on <date>,
+    lines; a pipe in a category is written with a backslash before it); ``## Net worth`` (``<amount> on <date>,
     from <n> accounts.``, ``1 account`` when one, taking ``n`` from the figure's sources); ``## Rent`` (one line per lease ``- Lease <id>: charged <a>, paid <b>,
     balance <c>``, or ``No leases.``).
 
