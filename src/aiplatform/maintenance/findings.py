@@ -20,7 +20,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import NoReturn
 
 from aiplatform.task_store.store import migrate
 
@@ -290,15 +289,6 @@ def parse_record(line: str, repo: str) -> FindingRecord:
     )
 
 
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task (f1-f3) writes; delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
-
-
 class Findings:
     """Pipeline C's view of the ``findings`` table."""
 
@@ -474,8 +464,31 @@ class Findings:
         Returns:
             The text.
         """
-        _ = repo
-        _not_written()
+        with self._write() as conn:
+            rows = conn.execute(
+                "SELECT * FROM findings WHERE repo = ? ORDER BY id", (repo,)
+            ).fetchall()
+        dicts = []
+        for row in rows:
+            f = _finding(row)
+            d = {
+                "id": f.id,
+                "category": f.category,
+                "title": f.title,
+                "location": f.location,
+                "severity": f.severity,
+                "confidence": f.confidence,
+                "blast_radius": f.blast_radius,
+                "effort": f.effort,
+                "priority": round(f.priority, 2),
+                "evidence": list(f.evidence),
+                "status": f.status,
+                "link": f.link,
+                "first_seen": f.first_seen,
+                "last_seen": f.last_seen,
+            }
+            dicts.append(d)
+        return "".join(json.dumps(d, sort_keys=True) + "\n" for d in dicts)
 
     # Written by Claude ---------------------------------------------------------------------
 
