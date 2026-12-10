@@ -151,8 +151,37 @@ class WorkItems:
             ValueError: An empty product or title, an unknown origin or a negative budget.
             lifecycle.RiskClassError: The class is not accepted (R2 before Phase 13, R3, other).
         """  # noqa: DOC502 raised by the body queue task wi1 writes
-        _ = (product, title, origin, risk_class, budget_usd)
-        _not_written()
+        # Validate every argument BEFORE writing anything
+        if not product:
+            raise ValueError("product must not be empty")
+        stripped_title = title.strip()
+        if not stripped_title:
+            raise ValueError("title must not be empty after stripping")
+        if origin not in ORIGINS:
+            raise ValueError(f"unknown origin: {origin!r}")
+        if budget_usd < 0:
+            raise ValueError("budget_usd must not be negative")
+        if risk_class not in lifecycle.ACCEPTED_CLASSES:
+            raise lifecycle.RiskClassError(f"{risk_class!r} is not accepted")
+
+        with self._write() as conn:
+            work_item_id = new_id()
+            conn.execute(
+                "INSERT INTO work_items (id, product, title, origin, risk_class, "
+                "state, current_stage, paused, spent_usd, budget_usd, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, 'active', NULL, 0, 0.0, ?, ?, ?)",
+                (
+                    work_item_id,
+                    product,
+                    stripped_title,
+                    origin,
+                    risk_class,
+                    budget_usd,
+                    self.now(),
+                    self.now(),
+                ),
+            )
+            return work_item_id
 
     def list_items(
         self, *, product: str | None = None, include_closed: bool = False
