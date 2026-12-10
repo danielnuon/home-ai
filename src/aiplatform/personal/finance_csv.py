@@ -7,18 +7,8 @@ format; each account's mapping is kept in ``connectors.yaml`` (20.4).
 
 import re
 from dataclasses import dataclass
-from typing import NoReturn
 
-from aiplatform.personal.finance_import import ParsedStatement
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (p1); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue task p1")
+from aiplatform.personal.finance_import import ParsedRow, ParsedStatement
 
 
 @dataclass(frozen=True)
@@ -111,6 +101,95 @@ def parse_amount(text: str) -> int:
     return cents
 
 
+def _parse_row_amount(row: dict[str, str], columns: CsvColumns) -> int:
+    """Return the amount in cents for one row.
+
+    Raises:
+        StatementError: If the amount is bad or no amount column is configured.
+    """
+    from aiplatform.personal.finance_import import StatementError
+
+    if columns.amount is not None:
+        try:
+            return parse_amount(row[columns.amount])
+        except StatementError as exc:
+            raise StatementError(str(exc)) from exc
+    if columns.debit is not None and columns.credit is not None:
+        try:
+            debit_text = row[columns.debit].strip()
+            credit_text = row[columns.credit].strip()
+            debit_cents = parse_amount(debit_text) if debit_text else 0
+            credit_cents = parse_amount(credit_text) if credit_text else 0
+        except StatementError as exc:
+            raise StatementError(str(exc)) from exc
+        return -debit_cents + credit_cents
+    raise StatementError("no amount column configured")
+
+
+def _parse_date(cell: str, fmt: str, line_num: int) -> str:
+    """Parse a date cell and return ISO format string.
+
+    Raises:
+        StatementError: If the date is invalid.
+    """
+    from datetime import datetime
+
+    from aiplatform.personal.finance_import import StatementError
+
+    try:
+        return datetime.strptime(cell.strip(), fmt).date().isoformat()
+    except (ValueError, KeyError) as exc:
+        raise StatementError(f"bad date at line {line_num}") from exc
+
+
+def _parse_payee(cell: str, line_num: int) -> str:
+    """Parse and validate a payee cell.
+
+    Raises:
+        StatementError: If the payee is empty.
+    """
+    from aiplatform.personal.finance_import import StatementError
+
+    payee = cell.strip()
+    if not payee:
+        raise StatementError(f"empty payee at line {line_num}")
+    return payee
+
+
+def _process_row(row: dict[str, str], columns: CsvColumns, line_num: int) -> ParsedRow | None:
+    """Parse one CSV row into a ParsedRow, or skip it.
+
+    Returns None for zero-amount rows.
+
+    Raises:
+        StatementError: If the row has a bad date, empty payee, or bad amount.
+    """
+    from aiplatform.personal.finance_import import StatementError
+
+    # Parse date
+    date_str = _parse_date(row[columns.date], columns.date_format, line_num)
+
+    # Parse payee
+    payee = _parse_payee(row[columns.payee], line_num)
+
+    # Parse amount
+    try:
+        amount_cents = _parse_row_amount(row, columns)
+    except StatementError as exc:
+        raise StatementError(f"bad amount at line {line_num}") from exc
+
+    # Skip zero-amount rows
+    if amount_cents == 0:
+        return None
+
+    return ParsedRow(
+        date=date_str,
+        amount_cents=amount_cents,
+        payee=payee,
+        source_row=line_num,
+    )
+
+
 def parse_csv(text: str, columns: CsvColumns) -> ParsedStatement:
     """Parse a whole CSV export with ``csv.DictReader``.
 
@@ -128,6 +207,40 @@ def parse_csv(text: str, columns: CsvColumns) -> ParsedStatement:
 
     Returns:
         The rows in file order.
+
+    Raises:
+        StatementError: If a required header is missing, or a row has a bad date, empty payee,
+            or bad amount.
     """
-    _ = (text, columns)
-    _not_written()
+    import csv
+    import io
+
+    from aiplatform.personal.finance_import import ParsedRow, StatementError
+
+    reader = csv.DictReader(io.StringIO(text))
+    rows: list[ParsedRow] = []
+
+    # Check required headers
+    if reader.fieldnames is None:
+        raise StatementError(f"missing header: {columns.date!r}")
+    for name in (columns.date, columns.payee):
+        if name not in reader.fieldnames:
+            raise StatementError(f"missing header: {name!r}")
+    if columns.amount is not None and columns.amount not in reader.fieldnames:
+        raise StatementError(f"missing header: {columns.amount!r}")
+    if columns.debit is not None and columns.debit not in reader.fieldnames:
+        raise StatementError(f"missing header: {columns.debit!r}")
+    if columns.credit is not None and columns.credit not in reader.fieldnames:
+        raise StatementError(f"missing header: {columns.credit!r}")
+
+    for row in reader:
+        # Skip blank lines (DictReader may produce empty dicts)
+        if not any(v.strip() for v in row.values()):
+            continue
+
+        line_num = reader.line_num
+        parsed = _process_row(row, columns, line_num)
+        if parsed is not None:
+            rows.append(parsed)
+
+    return ParsedStatement(rows=tuple(rows))
