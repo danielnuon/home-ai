@@ -81,6 +81,7 @@ class ChatEndpoints:
             "chat.set": ("brain", self._set),
             "discord.turn": ("adapter", self._discord),
             "work.threads": ("adapter", self._threads_command),
+            "work.board": ("brain", self._board),
         }
 
     def handle(self, uid: int, request: Json) -> Json:
@@ -125,6 +126,10 @@ class ChatEndpoints:
             "created": thread["created"],
             "last_activity": thread["last_activity"],
             "outcome": thread["outcome"],
+            "resolved_at": thread["resolved_at"],
+            "archived_at": thread["archived_at"],
+            "blocked_code": thread["blocked_code"],
+            "waiting_on": thread["waiting_on"],
             "sessions": [
                 {"id": s["id"], "state": s["state"], "detail_level": s["detail_level"]}
                 for s in sessions
@@ -163,6 +168,11 @@ class ChatEndpoints:
         if lead not in LEADS:
             raise EndpointError("Brain can chat only with the five leads.")
         return {"threads": [self.thread_view(t) for t in self.store.threads(lead)]}
+
+    def _board(self, _request: Json) -> Json:
+        """Every thread of every lead for Work's Threads view, temporary chats left out (15.8.9)."""
+        threads = [t for t in self.store.threads() if t["lead"] in LEADS and not t["temporary"]]
+        return {"threads": [self.thread_view(t) for t in threads]}
 
     def _thread(self, request: Json) -> Json:
         thread = self._lead_thread(request)
