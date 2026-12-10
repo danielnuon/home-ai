@@ -35,4 +35,13 @@ runs:
       if: inputs.browser == 'true'
       shell: bash
       working-directory: src/control_center/web
-      run: pnpm exec playwright install --with-deps chromium
+      # Some runners come up without the Ubuntu archive in apt's sources
+      # (only packages.microsoft.com is fetched), so --with-deps cannot find
+      # the font packages and exits 100. The runner image already ships the
+      # libraries Chrome needs, so fall back to the browser alone; a real
+      # missing library still fails the tests that launch it.
+      run: |
+        if ! pnpm exec playwright install --with-deps chromium; then
+          echo "::warning::playwright system deps failed; installing the browser alone"
+          pnpm exec playwright install chromium
+        fi
