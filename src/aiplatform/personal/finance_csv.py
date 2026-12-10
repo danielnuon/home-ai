@@ -104,11 +104,7 @@ def parse_amount(text: str) -> int:
 
 
 def _parse_row_amount(row: dict[str, str], columns: CsvColumns) -> int:
-    """Return the amount in cents for one row.
-
-    Raises:
-        StatementError: If the amount is bad or no amount column is configured.
-    """
+    """Return the amount in cents for one row."""
     if columns.amount is not None:
         try:
             return parse_amount(row[columns.amount])
@@ -127,11 +123,7 @@ def _parse_row_amount(row: dict[str, str], columns: CsvColumns) -> int:
 
 
 def _parse_date(cell: str, fmt: str, line_num: int) -> str:
-    """Parse a date cell and return ISO format string.
-
-    Raises:
-        StatementError: If the date is invalid.
-    """
+    """Parse a date cell and return ISO format string."""
     try:
         return datetime.strptime(cell.strip(), fmt).date().isoformat()
     except (ValueError, KeyError) as exc:
@@ -139,11 +131,7 @@ def _parse_date(cell: str, fmt: str, line_num: int) -> str:
 
 
 def _parse_payee(cell: str, line_num: int) -> str:
-    """Parse and validate a payee cell.
-
-    Raises:
-        StatementError: If the payee is empty.
-    """
+    """Parse and validate a payee cell."""
     payee = cell.strip()
     if not payee:
         raise StatementError(f"empty payee at line {line_num}")
@@ -151,13 +139,7 @@ def _parse_payee(cell: str, line_num: int) -> str:
 
 
 def _process_row(row: dict[str, str], columns: CsvColumns, line_num: int) -> ParsedRow | None:
-    """Parse one CSV row into a ParsedRow, or skip it.
-
-    Returns None for zero-amount rows.
-
-    Raises:
-        StatementError: If the row has a bad date, empty payee, or bad amount.
-    """
+    """Parse one CSV row into a ParsedRow, or skip it. Returns None for zero-amount rows."""
     # Parse date
     date_str = _parse_date(row[columns.date], columns.date_format, line_num)
 
@@ -183,11 +165,7 @@ def _process_row(row: dict[str, str], columns: CsvColumns, line_num: int) -> Par
 
 
 def _check_headers(fieldnames: Sequence[str] | None, columns: CsvColumns) -> None:
-    """Raise ``StatementError`` naming the first header in ``columns`` that the file lacks.
-
-    Raises:
-        StatementError: A named header is missing.
-    """
+    """Raise ``StatementError`` naming the first header in ``columns`` that the file lacks."""
     if fieldnames is None:
         raise StatementError(f"missing header: {columns.date!r}")
     for name in (columns.date, columns.payee):
