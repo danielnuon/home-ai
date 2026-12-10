@@ -112,3 +112,86 @@ def test_finish_infra_failure(tmp_path: Path) -> None:
     assert task["not_before"] is not None
     assert task["not_before"] > tq.now()
     assert q.eligible() == []
+
+
+def fake_runner(fail: set[str], calls: list[tuple[str, str, int]]) -> Any:
+    """A runner that records (id, base, attempt) and fails the ids in ``fail``."""
+
+    def run(task: dict[str, Any], base: str, q: Any) -> dict[str, Any]:
+        calls.append((task["id"], base, task["attempts"]))
+        if task["id"] in fail:
+            return {"ok": False, "note": "agent ended LimitsExceeded"}
+        return {"ok": True, "branch": f"local/{task['id']}", "note": "checks passed"}
+
+    return run
+
+
+def test_recover_orphan_becomes_pending_then_blocked(tmp_path: Path) -> None:
+    """recover(alive=lambda pid: False) turns running into pending, then blocked."""
+    q = make(tmp_path, a="")
+    set_state(q, "a", "running", pid=999999)
+    q.recover(alive=lambda pid: False)
+    task = q.load("a")
+    assert task["state"] == "pending"
+    assert task["interrupts"] == 1
+    assert task["pid"] is None
+
+    # Second recovery: set running again
+    set_state(q, "a", "running", pid=999999)
+    q.recover(alive=lambda pid: False)
+    task = q.load("a")
+    assert task["state"] == "pending"
+    assert task["interrupts"] == 2
+
+    # Third recovery: set running again
+    set_state(q, "a", "running", pid=999999)
+    q.recover(alive=lambda pid: False)
+    task = q.load("a")
+    assert task["state"] == "blocked"
+    assert task["interrupts"] == 3
+
+
+def test_recover_unchanged_for_non_running(tmp_path: Path) -> None:
+    """Recover leaves pending, review and done tasks unchanged."""
+    q = make(tmp_path, a="", b="", c="")
+    set_state(q, "a", "pending")
+    set_state(q, "b", "review")
+    set_state(q, "c", "done")
+    q.recover(alive=lambda pid: False)
+    assert q.load("a")["state"] == "pending"
+    assert q.load("b")["state"] == "review"
+    assert q.load("c")["state"] == "done"
+
+
+def test_supervise_dependency_order(tmp_path: Path) -> None:
+    """Supervise runs a then b, recording correct base and ending in review."""
+    q = make(tmp_path, a="", b="depends_on: [a]\n")
+    calls: list[tuple[str, str, int]] = []
+    tq.supervise(q, 2, fake_runner(set(), calls), idle_poll_s=0.01)
+    assert calls == [("a", "origin/main", 1), ("b", "refs/heads/local/a", 1)]
+    assert q.load("a")["state"] == "review"
+    assert q.load("b")["state"] == "review"
+
+
+def test_supervise_fail_then_success(tmp_path: Path) -> None:
+    """C fails twice and ends blocked; d succeeds and ends review."""
+    q = make(tmp_path, c="max_attempts: 2\n", d="")
+    calls: list[tuple[str, str, int]] = []
+    tq.supervise(q, 2, fake_runner({"c"}, calls), idle_poll_s=0.01)
+    c_calls = [c for c in calls if c[0] == "c"]
+    assert len(c_calls) == 2
+    assert c_calls[0] == ("c", "origin/main", 1)
+    assert c_calls[1] == ("c", "origin/main", 2)
+    assert q.load("c")["state"] == "blocked"
+    d_calls = [c for c in calls if c[0] == "d"]
+    assert d_calls == [("d", "origin/main", 1)]
+    assert q.load("d")["state"] == "review"
+
+
+def test_supervise_empty_queue_returns(tmp_path: Path) -> None:
+    """Supervise on an empty queue returns at once and writes status.json."""
+    q = make(tmp_path)
+    calls: list[tuple[str, str, int]] = []
+    tq.supervise(q, 2, fake_runner(set(), calls), idle_poll_s=0.01)
+    assert calls == []
+    assert (q.root / "status.json").exists()
