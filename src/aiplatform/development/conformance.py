@@ -8,8 +8,6 @@ deterministic halves of those gates; the reviewing roles judge the content. Deci
 import re
 from dataclasses import dataclass
 
-from aiplatform.development._stub import not_written
-
 STANDARDS: tuple[str, ...] = (
     "Performance per unit of hardware", "Free by default", "Fail closed",
     "Two layers of configuration", "Hostile text is displayed, never executed", "Observable",
@@ -154,6 +152,63 @@ def _check_row(row: Row, approval_re: re.Pattern[str], problems: list[str]) -> N
         problems.append(f"no approval: {row.standard}")
 
 
+def _find_section(lines: list[str], section_name: str) -> tuple[int, int]:
+    """Return (start, end) indices for the section with the given heading.
+
+    Args:
+        lines: The document lines.
+        section_name: The section heading to find.
+
+    Returns:
+        A tuple of (start_index, end_index). Returns (-1, -1) if not found.
+    """
+    for idx, line in enumerate(lines):
+        m = re.match(r"^##\s+(.+)$", line)
+        if m and m.group(1).strip().lower() == section_name:
+            return _find_section_end(lines, idx)
+    return -1, -1
+
+
+def _find_section_end(lines: list[str], start: int) -> tuple[int, int]:
+    """Find the end of the section starting at *start*.
+
+    Args:
+        lines: The document lines.
+        start: The section start index.
+
+    Returns:
+        A tuple of (start_index, end_index).
+    """
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if re.match(r"^##\s+", lines[j]):
+            end = j
+            break
+    return start, end
+
+
+def _collect_checked(lines: list[str], start: int, end: int, max_line: int) -> set[int]:
+    """Collect checked line numbers from a section.
+
+    Args:
+        lines: The document lines.
+        start: Section start index.
+        end: Section end index.
+        max_line: Maximum valid line number.
+
+    Returns:
+        Set of checked line numbers.
+    """
+    checked: set[int] = set()
+    for idx in range(start + 1, end):
+        m = re.match(r"^\- \[[xX]\] (\d+)\.\s+\S", lines[idx])
+        if m:
+            n = int(m.group(1))
+            if 1 <= n <= max_line:
+                checked.add(n)
+    return checked
+
+
 def checklist_problems(markdown: str, *, gate: str, risk_class: str) -> list[str]:
     """Missing lines of the D1 (``gate="G2"``) or D2 (``gate="G3"``) checklist.
 
@@ -175,5 +230,27 @@ def checklist_problems(markdown: str, *, gate: str, risk_class: str) -> list[str
     Raises:
         ValueError: ``gate`` is neither ``G2`` nor ``G3``.
     """
-    _ = (markdown, gate, risk_class)
-    not_written("ck1")
+    gate_upper = gate.upper()
+    if gate_upper == "G2":
+        section_name = "d1 checklist"
+        max_line = D1_LINES
+    elif gate_upper == "G3":
+        section_name = "d2 checklist"
+        max_line = D2_LINES
+    else:
+        raise ValueError(f"gate must be G2 or G3, got {gate!r}")
+
+    lines = markdown.splitlines()
+    section_start, section_end = _find_section(lines, section_name)
+
+    if section_start == -1:
+        return [f"no {section_name.split()[0].upper()} checklist"]
+
+    checked = _collect_checked(lines, section_start, section_end, max_line)
+
+    required = set(range(1, max_line + 1))
+    if gate_upper == "G3" and risk_class != "R2":
+        required.discard(9)
+
+    unchecked = sorted(required - checked)
+    return [f"unchecked: {n}" for n in unchecked]
