@@ -8,13 +8,13 @@ only maps.
 """
 
 import os
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.personal.memory import PINNED_MAX
 from aiplatform.pipeline_engine.tools import LEADS
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.contract.memory import ForgottenItem, MemoryItem, MemoryKind, MemoryOverview
-from control_center.contract.today import SearchResults
+from control_center.contract.today import SearchResult, SearchResults, SearchSection
 from control_center.events import EventBus
 
 PAST_CHATS = "Past chats"
@@ -25,15 +25,6 @@ MEMORY_PAGES = ("memory", "chat")
 
 GONE = "isn't in memory"
 """Words in the engine's refusal for an item that is not there (``GONE_REASON``)."""
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (em1, em2); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue tasks em1 and em2")
 
 
 def item_contract(
@@ -171,8 +162,24 @@ def search_contract(query: str, answer: dict[str, Any] | None) -> SearchResults:
     Returns:
         The results.
     """
-    _ = (query, answer)
-    _not_written()
+    if answer is None or not answer.get("hits"):
+        return SearchResults(query=query, answer=None, sections=[])
+
+    hits = answer["hits"]
+    results = []
+    for hit in hits:
+        thread = hit["thread"]
+        lead = hit["lead"]
+        title = hit["title"]
+        lead_name = LEAD_NAMES.get(lead, lead)
+        excerpts = hit.get("excerpts")
+        meta = f"{lead_name} · {excerpts[0]['text']}" if excerpts else lead_name
+        href = f"/chat?lead={lead}&thread={thread}"
+        results.append(SearchResult(id=thread, title=title, meta=meta, href=href))
+
+    return SearchResults(
+        query=query, answer=None, sections=[SearchSection(name=PAST_CHATS, results=results)]
+    )
 
 
 LEAD_NAMES = {lead_id: lead.name for lead_id, lead in LEADS.items()}
