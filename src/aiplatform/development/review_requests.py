@@ -11,6 +11,7 @@ import hmac
 import re
 import sqlite3
 from dataclasses import dataclass
+from typing import Any
 
 from aiplatform.development._stub import not_written
 
@@ -186,6 +187,22 @@ class ReviewRequests:
 
         return new_id
 
+    @staticmethod
+    def _row(row: Any) -> ReviewRequest:
+        """Convert a DB row dict to a ReviewRequest dataclass."""
+        return ReviewRequest(
+            id=row["id"],
+            work_item_id=row["work_item_id"],
+            finding_id=row["finding_id"],
+            repo=row["repo"],
+            base_commit=row["base_commit"],
+            head_commit=row["head_commit"],
+            diff_sha256=row["diff_sha256"],
+            ci_evidence_path=row["ci_evidence_path"],
+            review_path=row["review_path"],
+            status=row["status"],
+        )
+
     def get(self, request_id: str) -> ReviewRequest:
         """One request.
 
@@ -206,23 +223,18 @@ class ReviewRequests:
         ).fetchone()
         if row is None:
             raise KeyError(request_id)
-        return ReviewRequest(
-            id=row["id"],
-            work_item_id=row["work_item_id"],
-            finding_id=row["finding_id"],
-            repo=row["repo"],
-            base_commit=row["base_commit"],
-            head_commit=row["head_commit"],
-            diff_sha256=row["diff_sha256"],
-            ci_evidence_path=row["ci_evidence_path"],
-            review_path=row["review_path"],
-            status=row["status"],
-        )
+        return self._row(row)
 
     def for_work_item(self, work_item_id: str) -> list[ReviewRequest]:
         """The work item's requests, oldest first (by ``rowid``); unknown ids give ``[]``."""
-        _ = work_item_id
-        not_written("rr2")
+        rows = self.conn.execute(
+            "SELECT id, work_item_id, finding_id, repo, base_commit, head_commit, "
+            "diff_sha256, ci_evidence_path, review_path, status "
+            "FROM review_requests WHERE work_item_id = ? "
+            "ORDER BY rowid",
+            (work_item_id,),
+        ).fetchall()
+        return [self._row(dict(r)) for r in rows]
 
     def set_status(self, request_id: str, status: str, *, review_path: str | None = None) -> None:
         """Move a request to ``status`` when ``may_move`` allows it.
