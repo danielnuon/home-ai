@@ -15,8 +15,10 @@ from typing import Any
 
 from aiplatform.pipeline_engine.endpoints import STATE_ORDER, ChatEndpoints
 from control_center.backends.engine.chat import thread_contract
+from control_center.backends.engine.memory import search_contract
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.protocols import PipelineEngine
+from control_center.contract.today import SearchResults
 from control_center.contract.work import Thread, ThreadsOverview, WorkBoard
 
 RECENT_DAYS = 7
@@ -140,6 +142,11 @@ class EngineWork:
         """The inner backend's board, with its threads from the engine."""
         board: WorkBoard = self._inner.work_board()
         return board.model_copy(update={"threads": self.threads()})
+
+    def search(self, query: str) -> SearchResults:
+        """Past chats that match ``query`` (15.9.4); other kinds of record are not built yet."""
+        answer = self._endpoints.handle(self._uid, {"op": "history.search", "words": query})
+        return search_contract(query, answer if answer.get("ok") else None)
 
     def _command(self, op: str, **fields: Any) -> Thread:
         answer = self._endpoints.handle(self._uid, {"op": op} | fields)

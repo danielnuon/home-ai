@@ -8,12 +8,13 @@ only maps.
 """
 
 import os
-from typing import Any, NoReturn
+from typing import Any
 
+from aiplatform.personal.memory import PINNED_MAX
 from aiplatform.pipeline_engine.tools import LEADS
 from control_center.backends.errors import ConflictError, NotFoundError
-from control_center.contract.memory import MemoryItem, MemoryKind, MemoryOverview
-from control_center.contract.today import SearchResults
+from control_center.contract.memory import ForgottenItem, MemoryItem, MemoryKind, MemoryOverview
+from control_center.contract.today import SearchResult, SearchResults, SearchSection
 from control_center.events import EventBus
 
 PAST_CHATS = "Past chats"
@@ -24,15 +25,6 @@ MEMORY_PAGES = ("memory", "chat")
 
 GONE = "isn't in memory"
 """Words in the engine's refusal for an item that is not there (``GONE_REASON``)."""
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (em1, em2); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue tasks em1 and em2")
 
 
 def item_contract(
@@ -65,8 +57,45 @@ def item_contract(
     Returns:
         The item.
     """
-    _ = (row, threads, rows)
-    _not_written()
+    tid = row["source_thread_id"]
+    source_thread_title: str | None = None
+    source_lead_id: str | None = None
+    if tid is not None and tid in threads:
+        source_thread_title = threads[tid]["title"]
+        source_lead_id = threads[tid]["lead"]
+
+    kind: MemoryKind = "avoid" if row["kind"] == "avoid" else "note"
+    lead_id: str | None = row["scope_id"] if row["scope"] == "lead" else None
+    how = HOW[row["source"]]
+    source: str | None = "from an import" if row["source"] == "imported" else None
+
+    # Find superseded_by: first row whose supersedes_id matches this row's id
+    superseded_by: str | None = None
+    for r in rows:
+        if r.get("supersedes_id") == row["id"]:
+            superseded_by = r["id"]
+            break
+
+    return MemoryItem(
+        id=row["id"],
+        text=row["text"],
+        kind=kind,
+        scope=row["scope"],
+        scope_label=SCOPE_LABELS[row["scope"]],
+        lead_id=lead_id,
+        principal="owner",
+        status=row["status"],
+        how=how,  # type: ignore[arg-type]
+        pinned=bool(row["pinned"]),
+        source_thread_id=row["source_thread_id"],
+        source_thread_title=source_thread_title,
+        source_lead_id=source_lead_id,
+        source=source,
+        saved_at=row["created"],
+        last_used=row["last_used"],
+        use_count=row["use_count"],
+        superseded_by=superseded_by,
+    )
 
 
 SCOPE_LABELS = {
@@ -103,8 +132,17 @@ def overview_contract(answer: dict[str, Any]) -> MemoryOverview:
     Returns:
         The view.
     """
-    _ = answer
-    _not_written()
+    items = [item_contract(row, answer["threads"], answer["items"]) for row in answer["items"]]
+    forgotten = [
+        ForgottenItem(id=f["id"], text=f["text"], undo_until=f["undo_until"])
+        for f in answer["forgotten"]
+    ]
+    return MemoryOverview(
+        items=items,
+        paused=answer["paused"],
+        pinned_max=PINNED_MAX,
+        forgotten=forgotten,
+    )
 
 
 def search_contract(query: str, answer: dict[str, Any] | None) -> SearchResults:
@@ -124,8 +162,24 @@ def search_contract(query: str, answer: dict[str, Any] | None) -> SearchResults:
     Returns:
         The results.
     """
-    _ = (query, answer)
-    _not_written()
+    if answer is None or not answer.get("hits"):
+        return SearchResults(query=query, answer=None, sections=[])
+
+    hits = answer["hits"]
+    results = []
+    for hit in hits:
+        thread = hit["thread"]
+        lead = hit["lead"]
+        title = hit["title"]
+        lead_name = LEAD_NAMES.get(lead, lead)
+        excerpts = hit.get("excerpts")
+        meta = f"{lead_name} · {excerpts[0]['text']}" if excerpts else lead_name
+        href = f"/chat?lead={lead}&thread={thread}"
+        results.append(SearchResult(id=thread, title=title, meta=meta, href=href))
+
+    return SearchResults(
+        query=query, answer=None, sections=[SearchSection(name=PAST_CHATS, results=results)]
+    )
 
 
 LEAD_NAMES = {lead_id: lead.name for lead_id, lead in LEADS.items()}

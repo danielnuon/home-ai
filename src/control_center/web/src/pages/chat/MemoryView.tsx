@@ -3,6 +3,7 @@
  * confirmed, what was learned today with Undo, a way to add "don't bring this up", and the switch
  * that pauses memory. Restricted notes are not saved until Phase 10, so none is shown here yet.
  */
+import { BuildGate } from "../../components/BuildGate";
 import { Check, Undo2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useMemory } from "../../api/queries";
@@ -199,16 +200,21 @@ export function MemoryView({ focus }: { focus: string | null }) {
   const query = useMemory();
   const action = useMemoryAction();
   return (
-    <QueryState query={query}>
-      {(memory) => (
-        <div className="memory-view stack">
-          <PauseRow memory={memory} action={action} />
-          <ToConfirm items={memory.items.filter((i) => i.status === "proposed")} action={action} />
-          <RecentlyLearned items={memory.items} action={action} />
-          <Notes memory={memory} action={action} focus={focus} />
-          <AvoidForm action={action} />
-        </div>
-      )}
-    </QueryState>
+    <BuildGate path="/memory">
+      <QueryState query={query}>
+        {(memory) => (
+          <div className="memory-view stack">
+            <PauseRow memory={memory} action={action} />
+            <ToConfirm
+              items={memory.items.filter((i) => i.status === "proposed")}
+              action={action}
+            />
+            <RecentlyLearned items={memory.items} action={action} />
+            <Notes memory={memory} action={action} focus={focus} />
+            <AvoidForm action={action} />
+          </div>
+        )}
+      </QueryState>
+    </BuildGate>
   );
 }
