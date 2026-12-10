@@ -15,10 +15,10 @@ holds both, and so it is added once, not dropped and not doubled.
 import hashlib
 import re
 import sqlite3
+import uuid
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NoReturn
 
 from aiplatform.personal.store import Records
 
@@ -65,15 +65,6 @@ class ImportResult:
     rows_added: int
     rows_duplicate: int
     transaction_ids: tuple[str, ...]
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (p3); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue task p3")
 
 
 def normalized_payee(payee: str) -> str:
@@ -142,9 +133,109 @@ def import_statement(  # noqa: PLR0913 -- one import's provenance
 
     Returns:
         The batch id, the counts and the new transaction ids in row order.
+
+    Raises:
+        StatementError: When ``fmt`` is not in ``FORMATS``, the account is unknown, or the file
+            was already imported. A row that fails a schema check raises
+            ``sqlite3.IntegrityError`` from the insert, and the whole import rolls back.
     """
-    _ = (records, account_id, statement, source_file, source_sha256, fmt, actor, imported)
-    _not_written()
+    with records.transaction():
+        # Step 1: Refusals
+        if fmt not in FORMATS:
+            raise StatementError(f"unsupported format: {fmt}")
+
+        if account_principal(records.conn, account_id) is None:
+            raise StatementError(f"unknown account: {account_id}")
+
+        existing = records.conn.execute(
+            "SELECT 1 FROM import_batches WHERE account_id = ? AND source_sha256 = ?",
+            (account_id, source_sha256),
+        ).fetchone()
+        if existing is not None:
+            raise StatementError("already imported")
+
+        # Step 2: fingerprints and dedup
+        keys = fingerprints(statement.rows)
+        existing_fps = records.conn.execute(
+            "SELECT fingerprint FROM transactions WHERE account_id = ?",
+            (account_id,),
+        ).fetchall()
+        existing_set = {row[0] for row in existing_fps}
+
+        rows_added = 0
+        for i, _ in enumerate(statement.rows):
+            if keys[i] not in existing_set:
+                rows_added += 1
+
+        rows_duplicate = len(statement.rows) - rows_added
+
+        # Step 3: Insert the batch
+        batch_id = "imp_" + uuid.uuid4().hex[:12]
+        records.conn.execute(
+            "INSERT INTO import_batches "
+            "(id, account_id, source_file, source_sha256, format, rows_read, rows_added, "
+            "rows_duplicate, imported, actor) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                batch_id,
+                account_id,
+                source_file,
+                source_sha256,
+                fmt,
+                len(statement.rows),
+                rows_added,
+                rows_duplicate,
+                imported,
+                actor,
+            ),
+        )
+
+        # Step 4: Insert new transactions
+        transaction_ids: list[str] = []
+        for i, row in enumerate(statement.rows):
+            if keys[i] not in existing_set:
+                tid = records.insert(
+                    "transactions",
+                    {
+                        "account_id": account_id,
+                        "date": row.date,
+                        "amount_cents": row.amount_cents,
+                        "payee": row.payee,
+                        "batch_id": batch_id,
+                        "source_file": source_file,
+                        "source_row": row.source_row,
+                        "fingerprint": keys[i],
+                    },
+                    actor=actor,
+                )
+                transaction_ids.append(tid)
+
+        # Step 5: Balance
+        if statement.balance_cents is not None and statement.balance_date is not None:
+            has_balance = records.conn.execute(
+                "SELECT 1 FROM balances WHERE account_id = ? AND as_of = ?",
+                (account_id, statement.balance_date),
+            ).fetchone()
+            if has_balance is None:
+                records.insert(
+                    "balances",
+                    {
+                        "account_id": account_id,
+                        "as_of": statement.balance_date,
+                        "balance_cents": statement.balance_cents,
+                        "batch_id": batch_id,
+                        "source_file": source_file,
+                    },
+                    actor=actor,
+                )
+
+    return ImportResult(
+        batch_id=batch_id,
+        rows_read=len(statement.rows),
+        rows_added=rows_added,
+        rows_duplicate=rows_duplicate,
+        transaction_ids=tuple(transaction_ids),
+    )
 
 
 def account_principal(conn: sqlite3.Connection, account_id: str) -> str | None:

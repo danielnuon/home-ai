@@ -5,19 +5,14 @@ Banks differ: one amount column with signs, or separate debit and credit columns
 format; each account's mapping is kept in ``connectors.yaml`` (20.4).
 """
 
+import csv
+import io
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NoReturn
+from datetime import datetime
 
-from aiplatform.personal.finance_import import ParsedStatement
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (p1); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue task p1")
+from aiplatform.personal.finance_import import ParsedRow, ParsedStatement, StatementError
 
 
 @dataclass(frozen=True)
@@ -59,9 +54,131 @@ def parse_amount(text: str) -> int:
 
     Returns:
         The amount in cents, for example ``"-$1,234.5"`` gives ``-123450``.
+
+    Raises:
+        StatementError: If the text is not a valid amount format.
     """
-    _ = text
-    _not_written()
+    text = text.strip()
+    if not text:
+        raise StatementError(f"empty amount: {text!r}")
+
+    # Match: optional sign, optional parens, optional $, digits with commas, optional decimal
+    # Parentheses indicate negative
+    m = re.match(
+        r"^(?P<sign>[+-])?"
+        r"(?P<parens>\((?P<sign2>[+-])?)?"
+        r"(?P<currency>\$)?"
+        r"(?P<int>\d{1,3}(?:,\d{3})*|\d+)"
+        r"(?:\.(?P<dec>\d{1,2}))?"
+        r"(?P<parens_close>\))?$",
+        text,
+    )
+    if not m:
+        raise StatementError(f"invalid amount: {text!r}")
+
+    # Validate: no sign + parens together, and parentheses come in pairs
+    if bool(m.group("parens")) != bool(m.group("parens_close")):
+        raise StatementError(f"invalid amount: {text!r}")
+    if m.group("sign") and m.group("parens"):
+        raise StatementError(f"invalid amount: {text!r}")
+
+    # Determine sign
+    negative = False
+    if m.group("sign") == "-":
+        negative = True
+    elif m.group("parens"):
+        negative = True
+        if m.group("sign2") == "-":
+            raise StatementError(f"invalid amount: {text!r}")
+
+    # Build the number string without commas
+    int_part = m.group("int").replace(",", "")
+    dec_part = m.group("dec") or "00"
+    # Pad decimal to 2 digits
+    dec_part = dec_part.ljust(2, "0")
+
+    # Combine as integer cents
+    cents = int(int_part) * 100 + int(dec_part)
+    if negative:
+        cents = -cents
+
+    return cents
+
+
+def _parse_row_amount(row: dict[str, str], columns: CsvColumns) -> int:
+    """Return the amount in cents for one row."""
+    if columns.amount is not None:
+        try:
+            return parse_amount(row[columns.amount])
+        except StatementError as exc:
+            raise StatementError(str(exc)) from exc
+    if columns.debit is not None and columns.credit is not None:
+        try:
+            debit_text = row[columns.debit].strip()
+            credit_text = row[columns.credit].strip()
+            debit_cents = parse_amount(debit_text) if debit_text else 0
+            credit_cents = parse_amount(credit_text) if credit_text else 0
+        except StatementError as exc:
+            raise StatementError(str(exc)) from exc
+        return -debit_cents + credit_cents
+    raise StatementError("no amount column configured")
+
+
+def _parse_date(cell: str, fmt: str, line_num: int) -> str:
+    """Parse a date cell and return ISO format string."""
+    try:
+        return datetime.strptime(cell.strip(), fmt).date().isoformat()
+    except (ValueError, KeyError) as exc:
+        raise StatementError(f"bad date at line {line_num}") from exc
+
+
+def _parse_payee(cell: str, line_num: int) -> str:
+    """Parse and validate a payee cell."""
+    payee = cell.strip()
+    if not payee:
+        raise StatementError(f"empty payee at line {line_num}")
+    return payee
+
+
+def _process_row(row: dict[str, str], columns: CsvColumns, line_num: int) -> ParsedRow | None:
+    """Parse one CSV row into a ParsedRow, or skip it. Returns None for zero-amount rows."""
+    # Parse date
+    date_str = _parse_date(row[columns.date], columns.date_format, line_num)
+
+    # Parse payee
+    payee = _parse_payee(row[columns.payee], line_num)
+
+    # Parse amount
+    try:
+        amount_cents = _parse_row_amount(row, columns)
+    except StatementError as exc:
+        raise StatementError(f"bad amount at line {line_num}") from exc
+
+    # Skip zero-amount rows
+    if amount_cents == 0:
+        return None
+
+    return ParsedRow(
+        date=date_str,
+        amount_cents=amount_cents,
+        payee=payee,
+        source_row=line_num,
+    )
+
+
+def _check_headers(fieldnames: Sequence[str] | None, columns: CsvColumns) -> None:
+    """Raise ``StatementError`` naming the first header in ``columns`` that the file lacks."""
+    if fieldnames is None:
+        raise StatementError(f"missing header: {columns.date!r}")
+    for name in (columns.date, columns.payee):
+        if name not in fieldnames:
+            raise StatementError(f"missing header: {name!r}")
+    if columns.amount is not None and columns.amount not in fieldnames:
+        raise StatementError(f"missing header: {columns.amount!r}")
+    if columns.debit is not None and columns.debit not in fieldnames:
+        raise StatementError(f"missing header: {columns.debit!r}")
+    if columns.credit is not None and columns.credit not in fieldnames:
+        raise StatementError(f"missing header: {columns.credit!r}")
 
 
 def parse_csv(text: str, columns: CsvColumns) -> ParsedStatement:
@@ -81,6 +198,28 @@ def parse_csv(text: str, columns: CsvColumns) -> ParsedStatement:
 
     Returns:
         The rows in file order.
+
+    Raises:
+        StatementError: If a required header is missing, or a row has a bad date, empty payee,
+            or bad amount.
     """
-    _ = (text, columns)
-    _not_written()
+    reader = csv.DictReader(io.StringIO(text))
+    rows: list[ParsedRow] = []
+
+    # Check required headers
+    _check_headers(reader.fieldnames, columns)
+
+    try:
+        for row in reader:
+            line_num = reader.line_num
+            if None in row or any(v is None for v in row.values()):
+                raise StatementError(f"wrong number of columns at line {line_num}")
+            if not any(v.strip() for v in row.values()):
+                continue
+            parsed = _process_row(row, columns, line_num)
+            if parsed is not None:
+                rows.append(parsed)
+    except csv.Error as exc:
+        raise StatementError(f"malformed CSV near line {reader.line_num}: {exc}") from exc
+
+    return ParsedStatement(rows=tuple(rows))
