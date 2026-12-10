@@ -32,6 +32,38 @@ SESSION_WORDS = {
 }
 
 
+def thread_contract(view: dict[str, Any]) -> Thread:
+    """A thread as the engine's ``thread_view`` gives it, in Brain's contract."""
+    name, department, pipeline = thread_fixtures.LEADS[view["lead"]]
+    sessions = view["sessions"]
+    detail = (
+        f"{name}'s session "
+        + ", ".join(SESSION_WORDS.get(s["state"], s["state"]) for s in sessions)
+        if sessions
+        else f"{name} has no session open"
+    )
+    created = datetime.fromisoformat(view["created"])
+    until = created + timedelta(hours=TEMPORARY_RETAIN_HOURS) if view["temporary"] else None
+    return Thread(
+        id=view["id"],
+        title=view["title"],
+        kind=view["kind"],
+        unit_id=None,
+        lead_id=view["lead"],
+        lead_name=name,
+        lead_department=department,
+        pipeline=pipeline,
+        principal="owner",
+        state=view["state"],
+        detail=detail,
+        since=created.strftime("%H:%M"),
+        closing_summary=f"Resolved: {view['outcome']}" if view["outcome"] else None,
+        branched_from=view["parent_thread"],
+        temporary_until=until,
+        learning=view["learn"],
+    )
+
+
 class EngineLeadChat:
     """Brain's web chat on the engine."""
 
@@ -68,34 +100,7 @@ class EngineLeadChat:
         return lead
 
     def _thread_contract(self, view: dict[str, Any]) -> Thread:
-        name, department, pipeline = thread_fixtures.LEADS[view["lead"]]
-        sessions = view["sessions"]
-        detail = (
-            f"{name}'s session "
-            + ", ".join(SESSION_WORDS.get(s["state"], s["state"]) for s in sessions)
-            if sessions
-            else f"{name} has no session open"
-        )
-        created = datetime.fromisoformat(view["created"])
-        until = created + timedelta(hours=TEMPORARY_RETAIN_HOURS) if view["temporary"] else None
-        return Thread(
-            id=view["id"],
-            title=view["title"],
-            kind=view["kind"],
-            unit_id=None,
-            lead_id=view["lead"],
-            lead_name=name,
-            lead_department=department,
-            pipeline=pipeline,
-            principal="owner",
-            state=view["state"],
-            detail=detail,
-            since=created.strftime("%H:%M"),
-            closing_summary=f"Resolved: {view['outcome']}" if view["outcome"] else None,
-            branched_from=view["parent_thread"],
-            temporary_until=until,
-            learning=view["learn"],
-        )
+        return thread_contract(view)
 
     def _message(self, lead_id: str, thread_id: str, turn: dict[str, Any]) -> ChatMessage:
         return ChatMessage(
