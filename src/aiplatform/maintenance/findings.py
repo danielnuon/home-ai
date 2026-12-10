@@ -1,6 +1,6 @@
 """The findings register of Pipeline C (spec 18.5, 18.6, 18.7).
 
-Phase 14 slice 1, decision 236. One register per repository, kept in ``tasks.db`` and exported
+Phase 14 slice 1, decision 237. One register per repository, kept in ``tasks.db`` and exported
 to ``docs/governance/maintenance/findings.jsonl``. Scanner output reaches here from containers,
 so it is untrusted data: ``parse_record`` accepts only a fixed shape with bounded strings, and
 the repository is always the caller's, never the record's.

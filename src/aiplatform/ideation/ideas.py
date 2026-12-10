@@ -1,6 +1,6 @@
 """Ideas in ``tasks.db``: states, the Owner's checkpoints, IG1 and G1 (spec 16.2-16.9).
 
-Phase 12 slice 1, decision 236. ``Ideas`` is the only writer of ``ideas``, ``assumptions``,
+Phase 12 slice 1, decision 237. ``Ideas`` is the only writer of ``ideas``, ``assumptions``,
 ``idea_events`` and idea rows in ``gates``; it enforces, in code rather than by an agent's
 cooperation:
 

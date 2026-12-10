@@ -260,7 +260,7 @@ CREATE TABLE findings (
   UNIQUE (repo, fingerprint)
 );
 """
-"""Phases 12 and 14 (decision 236): the ideas board's columns and the idea decision log (16.2,
+"""Phases 12 and 14 (decision 237): the ideas board's columns and the idea decision log (16.2,
 16.7 rule 5), restricted ideas held to local models in the database itself (16.9), and the
 findings register rebuilt with scored fields (18.7); nothing wrote the version-1 table."""
 
