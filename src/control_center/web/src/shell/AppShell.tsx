@@ -13,6 +13,7 @@ import { useLayout } from "../design/useLayout";
 import { Banners } from "./Banners";
 import { GuideProvider, WayfinderButton } from "./Guide";
 import { HelpMenu } from "./Help";
+import { startKeyboardWatch } from "./keyboard";
 import { Sidebar, TabBar } from "./Navigation";
 import { PullToAsk } from "./PullToAsk";
 import { useScrollMemory } from "./scroll";
@@ -60,6 +61,7 @@ export function AppShell() {
   const layout = useLayout();
   useScrollMemory();
   useEffect(startScrollLight, []);
+  useEffect(startKeyboardWatch, []);
   return (
     <GuideProvider>
       <div className={`shell shell-${layout}`}>
