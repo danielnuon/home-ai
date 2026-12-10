@@ -169,8 +169,18 @@ def months_ending(month: str, count: int) -> tuple[str, ...]:
     Returns:
         ``YYYY-MM`` strings; ``months_ending("2026-02", 3)`` is 2025-12, 2026-01, 2026-02.
     """
-    _ = (month, count)
-    _not_written()
+    year_str, m_str = month.split("-")
+    year, m = int(year_str), int(m_str)
+    result: list[str] = []
+    for i in range(count):
+        m2 = m - i
+        y2 = year
+        while m2 <= 0:
+            m2 += 12
+            y2 -= 1
+        result.append(f"{y2:04d}-{m2:02d}")
+    result.reverse()
+    return tuple(result)
 
 
 def cash_flow(conn: sqlite3.Connection, principal: str, month: str) -> CashFlow:
@@ -188,8 +198,54 @@ def cash_flow(conn: sqlite3.Connection, principal: str, month: str) -> CashFlow:
     Returns:
         The month's flow; zero figures with no sources when nothing moved.
     """
-    _ = (conn, principal, month)
-    _not_written()
+    rows = conn.execute(
+        """
+        SELECT t.id, t.amount_cents
+        FROM transactions t
+        JOIN accounts a ON a.id = t.account_id
+        WHERE a.principal = ?
+          AND t.date LIKE ? || "-%"
+          AND t.inter_principal_link IS NULL
+          AND (t.category IS NULL OR UPPER(t.category) != 'TRANSFER')
+        """,
+        (principal, month),
+    ).fetchall()
+
+    in_cents = 0
+    out_cents = 0
+    in_ids: list[str] = []
+    out_ids: list[str] = []
+
+    for row in rows:
+        cid = row["id"]
+        amt = row["amount_cents"]
+        if amt > 0:
+            in_cents += amt
+            in_ids.append(cid)
+        elif amt < 0:
+            out_cents -= amt
+            out_ids.append(cid)
+
+    n_in = len(in_ids)
+    n_out = len(out_ids)
+
+    money_in = Figure(
+        label=f"Money in {month}",
+        principal=principal,
+        cents=in_cents,
+        formula=f"sum of {n_in} payments in",
+        sources=tuple(sorted(f"transactions:{cid}" for cid in in_ids)),
+    )
+
+    money_out = Figure(
+        label=f"Money out {month}",
+        principal=principal,
+        cents=out_cents,
+        formula=f"sum of {n_out} payments out",
+        sources=tuple(sorted(f"transactions:{cid}" for cid in out_ids)),
+    )
+
+    return CashFlow(month=month, money_in=money_in, money_out=money_out)
 
 
 def import_states(
