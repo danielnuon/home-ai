@@ -2,7 +2,7 @@
 id: fv2-finance-view
 kind: fix
 priority: 55
-depends_on: [fv1-finance-parts]
+depends_on: [fv1b-finance-imports]
 allowed_paths:
   - src/aiplatform/personal/finance_view.py
   - tests/aiplatform/test_personal_finance_view_b.py

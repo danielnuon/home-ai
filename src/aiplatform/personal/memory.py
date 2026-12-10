@@ -26,6 +26,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
+from aiplatform.personal import restricted
 from aiplatform.personal.store import utc_now
 
 ITEM_MAX_CHARS = 300
@@ -37,8 +38,10 @@ PINNED_MAX = 10
 UNDO_MINUTES = 10
 """How long Forget can be undone (15.9.7 [DEFAULT])."""
 
-RESTRICTED_DOMAINS = frozenset({"health", "finance", "tax", "tenant", "family", "legal"})
-"""Domains whose items belong in ``personal-restricted.db`` (15.9.2), refused until Phase 10."""
+RESTRICTED_DOMAINS = restricted.RESTRICTED_DOMAINS | {"tax", "tenant", "family", "legal"}
+"""Domains whose items belong in ``personal-restricted.db`` (15.9.2), refused until restricted
+memory is built: every restricted store domain, plus the older names memory used for them
+(decision 236). A superset, so a store domain can never slip into ``memory.db``."""
 
 # The three patterns and the reasons below are the mock's (control_center/backends/mock/
 # memory_rules.py), so the installed Brain and the preview refuse the same notes. Keep them equal.

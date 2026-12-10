@@ -96,8 +96,23 @@ def budgets_for(conn: sqlite3.Connection, principal: str, month: str) -> dict[st
     Returns:
         The month's budget per category; categories with no covering row are absent.
     """
-    _ = (conn, principal, month)
-    _not_written()
+    rows = conn.execute(
+        """
+        SELECT category, cents
+        FROM budgets
+        WHERE principal = ?
+          AND start_month <= ?
+          AND (end_month IS NULL OR end_month >= ?)
+        ORDER BY category, start_month DESC
+        """,
+        (principal, month, month),
+    ).fetchall()
+    result: dict[str, int] = {}
+    for row in rows:
+        cat = row["category"]
+        if cat not in result:
+            result[cat] = row["cents"]
+    return result
 
 
 def collect(

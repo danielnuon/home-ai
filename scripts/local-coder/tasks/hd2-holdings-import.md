@@ -2,7 +2,7 @@
 id: hd2-holdings-import
 kind: fix
 priority: 55
-depends_on: [hd1-holdings-parse]
+depends_on: [hd1b-holdings-csv]
 allowed_paths:
   - src/aiplatform/personal/finance_holdings.py
   - tests/aiplatform/test_personal_holdings_import.py

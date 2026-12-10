@@ -82,3 +82,10 @@ def test_refuses_old_migration(tmp_path: Path) -> None:
     conn.close()
     with pytest.raises(WrongStoreError, match="version 2"):
         read_restricted(OWNER, path)
+
+
+def test_memory_refuses_every_restricted_store_domain() -> None:
+    """Memory's refused domains cover every domain the restricted store holds."""
+    from aiplatform.personal import memory, restricted
+
+    assert restricted.RESTRICTED_DOMAINS <= memory.RESTRICTED_DOMAINS
