@@ -18,6 +18,7 @@ import { LiveRuns, QueueBar } from "../agents/Visuals";
 import { CompactCard } from "./Compact";
 import type { WidgetId } from "./homeLayout";
 
+/** Each phase state in words. */
 const STATE_WORDS: Record<BuildPhase["state"], string> = {
   done: "done",
   building: "being built",
@@ -26,7 +27,7 @@ const STATE_WORDS: Record<BuildPhase["state"], string> = {
 };
 
 /** How far into its slices a phase is, 0 to 1; a done phase is full. */
-function share(phase: BuildPhase): number {
+export function share(phase: BuildPhase): number {
   if (phase.state === "done") return 1;
   if (!phase.slices_total) return 0;
   return (phase.slices_done ?? 0) / phase.slices_total;
@@ -40,7 +41,7 @@ function phaseWords(phase: BuildPhase): string {
 }
 
 /** Every phase as one step on a rail, filled by its slices, the phase in focus ringed. */
-function PhaseRail({ progress }: { progress: BuildProgress }) {
+export function PhaseRail({ progress }: { progress: BuildProgress }) {
   return (
     <ol
       className="phase-rail"
@@ -67,7 +68,7 @@ function PhaseRail({ progress }: { progress: BuildProgress }) {
 }
 
 /** The required phases done, of all the required ones (optional phases are left out). */
-function doneCount(progress: BuildProgress): { done: number; total: number } {
+export function doneCount(progress: BuildProgress): { done: number; total: number } {
   const required = progress.phases.filter((phase) => phase.state !== "optional");
   return {
     done: required.filter((phase) => phase.state === "done").length,
@@ -76,7 +77,7 @@ function doneCount(progress: BuildProgress): { done: number; total: number } {
 }
 
 /** The phase in focus, in a line. */
-function Focus({ progress }: { progress: BuildProgress }) {
+export function Focus({ progress }: { progress: BuildProgress }) {
   const phase = progress.phases.find((each) => each.id === progress.focus.phase);
   return (
     <div className="stack build-focus" style={{ ["--gap" as string]: "var(--space-1)" }}>
@@ -99,7 +100,10 @@ function BuildFull({ progress }: { progress: BuildProgress }) {
   const { done, total } = doneCount(progress);
   const building = progress.phases.filter((phase) => phase.state === "building");
   return (
-    <Section title="System build" aside={`${done} of ${total} phases done`}>
+    <Section
+      title="System build"
+      to={{ path: "/build-progress", label: `${done} of ${total} phases done` }}
+    >
       <div className="card stack build-card">
         <Focus progress={progress} />
         <PhaseRail progress={progress} />
@@ -145,16 +149,10 @@ function BuildWidget({ compact }: { compact: boolean }) {
         if (!compact) return <BuildFull progress={progress} />;
         const { done, total } = doneCount(progress);
         return (
-          <section className="card stack compact-widget" aria-label="System build">
-            <div className="section-head">
-              <h2>System build</h2>
-              <span className="section-cue">
-                {done} of {total} phases
-              </span>
-            </div>
+          <CompactCard title="System build" to="/build-progress" cue={`${done} of ${total} phases`}>
             <Focus progress={progress} />
             <PhaseRail progress={progress} />
-          </section>
+          </CompactCard>
         );
       }}
     </QueryState>

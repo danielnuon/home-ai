@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,7 +28,6 @@ from aiplatform.operations.scheduler import Scheduler
 from aiplatform.operations.service import OpsService
 from aiplatform.operations.store import OpsStore
 from control_center.app import create_app
-from control_center.build import blocked_api
 from tests.aiplatform.conftest import RecordingAudit
 from tests.control_center.conftest import make_config
 from tests.control_center.test_live_data import _get_paths
@@ -61,8 +61,8 @@ def ops_dir() -> Iterator[Path]:
     shutil.rmtree(path, ignore_errors=True)
 
 
-@pytest.fixture
-def live(ops_dir: Path) -> Iterator[TestClient]:
+@contextmanager
+def ops_brain(ops_dir: Path, engine: str = "mock") -> Iterator[TestClient]:
     """Brain with live data and the scheduler daemon on a real socket, as the Owner."""
     status = ops_dir / "watchdog-status.json"
     status.write_text(json.dumps(WATCHDOG))
@@ -98,9 +98,17 @@ def live(ops_dir: Path) -> Iterator[TestClient]:
         data="live",
         ops="socket",
         ops_socket=ops_dir / "ops.sock",
+        engine=engine,
     )
     with TestClient(create_app(config), headers=OWNER) as client:
         client.headers["X-CSRF-Token"] = client.get(f"{API}/session").json()["csrf_token"]
+        yield client
+
+
+@pytest.fixture
+def live(ops_dir: Path) -> Iterator[TestClient]:
+    """Brain with live data and the scheduler daemon on a real socket, as the Owner."""
+    with ops_brain(ops_dir) as client:
         yield client
 
 
@@ -110,7 +118,7 @@ def test_phase_8_pages_are_flagged_built_or_partial(live: TestClient) -> None:
     assert areas["/schedule"]["status"] == "built"
     for path in ("/system", "/services", "/backups"):
         assert areas[path]["status"] == "partial", path
-    assert areas["/"]["status"] == "not_built"
+    assert areas["/"]["status"] == "not_built"  # no engine: no real threads
 
 
 def test_schedule_is_the_real_schedule(live: TestClient) -> None:
@@ -160,14 +168,15 @@ def test_drills_are_desk_only(live: TestClient) -> None:
 
 
 def test_every_api_answers_with_the_daemon_connected(live: TestClient) -> None:
-    """With ops connected, unbuilt areas still answer not_built and the rest answer 200."""
-    blocked = blocked_api(ops=True)
+    """With ops connected, unbuilt pages and held reads answer not_built, the rest answer 200."""
     for path in _get_paths(live):
         answer = live.get(f"{API}{path}")
-        if any(path == p or path.startswith(p + "/") for p in blocked):
-            assert answer.status_code == 404, path
+        if answer.status_code == 404:
+            assert answer.json()["error"] == "not_built", path
         else:
             assert answer.status_code == 200, (path, answer.text)
+    assert live.get(f"{API}/schedule").status_code == 200
+    assert live.get(f"{API}/finance/self").json()["error"] == "not_built"
 
 
 def test_personal_lists_the_filed_briefs_only(live: TestClient) -> None:
@@ -188,7 +197,7 @@ def test_personal_lists_the_filed_briefs_only(live: TestClient) -> None:
     assert brief["items"] == []
     for key in ("cases", "obligations", "domains", "rules", "sync", "checklist"):
         assert personal[key] == [], key
-    assert live.get(f"{API}/cases").status_code == 404
+    assert live.post(f"{API}/cases", json={}).json()["error"] == "not_built"
 
 
 def test_weekly_review_lists_as_weekly(live: TestClient) -> None:

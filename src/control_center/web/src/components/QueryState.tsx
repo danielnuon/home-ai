@@ -51,6 +51,14 @@ function useSlow(loading: boolean): boolean {
 /** The placeholder, the error with Try again, or the data. */
 function QueryBody<Data>({ query, children }: QueryStateProps<Data>) {
   if (query.data !== undefined) return <>{children(query.data)}</>;
+  if (query.error instanceof ApiError && query.error.code === "not_built") {
+    // A held part of a partly built page (decision 250): say so, with nothing to retry.
+    return (
+      <p className="muted small not-built" role="status">
+        Not built yet. {query.error.reason}
+      </p>
+    );
+  }
   if (query.isError) {
     const reason = query.error instanceof ApiError ? query.error.reason : "Brain didn't answer.";
     return (

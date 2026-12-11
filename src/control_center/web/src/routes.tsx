@@ -10,6 +10,7 @@
  */
 import {
   Bot,
+  Hammer,
   Activity,
   BookOpen,
   BookUser,
@@ -89,6 +90,10 @@ export const ROUTES: PageRoute[] = [
   route("/backups", "Backups", HardDrive, () => import("./pages/Backups"), { badge: "backups" }),
   route("/maintenance", "Maintenance", Wrench, () => import("./pages/Maintenance")),
   route("/agents", "Local agents", Bot, () => import("./pages/LocalAgents")),
+  // Temporary while the system is built (decision 249): opened from Today's System build widget.
+  route("/build-progress", "System build", Hammer, () => import("./pages/SystemBuild"), {
+    inNav: false,
+  }),
   route("/security", "Security", Shield, () => import("./pages/Security")),
   route("/updates", "Updates", Download, () => import("./pages/Updates")),
   route("/docs", "Docs", BookOpen, () => import("./pages/Docs")),
