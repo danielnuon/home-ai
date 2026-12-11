@@ -132,7 +132,7 @@ def test_allow_contact_with_wrong_token(world: World) -> None:
         },
     }
     card = world.gate.request_approval(allow, "aitools")
-    _token = world.gate.decide(card["id"], True, BRAIN)["token"]
+    token = world.gate.decide(card["id"], True, BRAIN)["token"]
     # Create a different card and get its token
     allow2 = {
         **send(),
@@ -148,10 +148,13 @@ def test_allow_contact_with_wrong_token(world: World) -> None:
     }
     card2 = world.gate.request_approval(allow2, "aitools")
     wrong_token = world.gate.decide(card2["id"], True, BRAIN)["token"]
+    world.clock.now += 9  # past the undo hold, so only the token can be the reason
     before = world.gate.allowlist.lookup(["new@example.org"])
     with pytest.raises(GateError):
         world.gate.allow_contact(card["id"], wrong_token, allow, "aitools")
     assert world.gate.allowlist.lookup(["new@example.org"]) == before
+    world.gate.allow_contact(card["id"], token, allow, "aitools")
+    assert "new@example.org" in world.gate.allowlist.lookup(["new@example.org"])
 
 
 def test_allow_contact_class_r_refused(world: World) -> None:

@@ -341,9 +341,9 @@ class Allowlist:
         """
         normalized = normalize(address)
         if normalized is None:
-            raise OutboundError(f"cannot normalize address: {address}")
+            raise OutboundError(f"cannot normalize address: {address!r}")
         if flag not in FLAGS:
-            raise OutboundError(f"unknown flag: {flag}")
+            raise OutboundError(f"unknown flag: {flag!r}")
         self._db.execute(
             "INSERT OR REPLACE INTO recipient_flags (address, flag, added) VALUES (?, ?, ?)",
             (normalized, flag, self._clock()),
