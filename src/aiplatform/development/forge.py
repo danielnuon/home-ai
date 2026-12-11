@@ -9,8 +9,6 @@ state in memory so the mirror suite runs offline.
 import re
 from dataclasses import dataclass, field
 
-from aiplatform.development._stub import not_written
-
 SLUG = re.compile(r"^[a-z][a-z0-9-]{2,31}$")
 """A project slug: lower-case letters, digits and hyphens, 3-32 long, starting with a letter."""
 
@@ -197,9 +195,19 @@ class MockForge:
 
         Raises:
             ForgeError: No such repository or pull request, or it is not open.
-        """  # noqa: DOC502 raised by the body queue task fg4 writes
-        _ = (slug, number, merged_commit)
-        not_written("fg4")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        repo = self.repos[slug]
+        if number not in repo.pulls:
+            raise ForgeError(f"No such pull request: {number}")
+        pr = repo.pulls[number]
+        if pr.state != "open":
+            raise ForgeError(f"Pull request {number} is not open")
+        if not re.fullmatch(r"[0-9a-f]{40}", merged_commit):
+            raise ForgeError(f"Invalid commit: {merged_commit}")
+        pr.state = "merged"
+        repo.branches[pr.base] = merged_commit
 
     def archive(self, slug: str) -> None:
         """Archive a repository at retirement (17.21); later pushes are refused.
@@ -209,6 +217,7 @@ class MockForge:
 
         Raises:
             ForgeError: No such repository.
-        """  # noqa: DOC502 raised by the body queue task fg4 writes
-        _ = slug
-        not_written("fg4")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        self.repos[slug].archived = True
