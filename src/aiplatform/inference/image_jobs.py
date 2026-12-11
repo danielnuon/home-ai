@@ -26,7 +26,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, NoReturn, Protocol
+from typing import Any, Protocol
 
 from aiplatform.inference.arbiter import Arbiter, Mode, SwitchRefused
 
@@ -190,15 +190,6 @@ class MockImageEngine:
         self.rendered.append(request)
 
 
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task (g1 to g3) writes; delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
-
-
 class ImageQueue:
     """The job table, over a connection the caller owns (autocommit mode)."""
 
@@ -315,7 +306,10 @@ class ImageQueue:
         Returns:
             How many jobs were requeued.
         """
-        _not_written()
+        cursor = self.conn.execute(
+            "UPDATE image_jobs SET status = 'queued', started = NULL WHERE status = 'running'"
+        )
+        return cursor.rowcount
 
     def jobs(self, limit: int = 50) -> list[dict[str, Any]]:
         """The newest jobs first (by ``created`` then ``id``, both descending), at most ``limit``.
@@ -330,8 +324,31 @@ class ImageQueue:
         Returns:
             The job summaries.
         """
-        _ = limit
-        _not_written()
+        limit = max(1, min(limit, 200))
+        rows = self.conn.execute(
+            "SELECT id, status, request_json, output_path, error, created, started, finished "
+            "FROM image_jobs ORDER BY created DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        result = []
+        for row in rows:
+            req = request_from_json(row["request_json"])
+            result.append(
+                {
+                    "id": row["id"],
+                    "status": row["status"],
+                    "width": req.width,
+                    "height": req.height,
+                    "workspace": req.workspace,
+                    "requested_by": req.requested_by,
+                    "output_path": row["output_path"],
+                    "error": row["error"],
+                    "created": row["created"],
+                    "started": row["started"],
+                    "finished": row["finished"],
+                }
+            )
+        return result
 
 
 @dataclass
