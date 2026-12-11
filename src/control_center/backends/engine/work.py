@@ -2,10 +2,12 @@
 
 ``EngineWork`` stands in front of the pipeline backend Brain already has (the mock world, or the
 scheduler daemon's ``OpsEngine``) and answers only ``threads`` and ``work_board`` from the
-engine, through its ``work.board`` op. Everything else, ideas, work items and products included,
-still goes to that backend; on the installed Mac those boards are empty until Pipelines A and B
-exist. Resolve, reopen and move are the engine's ``work.resolve``, ``work.reopen`` and
-``work.move`` Owner commands; their checks are part of the engine's gate enforcement (15.8.10, R3).
+engine, through its ``work.board`` op. The board's work items and build-and-test count come from
+the engine's ``work.items`` op (Pipeline B, slice 11.2; decision 236). Everything else, ideas,
+reviews and products included, still goes to that backend; on the installed Mac those boards are
+empty until Pipelines A and B fill them. Resolve, reopen and move are the engine's
+``work.resolve``, ``work.reopen`` and ``work.move`` Owner commands; their checks are part of the
+engine's gate enforcement (15.8.10, R3).
 """
 
 import os
@@ -13,13 +15,15 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from aiplatform.development import lifecycle
 from aiplatform.pipeline_engine.endpoints import STATE_ORDER, ChatEndpoints
 from control_center.backends.engine.chat import thread_contract
 from control_center.backends.engine.memory import search_contract
+from control_center.backends.engine.work_items import to_work_item
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.protocols import PipelineEngine
 from control_center.contract.today import SearchResults
-from control_center.contract.work import Thread, ThreadsOverview, WorkBoard
+from control_center.contract.work import Thread, ThreadsOverview, WipCount, WorkBoard
 
 RECENT_DAYS = 7
 """How long a resolved thread stays under Recently resolved before it counts as archived.
@@ -139,9 +143,24 @@ class EngineWork:
         return overview(list(answer["threads"]), self._clock())
 
     def work_board(self) -> WorkBoard:
-        """The inner backend's board, with its threads from the engine."""
+        """The inner backend's board, with its threads and work items from the engine.
+
+        ``wip`` counts open items in D4 to D7 against ``lifecycle.WIP_LIMIT``, which the engine
+        applies per product (17.10); with one product the two read the same.
+        """
         board: WorkBoard = self._inner.work_board()
-        return board.model_copy(update={"threads": self.threads()})
+        answer = self._endpoints.handle(self._uid, {"op": "work.items"})
+        if not answer.get("ok"):
+            raise ConflictError(str(answer.get("reason") or answer.get("error")))
+        summaries = list(answer["items"])
+        building = sum(1 for s in summaries if s["stage"] in lifecycle.WIP_STAGES)
+        return board.model_copy(
+            update={
+                "threads": self.threads(),
+                "items": [to_work_item(s) for s in summaries],
+                "wip": WipCount(in_progress=building, limit=lifecycle.WIP_LIMIT),
+            }
+        )
 
     def search(self, query: str) -> SearchResults:
         """Past chats that match ``query`` (15.9.4); other kinds of record are not built yet."""

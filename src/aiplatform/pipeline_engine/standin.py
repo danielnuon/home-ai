@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from aiplatform.development.work_items import WorkItems
 from aiplatform.inference.arbiter import Arbiter
 from aiplatform.inference.engine import MockEngine, MockModel
 from aiplatform.inference.families import GB, Family
@@ -33,6 +34,7 @@ from aiplatform.pipeline_engine.memory_ops import MemoryOps, open_history, open_
 from aiplatform.pipeline_engine.model import LeadModel, RoutedModel, StandInModel
 from aiplatform.pipeline_engine.store import WorkStore
 from aiplatform.pipeline_engine.tools import LEADS, PlatformTools
+from aiplatform.pipeline_engine.work_item_endpoints import WorkItemOps
 from aiplatform.policy import DEFAULT_PATH as POLICY_DEFAULT_PATH
 from aiplatform.policy import load_policy
 from aiplatform.tool_server.server import ToolServer
@@ -188,6 +190,8 @@ def assemble(core: Core, opts: StandInOptions) -> EngineParts:
         iso,
     )
     endpoints.serve(memory.ops())
+    work_items = WorkItems(store.conn, clock, store.lock)
+    endpoints.serve(WorkItemOps(work_items, store.lock, audit).ops())
     register = sqlite3.connect(opts.db_path, check_same_thread=False, isolation_level=None)
     endpoints.serve(MaintenanceOps(Findings(register, clock)).ops())
     loop.listeners.append(memory.index)

@@ -39,7 +39,7 @@ class FakeInner:
         return "the directory"
 
 
-OK_EMPTY = {"ok": True, "threads": []}
+OK_EMPTY = {"ok": True, "threads": [], "items": []}
 
 
 def _classify_thread(
@@ -148,7 +148,8 @@ def test_work_board_mock() -> None:
     with patch("control_center.backends.engine.work.overview", _make_overview):
         board = engine.work_board()
     assert board.threads.open == []
-    assert board.items == inner.work_board().items
+    assert board.items == []
+    assert (board.wip.in_progress, board.wip.limit) == (0, 2)
     assert board.ideas == inner.work_board().ideas
     assert board.leads == inner.work_board().leads
 

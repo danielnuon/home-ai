@@ -85,8 +85,8 @@ AREAS: tuple[Area, ...] = (
         with_engine=(
             "partial",
             "Threads lists your chats with the leads by state, and resolves, reopens and moves "
-            "them. The Boards view (work items, reviews, ideas, products) arrives with the "
-            "development pipeline in Phase 11.",
+            "them. Boards lists the development pipeline's work items and their stages; item "
+            "pages, reviews, ideas and products arrive with the rest of Phases 11 and 12.",
         ),
         held_with_engine=("/work-items", "/ideas", "/products", "/proposals"),
     ),

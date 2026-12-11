@@ -9,8 +9,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from aiplatform.development import lifecycle
+from aiplatform.development._stub import not_written
 from control_center.contract.common import StatusLabel
-from control_center.contract.work import Stage, WorkItem
+from control_center.contract.work import Stage, WorkItem, WorkItemDetail
 
 STATE_STATUS: dict[str, tuple[str, str]] = {
     "active": ("in_progress", "In progress"),
@@ -119,3 +120,60 @@ def to_work_item(summary: Mapping[str, Any]) -> WorkItem:
         paused=paused,
         product_id=product_id,
     )
+
+
+GATE_NAMES: dict[str, str] = {
+    "G1": "Scope and handoff",
+    "G2": "Plan",
+    "G3": "Design",
+    "G4": "Test readiness",
+    "G5a": "Automated checks",
+    "G5b": "Review",
+    "G6": "Validation and merge",
+    "G7": "Release",
+    "G8": "Post-release review",
+}
+"""Each gate's name on the item page (spec 17.3, the D0 to D10 table)."""
+
+GATE_STATE: dict[str, tuple[str, str]] = {
+    "passed": ("passed", "Passed"),
+    "failed": ("waiting", "Returned for rework"),
+    "pending": ("waiting", "Waiting for evidence"),
+    "not_reached": ("todo", ""),
+}
+"""``GateCheck`` state and note per ``item_detail`` gate status."""
+
+STAGE_TEXT: dict[str, str] = {
+    "running": "Started",
+    "done": "Finished",
+    "returned": "Returned",
+}
+"""``StageEvent`` text per ``stages.status``, followed by the stage's role."""
+
+
+def to_item_detail(detail: Mapping[str, Any]) -> WorkItemDetail:
+    """Map one ``work_item_ops.item_detail`` dict to Brain's ``WorkItemDetail``.
+
+    ``item`` is ``to_work_item(detail)``. ``history`` has one ``StageEvent`` per entry of
+    ``detail["stages"]``, in order: ``code`` is the entry's ``stage``, ``text`` is
+    ``"<STAGE_TEXT[status]> by <role>"`` such as ``"Started by GOV-3"``, ``when`` is ``started``
+    when ``status`` is ``running`` and otherwise ``finished`` (``started`` when ``finished`` is
+    None). ``gates`` has one ``GateCheck`` per entry of ``detail["gates"]``, in order: ``code``
+    is the gate, ``name`` is ``GATE_NAMES[gate]``, ``state`` and ``note`` come from
+    ``GATE_STATE[status]``, except that the gate closing the current stage
+    (``lifecycle.GATE_AFTER.get(detail["stage"])``) while ``not_reached`` takes
+    ``GATE_STATE["pending"]``: it is the one the item waits on. ``product`` and ``review`` are
+    None and ``diff`` and ``transcripts`` are empty: the engine does not send them yet (decision
+    222: no invented data). An unknown stage status or gate status raises ``KeyError``.
+
+    Args:
+        detail: The engine's item sheet.
+
+    Returns:
+        The item page.
+
+    Raises:
+        KeyError: An unknown stage or gate status.
+    """  # noqa: DOC502 raised by the lookups the body does
+    _ = detail
+    not_written("wd1")
