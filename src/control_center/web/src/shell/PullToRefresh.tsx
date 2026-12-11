@@ -1,22 +1,44 @@
 /**
- * @file Pull down from the top of any screen to refresh it, as in an iPhone app (decision 244;
- * it used to open Wayfinder, which keeps its button and the "." key).
+ * @file Pull down from the top of any screen to refresh it, as in an iPhone app (decision 245;
+ * it opened Wayfinder before decision 244, and Wayfinder keeps its button and the "." key).
+ *
+ * The page itself follows the finger, with the rubber-band resistance of iOS, and a ring in the
+ * gap it opens draws itself as the pull grows; once it closes, letting go refreshes. The page
+ * then rests just below the ring, which turns until the fresh data is in, and springs back. The
+ * browser's own bounce at the top is off on these screens (patterns.css), so the two never fight.
  *
  * Only on a touch screen, only when the page is already at its top, and never while typing or
- * inside an open sheet, so it never fights a scroll. A hint follows the finger down and says
- * "Release to refresh" once the pull is far enough; letting go there refetches everything on
- * screen, and the hint stays, turning, until the fresh data is in. Screen readers hear
- * "Refreshing…" from a status line; the hint itself is hidden from them.
+ * inside an open sheet. The tab bar and Wayfinder are outside the page and stay put. With Reduce
+ * Motion the page does not move; the ring only fades in and turns. Screen readers hear
+ * "Refreshing…" from a status line.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { m, useMotionValue, useTransform } from "../design/motion";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  SETTLE,
+  animate,
+  m,
+  useMotionValue,
+  usePrefersReducedMotion,
+  useTransform,
+} from "../design/motion";
 import { scroller } from "./scroll";
 
-const PULL_PX = 72;
+/** How far the page must come down before letting go refreshes. */
+const READY_PX = 64;
+/** Where the page rests while refreshing: just below the ring. */
+const HOLD_PX = 52;
+/** How far the page can come down at most. */
+const MAX_PX = 128;
+
+/** The rubber band: the page follows the finger less the further it goes, never past MAX_PX. */
+export function resist(finger: number): number {
+  if (finger <= 0) return 0;
+  return MAX_PX * (1 - Math.exp(-finger / (MAX_PX * 1.5)));
+}
 
 type TouchHandler = (event: TouchEvent) => void;
+type MotionNumber = ReturnType<typeof useMotionValue<number>>;
 
 /** Listens for the pull on the window; returns the function that stops listening. */
 function listenTouches(
@@ -44,33 +66,60 @@ function mayPull(event: TouchEvent): boolean {
   return !(target instanceof Element && target.closest('[role="dialog"]'));
 }
 
-/** The hint at the top edge, and the touch listeners that drive it. */
-export function PullToRefresh() {
+/** The ring: its arc grows with the pull, then it turns while the page refreshes. */
+function Ring({ pull, busy }: { pull: MotionNumber; busy: boolean }) {
+  const arc = useTransform(pull, [8, READY_PX], [0, 0.8]);
+  const opacity = useTransform(pull, [0, 24], [0, 1]);
+  const scale = useTransform(pull, [0, READY_PX], [0.7, 1]);
+  const y = useTransform(pull, (value) => value / 2 - 14);
+  return (
+    <m.div className="ptr-ring" style={{ opacity, scale, y }} aria-hidden="true">
+      <svg viewBox="0 0 28 28" className={busy ? "ptr-spin" : undefined}>
+        <circle cx="14" cy="14" r="10" className="ptr-track" />
+        <m.circle cx="14" cy="14" r="10" className="ptr-arc" style={{ pathLength: arc }} />
+      </svg>
+    </m.div>
+  );
+}
+
+/**
+ * Moves the page with the pull. At rest it carries no transform, so fixed children such as the
+ * message box stay fixed to the screen.
+ */
+function useFollow(pull: MotionNumber, target: RefObject<HTMLElement | null>, still: boolean) {
+  useEffect(
+    () =>
+      pull.on("change", (value) => {
+        const page = target.current;
+        if (page) page.style.transform = value > 0 && !still ? `translateY(${value}px)` : "";
+      }),
+    [pull, target, still],
+  );
+}
+
+/** Pull to refresh for the page in `target` (the app's `main`). */
+export function PullToRefresh({ target }: { target: RefObject<HTMLElement | null> }) {
   const client = useQueryClient();
+  const still = usePrefersReducedMotion();
   const pull = useMotionValue(0);
-  const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const from = useRef<number | null>(null);
-  const y = useTransform(pull, [0, PULL_PX], [-40, 12]);
-  const opacity = useTransform(pull, [0, PULL_PX / 2, PULL_PX], [0, 0.6, 1]);
+
+  useFollow(pull, target, still);
 
   useEffect(() => {
     let refreshing = false;
-    const reset = () => {
-      from.current = null;
-      setReady(false);
-      if (!refreshing) pull.set(0);
-    };
+    const settle = (to: number) => animate(pull, to, still ? { duration: 0 } : SETTLE);
     const refresh = async () => {
       refreshing = true;
       setBusy(true);
-      pull.set(PULL_PX);
+      await settle(HOLD_PX);
       try {
         await client.invalidateQueries();
       } finally {
         refreshing = false;
         setBusy(false);
-        pull.set(0);
+        void settle(0);
       }
     };
     const onStart = (event: TouchEvent) => {
@@ -81,31 +130,32 @@ export function PullToRefresh() {
     const onMove = (event: TouchEvent) => {
       const touch = event.touches[0];
       if (from.current === null || !touch) return;
-      const distance = Math.max(0, (touch.clientY - from.current) * 0.5);
-      if (scroller().scrollTop > 0) return reset();
-      pull.set(Math.min(distance, PULL_PX * 1.4));
-      setReady(distance >= PULL_PX);
+      if (scroller().scrollTop > 0) {
+        from.current = null;
+        void settle(0);
+        return;
+      }
+      pull.set(resist(touch.clientY - from.current));
     };
     const onEnd = () => {
-      const go = from.current !== null && pull.get() >= PULL_PX;
-      reset();
-      if (go) void refresh();
+      if (from.current === null) return;
+      from.current = null;
+      if (pull.get() >= READY_PX) void refresh();
+      else void settle(0);
     };
-    // A cancelled touch only resets; it never refreshes.
-    return listenTouches(onStart, onMove, onEnd, reset);
-  }, [client, pull]);
+    const onCancel = () => {
+      from.current = null;
+      if (!refreshing) void settle(0);
+    };
+    return listenTouches(onStart, onMove, onEnd, onCancel);
+  }, [client, pull, still]);
 
-  // The status line sits inside the fixed hint: as a child of the page column it would take the
-  // column's width and widen the page.
   return (
-    <m.div className="pull-hint" style={{ y, opacity }}>
-      <RefreshCw size={16} className={busy ? "spin" : undefined} aria-hidden="true" />
-      <span aria-hidden="true">
-        {busy ? "Refreshing…" : ready ? "Release to refresh" : "Pull to refresh"}
-      </span>
+    <>
+      <Ring pull={pull} busy={busy} />
       <span className="visually-hidden" role="status">
         {busy ? "Refreshing…" : ""}
       </span>
-    </m.div>
+    </>
   );
 }
