@@ -15,6 +15,7 @@ def test_file_matches_the_contract_and_lists_every_spec_phase_once() -> None:
     ids = [phase.id for phase in progress.phases]
     assert ids == SPEC_PHASES
     assert Counter(ids).most_common(1)[0][1] == 1
+    assert all(phase.about.strip() for phase in progress.phases)
 
 
 def test_slice_counts_are_consistent() -> None:

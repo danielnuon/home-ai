@@ -100,3 +100,21 @@
     animation: none;
   }
 }
+
+.phase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-2);
+}
+
+.phase-card p {
+  margin: 0;
+}
+
+.phase-card.focus {
+  box-shadow: 0 0 0 2px var(--mist-fill);
+}
+
+.phase-card .progress > span {
+  background: var(--mist-fill);
+}
