@@ -119,6 +119,42 @@ def narration(source: str) -> list[Finding]:
     not_written("sc2")
 
 
+def _extract_comment_words(text: str) -> set[str]:
+    """Extract words from a comment text, filtering stopwords and short words."""
+    words = re.findall(r"[A-Za-z0-9]+", text)
+    words = [w.lower() for w in words if len(w) >= 3]
+    return {w for w in words if w not in STOPWORDS}
+
+
+def _extract_line_words(text: str) -> set[str]:
+    """Extract words from a code line by splitting identifiers on _ and camelCase."""
+    identifiers = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text)
+    words: list[str] = []
+    for ident in identifiers:
+        parts = ident.split("_")
+        for part in parts:
+            sub = re.sub(r"([a-z])([A-Z])", r"\1_\2", part)
+            words.extend(sub.lower().split("_"))
+    return {w for w in words if len(w) >= 3}
+
+
+def _is_alone_on_line(line: str, hash_pos: int) -> bool:
+    """Return True if the comment is the only thing on its line."""
+    return hash_pos == 0 or not line[:hash_pos].strip()
+
+
+def _find_next_code_line(
+    comment_line: int, comment_lines: set[int], lines: list[str]
+) -> str | None:
+    """Find the first non-blank, non-comment line after comment_line."""
+    for i in range(comment_line, len(lines)):
+        if i + 1 in comment_lines:
+            continue
+        if lines[i].strip():
+            return lines[i]
+    return None
+
+
 def restating_comments(source: str) -> list[Finding]:
     """A ``restating-comment`` finding for a comment that only repeats the next code line.
 
@@ -137,8 +173,34 @@ def restating_comments(source: str) -> list[Finding]:
     Raises:
         ValueError: As ``comments``.
     """  # noqa: DOC502 raised by the body queue task sc3 writes
-    _ = source
-    not_written("sc3")
+    try:
+        all_comments = comments(source)
+    except ValueError:
+        raise
+
+    comment_lines = {line for line, _ in all_comments}
+    lines = source.splitlines()
+
+    findings: list[Finding] = []
+    for comment_line, comment_text in all_comments:
+        line = lines[comment_line - 1]
+        hash_pos = line.find("#")
+        if not _is_alone_on_line(line, hash_pos):
+            continue
+
+        next_code_line = _find_next_code_line(comment_line, comment_lines, lines)
+        if next_code_line is None:
+            continue
+
+        comment_words = _extract_comment_words(comment_text)
+        if len(comment_words) < 2:
+            continue
+
+        line_words = _extract_line_words(next_code_line)
+        if comment_words.issubset(line_words):
+            findings.append(Finding("restating-comment", comment_line, comment_text))
+
+    return findings
 
 
 def todos_without_id(source: str) -> list[Finding]:
