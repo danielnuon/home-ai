@@ -33,6 +33,7 @@ DOCSTRINGS = {
     ("aiplatform.pipeline_engine.work_item_ops", "item_detail"): "12dd826317478295",
     ("control_center.backends.engine.work_items", "stage_rail"): "10a4a8844065c0a5",
     ("control_center.backends.engine.work_items", "to_work_item"): "90794fd5da893889",
+    ("control_center.backends.engine.work_items", "to_item_detail"): "e5505f7ca6aa004c",
 }
 """sha256 prefix of each public docstring as Claude wrote it."""
 
@@ -85,6 +86,15 @@ def test_brain_card_statuses_are_unchanged() -> None:
     from control_center.backends.engine.work_items import STATE_STATUS
 
     assert _digest(repr(sorted(STATE_STATUS.items()))) == "9de7ca268295c47d"
+
+
+def test_brain_item_page_vocabulary_is_unchanged() -> None:
+    """The item page's gate names, gate states and stage words stay as Claude set them."""
+    from control_center.backends.engine import work_items
+
+    assert _digest(repr(sorted(work_items.GATE_NAMES.items()))) == "896e24ba67c36a19"
+    assert _digest(repr(sorted(work_items.GATE_STATE.items()))) == "4888c11b5fad5c31"
+    assert _digest(repr(sorted(work_items.STAGE_TEXT.items()))) == "33243eebb425e10c"
 
 
 def test_forge_shapes_are_unchanged() -> None:
