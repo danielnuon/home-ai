@@ -73,6 +73,8 @@ itself in a fresh sandbox clone built from the mini's repo, and pushes a passing
 - A failed attempt is retried until `max_attempts`, then `blocked`. A failure outside the task
   (git, Docker, model server) does not count as an attempt; it backs off 15 minutes, and three
   such failures block the task. A task interrupted three times by restarts is blocked too.
+  A failure that would repeat on retry blocks at once: a prompt that outgrew the CODE context
+  (split the spec with `replaces`) or front matter YAML can't read (fix the spec).
 - Tell the queue what review decided with an empty `~/home-ai/queue/control/<id>.<verb>` file:
   `done` (merged), `retry`, `block` or `cancel`. A new spec with the same id replaces an idle one.
 - `~/home-ai/queue/STATUS.md` lists what needs Claude (branches to review, blocked tasks) and

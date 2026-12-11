@@ -350,6 +350,8 @@ class Queue:
             task["not_before"] = later.replace(microsecond=0).isoformat()
             if task["infra_failures"] >= INTERRUPT_CAP:
                 task["attempts"] = task["max_attempts"]
+        if outcome.get("final"):  # retrying the same spec would fail the same way
+            task["attempts"] = task["max_attempts"]
         out_of_tries = task["attempts"] >= task["max_attempts"]
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
@@ -786,13 +788,18 @@ def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
 
 
 class AttemptFailed(Exception):
-    """An attempt ended without a branch; ``infra`` when the cause is outside the task."""
+    """An attempt ended without a branch.
 
-    def __init__(self, note: str, infra: bool = False) -> None:
-        """Keep the note and whether the failure was the infrastructure's."""
+    ``infra`` when the cause is outside the task; ``final`` when another attempt would fail the
+    same way (the spec itself must change), so the task blocks at once instead of retrying.
+    """
+
+    def __init__(self, note: str, infra: bool = False, final: bool = False) -> None:
+        """Keep the note, whether the failure was the infrastructure's and whether it is final."""
         super().__init__(note)
         self.note = note
         self.infra = infra
+        self.final = final
 
 
 def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
@@ -803,8 +810,12 @@ def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -
         raise AttemptFailed("git fetch of main failed", infra=True)
     result, output = run_agent(task, base, log, q)
     if result is None:
-        if "context target" in output:  # the task outgrew the model's context: split the spec
-            raise AttemptFailed("prompt outgrew the CODE context; split the spec (R-67)")
+        if "context target" in output:  # the same prompt overflows again: split, don't retry
+            raise AttemptFailed(
+                "prompt outgrew the CODE context; split the spec (R-67)", final=True
+            )
+        if "mapping values are not allowed" in output or "while scanning" in output:
+            raise AttemptFailed("spec front matter is not valid YAML; fix the spec", final=True)
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
     brief.update({k: result.get(k) for k in ("exit_status", "steps", "minutes", "task_dir")})
     if result.get("exit_status") != "Submitted":
@@ -827,7 +838,7 @@ def execute(task: Task, base: str, q: Queue) -> Outcome:
     try:
         return brief | attempt(task, base, q, log, brief)
     except AttemptFailed as err:
-        return brief | {"ok": False, "infra": err.infra, "note": err.note}
+        return brief | {"ok": False, "infra": err.infra, "final": err.final, "note": err.note}
     except Exception as err:  # noqa: BLE001 (one task's crash must not stop the queue)
         return brief | {"ok": False, "infra": True, "note": f"supervisor error: {err!r}"[:300]}
 

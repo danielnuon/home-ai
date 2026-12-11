@@ -195,3 +195,33 @@ def test_supervise_empty_queue_returns(tmp_path: Path) -> None:
     tq.supervise(q, 2, fake_runner(set(), calls), idle_poll_s=0.01)
     assert calls == []
     assert (q.root / "status.json").exists()
+
+
+def test_final_failure_blocks_on_the_first_attempt(tmp_path: Path) -> None:
+    """A failure marked final (the spec must change) blocks at once instead of retrying."""
+    q = make(tmp_path, a="max_attempts: 3\n")
+    task = q.load("a")
+    q.claim(task)
+    q.finish(task, {"ok": False, "final": True, "note": "prompt outgrew the CODE context"})
+    task = q.load("a")
+    assert task["state"] == "blocked"
+    assert task["attempts"] == 3
+    assert q.eligible() == []
+
+
+def test_context_overflow_and_bad_front_matter_are_final(tmp_path: Path, monkeypatch: Any) -> None:
+    """run.py's context stop and a YAML error end the task; other no-result runs stay infra."""
+    q = make(tmp_path, a="")
+    task = q.load("a")
+    monkeypatch.setattr(tq, "sh", lambda *args, **kwargs: 0)
+    cases = {
+        "stopped: prompt reached the context target": (True, False),
+        "mapping values are not allowed here": (True, False),
+        "worker not reachable": (False, True),
+    }
+    for output, (final, infra) in cases.items():
+        monkeypatch.setattr(tq, "run_agent", lambda *args, out=output: (None, out))
+        outcome = tq.execute(task, "origin/main", q)
+        assert outcome["ok"] is False
+        assert outcome["final"] is final, output
+        assert outcome["infra"] is infra, output
