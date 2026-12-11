@@ -449,7 +449,7 @@
 }
 
 /*
- * The scroll edge (decision 238, replacing the blur of decisions 132, 133 and 205): a short
+ * The scroll edge (decision 244, replacing the blur of decisions 132, 133 and 205): a short
  * fade of the page's own colour where content meets the bottom of the screen, reaching
  * halfway up the bar's row, or halfway up the message pill while it rests above the bar. The
  * bar, the strip and the pill carry their own glass, so text between them stays readable.

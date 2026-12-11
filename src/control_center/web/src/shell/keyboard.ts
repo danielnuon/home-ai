@@ -1,5 +1,5 @@
 /**
- * @file The phone's on-screen keyboard (decision 238). While a text field has focus on a touch
+ * @file The phone's on-screen keyboard (decision 244). While a text field has focus on a touch
  * screen, `<html>` carries `data-keyboard`, so the bottom bar and the Wayfinder button step out
  * of the way the way a phone app's tab bar sits under the keyboard, and `--keyboard-inset` says
  * how many px of the page the keyboard covers, so the message box can rest right on top of it.

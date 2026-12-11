@@ -1,5 +1,5 @@
 /**
- * @file Pull down from the top of any screen to refresh it, as in an iPhone app (decision 238;
+ * @file Pull down from the top of any screen to refresh it, as in an iPhone app (decision 244;
  * it used to open Wayfinder, which keeps its button and the "." key).
  *
  * Only on a touch screen, only when the page is already at its top, and never while typing or
