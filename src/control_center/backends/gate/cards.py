@@ -10,12 +10,14 @@ own `rendered_card`, the tier and class are the ones the gate checked. The funct
 `GateBridge` calls them and keeps the unticked messages of each batch.
 """
 
+import json
 from collections.abc import Mapping, Sequence, Set
 from datetime import UTC, datetime
-from typing import Any, NoReturn
+from typing import Any
 
+from aiplatform.approval_gate import outbound
 from control_center.contract.common import Department
-from control_center.contract.gate import Approval
+from control_center.contract.gate import Approval, BatchMessage
 
 Row = Mapping[str, Any]
 """One row of the gate's `pending` op."""
@@ -42,17 +44,27 @@ BATCH_TITLE = "Send {count} messages"
 """A batch card's title, with ``count`` the number of items in the batch."""
 
 
-def _not_written() -> NoReturn:
-    """Stand-in for a body the local queue writes; deleted by the last task."""
-    raise NotImplementedError("written by a local queue task")
-
-
 def when(seconds: float | None) -> datetime | None:
     """A gate time (Unix seconds) as an aware UTC datetime; None stays None."""
     return None if seconds is None else datetime.fromtimestamp(seconds, UTC)
 
 
-def card(row: Row, now: datetime) -> Approval:  # noqa: DOC502 the stub's NotImplementedError
+def _recipient(tool: str, args: Mapping[str, Any]) -> str | None:
+    """Return the recipient string for an outbound tool, or None on error."""
+    try:
+        addrs = outbound.recipients(tool, args)
+    except outbound.OutboundError:
+        return None
+    if not addrs:
+        return None
+    first = addrs[0]
+    n = len(addrs) - 1
+    if n > 0:
+        return f"{first} and {n} more"
+    return first
+
+
+def card(row: Row, now: datetime) -> Approval:
     """One pending approval as a card.
 
     Fields, all from ``row`` and its ``action_json`` (a JSON object with ``tool`` and ``args``):
@@ -79,13 +91,41 @@ def card(row: Row, now: datetime) -> Approval:  # noqa: DOC502 the stub's NotImp
     Returns:
         The card.
     """
-    _ = (row, now)
-    _not_written()
+    del now
+    action = json.loads(row["action_json"])
+    tool = action["tool"]
+    args = action["args"]
+    family = tool.split(".", 1)[0]
+    role = action.get("role")
+    employee_name = role if isinstance(role, str) and role else FALLBACK_EMPLOYEE
+    department = DEPARTMENTS.get(family, "engineering")
+    domain = action.get("workspace", "")
+    title = TITLES.get(tool, f"Run {tool}")
+    tier = action.get("tier") if action.get("tier") in ("T2", "T3") else None
+    recipient = _recipient(tool, args) if tool in outbound.OUTBOUND_TOOLS else None
+    needs_step_up = row["class"] == "C" or row["data_class"] == "restricted"
+    principal = row.get("principal") or ""
+    return Approval(
+        id=row["id"],
+        title=title,
+        employee_name=employee_name,
+        department=department,
+        domain=domain,
+        data_class=row["data_class"],
+        approval_class=row["class"],
+        tier=tier,
+        principal=principal,
+        recipient=recipient,
+        summary=row["rendered_card"],
+        draft=None,
+        expires_at=when(row.get("expires_at")),
+        held_until=when(row.get("held_until")),
+        needs_step_up=needs_step_up,
+        state="pending",
+    )
 
 
-def batch_card(  # noqa: DOC502 the stub's NotImplementedError
-    batch_id: str, rows: Sequence[Row], excluded: Set[str], now: datetime
-) -> Approval:
+def batch_card(batch_id: str, rows: Sequence[Row], excluded: Set[str], now: datetime) -> Approval:
     """The items of one batch as a single card.
 
     Built from ``card(rows[0], now)`` with these changes: ``id`` is ``batch_id``; ``title`` is
@@ -104,13 +144,34 @@ def batch_card(  # noqa: DOC502 the stub's NotImplementedError
     Returns:
         The batch card.
     """
-    _ = (batch_id, rows, excluded, now)
-    _not_written()
+    items = [card(r, now) for r in rows]
+    first = items[0]
+    expires_at = min((i.expires_at for i in items if i.expires_at is not None), default=None)
+    held_until = max((i.held_until for i in items if i.held_until is not None), default=None)
+    needs_step_up = any(i.needs_step_up for i in items)
+    batch_msgs = [
+        BatchMessage(
+            id=r["id"],
+            recipient=card(r, now).recipient or "",
+            summary=card(r, now).summary,
+            included=r["id"] not in excluded,
+        )
+        for r in rows
+    ]
+    return first.model_copy(
+        update={
+            "id": batch_id,
+            "title": BATCH_TITLE.format(count=len(rows)),
+            "recipient": None,
+            "needs_step_up": needs_step_up,
+            "expires_at": expires_at,
+            "held_until": held_until,
+            "batch": batch_msgs,
+        },
+    )
 
 
-def cards(  # noqa: DOC502 the stub's NotImplementedError
-    rows: Sequence[Row], excluded: Mapping[str, Set[str]], now: datetime
-) -> list[Approval]:
+def cards(rows: Sequence[Row], excluded: Mapping[str, Set[str]], now: datetime) -> list[Approval]:
     """Every pending row as cards, oldest first, with each batch folded into one card.
 
     A row whose ``batch_id`` is None becomes ``card(row, now)``. Rows sharing a ``batch_id``
@@ -125,5 +186,26 @@ def cards(  # noqa: DOC502 the stub's NotImplementedError
     Returns:
         The cards.
     """
-    _ = (rows, excluded, now)
-    _not_written()
+    order: list[tuple[str | None, list[Row]]] = []
+    batch_rows: dict[str, list[Row]] = {}
+
+    for row in rows:
+        bid = row.get("batch_id")
+        if bid is None:
+            order.append((None, [row]))
+        else:
+            if bid not in batch_rows:
+                batch_rows[bid] = []
+                order.append((bid, batch_rows[bid]))
+            batch_rows[bid].append(row)
+
+    result: list[Approval] = []
+    for bid, rows_list in order:
+        if bid is None:
+            result.append(card(rows_list[0], now))
+        else:
+            result.append(
+                batch_card(bid, rows_list, excluded.get(bid, set()), now),
+            )
+
+    return result
