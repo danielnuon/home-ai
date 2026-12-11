@@ -3431,6 +3431,8 @@ export interface components {
       batch: components["schemas"]["BatchMessage"][] | null;
       /** Expires At */
       expires_at: string | null;
+      /** Held Until */
+      held_until: string | null;
       /** Needs Step Up */
       needs_step_up: boolean;
       /**

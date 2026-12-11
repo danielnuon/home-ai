@@ -31,6 +31,7 @@ export function makeApproval(overrides: Partial<Approval> = {}): Approval {
     release: null,
     batch: null,
     expires_at: null,
+    held_until: null,
     needs_step_up: false,
     state: "pending",
     decided_note: null,
