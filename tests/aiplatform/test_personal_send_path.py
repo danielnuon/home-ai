@@ -43,31 +43,6 @@ MAIL = OutgoingMail(
 )
 
 
-class SeededOutbox(Outbox):
-    """``get`` and ``finish`` as the queued tasks s1 and s2 must write them, for these tests."""
-
-    def get(self, digest: str) -> tuple[OutgoingMail, str]:
-        """The stored copy and its status."""
-        row = self.conn.execute(
-            "SELECT mail_json, status FROM outbox WHERE draft_sha256 = ?", (digest,)
-        ).fetchone()
-        if row is None:
-            raise KeyError(digest)
-        return mail_from_json(row["mail_json"]), row["status"]
-
-    def finish(
-        self, digest: str, status: str, *, approval_id: str, message_id: str | None, error: str
-    ) -> None:
-        """Record the end of a send."""
-        cursor = self.conn.execute(
-            "UPDATE outbox SET status = ?, message_id = ?, error = ?, done_at = ? "
-            "WHERE draft_sha256 = ? AND status = 'sending' AND approval_id = ?",
-            (status, message_id, error or None, self.clock(), digest, approval_id),
-        )
-        if cursor.rowcount != 1:
-            raise SendError("not sending")
-
-
 class GateRedeemer:
     """The gate as the tool server reaches it, redeeming for the ``aitools`` account."""
 
@@ -91,7 +66,7 @@ class Setup:
         self.world.gate.allowlist.add(
             outbound.Entry(ALLOWED, "Pat", "home", "owner", frozenset({"reply"})), "ap_seed"
         )
-        self.outbox = SeededOutbox(sqlite3.connect(":memory:", isolation_level=None), lambda: 5.0)
+        self.outbox = Outbox(sqlite3.connect(":memory:", isolation_level=None), lambda: 5.0)
         self.sender = MockSender()
         self.path = SendPath(self.outbox, GateRedeemer(self.world), self.sender)
 

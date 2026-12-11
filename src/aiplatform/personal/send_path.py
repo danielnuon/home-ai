@@ -25,7 +25,7 @@ import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from typing import Any, NoReturn, Protocol
+from typing import Any, Protocol
 
 OUTBOX_SCHEMA = """
 CREATE TABLE IF NOT EXISTS outbox (
@@ -151,15 +151,6 @@ class MockSender:
         return f"mock-{len(self.sent)}"
 
 
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task (s1, s2) writes; delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
-
-
 class Outbox:
     """The stored copies, over a connection the caller owns (autocommit mode)."""
 
@@ -211,9 +202,14 @@ class Outbox:
 
         Raises:
             KeyError: No copy has this hash.
-        """  # noqa: DOC502 raised by the body queue task s1 writes
-        _ = digest
-        _not_written()
+        """
+        row = self.conn.execute(
+            "SELECT mail_json, status FROM outbox WHERE draft_sha256 = ?",
+            (digest,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(digest)
+        return (mail_from_json(row["mail_json"]), row["status"])
 
     def finish(
         self, digest: str, status: str, *, approval_id: str, message_id: str | None, error: str
@@ -234,9 +230,23 @@ class Outbox:
         Raises:
             SendError: Unknown status, or no copy with this hash is ``sending`` under
                 ``approval_id``.
-        """  # noqa: DOC502 raised by the body queue task s2 writes
-        _ = (digest, status, approval_id, message_id, error)
-        _not_written()
+        """
+        if status not in ("sent", "failed"):
+            raise SendError("status must be sent or failed")
+        cursor = self.conn.execute(
+            "UPDATE outbox SET status = ?, message_id = ?, error = ?, done_at = ? "
+            "WHERE draft_sha256 = ? AND status = 'sending' AND approval_id = ?",
+            (
+                status,
+                message_id,
+                error or None,
+                self.clock(),
+                digest,
+                approval_id,
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise SendError("that copy is not being sent under this approval")
 
 
 class SendPath:
