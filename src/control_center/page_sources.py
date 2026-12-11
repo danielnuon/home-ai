@@ -56,6 +56,8 @@ when, on the installed Brain, its world data is filled by a real service and nev
 
 
 SAMPLE_IN_REAL: dict[str, str] = {
+    "gate.allow_recipient": "GateBridge refuses allowlisting from a gate card (not built yet); "
+    "only a mock-world card reaches the mock.",
     "status.models": "EngineStatus.models keeps the token panel, candidates, routing and "
     "selection from the fixtures (super().models()).",
 }
@@ -69,8 +71,6 @@ MASKED_ON_LIVE: dict[str, str] = {
     "engine.personal": "OpsEngine.personal empties the fixture cases and records on live data.",
     "engine.work_board": "The inner board has no fixture reviews on live data; EngineWork "
     "replaces threads, items and the WIP count.",
-    "gate.allow_recipient": "Gate cards are refused; only a mock-world card (none on live data) "
-    "reaches the mock.",
     "gate.decide": "Gate cards go to the gate; only a mock-world card (none on live data) reaches "
     "the mock.",
     "gate.edit_draft": "Gate cards are refused; only a mock-world card (none on live data) reaches "
