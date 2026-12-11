@@ -240,39 +240,66 @@
 
 /* Pull down to refresh */
 
-.pull-hint {
+/* The ring in the gap the pulled page opens (decision 245): a track and an arc in the accent
+   colour, the size of an iOS refresh control, centred under the top edge. */
+.ptr-ring {
   position: fixed;
-  top: 0;
+  top: env(safe-area-inset-top);
   left: 50%;
   z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: -110px;
-  width: 220px;
-  justify-content: center;
-  min-height: 36px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
   color: var(--accent-text);
   pointer-events: none;
 }
 
-.pull-hint .spin {
-  animation: pull-spin 0.9s linear infinite;
+.ptr-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
 }
 
-@keyframes pull-spin {
+.ptr-track,
+.ptr-arc {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.ptr-track {
+  stroke: var(--line);
+}
+
+.ptr-arc {
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+.ptr-ring .ptr-spin {
+  animation: ptr-spin 0.8s linear infinite;
+}
+
+@keyframes ptr-spin {
+  from {
+    transform: rotate(-90deg);
+  }
+
   to {
-    transform: rotate(360deg);
+    transform: rotate(270deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pull-hint .spin {
-    animation: none;
+  .ptr-ring .ptr-spin {
+    animation-duration: 2.4s;
   }
+}
+
+/* The page, not the browser, answers a pull at the top: no rubber band of its own to fight. */
+:root:has(.ptr-ring),
+:root:has(.ptr-ring) body {
+  overscroll-behavior-y: none;
 }
 
 /* Guide answers, shortcut keys */

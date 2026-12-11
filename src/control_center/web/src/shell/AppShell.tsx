@@ -4,7 +4,7 @@
  * ambient background, and the page itself.
  */
 import { Search } from "lucide-react";
-import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Ambient } from "../design/Ambient";
 import { ARRIVE, m } from "../design/motion";
@@ -59,6 +59,7 @@ function PageArrival() {
 /** The app frame for the current layout. */
 export function AppShell() {
   const layout = useLayout();
+  const page = useRef<HTMLElement>(null);
   useScrollMemory();
   useEffect(startScrollLight, []);
   useEffect(startKeyboardWatch, []);
@@ -68,8 +69,8 @@ export function AppShell() {
         <Ambient />
         {layout === "desktop" && <Sidebar />}
         {layout === "tablet" && <Sidebar rail />}
-        <main className="content">
-          {layout !== "desktop" && <PullToRefresh />}
+        {layout !== "desktop" && <PullToRefresh target={page} />}
+        <main className="content" ref={page}>
           <Banners />
           <div className="top-bar">
             <SearchField />

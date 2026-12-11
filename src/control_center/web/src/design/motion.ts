@@ -16,6 +16,7 @@ import { useCallback, useSyncExternalStore, type RefCallback } from "react";
 
 export {
   AnimatePresence,
+  animate,
   LazyMotion,
   MotionConfig,
   domMax as motionFeatures,
