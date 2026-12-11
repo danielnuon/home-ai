@@ -29,8 +29,21 @@ def stage_rail(risk_class: str, stage: str | None, state: str) -> list[Stage]:
     ``todo``. Before D0 (``stage`` None) all are ``todo``; when ``state`` is ``done`` all are
     ``done``.
     """
-    _ = (risk_class, stage, state)
-    not_written("bw1")
+    path = lifecycle.path(risk_class)
+    if state == "done":
+        return [Stage(code=code, state="done") for code in path]
+    if stage is None:
+        return [Stage(code=code, state="todo") for code in path]
+    stage_index = path.index(stage)
+    result = []
+    for i, code in enumerate(path):
+        if i < stage_index:
+            result.append(Stage(code=code, state="done"))
+        elif i == stage_index:
+            result.append(Stage(code=code, state="current"))
+        else:
+            result.append(Stage(code=code, state="todo"))
+    return result
 
 
 def to_work_item(summary: Mapping[str, Any]) -> WorkItem:
