@@ -10,10 +10,12 @@ own `rendered_card`, the tier and class are the ones the gate checked. The funct
 `GateBridge` calls them and keeps the unticked messages of each batch.
 """
 
+import json
 from collections.abc import Mapping, Sequence, Set
 from datetime import UTC, datetime
 from typing import Any, NoReturn
 
+from aiplatform.approval_gate import outbound
 from control_center.contract.common import Department
 from control_center.contract.gate import Approval
 
@@ -52,7 +54,22 @@ def when(seconds: float | None) -> datetime | None:
     return None if seconds is None else datetime.fromtimestamp(seconds, UTC)
 
 
-def card(row: Row, now: datetime) -> Approval:  # noqa: DOC502 the stub's NotImplementedError
+def _recipient(tool: str, args: Mapping[str, Any]) -> str | None:
+    """Return the recipient string for an outbound tool, or None on error."""
+    try:
+        addrs = outbound.recipients(tool, args)
+    except outbound.OutboundError:
+        return None
+    if not addrs:
+        return None
+    first = addrs[0]
+    n = len(addrs) - 1
+    if n > 0:
+        return f"{first} and {n} more"
+    return first
+
+
+def card(row: Row, now: datetime) -> Approval:
     """One pending approval as a card.
 
     Fields, all from ``row`` and its ``action_json`` (a JSON object with ``tool`` and ``args``):
@@ -79,8 +96,38 @@ def card(row: Row, now: datetime) -> Approval:  # noqa: DOC502 the stub's NotImp
     Returns:
         The card.
     """
-    _ = (row, now)
-    _not_written()
+    del now
+    action = json.loads(row["action_json"])
+    tool = action["tool"]
+    args = action["args"]
+    family = tool.split(".", 1)[0]
+    role = action.get("role")
+    employee_name = role if isinstance(role, str) and role else FALLBACK_EMPLOYEE
+    department = DEPARTMENTS.get(family, "engineering")
+    domain = action.get("workspace", "")
+    title = TITLES.get(tool, f"Run {tool}")
+    tier = action.get("tier") if action.get("tier") in ("T2", "T3") else None
+    recipient = _recipient(tool, args) if tool in outbound.OUTBOUND_TOOLS else None
+    needs_step_up = row["class"] == "C" or row["data_class"] == "restricted"
+    principal = row.get("principal") or ""
+    return Approval(
+        id=row["id"],
+        title=title,
+        employee_name=employee_name,
+        department=department,
+        domain=domain,
+        data_class=row["data_class"],
+        approval_class=row["class"],
+        tier=tier,
+        principal=principal,
+        recipient=recipient,
+        summary=row["rendered_card"],
+        draft=None,
+        expires_at=when(row.get("expires_at")),
+        held_until=when(row.get("held_until")),
+        needs_step_up=needs_step_up,
+        state="pending",
+    )
 
 
 def batch_card(  # noqa: DOC502 the stub's NotImplementedError
