@@ -241,7 +241,13 @@ class ImageQueue:
         Returns:
             ``(id, request_from_json(row["request_json"]))`` or None.
         """
-        _not_written()
+        row = self.conn.execute(
+            "SELECT id, request_json FROM image_jobs "
+            "WHERE status = 'queued' ORDER BY created, id LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return None
+        return (row["id"], request_from_json(row["request_json"]))
 
     def start(self, job_id: str) -> None:
         """Move a ``queued`` job to ``running`` with ``started = self.clock()``.
@@ -253,9 +259,14 @@ class ImageQueue:
 
         Raises:
             ImageError: No queued job has this id.
-        """  # noqa: DOC502 raised by the body queue task g1 writes
-        _ = job_id
-        _not_written()
+        """
+        cursor = self.conn.execute(
+            "UPDATE image_jobs SET status = 'running', started = ? "
+            "WHERE id = ? AND status = 'queued'",
+            (self.clock(), job_id),
+        )
+        if cursor.rowcount != 1:
+            raise ImageError("no queued job has that id")
 
     def finish(self, job_id: str, status: str, *, output_path: str, error: str) -> None:
         """Record how a ``running`` job ended, with ``finished = self.clock()``.
