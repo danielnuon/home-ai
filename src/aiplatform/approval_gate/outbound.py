@@ -20,7 +20,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, NoReturn
+from typing import Any
 
 OUTBOUND_TOOLS: dict[str, str] = {
     "mail.send": "outbound.mail_send",
@@ -241,15 +241,6 @@ def entry_from_args(args: Mapping[str, Any]) -> Entry:
     return Entry(address, texts["name"], texts["domain"], texts["principal"], frozenset(kinds))
 
 
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task (o1-o3) writes; delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by a queued local-agent task")
-
-
 class Allowlist:
     """The ``contacts_allowlist`` and ``recipient_flags`` tables of ``gate.db``.
 
@@ -318,8 +309,11 @@ class Allowlist:
         Returns:
             Whether an entry was removed.
         """
-        _ = address
-        _not_written()
+        normalized = normalize(address)
+        if normalized is None:
+            return False
+        cursor = self._db.execute("DELETE FROM contacts_allowlist WHERE address = ?", (normalized,))
+        return cursor.rowcount > 0
 
     def entries(self) -> list[Entry]:
         """Every entry, ordered by ``domain``, then ``name``, then ``address``.
@@ -327,7 +321,10 @@ class Allowlist:
         Returns:
             The entries, built with ``_entry``.
         """
-        _not_written()
+        rows = self._db.execute(
+            "SELECT * FROM contacts_allowlist ORDER BY domain, name, address"
+        ).fetchall()
+        return [_entry(row) for row in rows]
 
     def flag(self, address: str, flag: str) -> None:
         """Register a recipient as a tenant or lead, so every message to them is T3.
@@ -341,9 +338,16 @@ class Allowlist:
 
         Raises:
             OutboundError: ``normalize`` refuses the address, or the flag is unknown.
-        """  # noqa: DOC502 raised by the body queue task o3 writes
-        _ = (address, flag)
-        _not_written()
+        """
+        normalized = normalize(address)
+        if normalized is None:
+            raise OutboundError(f"cannot normalize address: {address}")
+        if flag not in FLAGS:
+            raise OutboundError(f"unknown flag: {flag}")
+        self._db.execute(
+            "INSERT OR REPLACE INTO recipient_flags (address, flag, added) VALUES (?, ?, ?)",
+            (normalized, flag, self._clock()),
+        )
 
 
 def _entry(row: sqlite3.Row) -> Entry:
