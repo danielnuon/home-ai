@@ -3704,6 +3704,8 @@ export interface components {
       id: string;
       /** Name */
       name: string;
+      /** About */
+      about: string;
       /**
        * State
        * @enum {string}
