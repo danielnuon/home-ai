@@ -318,8 +318,11 @@ class Allowlist:
         Returns:
             Whether an entry was removed.
         """
-        _ = address
-        _not_written()
+        normalized = normalize(address)
+        if normalized is None:
+            return False
+        cursor = self._db.execute("DELETE FROM contacts_allowlist WHERE address = ?", (normalized,))
+        return cursor.rowcount > 0
 
     def entries(self) -> list[Entry]:
         """Every entry, ordered by ``domain``, then ``name``, then ``address``.
