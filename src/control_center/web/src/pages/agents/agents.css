@@ -70,3 +70,8 @@
     animation: none;
   }
 }
+
+/* On a phone's two columns, a last tile left alone takes the whole row. */
+.shell-phone .agents-tiles .grid-tiles > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}

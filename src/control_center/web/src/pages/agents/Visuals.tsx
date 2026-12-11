@@ -43,6 +43,8 @@ function useNow(): number {
 const series = (activity: QueueHour[], key: "started" | "finished" | "failed") =>
   activity.map((hour) => hour[key]);
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+/** "N … in 24 h" with the unit kept on the number's line. */
+const day = (count: number, what: string) => `${count} ${what} in 24\u00a0h`;
 
 /** Counts by state, each with its trend over the last 24 hours where the queue reports one. */
 export function QueueTiles({ overview }: { overview: LocalQueueOverview }) {
@@ -54,14 +56,14 @@ export function QueueTiles({ overview }: { overview: LocalQueueOverview }) {
     {
       name: "Running",
       value: n("running"),
-      status: { status: "in_progress", label: `${sum(started)} started in 24 h` },
+      status: { status: "in_progress", label: day(sum(started), "started") },
       spark: started,
       sampled_at: null,
     },
     {
       name: "Ready for review",
       value: n("review"),
-      status: { status: "healthy", label: `${sum(finished)} finished in 24 h` },
+      status: { status: "healthy", label: day(sum(finished), "finished") },
       spark: finished,
       sampled_at: null,
     },
@@ -70,7 +72,7 @@ export function QueueTiles({ overview }: { overview: LocalQueueOverview }) {
       value: n("blocked"),
       status: {
         status: (overview.counts.blocked ?? 0) > 0 ? "problem" : "healthy",
-        label: `${sum(failed)} failed attempts in 24 h`,
+        label: day(sum(failed), "failed runs"),
       },
       spark: failed,
       sampled_at: null,
@@ -78,7 +80,11 @@ export function QueueTiles({ overview }: { overview: LocalQueueOverview }) {
     { name: "Queued", value: n("pending"), status: null, spark: [], sampled_at: null },
     { name: "Merged", value: n("done"), status: null, spark: [], sampled_at: null },
   ];
-  return <MetricTiles metrics={metrics} />;
+  return (
+    <div className="agents-tiles">
+      <MetricTiles metrics={metrics} />
+    </div>
+  );
 }
 
 /** Every task as one bar, a segment per state, with the counts in a legend. */
