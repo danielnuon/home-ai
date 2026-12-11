@@ -1,8 +1,4 @@
-"""``calendar.invite`` and ``messages.send`` send path (decision 248; spec 20.8, Phase 16.4).
-
-Until queue tasks ci1, tx1, st1 and st2 land, ``seeded`` stands in for the four stub bodies so
-the order of checks Claude wrote can be tested now; the review of st2 removes it.
-"""
+"""``calendar.invite`` and ``messages.send`` send path (decision 248; spec 20.8, Phase 16.4)."""
 
 import hashlib
 import inspect
@@ -37,6 +33,7 @@ INV = OutgoingInvite(
     title="Coffee",
     start="2026-12-14T09:00:00-08:00",
     end="2026-12-14T09:30:00-08:00",
+    location="Cafe",
     notes="Corner table.",
 )
 TXT = OutgoingText(account="phone", principal="owner", to=(SAM,), body="On my way.")
@@ -66,57 +63,15 @@ class Gate:
 
 
 @pytest.fixture
-def seeded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stand-ins for the stub bodies (removed when the queue's bodies are reviewed)."""
-
-    def get(self: ItemStore, digest: str) -> tuple[str, str, str]:
-        row = self.conn.execute(
-            "SELECT tool, item_json, status FROM sent_items WHERE sha256 = ?", (digest,)
-        ).fetchone()
-        if row is None:
-            raise KeyError(digest)
-        return row["tool"], row["item_json"], row["status"]
-
-    def finish(  # noqa: PLR0913 the stubbed method's own signature
-        self: ItemStore,
-        digest: str,
-        status: str,
-        *,
-        approval_id: str,
-        message_id: str | None,
-        error: str,
-    ) -> None:
-        self.conn.execute(
-            "UPDATE sent_items SET status = ?, message_id = ?, error = ? "
-            "WHERE sha256 = ? AND status = 'sending' AND approval_id = ?",
-            (status, message_id, error or None, digest, approval_id),
-        )
-
-    def invite(text: str) -> OutgoingInvite:
-        data = json.loads(text)
-        return OutgoingInvite(**{**data, "attendees": tuple(data["attendees"])})
-
-    def message(text: str) -> OutgoingText:
-        data = json.loads(text)
-        return OutgoingText(**{**data, "to": tuple(data["to"])})
-
-    monkeypatch.setattr(ItemStore, "get", get)
-    monkeypatch.setattr(ItemStore, "finish", finish)
-    monkeypatch.setitem(send_items.KINDS, INVITE, replace(send_items.KINDS[INVITE], load=invite))
-    monkeypatch.setitem(send_items.KINDS, TEXT, replace(send_items.KINDS[TEXT], load=message))
-
-
-@pytest.fixture
-def world(seeded: None) -> Iterator[tuple[ItemStore, Gate, MockItemSender, ItemSendPath]]:
+def world() -> Iterator[tuple[ItemStore, Gate, MockItemSender, ItemSendPath]]:
     """A store, a gate, one mock sender for both tools, and the send path."""
-    del seeded
     store = ItemStore(sqlite3.connect(":memory:", isolation_level=None), lambda: 7.0)
     gate, sender = Gate(), MockItemSender()
     yield store, gate, sender, ItemSendPath(store, gate, {INVITE: sender, TEXT: sender})
 
 
 def action(tool: str, item: Any, **arg_changes: Any) -> dict[str, Any]:
-    """The approved action for ``item`` (built here, not by the stubs), with argument edits."""
+    """The approved action for ``item``, built by hand, with argument edits."""
     field, args = (
         ("event_sha256", invite_args(item))
         if tool == INVITE
@@ -264,6 +219,104 @@ def test_the_hash_covers_every_field() -> None:
     assert "On my way" not in repr(TXT) and "Corner" not in repr(INV)
 
 
+# Readers, action builders, get and finish ---------------------------------------------------
+
+
+@pytest.mark.parametrize(("tool", "item"), [(INVITE, INV), (TEXT, TXT)])
+def test_stored_json_round_trips(tool: str, item: Any) -> None:
+    """Each reader rebuilds the kept copy exactly, lists back to tuples."""
+    load = send_items.KINDS[tool].load
+    assert load(json.dumps(asdict(item))) == item
+
+
+@pytest.mark.parametrize(
+    ("tool", "item", "missing"), [(INVITE, INV, "notes"), (TEXT, TXT, "body"), (INVITE, INV, "end")]
+)
+def test_a_missing_field_is_an_error(tool: str, item: Any, missing: str) -> None:
+    """No default fills a field the stored copy lacks."""
+    data = asdict(item)
+    del data[missing]
+    with pytest.raises(KeyError):
+        send_items.KINDS[tool].load(json.dumps(data))
+
+
+def test_the_builders_make_the_actions_the_send_path_accepts() -> None:
+    """Literal actions, with only the arguments the gate reads; notes and body stay out."""
+    invite = send_items.invite_action(INV, "invitation", {**CONTEXT, "x": "y"})
+    assert invite == {
+        "tool": "calendar.invite",
+        "args": {
+            "event_sha256": item_hash(INVITE, INV),
+            "account": "icloud",
+            "principal": "owner",
+            "attendees": [PAT],
+            "title": "Coffee",
+            "start": "2026-12-14T09:00:00-08:00",
+            "end": "2026-12-14T09:30:00-08:00",
+            "kind": "invitation",
+        },
+        "principal": "owner",
+        **CONTEXT,
+    }
+    text = send_items.text_action(TXT, "reply", CONTEXT)
+    assert text["args"] == {
+        "message_sha256": item_hash(TEXT, TXT),
+        "account": "phone",
+        "principal": "owner",
+        "to": [SAM],
+        "kind": "reply",
+    }
+    assert "On my way" not in json.dumps(text) and "Corner" not in json.dumps(invite)
+    assert "Cafe" not in json.dumps(invite)
+    tenant = send_items.text_action(replace(TXT, principal="tenant"), "reply", CONTEXT)
+    assert tenant["principal"] == tenant["args"]["principal"] == "tenant"
+    with pytest.raises(KeyError):
+        send_items.text_action(TXT, "reply", {k: v for k, v in CONTEXT.items() if k != "tier"})
+
+
+def test_built_actions_send(world: Any) -> None:
+    """What the builders make is what the send path sends."""
+    store, _gate, sender, path = world
+    store.keep(INVITE, INV)
+    store.keep(TEXT, TXT)
+    path.send("ap_1", "t", send_items.invite_action(INV, "invitation", CONTEXT))
+    path.send("ap_2", "t", send_items.text_action(TXT, "reply", CONTEXT))
+    assert sender.sent == [INV, TXT]
+
+
+def test_get_reads_by_hash_only(world: Any) -> None:
+    """Unknown and injected hashes are not found."""
+    store, *_ = world
+    digest = store.keep(TEXT, TXT)
+    assert store.get(digest)[0::2] == (TEXT, "kept")
+    for bad in ("x", "x' OR '1'='1"):
+        with pytest.raises(KeyError):
+            store.get(bad)
+
+
+def test_finish_only_a_copy_sending_under_that_approval(world: Any) -> None:
+    """Status, approval and state are all checked; done_at is the clock."""
+    store, *_ = world
+    digest = store.keep(TEXT, TXT)
+    with pytest.raises(SendError):
+        store.finish(digest, "sent", approval_id="ap_1", message_id="m", error="")
+    store.claim(digest, "ap_1")
+    for status_, approval in (("kept", "ap_1"), ("sent", "ap_2"), ("sent", "ap_1' OR '1'='1")):
+        with pytest.raises(SendError):
+            store.finish(digest, status_, approval_id=approval, message_id="m", error="")
+    store.finish(digest, "failed", approval_id="ap_1", message_id=None, error="boom")
+    row = store.conn.execute("SELECT * FROM sent_items").fetchone()
+    assert (row["status"], row["error"], row["done_at"]) == ("failed", "boom", 7.0)
+    with pytest.raises(SendError):
+        store.finish(digest, "sent", approval_id="ap_1", message_id="m", error="")
+    other = store.keep(INVITE, INV)
+    store.claim(other, "ap_3")
+    store.finish(other, "sent", approval_id="ap_3", message_id="m-3", error="")
+    assert store.conn.execute(
+        "SELECT error, message_id FROM sent_items WHERE sha256 = ?", (other,)
+    ).fetchone()[:] == (None, "m-3")
+
+
 # Pins on the code Claude wrote; queue tasks write the stub bodies only -----------------------
 
 SOURCE_PINS = {
@@ -281,7 +334,7 @@ SOURCE_PINS = {
 }
 """sha256 prefix of the source Claude wrote (after ``ruff format``)."""
 
-DOC_PINS = {
+DOC_PINS = {  # the readers' and builders' contracts
     "invite_from_json": "cb643f60708ec279",
     "text_from_json": "679e72ecefb4a9be",
     "invite_action": "199a4d801351af2c",

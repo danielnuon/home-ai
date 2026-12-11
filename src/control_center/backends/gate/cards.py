@@ -152,11 +152,11 @@ def batch_card(batch_id: str, rows: Sequence[Row], excluded: Set[str], now: date
     batch_msgs = [
         BatchMessage(
             id=r["id"],
-            recipient=card(r, now).recipient or "",
-            summary=card(r, now).summary,
+            recipient=item.recipient or "",
+            summary=item.summary,
             included=r["id"] not in excluded,
         )
-        for r in rows
+        for r, item in zip(rows, items, strict=True)
     ]
     return first.model_copy(
         update={
