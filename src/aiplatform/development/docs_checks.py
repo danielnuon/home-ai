@@ -322,8 +322,20 @@ def missing_sections(body: str, doc_type: str) -> list[str]:
     Returns:
         Missing sections in template order.
     """
-    _ = (body, doc_type)
-    not_written("ds2")
+    sections = TEMPLATE_SECTIONS.get(doc_type, ())
+    found = [h.strip().lower() for h in headings(body)]
+    missing: list[str] = []
+    for section in sections:
+        section_lower = section.lower()
+        if not any(
+            h == section_lower
+            or h.startswith(section_lower + " ")
+            or h.startswith(section_lower + ":")
+            or h.startswith(section_lower + "(")
+            for h in found
+        ):
+            missing.append(section)
+    return missing
 
 
 def adr_numbering_problems(ids: list[str]) -> list[str]:
