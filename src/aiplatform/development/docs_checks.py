@@ -293,8 +293,19 @@ def _check_list_keys(meta: dict[str, str | list[str]], path: str, problems: list
 
 def headings(body: str) -> list[str]:
     """The level-2 headings (lines starting ``## ``) outside fenced code blocks, stripped."""
-    _ = body
-    not_written("ds1")
+    result: list[str] = []
+    in_fence = False
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if stripped.startswith("## "):
+            heading_text = stripped[3:].strip()
+            result.append(heading_text)
+    return result
 
 
 def missing_sections(body: str, doc_type: str) -> list[str]:
