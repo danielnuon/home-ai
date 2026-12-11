@@ -7,7 +7,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from control_center.app import create_app
-from control_center.build import AREAS
 from control_center.config import ConfigError, load_config
 from tests.control_center.conftest import make_config
 
@@ -37,11 +36,11 @@ def _get_paths(client: TestClient) -> list[str]:
 
 
 def test_every_unbuilt_api_answers_not_built_and_the_rest_answer(live: TestClient) -> None:
-    """No GET serves fixture data: an unbuilt area answers 404, a built one answers 200."""
-    blocked = {prefix for area in AREAS if area.status == "not_built" for prefix in area.api}
+    """No GET serves fixture data: a closed page or held read answers 404, the rest 200."""
+    states = live.app.state.page_states  # type: ignore[attr-defined]
     for path in _get_paths(live):
         answer = live.get(f"{API}{path}")
-        if any(path == p or path.startswith(p + "/") for p in blocked):
+        if states.blocked("GET", path) is not None:
             assert answer.status_code == 404, path
             assert answer.json()["error"] == "not_built", path
         else:
@@ -49,8 +48,8 @@ def test_every_unbuilt_api_answers_not_built_and_the_rest_answer(live: TestClien
 
 
 def test_built_pages_start_empty(live: TestClient) -> None:
-    """Approvals, Security and the badges hold nothing a fixture made."""
-    assert live.get(f"{API}/approvals").json() == []
+    """Security and the badges hold nothing a fixture made; Approvals waits for the gate."""
+    assert live.get(f"{API}/approvals").json()["error"] == "not_built"
     security = live.get(f"{API}/security").json()
     for key in ("tiles", "flags", "denied", "allowlist", "devices", "passkeys", "audit"):
         assert security[key] == [], key
@@ -62,7 +61,7 @@ def test_build_status_flags_unbuilt_pages(live: TestClient, client: TestClient) 
     status = live.get(f"{API}/build").json()
     assert status["live"] is True
     by_path = {a["path"]: a for a in status["areas"]}
-    assert by_path["/settings"]["status"] == "built"
+    assert by_path["/agents"]["status"] == "built"
     assert by_path["/finance"]["status"] == "not_built"
     assert by_path["/finance"]["phase"] == "Phase 10"
     mock = client.get(f"{API}/build").json()

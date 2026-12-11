@@ -70,10 +70,15 @@ def test_brain_board_shows_engine_items(engine: StandInEngine) -> None:
 
 def test_work_page_flags_what_is_not_built() -> None:
     """On the engine, Work is partial: item pages stay not built until their detail is mapped."""
-    from control_center.build import AREAS
+    from pathlib import Path
 
-    work = next(a for a in AREAS if a.path == "/work")
-    status, note = work.resolved(ops=False, engine=True)
+    from control_center.build import derive
+    from control_center.wiring import build_mock_backends
+
+    backends, _ = build_mock_backends(None, "standin", live=True, engine_dir=Path("/nonexistent"))
+    states = derive(backends)
+    status, note = states.statuses["/work"]
     assert status == "partial"
-    assert "work items" in note
-    assert {"/work-items", "/ideas", "/products", "/proposals"} <= set(work.held(False, True))
+    assert "item detail" in note
+    held = {(r.method, r.template) for r in states.held}
+    assert {("GET", "/work-items/{item_id}"), ("POST", "/ideas")} <= held

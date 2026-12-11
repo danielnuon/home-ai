@@ -18,6 +18,8 @@ class BuildPhase(ContractModel):
 
     id: str
     name: str
+    about: str
+    """What the phase builds, in plain words (from spec 24.1)."""
     state: PhaseState
     slices_done: int | None
     """Slices merged, where the phase is planned in slices; None for phases built whole."""
