@@ -155,9 +155,24 @@ def todos_without_id(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``comments``.
-    """  # noqa: DOC502 raised by the body queue task sc4 writes
-    _ = source
-    not_written("sc4")
+    """
+    all_comments = comments(source)
+    findings: list[Finding] = []
+    for line_no, text in all_comments:
+        markers = list(TODO_MARK.finditer(text))
+        if not markers:
+            continue
+        for m in markers:
+            rest = text[m.end() :]
+            id_match = re.match(r"\s*\(([^)]+)\)", rest)
+            if not id_match:
+                findings.append(Finding("todo-without-id", line_no, text))
+                break
+            full = m.group() + "(" + id_match.group(1) + ")"
+            if not TODO_WITH_ID.fullmatch(full):
+                findings.append(Finding("todo-without-id", line_no, text))
+                break
+    return findings
 
 
 def broad_excepts(source: str) -> list[Finding]:
