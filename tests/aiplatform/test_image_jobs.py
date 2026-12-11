@@ -25,34 +25,8 @@ from tests.aiplatform.inference_world import make_arbiter
 ARGS = {"prompt": "a lighthouse at dusk", "workspace": "personal", "data_class": "internal"}
 
 
-class SeededQueue(ImageQueue):
-    """The queue bodies as tasks g1 to g3 must write them, for these tests."""
-
-    def next_queued(self) -> tuple[str, ImageRequest] | None:
-        """The oldest queued job."""
-        row = self.conn.execute(
-            "SELECT id, request_json FROM image_jobs WHERE status = 'queued' "
-            "ORDER BY created, id LIMIT 1"
-        ).fetchone()
-        return None if row is None else (row["id"], request_from_json(row["request_json"]))
-
-    def start(self, job_id: str) -> None:
-        """Queued to running."""
-        cursor = self.conn.execute(
-            "UPDATE image_jobs SET status = 'running', started = ? "
-            "WHERE id = ? AND status = 'queued'",
-            (self.clock(), job_id),
-        )
-        if cursor.rowcount != 1:
-            raise ImageError("not queued")
-
-    def finish(self, job_id: str, status: str, *, output_path: str, error: str) -> None:
-        """Running to done or failed."""
-        self.conn.execute(
-            "UPDATE image_jobs SET status = ?, output_path = ?, error = ?, finished = ? "
-            "WHERE id = ? AND status = 'running'",
-            (status, output_path or None, error or None, self.clock(), job_id),
-        )
+class StatusQueue(ImageQueue):
+    """The real queue with a status helper for these tests."""
 
     def status(self, job_id: str) -> str:
         """A job's status (test helper)."""
@@ -61,11 +35,11 @@ class SeededQueue(ImageQueue):
         )
 
 
-def _setup(tmp_path: Path, **settings: Any) -> tuple[ImageSession, SeededQueue, MockImageEngine]:
+def _setup(tmp_path: Path, **settings: Any) -> tuple[ImageSession, StatusQueue, MockImageEngine]:
     """A started arbiter in mode L, an empty queue, a mock engine and an output folder."""
     arbiter, _, _ = make_arbiter(settings=ArbiterSettings(**settings) if settings else None)
     ticks = iter(range(1, 10_000))
-    queue = SeededQueue(sqlite3.connect(":memory:", isolation_level=None), lambda: next(ticks))
+    queue = StatusQueue(sqlite3.connect(":memory:", isolation_level=None), lambda: next(ticks))
     engine = MockImageEngine()
     return ImageSession(arbiter, queue, engine, tmp_path), queue, engine
 

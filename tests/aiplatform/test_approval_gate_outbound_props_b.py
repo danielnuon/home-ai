@@ -20,7 +20,7 @@ def entry(address: str, principal: str, kinds: frozenset[str]) -> Entry:
 # 1. Oracle: classify is T2 exactly when kind is allowlistable, every recipient
 #    has an entry with the same principal whose kinds include the kind, and no
 #    recipient is flagged.
-ALLOWLISTABLE = outbound.ALLOWLISTABLE
+ALLOWLISTABLE = frozenset({"reply", "scheduling", "quote_request", "invitation"})  # literal oracle
 
 
 @given(
