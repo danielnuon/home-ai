@@ -10,6 +10,7 @@ import dataclasses
 import hashlib
 import importlib
 import inspect
+import re
 
 import pytest
 
@@ -34,6 +35,14 @@ DOCSTRINGS = {
     ("control_center.backends.engine.work_items", "stage_rail"): "10a4a8844065c0a5",
     ("control_center.backends.engine.work_items", "to_work_item"): "90794fd5da893889",
     ("control_center.backends.engine.work_items", "to_item_detail"): "e5505f7ca6aa004c",
+    ("aiplatform.development.slop_check", "comments"): "f2bdaabb7ef745e9",
+    ("aiplatform.development.slop_check", "narration"): "466d99b78a561873",
+    ("aiplatform.development.slop_check", "restating_comments"): "7da8a6ddb95f602d",
+    ("aiplatform.development.slop_check", "todos_without_id"): "f0fbe37d48a3c2b2",
+    ("aiplatform.development.slop_check", "broad_excepts"): "e3aa24811dc66b92",
+    ("aiplatform.development.slop_check", "forwarding_wrappers"): "7b512f46d470f896",
+    ("aiplatform.development.slop_check", "check_source"): "3fc63fc5166389a1",
+    ("aiplatform.development.slop_check", "check_files"): "cacf8e33c3006349",
 }
 """sha256 prefix of each public docstring as Claude wrote it."""
 
@@ -48,6 +57,12 @@ CONSTANTS = {
     ("aiplatform.development.docs_checks", "DATE"): "ae418acbf2f7af77",
     ("aiplatform.development.docs_checks", "ADR_ID"): "d68e37a5f66816e8",
     ("aiplatform.development.forge", "SLUG"): "7d934e7c8016740e",
+    ("aiplatform.development.slop_check", "RULES"): "569d20da2dfac12c",
+    ("aiplatform.development.slop_check", "NARRATION"): "e4e3d0d20d88972e",
+    ("aiplatform.development.slop_check", "STOPWORDS"): "5f32303b5a04fe78",
+    ("aiplatform.development.slop_check", "BROAD"): "57309c2b15e8e1c5",
+    ("aiplatform.development.slop_check", "TODO_MARK"): "9b130683fd0cbc1e",
+    ("aiplatform.development.slop_check", "TODO_WITH_ID"): "53b62ab810031950",
 }
 """sha256 prefix of ``repr`` of each constant (frozensets sorted, regexes by pattern)."""
 
@@ -121,3 +136,13 @@ def test_docs_checks_is_still_a_closed_parser() -> None:
     assert "yaml" not in source.lower().replace("pyyaml", "")
     assert "eval(" not in source
     assert "exec(" not in source
+
+
+def test_slop_check_never_runs_the_source() -> None:
+    """The slop check reads source with tokenize and ast only; it never imports or runs it."""
+    from aiplatform.development import slop_check
+
+    source = inspect.getsource(slop_check)
+    for banned in (r"(?<![\w.])eval\(", r"(?<![\w.])exec\(", r"(?<![\w.])compile\(", "importlib",
+                   "__import__", "subprocess"):  # fmt: skip
+        assert not re.search(banned, source), banned
