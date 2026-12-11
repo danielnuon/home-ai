@@ -171,9 +171,9 @@
       "name": "Outbound",
       "about": "Sending things out for you: mail, calendar invites and messages, each behind approval tiers and a recipient allowlist.",
       "state": "building",
-      "slices_done": 2,
+      "slices_done": 4,
       "slices_total": 5,
-      "note": "Send-path tiers and mail.send merged; batch approvals partly built."
+      "note": "Tiers, mail.send, calendar invites and texts on the send path, and batch approvals in Brain merged; the Mac senders are still owed, and sending stays off."
     },
     {
       "id": "17",

@@ -69,6 +69,17 @@ MASKED_ON_LIVE: dict[str, str] = {
     "engine.personal": "OpsEngine.personal empties the fixture cases and records on live data.",
     "engine.work_board": "The inner board has no fixture reviews on live data; EngineWork "
     "replaces threads, items and the WIP count.",
+    "gate.allow_recipient": "Gate cards are refused; only a mock-world card (none on live data) "
+    "reaches the mock.",
+    "gate.decide": "Gate cards go to the gate; only a mock-world card (none on live data) reaches "
+    "the mock.",
+    "gate.edit_draft": "Gate cards are refused; only a mock-world card (none on live data) reaches "
+    "the mock.",
+    "gate.list_approvals": "The gate's cards, then the world's, which holds none on live data.",
+    "gate.toggle_batch_message": "Gate batches stay in GateBridge; only a mock-world card (none "
+    "on live data) reaches the mock.",
+    "gate.undo_decision": "Gate cards are undone at the gate; only a mock-world card (none on live "
+    "data) reaches the mock.",
     "gate.platform_state": "Reads the world after GateBridge mirrors the gate's state into it.",
     "gate.restart_service": "Checks the id against the service list, which is configuration.",
     "gate.resume_all": "Mirrors the gate's answer, as platform_state.",

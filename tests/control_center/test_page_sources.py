@@ -30,7 +30,7 @@ NOWHERE = Path("/nonexistent")
 
 EXPECTED = {
     "/": "partial",
-    "/approvals": "not_built",
+    "/approvals": "built",
     "/decisions": "not_built",
     "/live": "not_built",
     "/work": "partial",
