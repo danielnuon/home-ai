@@ -7,24 +7,22 @@ millionths (``quantity_micro``) and cost basis in cents, both integers; no float
 money or a quantity. Errors are ``finance_import.StatementError`` with a 1-based line number.
 """
 
+import csv
+import datetime as dt
+import io
 import re
 from dataclasses import dataclass
-from typing import NoReturn, cast
 
 from aiplatform.personal.finance_csv import parse_amount
 from aiplatform.personal.finance_import import StatementError
-from aiplatform.personal.store import Records  # noqa: F401
+from aiplatform.personal.store import Records
 
 MAX_ROWS = 2000
 """A holdings file with more positions than this is refused."""
 
 
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (hd1, hd2); delete once written.
-
-    Refused with ``StatementError``: notImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue tasks hd1 and hd2")
+QUANTITY = re.compile(r"[0-9]+(?:\.[0-9]{1,6})?")
+TICKER = re.compile(r"[A-Z0-9.-]{1,12}")
 
 
 @dataclass(frozen=True)
@@ -66,129 +64,149 @@ def parse_quantity(text: str) -> int:
     Strip spaces; remove ``,`` thousands separators; then the text must match
     ``[0-9]+(\.[0-9]{1,6})?``. Use ``decimal`` or integer arithmetic, never ``float``.
 
-    Refused with ``StatementError``: empty, negative, more than 6 decimals, or not a number
-    (including ``nan``, ``inf`` and exponents such as ``1e3``).
 
     Args:
         text: The cell.
 
     Returns:
         The quantity times 1,000,000.
-    """
-    stripped = text.strip()
-    if not stripped:
-        raise StatementError("empty quantity")
-    no_commas = stripped.replace(",", "")
-    match = re.fullmatch(r"[0-9]+(\.[0-9]{1,6})?", no_commas)
-    if match is None:
-        raise StatementError(f"invalid quantity: {text!r}")
-    if "." in no_commas:
-        integer_part, decimal_part = no_commas.split(".")
-        # Pad or truncate decimal to 6 digits
-        decimal_part = decimal_part.ljust(6, "0")[:6]
-        quantity_micro = int(integer_part) * 1000000 + int(decimal_part)
-    else:
-        quantity_micro = int(no_commas) * 1000000
-    return quantity_micro
-
-
-def _process_holding_row(
-    row: dict[str, str | None],
-    ticker_key: str,
-    quantity_key: str,
-    cost_basis_key: str | None,
-    line_num: int,
-) -> ParsedHolding:
-    """Process a single CSV row into a ParsedHolding."""
-    ticker = cast(str, row[ticker_key]).strip().upper()
-    if not ticker:
-        raise StatementError(f"line {line_num}: empty ticker")
-    ticker_re = re.compile(r"^[A-Z0-9.\-]{1,12}$")
-    if not ticker_re.match(ticker):
-        raise StatementError(f"line {line_num}: invalid ticker: {ticker!r}")
-
-    quantity_micro = parse_quantity(cast(str, row[quantity_key]))
-
-    cost_basis_cents: int | None = None
-    if cost_basis_key is not None:
-        cell = cast(str, row[cost_basis_key]).strip()
-        if cell:
-            cost_basis_cents = parse_amount(cell)
-
-    return ParsedHolding(
-        ticker=ticker,
-        quantity_micro=quantity_micro,
-        cost_basis_cents=cost_basis_cents,
-        source_row=line_num,
-    )
-
-
-def parse_holdings_csv(
-    text: str, columns: HoldingColumns | None = None
-) -> tuple[ParsedHolding, ...]:
-    """Parse a holdings CSV export into ``ParsedHolding`` rows.
-
-    The first line is the header; each subsequent non-blank line becomes a
-    ``ParsedHolding`` with ``source_row`` equal to its 1-based line number
-    (header is line 1).
-
-    Ticker: stripped, upper-cased, at most 12 characters, matching ``[A-Z0-9.-]+``.
-    Quantity: parsed via :func:`parse_quantity` (millionths).
-    Cost basis: parsed via :func:`aiplatform.personal.finance_csv.parse_amount`
-    (cents); ``None`` when the column is absent or the cell is empty.
-
-    Blank rows (all cells empty after stripping) are skipped.
-
-    Args:
-        text: The CSV file text.
-        columns: Column mapping; defaults to ``HoldingColumns()``.
-
-    Returns:
-        A tuple of ``ParsedHolding`` in file order.
 
     Raises:
-        StatementError: If a required header is missing, or a row has an invalid
-            ticker, quantity, or cost basis.
+        StatementError: The text is not such a quantity.
     """
-    if columns is None:
-        columns = HoldingColumns()
+    cleaned = text.strip().replace(",", "")
+    if QUANTITY.fullmatch(cleaned) is None:
+        raise StatementError(f"not a share quantity: {text.strip()!r}")
+    whole, _, frac = cleaned.partition(".")
+    return int(whole) * 1_000_000 + int(frac.ljust(6, "0"))
 
-    import csv
-    import io
 
+def parse_holdings_csv(text: str, columns: HoldingColumns) -> tuple[ParsedHolding, ...]:
+    """Every position in a CSV export, in file order.
+
+    Read with ``csv.DictReader``. The header must contain ``columns.ticker`` and
+    ``columns.quantity`` (and ``columns.cost_basis`` when it is not None) or the file is
+    refused. Skip rows whose cells are all empty. A row with a different number of cells than
+    the header, an invalid ticker, quantity or cost basis (cost basis uses
+    ``finance_csv.parse_amount`` and must not be negative), a ticker that appears twice, or
+    more than ``MAX_ROWS`` positions is refused with its line number. ``csv.Error`` becomes a
+    ``StatementError``.
+
+
+    Args:
+        text: The file's text.
+        columns: Its headers.
+
+    Returns:
+        The positions; empty for a header-only file.
+
+    Raises:
+        StatementError: The file or a row is refused.
+    """
     reader = csv.DictReader(io.StringIO(text))
-
-    # Check required headers
-    if reader.fieldnames is None:
-        raise StatementError("empty CSV")
-    stripped_fields = [f.strip() for f in reader.fieldnames]
-    for col_name in (columns.ticker, columns.quantity):
-        if col_name not in stripped_fields:
-            raise StatementError(f"missing header: {col_name!r}")
-
-    # Map stripped header names to original fieldnames
-    field_map = {}
-    for orig, stripped in zip(reader.fieldnames, stripped_fields, strict=False):
-        field_map[stripped] = orig
-
-    ticker_key = field_map[columns.ticker]
-    quantity_key = field_map[columns.quantity]
-    cost_basis_key = field_map.get(columns.cost_basis) if columns.cost_basis else None
-
-    rows: list[ParsedHolding] = []
-
     try:
+        header = [name.strip() for name in reader.fieldnames or []]
+        wanted = [columns.ticker, columns.quantity]
+        wanted += [columns.cost_basis] if columns.cost_basis is not None else []
+        missing = [name for name in wanted if name not in header]
+        if missing:
+            raise StatementError(f"line 1: missing column {missing[0]!r}")
+        found: list[ParsedHolding] = []
+        seen: dict[str, int] = {}
         for row in reader:
-            line_num = reader.line_num
-            # Skip blank rows (all cells empty after stripping)
-            if any(v is None for v in row.values()):
-                raise StatementError(f"wrong number of columns at line {line_num}")
-            if not any(v.strip() for v in row.values()):
+            line = reader.line_num
+            cells = [row[name] for name in reader.fieldnames or []]
+            if None in row or any(cell is None for cell in cells):
+                raise StatementError(f"line {line}: wrong number of cells")
+            if not any(cell.strip() for cell in cells if cell is not None):
                 continue
-
-            parsed = _process_holding_row(row, ticker_key, quantity_key, cost_basis_key, line_num)
-            rows.append(parsed)
+            found.append(_holding(_by_name(row), columns, line))
+            ticker = found[-1].ticker
+            if ticker in seen:
+                raise StatementError(f"line {line}: {ticker} also on line {seen[ticker]}")
+            seen[ticker] = line
+            if len(found) > MAX_ROWS:
+                raise StatementError(f"line {line}: more than {MAX_ROWS} positions")
     except csv.Error as exc:
-        raise StatementError(f"malformed CSV near line {reader.line_num}: {exc}") from exc
+        raise StatementError(f"line {reader.line_num}: {exc}") from exc
+    return tuple(found)
 
-    return tuple(rows)
+
+def _by_name(row: dict[str, str]) -> dict[str, str]:
+    """The row keyed by stripped header names."""
+    return {name.strip(): value for name, value in row.items()}
+
+
+def _holding(row: dict[str, str], columns: HoldingColumns, line: int) -> ParsedHolding:
+    """One row as a position, or a ``StatementError`` naming ``line``."""
+    ticker = row[columns.ticker].strip().upper()
+    if TICKER.fullmatch(ticker) is None:
+        raise StatementError(f"line {line}: not a ticker: {ticker!r}")
+    try:
+        quantity = parse_quantity(row[columns.quantity])
+        cost = None
+        if columns.cost_basis is not None and row[columns.cost_basis].strip():
+            cost = parse_amount(row[columns.cost_basis])
+    except StatementError as exc:
+        raise StatementError(f"line {line}: {exc}") from exc
+    if cost is not None and cost < 0:
+        raise StatementError(f"line {line}: negative cost basis")
+    return ParsedHolding(ticker, quantity, cost, line)
+
+
+def import_holdings(  # noqa: PLR0913 -- one snapshot's provenance
+    records: Records,
+    account_id: str,
+    as_of: str,
+    holdings: tuple[ParsedHolding, ...],
+    *,
+    source_file: str,
+    actor: str,
+) -> int:
+    """Add one day's positions for an account, all or none, in one ``records.transaction()``.
+
+    The account must exist and have ``domain = 'investing'``; ``as_of`` must be a real
+    ``YYYY-MM-DD`` date; the account must have no ``holdings`` row on ``as_of`` yet. Each
+    position becomes ``records.insert("holdings", {...}, actor=actor)`` with ``account_id``,
+    ``as_of``, ``ticker``, ``quantity_micro``, ``cost_basis_cents``, ``source_file`` and
+    ``source_row``.
+
+
+    Args:
+        records: ``Records`` over the restricted store.
+        account_id: The investing account.
+        as_of: The snapshot's day.
+        holdings: From `parse_holdings_csv`.
+        source_file: The file's name, for provenance.
+        actor: Who imports.
+
+    Returns:
+        How many rows were added.
+
+    Raises:
+        StatementError: The account, the date or the day is refused.
+    """
+    account = records.conn.execute(
+        "SELECT domain FROM accounts WHERE id = ?", (account_id,)
+    ).fetchone()
+    if account is None or account["domain"] != "investing":
+        raise StatementError(f"{account_id} is not an investing account")
+    try:
+        real = len(as_of) == 10 and dt.date.fromisoformat(as_of).isoformat() == as_of
+    except ValueError:
+        real = False
+    if not real:
+        raise StatementError(f"not a date: {as_of!r}")
+    taken = records.conn.execute(
+        "SELECT 1 FROM holdings WHERE account_id = ? AND as_of = ? LIMIT 1", (account_id, as_of)
+    ).fetchone()
+    if taken is not None:
+        raise StatementError(f"{account_id} already has holdings on {as_of}")
+    with records.transaction():
+        for item in holdings:
+            values = {"account_id": account_id, "as_of": as_of, "ticker": item.ticker,
+                      "quantity_micro": item.quantity_micro,
+                      "cost_basis_cents": item.cost_basis_cents,
+                      "source_file": source_file, "source_row": item.source_row}  # fmt: skip
+            records.insert("holdings", values, actor=actor)
+    return len(holdings)

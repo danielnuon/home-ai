@@ -16,6 +16,7 @@ Figure ids, as Brain sends them back to ask for a figure's rows:
 - ``cash-<YYYY-MM>``: one month's cash flow.
 """
 
+import calendar
 import datetime as dt
 import sqlite3
 from collections.abc import Mapping
@@ -23,6 +24,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from aiplatform.personal.figures import BudgetLine, Figure, budget_vs_actual, net_worth
+from aiplatform.personal.monthly import budgets_for, month_end
 
 TRANSFER = "transfer"
 """The category for money between the principal's own accounts; compared case-insensitively."""
@@ -195,7 +197,7 @@ def cash_flow(conn: sqlite3.Connection, principal: str, month: str) -> CashFlow:
         FROM transactions t
         JOIN accounts a ON a.id = t.account_id
         WHERE a.principal = ?
-          AND t.date LIKE ? || "-%"
+          AND t.date LIKE ? || '-%'
           AND t.inter_principal_link IS NULL
           AND (t.category IS NULL OR UPPER(t.category) != 'TRANSFER')
         """,
@@ -324,17 +326,9 @@ def view(
     """
     month = today.strftime("%Y-%m")
     day = today.day
-    # days_in_month: last day of this month
-    if today.month == 12:
-        days_in_month = 31
-    else:
-        days_in_month = (
-            dt.date(today.year, today.month + 1, 1) - dt.date(today.year, today.month, 1)
-        ).days
+    days_in_month = calendar.monthrange(today.year, today.month)[1]
 
     if budget is None:
-        from aiplatform.personal.monthly import budgets_for
-
         budget = budgets_for(conn, principal, month)
 
     budget_lines = budget_vs_actual(conn, principal, month, budget)
@@ -346,12 +340,7 @@ def view(
     months = months_ending(month, CASH_FLOW_MONTHS)
     spark: list[int] = []
     for m in months:
-        if m == month:
-            as_of = today.isoformat()
-        else:
-            from aiplatform.personal.monthly import month_end
-
-            as_of = month_end(m)
+        as_of = today.isoformat() if m == month else month_end(m)
         spark.append(net_worth(conn, principal, as_of).cents)
 
     cash_flows = tuple(cash_flow(conn, principal, m) for m in months)

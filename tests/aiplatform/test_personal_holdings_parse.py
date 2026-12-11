@@ -9,7 +9,7 @@ class TestParseHoldingsCsv:
     def test_three_row_file(self):
         """A 3-row file in order with source_row 2, 3, 4; ticker uppercased; cost basis parsed."""
         csv_text = 'Symbol,Quantity,Cost Basis\n brk.b ,10,"$1,234.56"\nAAPL,5,$2000.00\nMSFT,3,\n'
-        result = parse_holdings_csv(csv_text)
+        result = parse_holdings_csv(csv_text, HoldingColumns())
         assert len(result) == 3
 
         # Row 2: BRK.B, 10 shares, $1,234.56 = 123456 cents
@@ -61,7 +61,7 @@ class TestParseHoldingsCsv:
     def test_blank_row_skipped(self):
         """A blank row (all cells empty) is skipped and later rows keep their real line numbers."""
         csv_text = "Symbol,Quantity,Cost Basis\nAAPL,10,$100.00\n\nMSFT,5,$200.00\n"
-        result = parse_holdings_csv(csv_text)
+        result = parse_holdings_csv(csv_text, HoldingColumns())
         assert len(result) == 2
         # First row is line 2
         assert result[0].source_row == 2
@@ -71,5 +71,5 @@ class TestParseHoldingsCsv:
     def test_header_only(self):
         """Header-only file: ()."""
         csv_text = "Symbol,Quantity,Cost Basis\n"
-        result = parse_holdings_csv(csv_text)
+        result = parse_holdings_csv(csv_text, HoldingColumns())
         assert result == ()
