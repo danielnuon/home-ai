@@ -4,7 +4,8 @@ from datetime import UTC, datetime, time
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from src.aiplatform.approval_gate.quiet import held_until, parse_window
+
+from aiplatform.approval_gate.quiet import held_until, parse_window
 
 # Time strategies
 _times = st.integers(min_value=0, max_value=23)
@@ -13,8 +14,13 @@ _epochs = st.integers(min_value=1_700_000_000, max_value=1_900_000_000)
 
 
 # Build a window string from start/end components
-def _make_window(h1, m1, h2, m2):
+def _make_window(h1: int, m1: int, h2: int, m2: int) -> str:
+    """A window string with an en dash."""
     return f"{h1:02d}:{m1:02d}\u2013{h2:02d}:{m2:02d}"
+
+
+_windows = st.builds(_make_window, _times, _minutes, _times, _minutes)
+"""Well-formed windows, so the held_until properties are not vacuous (review fix)."""
 
 
 @settings(max_examples=300)
@@ -46,7 +52,7 @@ def test_parse_window_generated_window_returns_times(h1, m1, h2, m2):
 
 
 @settings(max_examples=300)
-@given(_epochs, st.text())
+@given(_epochs, _windows)
 def test_held_until_result_in_range(now, value):
     """held_until(now, w, UTC) is None or satisfies now < result <= now + 24*3600."""
     result = held_until(now, value, UTC)
@@ -57,7 +63,7 @@ def test_held_until_result_in_range(now, value):
 
 
 @settings(max_examples=300)
-@given(_epochs, st.text())
+@given(_epochs, _windows)
 def test_held_until_twice_returns_none(now, value):
     """When held_until returns r, then held_until(r, w, UTC) is None."""
     result = held_until(now, value, UTC)
@@ -68,7 +74,7 @@ def test_held_until_twice_returns_none(now, value):
 
 
 @settings(max_examples=300)
-@given(_epochs, st.text())
+@given(_epochs, _windows)
 def test_held_until_result_has_window_end_time(now, value):
     """When held_until returns r, the UTC wall clock of r equals the window's end time."""
     result = held_until(now, value, UTC)
@@ -93,14 +99,12 @@ def test_held_until_none_means_not_inside(now, h1, m1, h2, m2):
     if parsed is None:
         return
     result = held_until(now, window, UTC)
-    if result is not None:
-        return
     local = datetime.fromtimestamp(now, UTC)
     clock = local.time()
     start, end = parsed
     crosses = start > end
     inside = (clock >= start or clock < end) if crosses else start <= clock < end
-    assert not inside
+    assert (result is not None) == inside  # review fix: the oracle both ways
 
 
 @settings(max_examples=300)
