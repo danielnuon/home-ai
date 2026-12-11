@@ -460,18 +460,27 @@
   );
 }
 
+/*
+ * On a page with a message box the conversation must not show between the box, the bar and the
+ * screen's edge (Danny, 2026-12-11): the shade there is the page's own colour, solid from just
+ * above the box down, with a short fade over its top edge, as under a messaging app's composer.
+ */
 .shell-phone:has(.composer) {
   --tab-shade-height: calc(
     env(safe-area-inset-bottom) + 2 * var(--tab-bar-gap) + var(--tab-bar-size) +
-      var(--composer-height) / 2
+      var(--composer-height) + var(--space-5)
   );
 }
 
-/* Stepped back, the pill sits in the bar's row, so the fade drops back to that row. */
+/* Stepped back, the box sits in the bar's row, so the solid part covers that row. */
 .shell-phone:has(.composer):has(.tab-bar[data-back]) {
   --tab-shade-height: calc(
-    env(safe-area-inset-bottom) + var(--tab-bar-gap) + var(--tab-bar-size) / 2
+    env(safe-area-inset-bottom) + var(--tab-bar-gap) + var(--tab-bar-size) + var(--space-5)
   );
+}
+
+.shell-phone:has(.composer) .tab-shade {
+  background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
 }
 
 .tab-shade {
