@@ -95,6 +95,12 @@ CREATE TABLE IF NOT EXISTS recipient_flags (
     added REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS approval_batches (
+    id TEXT PRIMARY KEY,
+    approval_ids TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS control_requests (
     id TEXT PRIMARY KEY,
     action TEXT NOT NULL CHECK (action IN

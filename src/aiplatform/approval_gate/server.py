@@ -15,7 +15,9 @@ Any other account, and any op not in its row, is refused and audited.
 from collections.abc import Callable
 from typing import Any
 
+from aiplatform.approval_gate.approvals import held_until
 from aiplatform.approval_gate.gate import Ask, Gate, GateError
+from aiplatform.approval_gate.outbound import Entry
 from aiplatform.audit_logger.server import user_of_uid
 from aiplatform.ipc import Json
 
@@ -44,11 +46,23 @@ OPS: dict[str, frozenset[str]] = {
     "approve_release": frozenset({PORTAL}),
     "request_approval": frozenset({TOOLS}),
     "redeem": frozenset({TOOLS}),
+    "request_batch": frozenset({TOOLS}),
+    "batch": frozenset({PORTAL, ROOT}),
+    "decide_batch": frozenset({PORTAL, ROOT}),
+    "allowlist": frozenset({PORTAL, TOOLS, ROOT}),
+    "allow_contact": frozenset({TOOLS}),
+    "remove_contact": frozenset({PORTAL, ROOT}),
+    "flag_recipient": frozenset({PORTAL, TOOLS, ROOT}),
     "desk_code": frozenset({ROOT}),
     "reset_step_up": frozenset({ROOT}),
     "enroll_totp": frozenset({ROOT}),
 }
-"""Each op and the accounts that may call it. `aitools` may stop (an S1 incident, spec 17.9)."""
+"""Each op and the accounts that may call it. `aitools` may stop (an S1 incident, spec 17.9).
+
+Agents read the allowlist and flag tenants or leads (flagging only adds friction), but add a
+contact only by redeeming an Owner-approved ``contacts.allow`` card; removing one is the
+Owner's (11.6). Batch cards are requested by `aitools` and decided by the Owner (decision 246).
+"""
 
 
 def _ask(account: str, request: Json) -> Ask:
@@ -69,6 +83,28 @@ def _dict(request: Json, name: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise GateError("bad_request", f"{name} must be an object")
     return value
+
+
+def _list(request: Json, name: str) -> list[Any]:
+    value = request.get(name)
+    if not isinstance(value, list):
+        raise GateError("bad_request", f"{name} must be a list")
+    return value
+
+
+def _pending(gate: Gate) -> list[dict[str, Any]]:
+    """Pending cards with ``held_until`` (quiet hours, 11.8) for the front ends."""
+    return [{**dict(row), "held_until": held_until(row)} for row in gate.approvals.pending()]
+
+
+def _entry(entry: Entry) -> dict[str, Any]:
+    return {
+        "address": entry.address,
+        "name": entry.name,
+        "domain": entry.domain,
+        "principal": entry.principal,
+        "kinds": sorted(entry.kinds),
+    }
 
 
 def _optional(request: Json, name: str) -> str | None:
@@ -108,7 +144,7 @@ def _none(action: Callable[[], object]) -> None:
 _HANDLERS: dict[str, Callable[[Gate, Ask, str, Json], Any]] = {
     "state": lambda g, a, acct, r: g.state(),
     "kill_switch": lambda g, a, acct, r: g.kill_switch(),
-    "pending": lambda g, a, acct, r: [dict(row) for row in g.approvals.pending()],
+    "pending": lambda g, a, acct, r: _pending(g),
     "settings": lambda g, a, acct, r: g.settings.values(),
     "setting_history": lambda g, a, acct, r: [vars(c) for c in g.settings.history(_str(r, "key"))],
     "step_up_options": lambda g, a, acct, r: g.step_up_options(),
@@ -139,6 +175,17 @@ _HANDLERS: dict[str, Callable[[Gate, Ask, str, Json], Any]] = {
     "request_approval": lambda g, a, acct, r: g.request_approval(_dict(r, "action"), acct),
     "redeem": lambda g, a, acct, r: _none(
         lambda: g.redeem(_str(r, "id"), _str(r, "token"), _dict(r, "action"), acct)
+    ),
+    "request_batch": lambda g, a, acct, r: g.request_batch(_list(r, "actions"), acct),
+    "batch": lambda g, a, acct, r: g.batch(_str(r, "id")),
+    "decide_batch": lambda g, a, acct, r: g.decide_batch(_str(r, "id"), _list(r, "approve"), a),
+    "allowlist": lambda g, a, acct, r: [_entry(e) for e in g.allowlist.entries()],
+    "allow_contact": lambda g, a, acct, r: _none(
+        lambda: g.allow_contact(_str(r, "id"), _str(r, "token"), _dict(r, "action"), acct)
+    ),
+    "remove_contact": lambda g, a, acct, r: g.remove_contact(_str(r, "address"), a),
+    "flag_recipient": lambda g, a, acct, r: _none(
+        lambda: g.flag_recipient(_str(r, "address"), _str(r, "flag"), acct)
     ),
     "desk_code": lambda g, a, acct, r: g.desk_code(),
     "reset_step_up": lambda g, a, acct, r: _none(g.reset_step_up),
