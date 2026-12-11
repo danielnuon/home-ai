@@ -860,7 +860,7 @@ dl.list.facts {
 }
 
 /*
- * The message box floats as one pill in the bar's glass (decision 238), one gap above the
+ * The message box floats as one pill in the bar's glass (decision 244), one gap above the
  * bar's row. Fixed to the screen, not sticky: a sticky box anchors to its scroller, and where
  * the page scrolls inside a frame (the preview) that bottom edge is not the bar's.
  */
@@ -967,7 +967,7 @@ dl.list.facts {
 }
 
 /*
- * With the keyboard up (decision 238) the bar, the strip, the shade and Wayfinder step out
+ * With the keyboard up (decision 244) the bar, the strip, the shade and Wayfinder step out
  * of the way, as a tab bar sits under the keyboard in a phone app, and the pill rests one
  * small gap above the keyboard. The page ends just above the pill.
  */
