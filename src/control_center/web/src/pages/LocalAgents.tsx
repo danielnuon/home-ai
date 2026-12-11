@@ -29,6 +29,7 @@ const STATE_LABEL: Record<QueueTask["state"], StatusLabel> = {
   done: { status: "healthy", label: "Merged" },
   blocked: { status: "problem", label: "Failed" },
   cancelled: { status: "neutral", label: "Cancelled" },
+  superseded: { status: "neutral", label: "Split" },
 };
 
 /** The status words for a task; a run past its time limit is flagged. */
@@ -52,6 +53,7 @@ const META: Record<QueueTask["state"], (task: QueueTask, tries: string) => strin
   },
   done: (task) => join(task.id, task.updated && ago(task.updated)),
   cancelled: (task) => join(task.id, task.updated && ago(task.updated)),
+  superseded: (task) => join(task.id, `split into ${task.replaced_by.join(", ") || "other tasks"}`),
 };
 
 /** The muted line under a task. */
@@ -84,9 +86,24 @@ export function countLine(counts: Record<string, number>): string {
     ["blocked", "failed"],
     ["done", "merged"],
     ["cancelled", "cancelled"],
+    ["superseded", "split"],
   ];
   const parts = order.filter(([state]) => counts[state]).map(([s, w]) => `${counts[s]} ${w}`);
   return parts.join(" · ") || "No tasks";
+}
+
+/** Failed or set-aside tasks that were split or rewritten, each with what replaced it. */
+function Split({ overview }: { overview: LocalQueueOverview }) {
+  const rows = rowsIn(overview, "superseded");
+  if (rows.length === 0) return null;
+  return (
+    <Section title="Split into smaller tasks">
+      <details className="card">
+        <summary>{rows.length} replaced by smaller or rewritten tasks</summary>
+        <RowList rows={rows} />
+      </details>
+    </Section>
+  );
 }
 
 /** Tasks that are finished or set aside, folded away. */
@@ -156,6 +173,7 @@ function Queue({ overview }: { overview: LocalQueueOverview }) {
       <Section title="Recent activity">
         <RowList rows={events} empty="No activity yet." />
       </Section>
+      <Split overview={overview} />
       <Finished overview={overview} />
     </>
   );

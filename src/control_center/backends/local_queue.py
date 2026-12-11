@@ -85,6 +85,10 @@ def _text(value: Any, cap: int = TEXT_CAP) -> str:
     return "".join(c for c in str(value or "") if c in "\n\t" or c.isprintable())[:cap]
 
 
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
 def _when(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
@@ -132,11 +136,12 @@ def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
         title=_text(raw.get("title")),
         state=cast(QueueState, state),
         waiting=_text(raw.get("waiting")) or None,
-        depends_on=[_text(d, 64) for d in raw.get("depends_on") or []][:20],
+        depends_on=[_text(d, 64) for d in _list(raw.get("depends_on"))][:20],
         priority=_int(raw.get("priority")),
         attempts=_int(raw.get("attempts")),
         max_attempts=_int(raw.get("max_attempts")),
         branch=_text(raw.get("branch"), 80) or None,
+        replaced_by=[_text(r, 64) for r in _list(raw.get("replaced_by"))][:20],
         note=_text(raw.get("note")),
         started=started,
         updated=_when(raw.get("updated")),

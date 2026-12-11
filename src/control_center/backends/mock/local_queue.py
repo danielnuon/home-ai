@@ -24,6 +24,13 @@ TASKS: list[tuple[str, str, str, dict[str, Any]]] = [
     ),
     ("cf1-conformance-rows", "Conformance rows from the spec", "pending", {}),
     ("p2-finance-ofx", "Parse OFX statements", "blocked", {"attempts": 2, "note": SPLIT}),
+    (
+        "p1-finance-csv",
+        "Parse bank CSV exports",
+        "superseded",
+        {"attempts": 2, "note": "split into p1a-csv-amount", "replaced_by": ["p1a-csv-amount"]},
+    ),
+    ("p1a-csv-amount", "Parse one CSV amount", "pending", {}),
 ]
 """Id, title, state and the fields that differ from a fresh task."""
 
@@ -49,6 +56,7 @@ def fixture(now: datetime) -> dict[str, Any]:
                 "max_attempts": 2,
                 "minutes": 30,
                 "branch": None,
+                "replaced_by": [],
                 "note": "",
                 "created": _at(now, 300),
                 "started": _at(now, 6),

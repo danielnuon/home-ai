@@ -368,3 +368,13 @@ def test_export_refuses_nan_and_leaves_no_temp_file(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         tq.export_status(tmp_path, {"minutes": float("nan")})
     assert list(tmp_path.iterdir()) == []
+
+
+def test_superseded_task_reads_back_with_its_replacements() -> None:
+    """Brain shows a split task as superseded, linked to its replacements."""
+    view = parse_export(export(), NOW)
+    split = next(t for t in view.tasks if t.state == "superseded")
+    assert split.replaced_by == ["p1a-csv-amount"]
+    data = export()
+    data["tasks"][0]["replaced_by"] = "not a list"
+    assert parse_export(data, NOW).tasks[0].replaced_by == []

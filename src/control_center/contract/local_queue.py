@@ -9,7 +9,7 @@ from typing import Literal
 
 from control_center.contract.base import ContractModel
 
-QueueState = Literal["running", "pending", "review", "done", "blocked", "cancelled"]
+QueueState = Literal["running", "pending", "review", "done", "blocked", "cancelled", "superseded"]
 
 
 class QueueAttempt(ContractModel):
@@ -38,6 +38,8 @@ class QueueTask(ContractModel):
     max_attempts: int
     branch: str | None
     """The ``local/<id>`` branch waiting for Claude's review."""
+    replaced_by: list[str]
+    """For a superseded task, the tasks it was split into or rewritten as."""
     note: str
     started: datetime | None
     updated: datetime | None

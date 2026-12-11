@@ -13,7 +13,8 @@ Folder (``~/home-ai/queue`` unless ``--root``):
   optional queue fields ``depends_on`` (task ids), ``priority`` (lower runs first, default 50),
   ``max_attempts`` (default 2), ``steps``, ``minutes`` and ``class``.
 - ``control/<id>.<verb>``: an empty file asks for ``done`` (reviewed and merged), ``retry``
-  (reset attempts), ``block`` or ``cancel``.
+  (reset attempts), ``block`` or ``cancel``. ``control/<id>.split`` lists, in the file, the ids
+  of the tasks that replace ``<id>`` (for a split made before ``replaces`` existed).
 - ``tasks/<id>.md`` and ``tasks/<id>.json``: the spec and its state. Only the supervisor writes
   these, under the queue lock.
 - ``logs/``: ``supervisor.log`` and one log per attempt. ``events.jsonl``: every transition.
@@ -27,6 +28,8 @@ nothing else: no pids, paths, logs or specs. Brain (aiportal) reads that one fil
 Owner's queue folder, and nothing flows back (decision in ``export_status``).
 
 States: ``pending`` -> ``running`` -> ``review`` (branch pushed, waiting for Claude) -> ``done``.
+A spec with ``replaces: [ids]`` (a split or a rewrite) marks each replaced task ``superseded``,
+linked to its replacements; a task that depends on a superseded one waits for the replacements.
 A failed attempt goes back to ``pending`` until ``max_attempts``, then ``blocked``. A task runs
 only when every dependency is in ``review`` or ``done``; it is based on the branch of the one
 dependency still in review, or on ``origin/main``. A task whose dependency is blocked or
@@ -61,7 +64,9 @@ HOME_AI = Path.home() / "home-ai"
 ROOT = HOME_AI / "queue"
 REPO = HOME_AI / "repo"
 PYTHON = HOME_AI / "local-coder" / ".venv" / "bin" / "python"
-VERBS = ("done", "retry", "block", "cancel")
+VERBS = ("done", "retry", "block", "cancel", "split")
+REPLACEABLE = ("pending", "blocked", "cancelled", "review", "superseded")
+"""States a task may be superseded from: never while it runs, and never once merged."""
 READY_DEPS = ("review", "done")
 INTERRUPT_CAP = 3
 """Restarts that may interrupt one task before it is blocked, so a crash loop cannot spin."""
@@ -201,6 +206,9 @@ class Queue:
             heading = re.search(r"^# (.+)$", text, re.MULTILINE)
             task["title"] = heading.group(1).strip()[:120] if heading else task_id
             self.save(task, "queued", "replaced" if old else "")
+            replaces = meta.get("replaces") or []
+            for old_id in replaces if isinstance(replaces, list) else [replaces]:
+                self.supersede(str(old_id), [task_id])
             added.append(task_id)
         return added
 
@@ -221,13 +229,34 @@ class Queue:
                 continue
             if task["state"] == "running":
                 continue
+            if verb == "split":
+                text = path.read_text(errors="replace")[:4000] if path.is_file() else ""
+                path.unlink()
+                self.supersede(task_id, re.split(r"[\s,]+", text.strip()))
+                continue
             path.unlink()
             if verb == "retry":
                 task.update(state="pending", attempts=0, interrupts=0, not_before=None)
                 task["infra_failures"] = 0
+                task["replaced_by"] = []
             else:
                 task["state"] = {"done": "done", "block": "blocked", "cancel": "cancelled"}[verb]
             self.save(task, verb, "control file")
+
+    def supersede(self, old_id: str, new_ids: list[str]) -> bool:
+        """Mark ``old_id`` as replaced by ``new_ids`` (known tasks only); False if refused."""
+        old = self._maybe_load(old_id) if ID_RE.match(old_id) else None
+        known = [n for n in new_ids if n != old_id and ID_RE.match(n) and self._maybe_load(n)]
+        if old is None or not known or old["state"] not in REPLACEABLE:
+            why = old["state"] if old else "unknown task"
+            self.log(f"not superseding {old_id!r} by {new_ids!r}: {why} or no known replacement")
+            return False
+        replaced = list(dict.fromkeys([*old.get("replaced_by", []), *known]))
+        old.update(
+            state="superseded", replaced_by=replaced, note="split into " + ", ".join(replaced)
+        )
+        self.save(old, "superseded", old["note"])
+        return True
 
     def recover(self, alive: Callable[[int], bool] = orphan_run) -> None:
         """Requeue tasks left running by a supervisor that died, stopping any orphaned run."""
@@ -249,13 +278,14 @@ class Queue:
 
     def waiting_reason(self, task: Task, by_id: dict[str, Task]) -> str | None:
         """Why a pending task cannot start now, or None when it can."""
-        for dep in task.get("depends_on", []):
+        deps = resolved_deps(task, by_id)
+        for dep in deps:
             other = by_id.get(dep)
             if other is None:
                 return f"unknown dependency {dep}"
             if other["state"] not in READY_DEPS:
                 return f"waits for {dep} ({other['state']})"
-        in_review = [d for d in task.get("depends_on", []) if by_id[d]["state"] == "review"]
+        in_review = [d for d in deps if by_id[d]["state"] == "review"]
         if len(in_review) > 1:
             return "more than one dependency awaits review; merge one first"
         not_before = task.get("not_before")
@@ -274,8 +304,9 @@ class Queue:
 
     def base_for(self, task: Task) -> str:
         """The ref a task starts from: its dependency still in review, else ``origin/main``."""
-        for dep in task.get("depends_on", []):
-            other = self.load(dep)
+        by_id = {t["id"]: t for t in self.tasks()}
+        for dep in resolved_deps(task, by_id):
+            other = by_id[dep]
             if other["state"] == "review":
                 return f"refs/heads/{other['branch']}"
         return "origin/main"
@@ -326,6 +357,24 @@ class Queue:
             self.log(f"export to {self.export_dir} failed: {err}")
 
 
+def resolved_deps(task: Task, by_id: dict[str, Task]) -> list[str]:
+    """A task's dependencies, with each superseded one replaced by its replacements, in order."""
+    out: list[str] = []
+    seen: set[str] = set()
+    todo = list(task.get("depends_on", []))
+    while todo:
+        dep = todo.pop(0)
+        if dep in seen:
+            continue
+        seen.add(dep)
+        other = by_id.get(dep)
+        if other and other["state"] == "superseded" and other.get("replaced_by"):
+            todo = list(other["replaced_by"]) + todo
+        else:
+            out.append(dep)
+    return out
+
+
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
     """A task's initial state from its spec's front matter."""
     deps = meta.get("depends_on") or []
@@ -344,6 +393,7 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
         "pid": None,
         "branch": None,
         "note": "",
+        "replaced_by": [],
         "created": old["created"] if old else now(),
         "history": old.get("history", []) if old else [],
     }
@@ -426,6 +476,7 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
         "max_attempts": int(task.get("max_attempts", 2)),
         "minutes": int(task.get("minutes", 30)),
         "branch": clean(task["branch"], 80) if task.get("branch") else None,
+        "replaced_by": [clean(r, 64) for r in task.get("replaced_by", [])][:20],
         "note": clean_note(task.get("note")),
         "created": clean(task.get("created"), 40) or None,
         "started": clean(task.get("started"), 40) or None,

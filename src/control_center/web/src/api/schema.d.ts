@@ -6152,7 +6152,7 @@ export interface components {
        * State
        * @enum {string}
        */
-      state: "running" | "pending" | "review" | "done" | "blocked" | "cancelled";
+      state: "running" | "pending" | "review" | "done" | "blocked" | "cancelled" | "superseded";
       /** Waiting */
       waiting: string | null;
       /** Depends On */
@@ -6165,6 +6165,8 @@ export interface components {
       max_attempts: number;
       /** Branch */
       branch: string | null;
+      /** Replaced By */
+      replaced_by: string[];
       /** Note */
       note: string;
       /** Started */

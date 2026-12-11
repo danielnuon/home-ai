@@ -20,6 +20,7 @@ const task = (overrides: Partial<QueueTask>): QueueTask => ({
   attempts: 0,
   max_attempts: 2,
   branch: null,
+  replaced_by: [],
   note: "",
   started: null,
   updated: NOW,
@@ -54,6 +55,13 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
     }),
     task({ id: "i2", title: "List ideas", waiting: "waits for i1 (running)" }),
     task({ id: "wi1", title: "Create a work item", state: "done" }),
+    task({
+      id: "p1",
+      title: "Parse bank CSVs",
+      state: "superseded",
+      attempts: 2,
+      replaced_by: ["p1a", "p1b"],
+    }),
   ],
   events: [{ time: NOW, task: "i1", event: "claimed", note: "attempt 1" }],
   reviews: [{ name: "REVIEW-phase11", text: "# Phase 11\n- local/wi2" }],
@@ -75,6 +83,11 @@ test("each task shows under its state, with what it waits on and how it failed",
   expect(within(section("Queued")).getByText(/waits for i1 \(running\)/)).toBeInTheDocument();
   expect(screen.getByText(/# Phase 11/)).toBeInTheDocument();
   expect(screen.getByText("1 merged or cancelled")).toBeInTheDocument();
+  // A split task leaves Failed and names what replaced it.
+  expect(within(failed).queryByText("Parse bank CSVs")).not.toBeInTheDocument();
+  expect(
+    within(section("Split into smaller tasks")).getByText(/split into p1a, p1b/),
+  ).toBeInTheDocument();
   // Read-only: no button changes the queue, and nothing but the one GET was sent.
   expect(screen.queryAllByRole("button")).toHaveLength(0);
   expect(sent.every((r) => r.method === "GET")).toBe(true);
