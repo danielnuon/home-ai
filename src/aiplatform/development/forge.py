@@ -27,8 +27,9 @@ class ForgeError(RuntimeError):
 
 def valid_slug(slug: str, retired: frozenset[str] = frozenset()) -> bool:
     """Whether ``slug`` matches ``SLUG``, has no ``--``, no trailing ``-``, and is not retired."""
-    _ = (slug, retired)
-    not_written("fg1")
+    if slug in retired or "--" in slug or slug.endswith("-"):
+        return False
+    return SLUG.fullmatch(slug) is not None
 
 
 def may_push(data_class: str, ref: str) -> bool:
