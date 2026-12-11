@@ -7,8 +7,6 @@ problems as strings; it never evaluates anything. No PyYAML (the sandbox and CI 
 
 import re
 
-from aiplatform.development._stub import not_written
-
 DOC_TYPES: frozenset[str] = frozenset(
     {
         "adr",
@@ -89,8 +87,96 @@ def split_frontmatter(text: str) -> tuple[dict[str, str | list[str]], str] | Non
         ``(frontmatter, body)``, or None when there is no frontmatter, it is not closed, a line
         is not of the forms above, or a key repeats.
     """
-    _ = text
-    not_written("fm1")
+    lines = text.replace("\r\n", "\n").split("\n")
+
+    # Find opening ---
+    if not lines or lines[0].strip() != "---":
+        return None
+
+    # Find closing ---
+    close_idx = _find_closing_dashes(lines)
+    if close_idx is None:
+        return None
+
+    # Parse frontmatter lines
+    frontmatter: dict[str, str | list[str]] = {}
+    key_re = re.compile(r"^[a-z_]+$")
+
+    for i in range(1, close_idx):
+        line = lines[i]
+
+        # Skip blank lines
+        if line.strip() == "":
+            continue
+
+        # Skip comment lines
+        if line.strip().startswith("#"):
+            continue
+
+        # Must be key: value
+        colon_idx = line.find(":")
+        if colon_idx < 0:
+            return None
+
+        key = line[:colon_idx]
+        value = line[colon_idx + 1 :]
+
+        # Key must match pattern with no surrounding spaces
+        if not key_re.match(key):
+            return None
+
+        # Remove trailing comment (space then #)
+        value = _strip_comment(value)
+
+        # Strip value
+        value = value.strip()
+
+        # Check for repeated key
+        if key in frontmatter:
+            return None
+
+        # Parse list values
+        if value.startswith("[") and value.endswith("]"):
+            frontmatter[key] = _parse_list(value)
+        else:
+            frontmatter[key] = _strip_quotes(value)
+
+    body = "\n".join(lines[close_idx + 1 :])
+    return (frontmatter, body)
+
+
+def _find_closing_dashes(lines: list[str]) -> int | None:
+    """Return the index of the closing --- or None."""
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return i
+    return None
+
+
+def _strip_comment(value: str) -> str:
+    """Remove a trailing `` # comment`` from a value."""
+    idx = value.find(" #")
+    if idx >= 0:
+        return value[:idx]
+    return value
+
+
+def _parse_list(value: str) -> list[str]:
+    """Parse a ``[a, b]`` value into a list of stripped non-empty items."""
+    inner = value[1:-1].strip()
+    if inner == "":
+        return []
+    items = [item.strip() for item in inner.split(",")]
+    return [item for item in items if item]
+
+
+def _strip_quotes(value: str) -> str:
+    """Remove surrounding quotes from a scalar value."""
+    if (value.startswith('"') and value.endswith('"')) or (
+        value.startswith("'") and value.endswith("'")
+    ):
+        return value[1:-1]
+    return value
 
 
 def frontmatter_problems(meta: dict[str, str | list[str]], *, path: str) -> list[str]:
@@ -110,14 +196,110 @@ def frontmatter_problems(meta: dict[str, str | list[str]], *, path: str) -> list
     Returns:
         The problems; empty when the frontmatter is valid.
     """
-    _ = (meta, path)
-    not_written("fm2")
+    problems: list[str] = []
+    missing: set[str] = set()
+
+    for key in REQUIRED_KEYS:
+        if key not in meta:
+            missing.add(key)
+            problems.append(f"{path}: missing {key}")
+
+    _check_type(meta, path, problems)
+    _check_status(meta, path, problems)
+    _check_dates(meta, path, problems)
+    _check_cadence(meta, path, problems)
+    _check_data_class(meta, path, problems)
+    _check_adr_id(meta, path, problems, missing)
+    _check_list_keys(meta, path, problems)
+
+    return problems
+
+
+def _check_type(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check type is in DOC_TYPES."""
+    if "type" in meta and meta["type"] not in DOC_TYPES:
+        problems.append(f"{path}: type not in DOC_TYPES")
+
+
+def _check_status(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check status is in DOC_STATUSES."""
+    if "status" in meta and meta["status"] not in DOC_STATUSES:
+        problems.append(f"{path}: status not in DOC_STATUSES")
+
+
+def _check_dates(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check created and last_reviewed match DATE."""
+    for date_key in ("created", "last_reviewed"):
+        if date_key in meta and not DATE.match(str(meta[date_key])):
+            problems.append(f"{path}: {date_key} not a valid date")
+
+
+def _check_cadence(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check review_cadence_days is a positive integer."""
+    if "review_cadence_days" not in meta:
+        return
+    cadence = meta["review_cadence_days"]
+    if not isinstance(cadence, str):
+        problems.append(f"{path}: review_cadence_days not a positive integer")
+        return
+    # ASCII digits only: int() would also take "7_0", "+7" and non-Latin digits
+    if not (cadence.isascii() and cadence.isdigit()) or int(cadence) <= 0:
+        problems.append(f"{path}: review_cadence_days not a positive integer")
+
+
+def _check_data_class(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check data_class is one of public, internal, restricted."""
+    if "data_class" in meta and meta["data_class"] not in (
+        "public",
+        "internal",
+        "restricted",
+    ):
+        problems.append(f"{path}: data_class not one of public, internal, restricted")
+
+
+def _check_adr_id(
+    meta: dict[str, str | list[str]],
+    path: str,
+    problems: list[str],
+    missing: set[str],
+) -> None:
+    """Check ADR id matches ADR_ID when type is adr."""
+    if (
+        "type" in meta
+        and meta["type"] == "adr"
+        and "id" in meta
+        and not ADR_ID.match(
+            str(meta["id"]),
+        )
+    ):
+        problems.append(f"{path}: id does not match ADR_ID")
+
+
+def _check_list_keys(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check LIST_KEYS values are lists and other keys are not lists."""
+    for key in LIST_KEYS:
+        if key in meta and not isinstance(meta[key], list):
+            problems.append(f"{path}: {key} is not a list")
+    for key, value in meta.items():
+        if key not in LIST_KEYS and isinstance(value, list):
+            problems.append(f"{path}: {key} is a list")
 
 
 def headings(body: str) -> list[str]:
     """The level-2 headings (lines starting ``## ``) outside fenced code blocks, stripped."""
-    _ = body
-    not_written("ds1")
+    result: list[str] = []
+    in_fence = False
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if stripped.startswith("## "):
+            heading_text = stripped[3:].strip()
+            result.append(heading_text)
+    return result
 
 
 def missing_sections(body: str, doc_type: str) -> list[str]:
@@ -134,8 +316,20 @@ def missing_sections(body: str, doc_type: str) -> list[str]:
     Returns:
         Missing sections in template order.
     """
-    _ = (body, doc_type)
-    not_written("ds2")
+    sections = TEMPLATE_SECTIONS.get(doc_type, ())
+    found = [h.strip().lower() for h in headings(body)]
+    missing: list[str] = []
+    for section in sections:
+        section_lower = section.lower()
+        if not any(
+            h == section_lower
+            or h.startswith(section_lower + " ")
+            or h.startswith(section_lower + ":")
+            or h.startswith(section_lower + "(")
+            for h in found
+        ):
+            missing.append(section)
+    return missing
 
 
 def adr_numbering_problems(ids: list[str]) -> list[str]:
@@ -150,5 +344,31 @@ def adr_numbering_problems(ids: list[str]) -> list[str]:
     Returns:
         The problems; empty when numbering is sequential.
     """
-    _ = ids
-    not_written("ds3")
+    duplicates: list[str] = []
+    malformed: list[str] = []
+    valid_ids: set[int] = set()
+
+    for id_ in ids:
+        if ADR_ID.match(id_):
+            num = int(id_.split("-")[1])
+            if num in valid_ids:
+                duplicates.append(f"duplicate {id_}")
+            else:
+                valid_ids.add(num)
+        else:
+            malformed.append(f"malformed {id_}")
+
+    # Find missing numbers (gaps below the highest)
+    missing: list[str] = []
+    if valid_ids:
+        max_num = max(valid_ids)
+        for n in range(1, max_num + 1):
+            if n not in valid_ids:
+                missing.append(f"missing ADR-{n:04d}")
+
+    # Sort each category
+    duplicates.sort()
+    malformed.sort()
+    missing.sort(key=lambda x: int(x.split()[-1].split("-")[1]))
+
+    return duplicates + malformed + missing
