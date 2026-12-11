@@ -93,6 +93,9 @@ export const useBackups = () => useResource<T.BackupsOverview>(["backups"], "/ba
 /** Local agents: the local coding agents' task queue, read-only (decision 230). */
 export const useLocalQueue = () =>
   useResource<T.LocalQueueOverview>(["local-queue"], "/local-queue");
+/** Where the system build stands, for Today's temporary System build widget (decision 249). */
+export const useBuildProgress = () =>
+  useResource<T.BuildProgress>(["build-progress"], "/build-progress");
 /** Maintenance page. */
 export const useMaintenance = () =>
   useResource<T.MaintenanceOverview>(["maintenance"], "/maintenance");

@@ -28,6 +28,7 @@ from control_center.config import Config
 from control_center.contract.version import API_PREFIX
 from control_center.routes import (
     accounts,
+    build_progress,
     gate,
     local_queue,
     memory,
@@ -155,6 +156,7 @@ def create_app(config: Config) -> FastAPI:
         accounts,
         updates,
         local_queue,
+        build_progress,
     ):
         api.include_router(module.router)
     api.add_api_route(
