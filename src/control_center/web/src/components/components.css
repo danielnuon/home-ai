@@ -860,23 +860,34 @@ dl.list.facts {
 }
 
 /*
- * Fixed to the screen, not sticky: a sticky box anchors to its scroller, and where the page
- * scrolls inside a frame (the preview) that bottom edge is not the bar's, which left a gap.
+ * The message box floats as one pill in the bar's glass (decision 238), one gap above the
+ * bar's row. Fixed to the screen, not sticky: a sticky box anchors to its scroller, and where
+ * the page scrolls inside a frame (the preview) that bottom edge is not the bar's.
  */
 .shell-phone .composer {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
-  z-index: 30;
+  left: calc(var(--space-4) + env(safe-area-inset-left));
+  right: calc(var(--space-4) + env(safe-area-inset-right));
+  bottom: calc(
+    var(--tab-bar-gap) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-bottom)
+  );
+  z-index: 40;
+  box-sizing: border-box;
   height: var(--composer-height);
   margin: 0;
-  padding: var(--space-2) var(--space-4);
-  animation: composer-in 240ms ease-out;
-  border-top: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  padding: 4px 4px 4px var(--space-4);
+  gap: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  animation: composer-in 240ms ease-out;
+  transition:
+    left var(--tab-glide),
+    right var(--tab-glide),
+    bottom var(--tab-glide),
+    height var(--tab-glide);
 }
 
 @keyframes composer-in {
@@ -888,23 +899,43 @@ dl.list.facts {
 @media (prefers-reduced-motion: reduce) {
   .shell-phone .composer {
     animation: none;
+    transition: none;
   }
 }
 
-/* The page ends just above the message box, which rests directly above the bar's row. */
-.shell-phone {
-  --composer-height: 57px;
+.shell-phone .composer .field {
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
 }
 
+.shell-phone .composer:focus-within {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -1px;
+}
+
+/* When the bar steps back the pill glides into its row, between the current tab and
+   Wayfinder, as the status strip does, so no message shows beneath it. */
+.shell-phone:has(.tab-bar[data-back]) .composer {
+  left: calc(var(--space-4) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-left));
+  right: calc(var(--space-4) + var(--fab-size) + var(--tab-bar-gap) + env(safe-area-inset-right));
+  bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
+  height: var(--tab-bar-size);
+}
+
+.shell-phone {
+  --composer-height: 52px;
+}
+
+/* The page ends clear of the pill and the bar's row. */
 .shell-phone:has(.composer) .content {
   padding-bottom: calc(
-    var(--tab-bar-height) + var(--composer-height) + var(--space-3) + env(safe-area-inset-bottom)
+    var(--tab-bar-height) + var(--composer-height) + var(--tab-bar-gap) + var(--space-3) +
+      env(safe-area-inset-bottom)
   );
-}
-
-/* The message box rests above the bar's row, so the shade under the bar would fall across it. */
-.shell-phone:has(.composer) .tab-shade {
-  display: none;
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -928,6 +959,45 @@ dl.list.facts {
   padding: 0;
   border-radius: 50%;
   justify-content: center;
+}
+
+.shell-phone .composer .send {
+  width: 42px;
+  height: 42px;
+}
+
+/*
+ * With the keyboard up (decision 238) the bar, the strip, the shade and Wayfinder step out
+ * of the way, as a tab bar sits under the keyboard in a phone app, and the pill rests one
+ * small gap above the keyboard. The page ends just above the pill.
+ */
+:root[data-keyboard] .shell-phone .tab-bar,
+:root[data-keyboard] .shell-phone .tab-strip,
+:root[data-keyboard] .shell-phone .tab-shade,
+:root[data-keyboard] .shell-phone .wayfinder-fab {
+  display: none;
+}
+
+:root[data-keyboard] .shell-phone .composer {
+  left: calc(var(--space-3) + env(safe-area-inset-left));
+  right: calc(var(--space-3) + env(safe-area-inset-right));
+  bottom: calc(var(--keyboard-inset, 0px) + var(--space-2));
+  height: var(--composer-height);
+  transition: none;
+}
+
+:root[data-keyboard] .shell-phone .content {
+  padding-bottom: calc(var(--keyboard-inset, 0px) + var(--space-6));
+}
+
+:root[data-keyboard] .shell-phone:has(.composer) .content {
+  padding-bottom: calc(
+    var(--keyboard-inset, 0px) + var(--composer-height) + var(--space-2) + var(--space-4)
+  );
+}
+
+:root[data-keyboard] .shell-phone .messages-end {
+  scroll-margin-bottom: calc(var(--keyboard-inset, 0px) + var(--composer-height) + var(--space-4));
 }
 
 .messages-end {

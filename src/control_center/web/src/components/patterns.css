@@ -1,6 +1,6 @@
 /*
  * The shared interaction patterns (spec 7.14, 7.15): the "…" menu, swipe rows and cards, hold to
- * confirm, the Guide panel, the help menu, pull down to ask, and the ambient background.
+ * confirm, the Guide panel, the help menu, pull down to refresh, and the ambient background.
  * Only transform and opacity animate (7.17).
  */
 
@@ -238,7 +238,7 @@
   position: relative;
 }
 
-/* Pull down to ask */
+/* Pull down to refresh */
 
 .pull-hint {
   position: fixed;
@@ -257,6 +257,22 @@
   border: 1px solid var(--line);
   color: var(--accent-text);
   pointer-events: none;
+}
+
+.pull-hint .spin {
+  animation: pull-spin 0.9s linear infinite;
+}
+
+@keyframes pull-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull-hint .spin {
+    animation: none;
+  }
 }
 
 /* Guide answers, shortcut keys */
