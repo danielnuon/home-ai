@@ -16,8 +16,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import NoReturn
 
-from aiplatform.personal.figures import BudgetLine, Figure
-from aiplatform.personal.rent import RentStatement
+from aiplatform.personal.figures import BudgetLine, Figure, budget_vs_actual, net_worth
+from aiplatform.personal.rent import RentStatement, rent_statement
 
 
 def _not_written() -> NoReturn:
@@ -133,8 +133,45 @@ def collect(
     Returns:
         The close.
     """
-    _ = (conn, principal, month, budget)
-    _not_written()
+    first, last = f"{month}-01", month_end(month)
+    accounts = conn.execute(
+        "SELECT id, institution, last4 FROM accounts WHERE principal = ? ORDER BY id",
+        (principal,),
+    ).fetchall()
+    missing = []
+    for acct in accounts:
+        moved = conn.execute(
+            "SELECT 1 FROM transactions WHERE account_id = ? AND date BETWEEN ? AND ? "
+            "UNION ALL SELECT 1 FROM balances WHERE account_id = ? AND as_of BETWEEN ? AND ? "
+            "LIMIT 1",
+            (acct["id"], first, last, acct["id"], first, last),
+        ).fetchone()
+        if moved is None:
+            newest = conn.execute(
+                "SELECT max(imported) FROM import_batches WHERE account_id = ?", (acct["id"],)
+            ).fetchone()[0]
+            missing.append(MissingStatement(acct["id"], acct["institution"], acct["last4"], newest))
+    uncategorized = conn.execute(
+        "SELECT count(*) FROM transactions t JOIN accounts a ON a.id = t.account_id "
+        "WHERE a.principal = ? AND t.date BETWEEN ? AND ? AND t.category IS NULL "
+        "AND t.inter_principal_link IS NULL",
+        (principal, first, last),
+    ).fetchone()[0]
+    leases = conn.execute(
+        "SELECT id FROM leases WHERE principal = ? AND start <= ? "
+        'AND ("end" IS NULL OR "end" >= ?) ORDER BY id',
+        (principal, last, first),
+    ).fetchall()
+    plan = budgets_for(conn, principal, month) if budget is None else budget
+    return MonthlyClose(
+        principal=principal,
+        month=month,
+        missing_statements=tuple(missing),
+        uncategorized=int(uncategorized),
+        budget=tuple(budget_vs_actual(conn, principal, month, plan)),
+        net_worth=net_worth(conn, principal, last),
+        rent=tuple(rent_statement(conn, row["id"], month) for row in leases),
+    )
 
 
 def render(close: MonthlyClose, principal_name: str) -> str:

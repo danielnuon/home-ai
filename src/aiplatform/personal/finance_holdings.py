@@ -7,21 +7,22 @@ millionths (``quantity_micro``) and cost basis in cents, both integers; no float
 money or a quantity. Errors are ``finance_import.StatementError`` with a 1-based line number.
 """
 
+import csv
+import datetime as dt
+import io
+import re
 from dataclasses import dataclass
-from typing import NoReturn
 
+from aiplatform.personal.finance_csv import parse_amount
+from aiplatform.personal.finance_import import StatementError
 from aiplatform.personal.store import Records
 
 MAX_ROWS = 2000
 """A holdings file with more positions than this is refused."""
 
 
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (hd1, hd2); delete once written.
-
-    Refused with ``StatementError``: notImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue tasks hd1 and hd2")
+QUANTITY = re.compile(r"[0-9]+(?:\.[0-9]{1,6})?")
+TICKER = re.compile(r"[A-Z0-9.-]{1,12}")
 
 
 @dataclass(frozen=True)
@@ -63,17 +64,21 @@ def parse_quantity(text: str) -> int:
     Strip spaces; remove ``,`` thousands separators; then the text must match
     ``[0-9]+(\.[0-9]{1,6})?``. Use ``decimal`` or integer arithmetic, never ``float``.
 
-    Refused with ``StatementError``: empty, negative, more than 6 decimals, or not a number
-    (including ``nan``, ``inf`` and exponents such as ``1e3``).
 
     Args:
         text: The cell.
 
     Returns:
         The quantity times 1,000,000.
+
+    Raises:
+        StatementError: The text is not such a quantity.
     """
-    _ = text
-    _not_written()
+    cleaned = text.strip().replace(",", "")
+    if QUANTITY.fullmatch(cleaned) is None:
+        raise StatementError(f"not a share quantity: {text.strip()!r}")
+    whole, _, frac = cleaned.partition(".")
+    return int(whole) * 1_000_000 + int(frac.ljust(6, "0"))
 
 
 def parse_holdings_csv(text: str, columns: HoldingColumns) -> tuple[ParsedHolding, ...]:
@@ -87,7 +92,6 @@ def parse_holdings_csv(text: str, columns: HoldingColumns) -> tuple[ParsedHoldin
     more than ``MAX_ROWS`` positions is refused with its line number. ``csv.Error`` becomes a
     ``StatementError``.
 
-    Refused with ``StatementError``: the file or a row is refused.
 
     Args:
         text: The file's text.
@@ -95,9 +99,59 @@ def parse_holdings_csv(text: str, columns: HoldingColumns) -> tuple[ParsedHoldin
 
     Returns:
         The positions; empty for a header-only file.
+
+    Raises:
+        StatementError: The file or a row is refused.
     """
-    _ = (text, columns)
-    _not_written()
+    reader = csv.DictReader(io.StringIO(text))
+    try:
+        header = [name.strip() for name in reader.fieldnames or []]
+        wanted = [columns.ticker, columns.quantity]
+        wanted += [columns.cost_basis] if columns.cost_basis is not None else []
+        missing = [name for name in wanted if name not in header]
+        if missing:
+            raise StatementError(f"line 1: missing column {missing[0]!r}")
+        found: list[ParsedHolding] = []
+        seen: dict[str, int] = {}
+        for row in reader:
+            line = reader.line_num
+            cells = [row[name] for name in reader.fieldnames or []]
+            if None in row or any(cell is None for cell in cells):
+                raise StatementError(f"line {line}: wrong number of cells")
+            if not any(cell.strip() for cell in cells if cell is not None):
+                continue
+            found.append(_holding(_by_name(row), columns, line))
+            ticker = found[-1].ticker
+            if ticker in seen:
+                raise StatementError(f"line {line}: {ticker} also on line {seen[ticker]}")
+            seen[ticker] = line
+            if len(found) > MAX_ROWS:
+                raise StatementError(f"line {line}: more than {MAX_ROWS} positions")
+    except csv.Error as exc:
+        raise StatementError(f"line {reader.line_num}: {exc}") from exc
+    return tuple(found)
+
+
+def _by_name(row: dict[str, str]) -> dict[str, str]:
+    """The row keyed by stripped header names."""
+    return {name.strip(): value for name, value in row.items()}
+
+
+def _holding(row: dict[str, str], columns: HoldingColumns, line: int) -> ParsedHolding:
+    """One row as a position, or a ``StatementError`` naming ``line``."""
+    ticker = row[columns.ticker].strip().upper()
+    if TICKER.fullmatch(ticker) is None:
+        raise StatementError(f"line {line}: not a ticker: {ticker!r}")
+    try:
+        quantity = parse_quantity(row[columns.quantity])
+        cost = None
+        if columns.cost_basis is not None and row[columns.cost_basis].strip():
+            cost = parse_amount(row[columns.cost_basis])
+    except StatementError as exc:
+        raise StatementError(f"line {line}: {exc}") from exc
+    if cost is not None and cost < 0:
+        raise StatementError(f"line {line}: negative cost basis")
+    return ParsedHolding(ticker, quantity, cost, line)
 
 
 def import_holdings(  # noqa: PLR0913 -- one snapshot's provenance
@@ -117,8 +171,6 @@ def import_holdings(  # noqa: PLR0913 -- one snapshot's provenance
     ``as_of``, ``ticker``, ``quantity_micro``, ``cost_basis_cents``, ``source_file`` and
     ``source_row``.
 
-    Refused with ``StatementError``: no such account, not an investing account, bad date, or the
-    day is already imported.
 
     Args:
         records: ``Records`` over the restricted store.
@@ -130,6 +182,31 @@ def import_holdings(  # noqa: PLR0913 -- one snapshot's provenance
 
     Returns:
         How many rows were added.
+
+    Raises:
+        StatementError: The account, the date or the day is refused.
     """
-    _ = (records, account_id, as_of, holdings, source_file, actor)
-    _not_written()
+    account = records.conn.execute(
+        "SELECT domain FROM accounts WHERE id = ?", (account_id,)
+    ).fetchone()
+    if account is None or account["domain"] != "investing":
+        raise StatementError(f"{account_id} is not an investing account")
+    try:
+        real = len(as_of) == 10 and dt.date.fromisoformat(as_of).isoformat() == as_of
+    except ValueError:
+        real = False
+    if not real:
+        raise StatementError(f"not a date: {as_of!r}")
+    taken = records.conn.execute(
+        "SELECT 1 FROM holdings WHERE account_id = ? AND as_of = ? LIMIT 1", (account_id, as_of)
+    ).fetchone()
+    if taken is not None:
+        raise StatementError(f"{account_id} already has holdings on {as_of}")
+    with records.transaction():
+        for item in holdings:
+            values = {"account_id": account_id, "as_of": as_of, "ticker": item.ticker,
+                      "quantity_micro": item.quantity_micro,
+                      "cost_basis_cents": item.cost_basis_cents,
+                      "source_file": source_file, "source_row": item.source_row}  # fmt: skip
+            records.insert("holdings", values, actor=actor)
+    return len(holdings)
