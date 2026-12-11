@@ -12,7 +12,6 @@ from aiplatform.maintenance.findings import Findings, parse_record
 from aiplatform.pipeline_engine.endpoints import Callers
 from aiplatform.pipeline_engine.maintenance_ops import GONE
 from aiplatform.pipeline_engine.standin import StandInEngine, StandInOptions, build_standin
-from control_center.build import AREAS
 
 UID = os.getuid()
 GOOD = {
@@ -90,10 +89,18 @@ def test_unknown_findings_and_other_users_are_refused(engine: StandInEngine) -> 
 
 def test_the_page_is_partial_on_the_engine_only() -> None:
     """Maintenance opens in part on the engine; pausing and fix batches stay not built."""
-    area = next(a for a in AREAS if a.path == "/maintenance")
-    assert area.resolved(ops=False, engine=False)[0] == "not_built"
-    assert area.resolved(ops=True, engine=True)[0] == "partial"
-    assert area.held(ops=True, engine=True) == ("/maintenance/running", "/maintenance/fixes")
+    from pathlib import Path
+
+    from control_center.build import derive
+    from control_center.wiring import build_mock_backends
+
+    mock, _ = build_mock_backends(live=True)
+    assert derive(mock).statuses["/maintenance"][0] == "not_built"
+    engine, _ = build_mock_backends(None, "standin", live=True, engine_dir=Path("/nonexistent"))
+    states = derive(engine)
+    assert states.statuses["/maintenance"][0] == "partial"
+    held = {(r.method, r.template) for r in states.held if r.template.startswith("/maintenance")}
+    assert held == {("PUT", "/maintenance/running"), ("POST", "/maintenance/fixes/{fix_id}/revert")}
 
 
 def test_brain_maps_the_register_and_refusals(engine: StandInEngine) -> None:
