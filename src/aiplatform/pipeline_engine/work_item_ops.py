@@ -19,8 +19,31 @@ def item_summary(item: WorkItem) -> dict[str, Any]:
     ``paused``, ``progress`` (``"<n>/<m>"``: the 1-based position of the stage on the class's
     path and the path's length; ``"0/<m>"`` before D0; ``"<m>/<m>"`` when done) and ``updated``.
     """
-    _ = (item, lifecycle)
-    not_written("op1")
+    stages = lifecycle.path(item.risk_class)
+    m = len(stages)
+
+    if item.state == "done":
+        progress = f"{m}/{m}"
+    elif item.current_stage is None:
+        progress = f"0/{m}"
+    else:
+        n = stages.index(item.current_stage) + 1
+        progress = f"{n}/{m}"
+
+    stage_lead = lifecycle.STAGE_LEAD.get(item.current_stage) if item.current_stage else None
+
+    return {
+        "id": item.id,
+        "product": item.product,
+        "title": item.title,
+        "risk_class": item.risk_class,
+        "state": item.state,
+        "stage": item.current_stage,
+        "stage_lead": stage_lead,
+        "paused": item.paused,
+        "progress": progress,
+        "updated": item.updated,
+    }
 
 
 def item_detail(items: WorkItems, work_item_id: str) -> dict[str, Any]:
