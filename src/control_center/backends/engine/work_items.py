@@ -9,9 +9,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from aiplatform.development import lifecycle
-from aiplatform.development._stub import not_written
 from control_center.contract.common import StatusLabel
-from control_center.contract.work import Stage, WorkItem, WorkItemDetail
+from control_center.contract.work import GateCheck, Stage, StageEvent, WorkItem, WorkItemDetail
 
 STATE_STATUS: dict[str, tuple[str, str]] = {
     "active": ("in_progress", "In progress"),
@@ -175,5 +174,33 @@ def to_item_detail(detail: Mapping[str, Any]) -> WorkItemDetail:
     Raises:
         KeyError: An unknown stage or gate status.
     """  # noqa: DOC502 raised by the lookups the body does
-    _ = detail
-    not_written("wd1")
+    # Build history from stages
+    history: list[StageEvent] = []
+    for s in detail["stages"]:
+        status = s["status"]
+        text = f"{STAGE_TEXT[status]} by {s['role']}"
+        when = s["started"] if status == "running" else (s["finished"] or s["started"])
+        history.append(StageEvent(code=s["stage"], text=text, when=when))
+
+    # Build gates
+    current_stage = detail.get("stage")
+    closing_gate = lifecycle.GATE_AFTER.get(current_stage) if current_stage else None
+    gates: list[GateCheck] = []
+    for g in detail["gates"]:
+        gate = g["gate"]
+        status = g["status"]
+        state, note = GATE_STATE[status]
+        # The gate closing the current stage, if not_reached, uses pending
+        if gate == closing_gate and status == "not_reached":
+            state, note = GATE_STATE["pending"]
+        gates.append(GateCheck(code=gate, name=GATE_NAMES[gate], state=state, note=note))  # type: ignore[arg-type]
+
+    return WorkItemDetail(
+        item=to_work_item(detail),
+        product=None,
+        history=history,
+        gates=gates,
+        review=None,
+        diff=[],
+        transcripts=[],
+    )

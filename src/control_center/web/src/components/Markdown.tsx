@@ -5,7 +5,7 @@
  */
 import { Check, Copy } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { MAX_CHARS, parseMarkdown, type Block, type Inline } from "./markdown";
+import { MAX_CHARS, parseMarkdown, type Block, type Inline } from "./markdownParse";
 
 function inlines(nodes: Inline[]): ReactNode[] {
   return nodes.map((node, key) => {

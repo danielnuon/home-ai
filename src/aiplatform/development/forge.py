@@ -9,8 +9,6 @@ state in memory so the mirror suite runs offline.
 import re
 from dataclasses import dataclass, field
 
-from aiplatform.development._stub import not_written
-
 SLUG = re.compile(r"^[a-z][a-z0-9-]{2,31}$")
 """A project slug: lower-case letters, digits and hyphens, 3-32 long, starting with a letter."""
 
@@ -27,8 +25,9 @@ class ForgeError(RuntimeError):
 
 def valid_slug(slug: str, retired: frozenset[str] = frozenset()) -> bool:
     """Whether ``slug`` matches ``SLUG``, has no ``--``, no trailing ``-``, and is not retired."""
-    _ = (slug, retired)
-    not_written("fg1")
+    if slug in retired or "--" in slug or slug.endswith("-"):
+        return False
+    return SLUG.fullmatch(slug) is not None
 
 
 def may_push(data_class: str, ref: str) -> bool:
@@ -86,9 +85,16 @@ class MockForge:
 
         Raises:
             ForgeError: The slug is invalid or taken, or the repository would be public.
-        """  # noqa: DOC502 raised by the body queue task fg2 writes
-        _ = (slug, private)
-        not_written("fg2")
+        """
+        if not valid_slug(slug):
+            raise ForgeError(f"Invalid slug: {slug}")
+        if slug in self.repos:
+            raise ForgeError(f"Repository already exists: {slug}")
+        if not private:
+            raise ForgeError("Repositories must be private")
+        repo = MockRepo(slug=slug, private=True)
+        self.repos[slug] = repo
+        return repo
 
     def push(self, slug: str, branch: str, commit: str) -> None:
         """Point ``branch`` at ``commit``, and every open pull request from it at the new head.
@@ -100,9 +106,18 @@ class MockForge:
 
         Raises:
             ForgeError: No such repository, it is archived, or ``commit`` is not 40 hex digits.
-        """  # noqa: DOC502 raised by the body queue task fg2 writes
-        _ = (slug, branch, commit)
-        not_written("fg2")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        repo = self.repos[slug]
+        if repo.archived:
+            raise ForgeError(f"Repository is archived: {slug}")
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ForgeError(f"Invalid commit: {commit}")
+        repo.branches[branch] = commit
+        for pr in repo.pulls.values():
+            if pr.head == branch and pr.state == "open":
+                pr.head_commit = commit
 
     def open_pull(self, slug: str, head: str, base: str, title: str) -> int:
         """Open a pull request from ``head`` to ``base``; numbers start at 1 per repository.
@@ -119,9 +134,29 @@ class MockForge:
         Raises:
             ForgeError: No such repository, either branch missing, ``head == base``, or an open
                 pull request from ``head`` already exists.
-        """  # noqa: DOC502 raised by the body queue task fg3 writes
-        _ = (slug, head, base, title)
-        not_written("fg3")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        repo = self.repos[slug]
+        if head not in repo.branches:
+            raise ForgeError(f"Branch not found: {head}")
+        if base not in repo.branches:
+            raise ForgeError(f"Branch not found: {base}")
+        if head == base:
+            raise ForgeError("head and base must differ")
+        for pr in repo.pulls.values():
+            if pr.head == head and pr.state == "open":
+                raise ForgeError(f"Open pull from {head} already exists")
+        number = max(repo.pulls, default=0) + 1
+        pr = PullRequest(
+            number=number,
+            head=head,
+            base=base,
+            title=title,
+            head_commit=repo.branches[head],
+        )
+        repo.pulls[number] = pr
+        return number
 
     def set_status(self, slug: str, number: int, context: str, state: str) -> None:
         """Record a commit status (``make ci``) on an open pull request's head.
@@ -135,9 +170,18 @@ class MockForge:
         Raises:
             ForgeError: No such repository or pull request, it is not open, or the state is not
                 in ``STATUS_STATES``.
-        """  # noqa: DOC502 raised by the body queue task fg3 writes
-        _ = (slug, number, context, state)
-        not_written("fg3")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        repo = self.repos[slug]
+        if number not in repo.pulls:
+            raise ForgeError(f"No such pull request: {number}")
+        pr = repo.pulls[number]
+        if pr.state != "open":
+            raise ForgeError(f"Pull request {number} is not open")
+        if state not in STATUS_STATES:
+            raise ForgeError(f"Invalid state: {state}")
+        pr.statuses[context] = state
 
     def mirror_merged(self, slug: str, number: int, merged_commit: str) -> None:
         """Show a local merge on the mirror; it only mirrors ``git.merge_main`` and decides nothing.
@@ -151,9 +195,19 @@ class MockForge:
 
         Raises:
             ForgeError: No such repository or pull request, or it is not open.
-        """  # noqa: DOC502 raised by the body queue task fg4 writes
-        _ = (slug, number, merged_commit)
-        not_written("fg4")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        repo = self.repos[slug]
+        if number not in repo.pulls:
+            raise ForgeError(f"No such pull request: {number}")
+        pr = repo.pulls[number]
+        if pr.state != "open":
+            raise ForgeError(f"Pull request {number} is not open")
+        if not re.fullmatch(r"[0-9a-f]{40}", merged_commit):
+            raise ForgeError(f"Invalid commit: {merged_commit}")
+        pr.state = "merged"
+        repo.branches[pr.base] = merged_commit
 
     def archive(self, slug: str) -> None:
         """Archive a repository at retirement (17.21); later pushes are refused.
@@ -163,6 +217,7 @@ class MockForge:
 
         Raises:
             ForgeError: No such repository.
-        """  # noqa: DOC502 raised by the body queue task fg4 writes
-        _ = slug
-        not_written("fg4")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        self.repos[slug].archived = True
