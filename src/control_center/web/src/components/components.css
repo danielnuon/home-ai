@@ -1054,6 +1054,152 @@ dl.list.facts {
   min-width: 0;
 }
 
+/* The Owner's own words keep their line breaks. */
+.plain-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A lead's reply as formatted text (Markdown.tsx), spaced like other chat apps. */
+.md {
+  min-width: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.md > * + *,
+.md li > * + *,
+.md blockquote > * + * {
+  margin-top: var(--space-3);
+}
+
+.md :is(h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.md .md-h1 {
+  font-size: 1.25rem;
+}
+
+.md .md-h2 {
+  font-size: 1.125rem;
+}
+
+.md :is(.md-h3, .md-h4, .md-h5, .md-h6) {
+  font-size: 1rem;
+}
+
+.md > :is(h3, h4, h5, h6):not(:first-child) {
+  margin-top: var(--space-5);
+}
+
+.md :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.md ul {
+  list-style: disc;
+}
+
+.md ul ul {
+  list-style: circle;
+}
+
+.md ol {
+  list-style: decimal;
+}
+
+.md li + li {
+  margin-top: var(--space-1);
+}
+
+.md li::marker {
+  color: var(--muted);
+}
+
+.md li > :is(ul, ol) {
+  margin-top: var(--space-1);
+}
+
+.md a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.md blockquote {
+  margin-inline: 0;
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.md-code {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.md-code-bar {
+  justify-content: space-between;
+  padding: 2px var(--space-1) 2px var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.md-code pre {
+  margin: 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+.md-code pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.8125rem;
+}
+
+.md-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.md table {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  overflow-wrap: normal;
+}
+
+.md :is(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md th {
+  font-weight: 600;
+  border-bottom-color: var(--line-strong);
+}
+
 /* The lead's face stays level with the bottom of its bubble, not with the controls under it. */
 .message.theirs:has(.chat-tools) > :first-child {
   margin-bottom: 32px;

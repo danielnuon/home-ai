@@ -21,6 +21,7 @@ import { send } from "../../api/client";
 import type { ChatMessage, ChatThread } from "../../api/types";
 import { ApprovalPeek } from "../../components/ApprovalPeek";
 import { Avatar } from "../../components/Avatar";
+import { Markdown } from "../../components/Markdown";
 import { ARRIVE, m } from "../../design/motion";
 import { clockTime } from "../../design/time";
 import { MemoryNotes, UsedMemory } from "./MemoryNotes";
@@ -167,16 +168,18 @@ interface MessageProps {
 
 /** The bubble itself: the text as it streams, then its notes, approval and time. */
 function Bubble({ message }: { message: ChatMessage }) {
+  const cursor = message.streaming && (
+    <span className="cursor" aria-hidden="true">
+      ▍
+    </span>
+  );
   return (
     <div className="bubble stack" style={{ ["--gap" as string]: "var(--space-1)" }}>
-      <p>
-        {message.text}
-        {message.streaming && (
-          <span className="cursor" aria-hidden="true">
-            ▍
-          </span>
-        )}
-      </p>
+      {message.author === "owner" ? (
+        <p className="plain-text">{message.text}</p>
+      ) : (
+        <Markdown text={message.text} tail={cursor} />
+      )}
       {message.stopped && <p className="muted small">Stopped</p>}
       {message.note && <p className="muted small">{message.note}</p>}
       {message.approval_id && <ApprovalPeek approvalId={message.approval_id} />}
