@@ -198,8 +198,97 @@ def frontmatter_problems(meta: dict[str, str | list[str]], *, path: str) -> list
     Returns:
         The problems; empty when the frontmatter is valid.
     """
-    _ = (meta, path)
-    not_written("fm2")
+    problems: list[str] = []
+    missing: set[str] = set()
+
+    for key in REQUIRED_KEYS:
+        if key not in meta:
+            missing.add(key)
+            problems.append(f"{path}: missing {key}")
+
+    _check_type(meta, path, problems)
+    _check_status(meta, path, problems)
+    _check_dates(meta, path, problems)
+    _check_cadence(meta, path, problems)
+    _check_data_class(meta, path, problems)
+    _check_adr_id(meta, path, problems, missing)
+    _check_list_keys(meta, path, problems)
+
+    return problems
+
+
+def _check_type(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check type is in DOC_TYPES."""
+    if "type" in meta and meta["type"] not in DOC_TYPES:
+        problems.append(f"{path}: type not in DOC_TYPES")
+
+
+def _check_status(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check status is in DOC_STATUSES."""
+    if "status" in meta and meta["status"] not in DOC_STATUSES:
+        problems.append(f"{path}: status not in DOC_STATUSES")
+
+
+def _check_dates(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check created and last_reviewed match DATE."""
+    for date_key in ("created", "last_reviewed"):
+        if date_key in meta and not DATE.match(str(meta[date_key])):
+            problems.append(f"{path}: {date_key} not a valid date")
+
+
+def _check_cadence(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check review_cadence_days is a positive integer."""
+    if "review_cadence_days" not in meta:
+        return
+    cadence = meta["review_cadence_days"]
+    if not isinstance(cadence, str):
+        problems.append(f"{path}: review_cadence_days not a positive integer")
+        return
+    try:
+        val = int(cadence)
+    except ValueError:
+        problems.append(f"{path}: review_cadence_days not a positive integer")
+        return
+    if val <= 0:
+        problems.append(f"{path}: review_cadence_days not a positive integer")
+
+
+def _check_data_class(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check data_class is one of public, internal, restricted."""
+    if "data_class" in meta and meta["data_class"] not in (
+        "public",
+        "internal",
+        "restricted",
+    ):
+        problems.append(f"{path}: data_class not one of public, internal, restricted")
+
+
+def _check_adr_id(
+    meta: dict[str, str | list[str]],
+    path: str,
+    problems: list[str],
+    missing: set[str],
+) -> None:
+    """Check ADR id matches ADR_ID when type is adr."""
+    if (
+        "type" in meta
+        and meta["type"] == "adr"
+        and "id" in meta
+        and not ADR_ID.match(
+            str(meta["id"]),
+        )
+    ):
+        problems.append(f"{path}: id does not match ADR_ID")
+
+
+def _check_list_keys(meta: dict[str, str | list[str]], path: str, problems: list[str]) -> None:
+    """Check LIST_KEYS values are lists and other keys are not lists."""
+    for key in LIST_KEYS:
+        if key in meta and not isinstance(meta[key], list):
+            problems.append(f"{path}: {key} is not a list")
+    for key, value in meta.items():
+        if key not in LIST_KEYS and isinstance(value, list):
+            problems.append(f"{path}: {key} is not a list")
 
 
 def headings(body: str) -> list[str]:
