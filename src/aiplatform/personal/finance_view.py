@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, NoReturn
 
-from aiplatform.personal.figures import BudgetLine, Figure
+from aiplatform.personal.figures import BudgetLine, Figure, budget_vs_actual, net_worth
 
 TRANSFER = "transfer"
 """The category for money between the principal's own accounts; compared case-insensitively."""
@@ -331,8 +331,53 @@ def view(
     Returns:
         The page.
     """
-    _ = (conn, principal, today, budget)
-    _not_written()
+    month = today.strftime("%Y-%m")
+    day = today.day
+    # days_in_month: last day of this month
+    if today.month == 12:
+        days_in_month = 31
+    else:
+        days_in_month = (
+            dt.date(today.year, today.month + 1, 1) - dt.date(today.year, today.month, 1)
+        ).days
+
+    if budget is None:
+        from aiplatform.personal.monthly import budgets_for
+
+        budget = budgets_for(conn, principal, month)
+
+    budget_lines = budget_vs_actual(conn, principal, month, budget)
+
+    nw = net_worth(conn, principal, today.isoformat())
+
+    # net_worth_spark: for each of the CASH_FLOW_MONTHS months ending this month,
+    # compute net worth as of the month's end (or today for the current month)
+    months = months_ending(month, CASH_FLOW_MONTHS)
+    spark: list[int] = []
+    for m in months:
+        if m == month:
+            as_of = today.isoformat()
+        else:
+            from aiplatform.personal.monthly import month_end
+
+            as_of = month_end(m)
+        spark.append(net_worth(conn, principal, as_of).cents)
+
+    cash_flows = tuple(cash_flow(conn, principal, m) for m in months)
+
+    imports = import_states(conn, principal, today)
+
+    return FinanceView(
+        principal=principal,
+        month=month,
+        day=day,
+        days_in_month=days_in_month,
+        budget=tuple(budget_lines),
+        net_worth=nw,
+        net_worth_spark=tuple(spark),
+        cash_flow=cash_flows,
+        imports=imports,
+    )
 
 
 def figure_rows(
