@@ -136,9 +136,29 @@ class MockForge:
         Raises:
             ForgeError: No such repository, either branch missing, ``head == base``, or an open
                 pull request from ``head`` already exists.
-        """  # noqa: DOC502 raised by the body queue task fg3 writes
-        _ = (slug, head, base, title)
-        not_written("fg3")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        repo = self.repos[slug]
+        if head not in repo.branches:
+            raise ForgeError(f"Branch not found: {head}")
+        if base not in repo.branches:
+            raise ForgeError(f"Branch not found: {base}")
+        if head == base:
+            raise ForgeError("head and base must differ")
+        for pr in repo.pulls.values():
+            if pr.head == head and pr.state == "open":
+                raise ForgeError(f"Open pull from {head} already exists")
+        number = max(repo.pulls, default=0) + 1
+        pr = PullRequest(
+            number=number,
+            head=head,
+            base=base,
+            title=title,
+            head_commit=repo.branches[head],
+        )
+        repo.pulls[number] = pr
+        return number
 
     def set_status(self, slug: str, number: int, context: str, state: str) -> None:
         """Record a commit status (``make ci``) on an open pull request's head.
@@ -152,9 +172,18 @@ class MockForge:
         Raises:
             ForgeError: No such repository or pull request, it is not open, or the state is not
                 in ``STATUS_STATES``.
-        """  # noqa: DOC502 raised by the body queue task fg3 writes
-        _ = (slug, number, context, state)
-        not_written("fg3")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        repo = self.repos[slug]
+        if number not in repo.pulls:
+            raise ForgeError(f"No such pull request: {number}")
+        pr = repo.pulls[number]
+        if pr.state != "open":
+            raise ForgeError(f"Pull request {number} is not open")
+        if state not in STATUS_STATES:
+            raise ForgeError(f"Invalid state: {state}")
+        pr.statuses[context] = state
 
     def mirror_merged(self, slug: str, number: int, merged_commit: str) -> None:
         """Show a local merge on the mirror; it only mirrors ``git.merge_main`` and decides nothing.
