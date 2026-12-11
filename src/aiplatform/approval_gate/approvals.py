@@ -28,7 +28,9 @@ EXECUTE_WINDOW = 15 * 60
 UNDO_SECONDS = 8
 """The gate holds an approved action this long so the Owner can undo it (spec 7.15)."""
 MAX_REQUESTS_PER_HOUR = 5
-"""More than this from one task in an hour cancels the task (spec 11.4)."""
+"""More than this from one task in an hour cancels the task (spec 11.4); a batch counts once."""
+TOTP_REUSE_SECONDS = 15 * 60
+"""``stepup.step_up_minutes`` (11.7): how long an accepted code covers later send approvals."""
 
 REQUIRED_FIELDS = ("tool", "args", "workspace", "data_class", "class", "task_id", "requested_by")
 
@@ -48,18 +50,23 @@ class Requirement:
 
     control_center: str
     discord: str
+    reusable: bool = False
+    """The Discord TOTP may be skipped when one was accepted in the last ``TOTP_REUSE_SECONDS``."""
 
 
 def requirement(approval_class: str, data_class: str, *, sends: bool = False) -> Requirement:
     """The proof needed to approve. Denying never needs a proof.
 
     A send outside the house (``sends``) approved in Discord needs a TOTP code even at class R
-    (decision 102): a Discord button proves only that a session token pressed it. The
-    15-minute reuse window of 11.7 is not applied yet, so every such approval asks.
+    (decision 102): a Discord button proves only that a session token pressed it. Only that
+    send-only code may be reused within 15 minutes (11.7, decision 246); class C and restricted
+    approvals always ask.
     """
     if approval_class == "C" or data_class == "restricted":
         return Requirement(control_center="passkey", discord="totp")
-    return Requirement(control_center="none", discord="totp" if sends else "none")
+    if sends:
+        return Requirement(control_center="none", discord="totp", reusable=True)
+    return Requirement(control_center="none", discord="none")
 
 
 def _one_line(value: Any) -> str:
@@ -96,36 +103,58 @@ class ApprovalDesk:
         self._db = db
         self._clock = clock
 
-    def request(self, action: dict[str, Any]) -> dict[str, Any]:
+    def check(self, action: dict[str, Any]) -> str:
+        """Refuse a malformed action or one denied before, without writing; return its hash.
+
+        Args:
+            action: The structured action.
+
+        Returns:
+            The action's hash.
+
+        Raises:
+            ApprovalError: Malformed, or the same action was denied for this task before.
+        """
+        missing = [f for f in REQUIRED_FIELDS if f not in action]
+        if missing or action["class"] not in EXPIRY_SECONDS:
+            raise ApprovalError("bad_request", f"Missing or bad fields: {missing or ['class']}")
+        digest = action_hash(action)
+        denied = self._db.execute(
+            "SELECT 1 FROM approvals WHERE task_id = ? AND action_sha256 = ? AND status = 'denied'",
+            (str(action["task_id"]), digest),
+        ).fetchone()
+        if denied:
+            raise ApprovalError("denied_before", "This exact action was already denied.")
+        return digest
+
+    def request(
+        self, action: dict[str, Any], *, counted: bool = True, held_until: float | None = None
+    ) -> dict[str, Any]:
         """Record a request and return its card.
 
         Args:
             action: The structured action (`REQUIRED_FIELDS`, plus optional `principal`,
                 `work_item` and `description`).
+            counted: False for the second and later items of one batch card, which counts once
+                toward ``MAX_REQUESTS_PER_HOUR``.
+            held_until: When quiet hours deliver the card; its expiry starts then (11.8).
 
         Returns:
-            `{"id", "action_sha256", "card", "expires_at"}`.
+            `{"id", "action_sha256", "card", "expires_at", "held_until"}`.
 
         Raises:
             ApprovalError: Malformed; the task is over its request limit (and is now cancelled);
                 or the same action was denied for this task before.
-        """
-        missing = [f for f in REQUIRED_FIELDS if f not in action]
-        if missing or action["class"] not in EXPIRY_SECONDS:
-            raise ApprovalError("bad_request", f"Missing or bad fields: {missing or ['class']}")
+        """  # noqa: DOC502 check raises the malformed and denied-before refusals
+        digest = self.check(action)
         now = self._clock()
         task = str(action["task_id"])
-        digest = action_hash(action)
-        self._limit(task, now)
-        denied = self._db.execute(
-            "SELECT 1 FROM approvals WHERE task_id = ? AND action_sha256 = ? AND status = 'denied'",
-            (task, digest),
-        ).fetchone()
-        if denied:
-            raise ApprovalError("denied_before", "This exact action was already denied.")
+        if counted:
+            self._limit(task, now)
         approval_id = "ap_" + secrets.token_hex(8)
         card = render_card(action)
-        expires_at = now + EXPIRY_SECONDS[action["class"]]
+        starts = max(now, held_until) if held_until is not None else now
+        expires_at = starts + EXPIRY_SECONDS[action["class"]]
         self._db.execute(
             "INSERT INTO approvals (id, class, data_class, principal, task_id, action_json, "
             "action_sha256, requested_by, rendered_card, status, requested_at, expires_at) "
@@ -144,7 +173,14 @@ class ApprovalDesk:
                 expires_at,
             ),
         )
-        return {"id": approval_id, "action_sha256": digest, "card": card, "expires_at": expires_at}
+        held = starts if starts > now else None
+        return {
+            "id": approval_id,
+            "action_sha256": digest,
+            "card": card,
+            "expires_at": expires_at,
+            "held_until": held,
+        }
 
     def _limit(self, task: str, now: float) -> None:
         self._db.execute("DELETE FROM request_log WHERE at < ?", (now - 3600,))
@@ -283,3 +319,16 @@ class ApprovalDesk:
             "UPDATE approvals SET status = 'used', used_at = ?, token_hash = NULL WHERE id = ?",
             (now, approval_id),
         )
+
+
+def held_until(row: sqlite3.Row | dict[str, Any]) -> float | None:
+    """When quiet hours deliver a stored card, or None if it was delivered when raised (11.8).
+
+    Args:
+        row: An ``approvals`` row (``class``, ``requested_at``, ``expires_at``).
+
+    Returns:
+        The delivery time, or None.
+    """
+    starts = float(row["expires_at"]) - EXPIRY_SECONDS[str(row["class"])]
+    return starts if starts > float(row["requested_at"]) else None

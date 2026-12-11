@@ -1,6 +1,7 @@
 """Builds a gate over an in-memory `gate.db` with a hand-moved clock."""
 
 from dataclasses import dataclass, field
+from datetime import UTC
 from pathlib import Path
 
 from aiplatform import control_records
@@ -86,6 +87,7 @@ def build_world(control_dir: Path) -> World:
             audit=audit,
             control_dir=control_dir,
             clock=clock,
+            tz=UTC,
         )
     )
     gate.enroll_totp()

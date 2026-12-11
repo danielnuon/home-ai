@@ -6,16 +6,24 @@ every request and decision in the audit log (spec 11.4).
 """
 
 import json
+import secrets
 import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import tzinfo
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from aiplatform import control_records
-from aiplatform.approval_gate import outbound
-from aiplatform.approval_gate.approvals import ApprovalDesk, ApprovalError, requirement
+from aiplatform.approval_gate import outbound, quiet
+from aiplatform.approval_gate.approvals import (
+    TOTP_REUSE_SECONDS,
+    ApprovalDesk,
+    ApprovalError,
+    Requirement,
+    requirement,
+)
 from aiplatform.approval_gate.settings import (
     ChangeRequest,
     HardLimits,
@@ -31,6 +39,9 @@ from aiplatform.release.descriptor import DescriptorError, new_descriptor
 
 Channel = Literal["control_center", "discord", "cli"]
 SIGNING_KEY_NAME = "gate.signing_key"
+BATCH_MAX = 10
+"""Messages one batch card may approve (11.6 [DEFAULT])."""
+
 RELEASE_FOLDER = "release"
 """Under the control directory: the config applier's inbox, which the watchdog never reads."""
 
@@ -77,6 +88,8 @@ class GateParts:
     control_dir: Path
     clock: Callable[[], float]
     limits: HardLimits = field(default_factory=HardLimits)
+    tz: tzinfo | None = None
+    """The Mac's time zone for quiet hours; None uses the system's."""
 
 
 class Gate:
@@ -91,6 +104,8 @@ class Gate:
         self.approvals = ApprovalDesk(parts.db, parts.clock)
         self.settings = SettingsStore(parts.db, parts.specs, parts.limits, parts.clock)
         self.allowlist = outbound.Allowlist(parts.db, parts.clock)
+        self._totp_at: float | None = None
+        """When a Discord TOTP code was last accepted; in memory, so a restart asks again."""
 
     # Plumbing -----------------------------------------------------------------------------
 
@@ -135,12 +150,32 @@ class Gate:
         secret = self._parts.secrets.get(SECRET_NAME)
         if secret is None:
             raise StepUpError("The authenticator is not enrolled. Enroll it at the desk.")
-        result = self.step_up.totp.check(secret, code, self._parts.clock())
+        now = self._parts.clock()
+        result = self.step_up.totp.check(secret, code, now)
         if result.locked_now:
+            self._totp_at = None
             self.audit("alert", None, "totp", "locked", reason="five wrong codes in 15 minutes")
         if not result.ok:
             raise StepUpError(f"The code was refused ({result.reason}).")
+        self._totp_at = now
         return "totp"
+
+    def _totp_reusable(self, needs: Requirement, ask: Ask) -> bool:
+        """Whether a Discord send approval may rely on a code accepted in the last 15 minutes.
+
+        Args:
+            needs: The decision's requirement.
+            ask: Who asks.
+
+        Returns:
+            True only for a send-only requirement asked in Discord within the window.
+        """
+        return (
+            ask.channel == "discord"
+            and needs.reusable
+            and self._totp_at is not None
+            and 0 <= self._parts.clock() - self._totp_at < TOTP_REUSE_SECONDS
+        )
 
     # State --------------------------------------------------------------------------------
 
@@ -292,6 +327,7 @@ class Gate:
         """Forget every passkey and the authenticator (desk only)."""
         with self._lock:
             self.step_up.reset()
+            self._totp_at = None
             self.audit("step_up_reset", Ask("cli", "root"), "passkeys", "ok")
 
     def enroll_totp(self) -> None:
@@ -322,7 +358,7 @@ class Gate:
             if action.get("tool") in outbound.OUTBOUND_TOOLS:
                 self._check_send(action)
             try:
-                card = self.approvals.request(action)
+                card = self.approvals.request(action, held_until=self._held_until())
             except ApprovalError as error:
                 self.audit("approval_request", None, str(action.get("tool")), error.code)
                 if error.code == "task_cancelled":
@@ -355,11 +391,13 @@ class Gate:
                     row["class"], row["data_class"], sends=tool in outbound.OUTBOUND_TOOLS
                 )
                 needed = approve and getattr(needs, ask.channel, "none") != "none"
-                proof = self._prove(ask, needed)
+                reused = needed and self._totp_reusable(needs, ask)
+                proof = "totp_reused" if reused else self._prove(ask, needed)
                 via = {
                     "none": ask.channel,
                     "passkey": "passkey",
                     "totp": "discord_totp",
+                    "totp_reused": "discord_totp",
                     "desk": "cli",
                 }[proof]
                 token = self.approvals.decide(approval_id, approve, ask.actor, via)
@@ -526,6 +564,163 @@ class Gate:
             except outbound.OutboundError as error:
                 raise GateError("bad_request", str(error)) from None
             self.audit("recipient_flag", Ask("cli", requester), address, flag)
+
+    # Quiet hours and batch cards (11.6, 11.8; decision 246) ------------------------------
+
+    def _held_until(self) -> float | None:
+        """When a card raised now is delivered under the gate's ``quiet_hours`` setting."""
+        value = self.settings.values().get("quiet_hours")
+        return quiet.held_until(self._parts.clock(), value, self._parts.tz)
+
+    def request_batch(self, actions: list[dict[str, Any]], requester: str) -> dict[str, Any]:
+        """Record up to ``BATCH_MAX`` send actions as one card, each hash-bound separately.
+
+        Every action is checked as ``request_approval`` checks it before any is recorded, so a
+        batch is recorded whole or not at all. They must all be send tools for one task and
+        workspace; the batch counts once toward the hourly request limit.
+
+        Args:
+            actions: 2 to ``BATCH_MAX`` structured send actions.
+            requester: The requesting account.
+
+        Returns:
+            ``{"id", "items"}``: the batch id and each item's card, in order.
+
+        Raises:
+            GateError: Stopped, a bad batch, any item refused, or the task over its limit.
+        """
+        task, space = _batch_shape(actions)
+        with self._lock:
+            if self.is_stopped(space):
+                raise GateError("stopped", "The platform is stopped; nothing can be requested.")
+            items = [{**a, "requested_by": requester} for a in actions]
+            digests: set[str] = set()
+            for item in items:
+                self._check_send(item)
+                try:
+                    digests.add(self.approvals.check(item))
+                except ApprovalError as error:
+                    raise GateError(error.code, str(error)) from None
+            if len(digests) != len(items):
+                raise GateError("bad_request", "A batch cannot hold the same message twice.")
+            held = self._held_until()
+            cards = []
+            try:
+                for index, item in enumerate(items):
+                    cards.append(self.approvals.request(item, counted=index == 0, held_until=held))
+            except ApprovalError as error:
+                self.audit("approval_request", None, "batch", error.code)
+                raise GateError(error.code, str(error)) from None
+            batch_id = "bt_" + secrets.token_hex(8)
+            ids = [card["id"] for card in cards]
+            self._db.execute(
+                "INSERT INTO approval_batches (id, approval_ids, task_id, created) "
+                "VALUES (?, ?, ?, ?)",
+                (batch_id, json.dumps(ids), task, self._parts.clock()),
+            )
+            self.audit("approval_request", None, batch_id, "pending", items=ids)
+            return {"id": batch_id, "items": cards}
+
+    def batch(self, batch_id: str) -> list[str]:
+        """The approval ids of a batch card, in order.
+
+        Args:
+            batch_id: The batch.
+
+        Returns:
+            Its approval ids.
+
+        Raises:
+            GateError: No such batch.
+        """
+        row = self._db.execute(
+            "SELECT approval_ids FROM approval_batches WHERE id = ?", (batch_id,)
+        ).fetchone()
+        if row is None:
+            raise GateError("not_found", "That batch no longer exists.")
+        ids: list[str] = json.loads(row["approval_ids"])
+        return ids
+
+    def decide_batch(self, batch_id: str, approve_ids: list[str], ask: Ask) -> dict[str, Any]:
+        """Approve the ticked items of a batch with one proof and deny the rest (11.6).
+
+        Every item must still be pending. The proof is the strictest any approved item needs in
+        this front end; denying needs none. Each approved item gets its own token.
+
+        Args:
+            batch_id: The batch.
+            approve_ids: The ticked items; any other item of the batch is denied.
+            ask: Who asks, through which front end, with what proof.
+
+        Returns:
+            ``{"id", "approved": {approval_id: token}, "denied": [approval_id, ...]}``.
+
+        Raises:
+            GateError: No such batch, an id not in it, an item no longer pending, or the proof
+                is missing.
+        """
+        with self._lock:
+            ids = self.batch(batch_id)
+            if not isinstance(approve_ids, list) or not set(approve_ids) <= set(ids):
+                raise GateError("bad_request", "Only this batch's items can be approved.")
+            ticked = set(approve_ids)
+            try:
+                rows = {i: self.approvals.get(i) for i in ids}
+            except ApprovalError as error:
+                raise GateError(error.code, str(error)) from None
+            if any(row["status"] != "pending" for row in rows.values()):
+                raise GateError("not_pending", "Part of this batch was already decided.")
+            needs = [
+                requirement(rows[i]["class"], rows[i]["data_class"], sends=True) for i in ticked
+            ]
+            channel_needs = [getattr(n, ask.channel, "none") for n in needs]
+            needed = any(level != "none" for level in channel_needs)
+            reused = needed and all(self._totp_reusable(n, ask) for n in needs)
+            proof = "totp_reused" if reused else self._prove(ask, needed)
+            via = {"none": ask.channel, "passkey": "passkey", "desk": "cli"}.get(
+                proof, "discord_totp"
+            )
+            approved, denied = self._decide_all(ids, ticked, ask.actor, via)
+            self.audit(
+                "approval_decision",
+                ask,
+                batch_id,
+                "decided",
+                proof=proof,
+                approved=sorted(approved),
+                denied=denied,
+            )
+            return {"id": batch_id, "approved": approved, "denied": denied}
+
+    def _decide_all(
+        self, ids: list[str], ticked: set[str], actor: str, via: str
+    ) -> tuple[dict[str, str], list[str]]:
+        """Approve the ticked items and deny the rest; the proof is already checked.
+
+        Args:
+            ids: The batch's items, in order.
+            ticked: The items to approve.
+            actor: Who decided.
+            via: How.
+
+        Returns:
+            The tokens by approval id, and the denied ids.
+
+        Raises:
+            GateError: An item is no longer pending.
+        """
+        approved: dict[str, str] = {}
+        denied: list[str] = []
+        try:
+            for approval_id in ids:
+                token = self.approvals.decide(approval_id, approval_id in ticked, actor, via)
+                if token:
+                    approved[approval_id] = token
+                else:
+                    denied.append(approval_id)
+        except ApprovalError as error:
+            raise GateError(error.code, str(error)) from None
+        return approved, denied
 
     # Settings -----------------------------------------------------------------------------
 
@@ -766,6 +961,32 @@ class Gate:
                 proof="passkey",
             )
             return {"record": signed["record"]["id"], "commit": descriptor.commit}
+
+
+def _batch_shape(actions: object) -> tuple[str, str]:
+    """Check a batch's shape before the gate looks at any item; return its task and workspace.
+
+    Args:
+        actions: The requested items.
+
+    Returns:
+        The one task id and the one workspace they share.
+
+    Raises:
+        GateError: Not 2 to ``BATCH_MAX`` action objects, not one task in one workspace, or an
+            item that is not a send tool.
+    """
+    if not isinstance(actions, list) or not 2 <= len(actions) <= BATCH_MAX:
+        raise GateError("bad_request", f"A batch holds 2 to {BATCH_MAX} messages.")
+    if not all(isinstance(a, dict) for a in actions):
+        raise GateError("bad_request", "Every batch item must be an action object.")
+    tasks = {str(a.get("task_id")) for a in actions}
+    spaces = {str(a.get("workspace")) for a in actions}
+    if len(tasks) != 1 or len(spaces) != 1:
+        raise GateError("bad_request", "A batch is for one task in one workspace.")
+    if any(a.get("tool") not in outbound.OUTBOUND_TOOLS for a in actions):
+        raise GateError("bad_request", "A batch holds only messages that send.")
+    return tasks.pop(), spaces.pop()
 
 
 def _via(ask: Ask) -> Literal["discord", "control_center", "desk"]:
