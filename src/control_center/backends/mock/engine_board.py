@@ -82,7 +82,8 @@ class BoardDesk(WorkDesk):
             threads=self.threads(),
             items=_by_priority(items),
             ideas=_by_priority(list(self._world.ideas.values())),
-            reviews=work.reviews(),
+            # Reviews are fixtures until Phase 11's review requests reach Brain (decision 222).
+            reviews=[] if self._world.live else work.reviews(),
             products=[self._shown_product(p) for p in self._world.products.values()],
             wip=WipCount(
                 in_progress=sum(_current_stage(i) in work.WIP_STAGES for i in items),
@@ -324,13 +325,16 @@ class BoardDesk(WorkDesk):
         item = self._item(item_id)
         product = self._world.products.get(item.product_id or "")
         sessions = [t for t in self.live_tasks() if t.thread_id and t.thread_id == item.thread_id]
+        live = self._world.live  # stage history, gates, reviews and diffs are fixtures (222)
         return WorkItemDetail(
             item=_shown_item(item),
             product=None if product is None else self._shown_product(product),
-            history=work.stage_history(item_id),
-            gates=work.item_gates(item_id),
-            review=next((r for r in work.reviews() if r.item_id == item_id), None),
-            diff=work.diffs(item_id),
+            history=[] if live else work.stage_history(item_id),
+            gates=[] if live else work.item_gates(item_id),
+            review=None
+            if live
+            else next((r for r in work.reviews() if r.item_id == item_id), None),
+            diff=[] if live else work.diffs(item_id),
             transcripts=[
                 TranscriptLog(
                     task_id=task.id,

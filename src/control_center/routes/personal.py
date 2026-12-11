@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
 from control_center.contract.common import Principal
 from control_center.contract.personal import (
@@ -29,9 +29,10 @@ router = APIRouter()
 
 
 @router.get("/today")
-def today(backends: BackendsDep) -> TodayOverview:
+def today(request: Request, backends: BackendsDep) -> TodayOverview:
     """Everything on Today in one response."""
-    return build_today(backends, datetime.now(UTC))
+    live = request.app.state.config.data == "live"
+    return build_today(backends, datetime.now(UTC), live=live)
 
 
 @router.get("/personal")

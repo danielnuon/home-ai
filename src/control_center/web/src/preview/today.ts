@@ -71,5 +71,6 @@ export function buildToday(world: MockWorld): TodayOverview {
         : { required_done: requiredDone, required_total: required.length },
     spend_label: `$${money.total_usd.toFixed(2)} this month`,
     alerts: alerts(world),
+    unbuilt: [],
   };
 }

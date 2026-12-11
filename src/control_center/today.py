@@ -13,9 +13,26 @@ NEEDS_YOU_SHOWN = 2
 
 TEAM_SHOWN = 4
 
+UNBUILT_WIDGETS = ["live", "agenda", "team", "health", "systems"]
+"""Today's widgets whose sources are still fixtures on the installed Brain (decision 222): live
+sessions and the team (Phase 9 Live, Phase 11 Directory), the agenda (Phase 9 cases), and the
+health and systems tiles, which are not yet read from the watchdog."""
 
-def build_today(backends: Backends, now: datetime) -> TodayOverview:
-    """Gather Today's sections from the gate, the engine and the status aggregator."""
+
+def build_today(backends: Backends, now: datetime, *, live: bool = False) -> TodayOverview:
+    """Gather Today's sections from the gate, the engine and the status aggregator.
+
+    Args:
+        backends: Every backend.
+        now: The current time.
+        live: The installed Brain (`BRAIN_DATA=live`): only the sections with a real source are
+            filled; the rest are left empty and named in `unbuilt`.
+
+    Returns:
+        Today's page.
+    """
+    if live:
+        return _live_today(backends, now)
     approvals = [a for a in backends.gate.list_approvals() if a.state == "pending"]
     threads = backends.engine.threads().open
     # A thread that waits on an approval card is already in Needs you, as that card.
@@ -45,6 +62,34 @@ def build_today(backends: Backends, now: datetime) -> TodayOverview:
         else SetupProgress(required_done=required_done, required_total=len(required)),
         spend_label=f"${spend.total_usd:.2f} this month",
         alerts=backends.gate.alerts(),
+        unbuilt=[],
+    )
+
+
+def _live_today(backends: Backends, now: datetime) -> TodayOverview:
+    """Today on the installed Brain: approvals, threads, decisions and alerts only."""
+    approvals = [a for a in backends.gate.list_approvals() if a.state == "pending"]
+    threads = backends.engine.threads().open
+    asking = [t for t in threads if t.state == "needs_owner" and t.approval_id is None]
+    local = now.astimezone(OWNER_TIME_ZONE)
+    return TodayOverview(
+        date=local.strftime("%A, %B %-d"),
+        greeting=_greeting(local.hour),
+        open_decision=_first_open(backends.gate.list_decisions()),
+        needs_you=approvals[:NEEDS_YOU_SHOWN],
+        needs_you_threads=asking,
+        needs_you_count=len(approvals) + len(asking),
+        blocked_threads=sum(1 for t in threads if t.state == "blocked"),
+        review_ready_threads=sum(1 for t in threads if t.state == "review_ready"),
+        agenda=[],
+        team=[],
+        tasks=[],
+        tiles=[],
+        metrics=[],
+        setup=None,
+        spend_label="",
+        alerts=backends.gate.alerts(),
+        unbuilt=UNBUILT_WIDGETS,
     )
 
 

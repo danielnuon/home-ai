@@ -167,9 +167,7 @@ class OpsStatus(MockStatusAggregator):
                 )
                 for mode, entry in degraded.items()
             ],
-            pool=PoolState(
-                mode="L", label="Mode L (stand-in until R-28)", loaded=[], can_end=False, options=[]
-            ),
+            pool=self._pool_state(),
             lanes=[],
             cpu=CPU_CLASSES,
             thermal=Thermal(
@@ -190,6 +188,14 @@ class OpsStatus(MockStatusAggregator):
             ),
             health_check=None,
         )
+
+    def _pool_state(self) -> PoolState:
+        """The pool from the engine when Brain runs on one; otherwise flagged as unknown."""
+        engine_pool = getattr(self._models_from, "pool_state", None)
+        if callable(engine_pool):
+            pool: PoolState = engine_pool()
+            return pool
+        return PoolState(mode="L", label=NOT_MEASURED, loaded=[], can_end=False, options=[])
 
     @staticmethod
     def _drive(drive: dict[str, Any]) -> DriveUse:
