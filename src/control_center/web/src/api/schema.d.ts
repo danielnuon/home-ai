@@ -3291,6 +3291,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/build-progress": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Build Progress
+     * @description The build plan's phases with each one's state, the slice in focus and what is next.
+     */
+    get: operations["build_progress_api_v1_build_progress_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/build": {
     parameters: {
       query?: never;
@@ -3660,6 +3680,54 @@ export interface components {
       spent: number;
       /** Budget */
       budget: number;
+    };
+    /**
+     * BuildFocus
+     * @description The phase and slice the build is on now.
+     */
+    BuildFocus: {
+      /** Phase */
+      phase: string;
+      /** Slice */
+      slice: string;
+      /** Title */
+      title: string;
+      /** Note */
+      note: string;
+    };
+    /**
+     * BuildPhase
+     * @description One phase of the build plan.
+     */
+    BuildPhase: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "done" | "building" | "waiting" | "optional";
+      /** Slices Done */
+      slices_done: number | null;
+      /** Slices Total */
+      slices_total: number | null;
+      /** Note */
+      note: string;
+    };
+    /**
+     * BuildProgress
+     * @description The build plan's phases, the focus and what comes next.
+     */
+    BuildProgress: {
+      /** Updated */
+      updated: string;
+      focus: components["schemas"]["BuildFocus"];
+      /** Next */
+      next: string[];
+      /** Phases */
+      phases: components["schemas"]["BuildPhase"][];
     };
     /**
      * BuildStatus
@@ -13977,6 +14045,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["LocalQueueOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  build_progress_api_v1_build_progress_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BuildProgress"];
         };
       };
       /** @description Validation Error */

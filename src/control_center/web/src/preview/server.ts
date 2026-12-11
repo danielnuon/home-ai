@@ -75,6 +75,51 @@ const GET: Record<string, Handler> = {
     activity: [],
     reviews: [],
   }),
+  // The build's progress ships with each release; the preview shows a short sample (decision 249).
+  "/build-progress": () => ({
+    updated: "2026-12-11",
+    focus: {
+      phase: "11",
+      slice: "11.2",
+      title: "Development pipeline: work items on the Work boards",
+      note: "A sample: the installed Brain shows the build's real progress.",
+    },
+    next: ["11.4 no code before G4"],
+    phases: [
+      {
+        id: "1",
+        name: "Core services",
+        state: "done",
+        slices_done: null,
+        slices_total: null,
+        note: "",
+      },
+      {
+        id: "11",
+        name: "Development pipeline",
+        state: "building",
+        slices_done: 2,
+        slices_total: 11,
+        note: "",
+      },
+      {
+        id: "12",
+        name: "Ideation pipeline",
+        state: "waiting",
+        slices_done: 0,
+        slices_total: 5,
+        note: "",
+      },
+      {
+        id: "17",
+        name: "Optional offline library",
+        state: "optional",
+        slices_done: null,
+        slices_total: null,
+        note: "",
+      },
+    ],
+  }),
   "/approvals": (w) => gate.listApprovals(w),
   "/decisions": (w) => gate.listDecisions(w),
   "/settings": (w) => ({

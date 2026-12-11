@@ -290,7 +290,7 @@ AREAS: tuple[Area, ...] = (
         "built",
         "Local queue (decision 230)",
         "What the local coding agents are working on, as the queue last reported. Read-only.",
-        ("/local-queue",),
+        ("/local-queue", "/build-progress"),
     ),
     Area("/voice", "Voice", "not_built", "Phase 7", "Voice profiles.", ("/voice",)),
     Area(

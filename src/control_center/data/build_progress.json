@@ -1,0 +1,36 @@
+{
+  "updated": "2026-12-11",
+  "focus": {
+    "phase": "11",
+    "slice": "11.2",
+    "title": "Development pipeline: work items on the Work boards",
+    "note": "Phase 11 is the critical path: Phases 12 to 15 wait on its slices. Phases 9, 10, 14 and 16 are built in parallel through the local agents' queue."
+  },
+  "next": [
+    "11.2 work item page and pause in Brain",
+    "11.4 no code before G4, enforced in the tool server",
+    "16.4 calendar invites and messages on the send path",
+    "Phase 10 Finance page on the real store"
+  ],
+  "phases": [
+    {"id": "0", "name": "Foundation", "state": "done", "slices_done": null, "slices_total": null, "note": "Done with deferrals (decision 209)."},
+    {"id": "0a", "name": "Hardware acceptance", "state": "done", "slices_done": null, "slices_total": null, "note": "Passed 2026-12-04 (decision 220)."},
+    {"id": "1", "name": "Core services", "state": "done", "slices_done": null, "slices_total": null, "note": "Installed and passing on the Mac."},
+    {"id": "2", "name": "Inference", "state": "done", "slices_done": null, "slices_total": null, "note": "Chat runs on the local model."},
+    {"id": "3", "name": "Isolation", "state": "done", "slices_done": null, "slices_total": null, "note": "Installed and passing on the Mac."},
+    {"id": "4", "name": "Gate, settings and front ends", "state": "done", "slices_done": null, "slices_total": null, "note": "Passkey enrolled; updates install from Brain."},
+    {"id": "5", "name": "Front door", "state": "done", "slices_done": null, "slices_total": null, "note": "Discord adapter deferred."},
+    {"id": "6", "name": "Optional cloud and spend", "state": "optional", "slices_done": null, "slices_total": null, "note": "Off by default; not scheduled."},
+    {"id": "7", "name": "Optional voice", "state": "optional", "slices_done": null, "slices_total": null, "note": "Off by default; not scheduled."},
+    {"id": "8", "name": "Operations", "state": "done", "slices_done": null, "slices_total": null, "note": "Installed and passing on the Mac."},
+    {"id": "9", "name": "Personal Operations core", "state": "building", "slices_done": 7, "slices_total": 7, "note": "All slices merged; still owed: weekly review job, learning from chats, recall in prompts, search by meaning."},
+    {"id": "10", "name": "Restricted domains", "state": "building", "slices_done": 3, "slices_total": 5, "note": "Store, guards, imports and the Finance read path merged; Finance page, monthly job and restricted memory next."},
+    {"id": "11", "name": "Development pipeline", "state": "building", "slices_done": 2, "slices_total": 11, "note": "Stage machine and Work boards merged; review requests and docs checks in the queue."},
+    {"id": "12", "name": "Ideation pipeline", "state": "waiting", "slices_done": 1, "slices_total": 5, "note": "Idea states merged; the rest waits on Phase 11."},
+    {"id": "13", "name": "Quality depth", "state": "waiting", "slices_done": 0, "slices_total": 7, "note": "Waits on Phase 11 and the replay suite (R-60)."},
+    {"id": "14", "name": "Maintenance pipeline", "state": "building", "slices_done": 1, "slices_total": 6, "note": "Findings register merged; Maintenance page partly built; scanners wait on Phase 11."},
+    {"id": "15", "name": "Remaining roles and engines", "state": "building", "slices_done": 2, "slices_total": 4, "note": "Image jobs and the browser relay guard merged; Mac parts owed; roles wait on Phase 11."},
+    {"id": "16", "name": "Outbound", "state": "building", "slices_done": 2, "slices_total": 5, "note": "Send-path tiers and mail.send merged; batch approvals partly built."},
+    {"id": "17", "name": "Optional offline library", "state": "optional", "slices_done": null, "slices_total": null, "note": "Off by default; not scheduled."}
+  ]
+}

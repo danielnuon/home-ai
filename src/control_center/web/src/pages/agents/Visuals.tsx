@@ -87,12 +87,18 @@ export function QueueTiles({ overview }: { overview: LocalQueueOverview }) {
   );
 }
 
-/** Every task as one bar, a segment per state, with the counts in a legend. */
-export function QueueBar({ counts }: { counts: Record<string, number> }) {
+/** Every task as one bar, a segment per state, with the counts in a legend; `bare` drops the card. */
+export function QueueBar({
+  counts,
+  bare = false,
+}: {
+  counts: Record<string, number>;
+  bare?: boolean;
+}) {
   const shown = STATES.filter(({ state }) => (counts[state] ?? 0) > 0);
   if (shown.length === 0) return null;
   return (
-    <div className="card stack">
+    <div className={bare ? "stack" : "card stack"}>
       <div className="queue-bar" aria-hidden="true">
         {shown.map(({ state, color }) => (
           <span key={state} style={{ flexGrow: counts[state], background: color }} />

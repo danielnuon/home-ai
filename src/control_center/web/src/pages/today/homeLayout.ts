@@ -4,13 +4,23 @@
  * The layout is a preference of this browser, not platform state, so it lives in local storage
  * and never reaches the server. Reading tolerates anything stored there: an unknown widget is
  * dropped, a widget added in a later release joins hidden, so an update never rearranges a page
- * the Owner has already set up. If storage is blocked, the layout lasts until the tab closes.
+ * the Owner has already set up; only a temporary build widget joins at the top (decision 249). If
+ * storage is blocked, the layout lasts until the tab closes.
  */
 import { useSyncExternalStore } from "react";
 
 /** Every widget Today can show. */
 export type WidgetId =
-  "needs" | "live" | "agenda" | "work" | "team" | "away" | "health" | "systems";
+  | "build"
+  | "agents"
+  | "needs"
+  | "live"
+  | "agenda"
+  | "work"
+  | "team"
+  | "away"
+  | "health"
+  | "systems";
 
 /** Small is one column of four, medium two, large the whole row. */
 export type WidgetSize = "s" | "m" | "l";
@@ -23,6 +33,12 @@ export interface WidgetInfo {
   defaultSize: WidgetSize;
   /** Pinned widgets can move and resize but never leave Today (spec 7.16, rule 6). */
   pinned?: boolean;
+  /**
+   * Shown only while the system is being built (decision 249). A temporary widget joins an
+   * existing layout at the top instead of hidden; delete its entry to retire it, and stored
+   * layouts drop it on their own.
+   */
+  temporary?: boolean;
 }
 
 /** The order, visibility and size of each widget. */
@@ -34,6 +50,20 @@ export interface HomeLayout {
 
 /** The catalogue, in the recommended order. */
 export const WIDGETS: Record<WidgetId, WidgetInfo> = {
+  build: {
+    name: "System build",
+    description: "Which phase of the build is in progress and what is next",
+    sizes: ["m", "l"],
+    defaultSize: "l",
+    temporary: true,
+  },
+  agents: {
+    name: "Local agents",
+    description: "What the local coding agents are working on",
+    sizes: ["m", "l"],
+    defaultSize: "l",
+    temporary: true,
+  },
   needs: {
     name: "Needs you",
     description: "Approvals and threads waiting on you",
@@ -145,13 +175,15 @@ export function parseLayout(raw: string | null): HomeLayout {
       Array.isArray(ids) ? ids.filter((id): id is WidgetId => IDS.includes(id as WidgetId)) : [];
     const order = [...new Set(known(stored.order))];
     const added = IDS.filter((id) => !order.includes(id));
-    const hidden = [...known(stored.hidden), ...added].filter((id) => !WIDGETS[id].pinned);
+    const fresh = added.filter((id) => WIDGETS[id].temporary);
+    const later = added.filter((id) => !WIDGETS[id].temporary);
+    const hidden = [...known(stored.hidden), ...later].filter((id) => !WIDGETS[id].pinned);
     const size: HomeLayout["size"] = {};
     for (const id of IDS) {
       const value = stored.size?.[id];
       if (value && WIDGETS[id].sizes.includes(value)) size[id] = value;
     }
-    return { order: [...order, ...added], hidden: [...new Set(hidden)], size };
+    return { order: [...fresh, ...order, ...later], hidden: [...new Set(hidden)], size };
   } catch {
     return DEFAULT_LAYOUT;
   }

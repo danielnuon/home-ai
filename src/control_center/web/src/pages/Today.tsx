@@ -49,6 +49,7 @@ import {
   type WidgetId,
 } from "./today/homeLayout";
 import { WidgetFrame } from "./today/WidgetFrame";
+import { TemporaryWidget } from "./today/BuildWidgets";
 import {
   CompactAgenda,
   CompactHealth,
@@ -250,6 +251,8 @@ function PhoneWidgetBody({ id, today }: { id: WidgetId; today: TodayOverview }) 
       return <CompactHealth metrics={today.metrics} />;
     case "systems":
       return <CompactSystems tiles={today.tiles} />;
+    default:
+      return null;
   }
 }
 
@@ -278,6 +281,8 @@ function WidgetBody({ id, today }: { id: WidgetId; today: TodayOverview }) {
       );
     case "systems":
       return <Systems today={today} />;
+    default:
+      return null;
   }
 }
 
@@ -396,7 +401,11 @@ function Widgets({ today }: { today: TodayOverview }) {
                 onResize={(size) => change(resizeWidget(layout, id, size))}
                 onRemove={() => change(hideWidget(layout, id), `${WIDGETS[id].name} removed`)}
               >
-                <WidgetBody id={id} today={today} />
+                {WIDGETS[id].temporary ? (
+                  <TemporaryWidget id={id} />
+                ) : (
+                  <WidgetBody id={id} today={today} />
+                )}
               </WidgetFrame>
             ))}
           </AnimatePresence>

@@ -59,7 +59,7 @@ export function groupNeeds(approvals: Approval[], threads: Thread[]): NeedGroup[
 }
 
 /** A widget's card: a heading that leads to its page with a short cue, then its lines. */
-function CompactCard({
+export function CompactCard({
   title,
   to,
   cue,

@@ -14,19 +14,23 @@ import {
   visible,
 } from "./homeLayout";
 
-test("the default leads with what needs the Owner and what is happening", () => {
-  expect(visible(DEFAULT_LAYOUT).slice(0, 2)).toEqual(["needs", "live"]);
+/** The layout without the temporary build widgets (decision 249), as it will be after the build. */
+const BASE = hideWidget(hideWidget(DEFAULT_LAYOUT, "build"), "agents");
+
+test("while the system is built, the build widgets lead; then needs and live", () => {
+  expect(visible(DEFAULT_LAYOUT).slice(0, 4)).toEqual(["build", "agents", "needs", "live"]);
+  expect(visible(BASE).slice(0, 2)).toEqual(["needs", "live"]);
 });
 
 test("moving and dropping reorder only the visible widgets", () => {
-  expect(visible(moveWidget(DEFAULT_LAYOUT, "live", -1)).slice(0, 2)).toEqual(["live", "needs"]);
-  expect(moveWidget(DEFAULT_LAYOUT, "needs", -1)).toBe(DEFAULT_LAYOUT);
-  expect(visible(placeAt(DEFAULT_LAYOUT, "needs", "agenda")).slice(0, 3)).toEqual([
+  expect(visible(moveWidget(BASE, "live", -1)).slice(0, 2)).toEqual(["live", "needs"]);
+  expect(moveWidget(BASE, "needs", -1)).toBe(BASE);
+  expect(visible(placeAt(BASE, "needs", "agenda")).slice(0, 3)).toEqual([
     "live",
     "agenda",
     "needs",
   ]);
-  expect(visible(placeAt(DEFAULT_LAYOUT, "systems", "needs"))[0]).toBe("systems");
+  expect(visible(placeAt(BASE, "systems", "needs"))[0]).toBe("systems");
 });
 
 test("Needs you is pinned, and a widget takes only the sizes it supports", () => {
@@ -51,8 +55,15 @@ test("reading storage repairs anything unexpected", () => {
       size: { live: "s", systems: "l" },
     }),
   );
-  // Unknown ids drop, pinned widgets cannot hide, new widgets join hidden, bad sizes are ignored.
-  expect(visible(stored)).toEqual(["live", "needs"]);
+  // Unknown ids drop, pinned widgets cannot hide, new widgets join hidden (temporary build widgets
+  // join at the top), bad sizes are ignored.
+  expect(visible(stored)).toEqual(["build", "agents", "live", "needs"]);
   expect(stored.hidden).toContain("systems");
   expect(stored.size).toEqual({ systems: "l" });
+});
+
+test("a build widget the Owner removed stays removed", () => {
+  const stored = parseLayout(JSON.stringify(BASE));
+  expect(visible(stored)).toEqual(visible(BASE));
+  expect(stored.hidden).toEqual(expect.arrayContaining(["build", "agents"]));
 });
