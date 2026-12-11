@@ -1,18 +1,34 @@
-"""What the installed Brain has built, page by page (decision 222).
+"""What the installed Brain has built, page by page (decision 222), worked out from the code.
 
 The installed Brain (`BRAIN_DATA=live`) shows no fixture data. A page whose backend is not built
 yet shows a "Not built yet" panel naming the phase that brings it (spec 24.1), and its API
 answers 404 `not_built`, so nothing made up can reach the Owner by another path. A partly built
-page opens with a note on what is still a stand-in. Local development, tests and the preview
-keep the mock world (`BRAIN_DATA=mock`), where every page counts as built.
+page opens with a note on what is still to come. Local development, tests and the preview keep
+the mock world (`BRAIN_DATA=mock`), where every page counts as built.
 
-Update this table when a phase connects a page to its real backend.
+Page states are not kept by hand (decision 250). At start-up `derive` reads which backend methods
+each route calls (`page_sources.route_sources`) and whether each is served by a real class on the
+backends Brain actually runs (`page_sources.is_real`):
+
+- a read route opens when any of its sources is real (its sample sources must return nothing on
+  live data, which `tests/control_center/test_page_fingerprints.py` checks); a write route opens
+  only when all its sources are real;
+- a page is built when every route and source is real, partly built when some route opens, and
+  not built when none does;
+- a page that shows private or restricted data (`private=True`) never opens on its own: it stays
+  not built until a reviewed change sets `cleared=True` (a real read path can land before the
+  page's step-up does); `to_come` names work with no route yet and keeps a page partly built.
+
+What a person writes here per page is only its name, phase, description and those three fields.
 """
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from typing import Literal
 
+from control_center.backends.protocols import Backends
 from control_center.contract.base import ContractModel
+from control_center.page_sources import is_real, route_sources, source_label
 
 Status = Literal["built", "partial", "not_built"]
 
@@ -23,94 +39,71 @@ class Area:
 
     path: str
     name: str
-    status: Status
     phase: str
     note: str
+    """What the page holds, shown on its "Not built yet" panel and above a partly built page."""
     api: tuple[str, ...] = ()
-    with_ops: tuple[Status, str] | None = None
-    """Status and note when Brain reads the operations daemon (`BRAIN_OPS=socket`, Phase 8)."""
-    held_with_ops: tuple[str, ...] = ()
-    """API paths that stay `not_built` when `with_ops` opens the page only in part."""
-    with_engine: tuple[Status, str] | None = None
-    """Status and note when Brain runs on the pipeline engine (`BRAIN_ENGINE` standin or local)."""
-    held_with_engine: tuple[str, ...] = ()
-    """API paths that stay `not_built` when `with_engine` opens the page only in part."""
+    private: bool = False
+    """Shows private or restricted data: never opens on its own (see `cleared`)."""
+    cleared: bool = False
+    """A reviewed change has checked the page's guards, so a private page may open."""
+    to_come: str = ""
+    """Work with no route yet (such as learning from chats); keeps the page partly built."""
 
-    def resolved(self, ops: bool, engine: bool = False) -> tuple[Status, str]:
-        """The status and note in force, given the operations daemon and the engine."""
-        if engine and self.with_engine:
-            return self.with_engine
-        return self.with_ops if ops and self.with_ops else (self.status, self.note)
-
-    def held(self, ops: bool, engine: bool = False) -> tuple[str, ...]:
-        """API paths still refused while the page is open only in part."""
-        if engine and self.with_engine:
-            return self.held_with_engine
-        return self.held_with_ops if ops and self.with_ops else ()
+    def owns(self, api_path: str) -> bool:
+        """Whether `api_path` (after the API prefix) belongs to this page."""
+        return any(api_path == p or api_path.startswith(p + "/") for p in self.api)
 
 
 AREAS: tuple[Area, ...] = (
     Area(
         "/",
         "Today",
-        "not_built",
         "Phases 8 to 11",
-        "Today gathers the brief, work and team from the pages below as each is built.",
-        ("/today",),
-        with_engine=(
-            "partial",
-            "Needs you, Work and Away mode are live: your approval cards and the threads waiting "
-            "on you. Live sessions, the team, the agenda and the health and systems tiles are "
-            "left off until their sources are built.",
-        ),
+        "Today gathers your approvals, threads, alerts, the agenda, the team and the systems "
+        "tiles.",
+        ("/today", "/alerts"),
     ),
     Area(
         "/approvals",
         "Approvals",
-        "built",
-        "Phase 4",
-        "Cards appear here when a built feature asks for your approval.",
+        "Phase 16.5",
+        "Approval cards from the gate, decided with your passkey where the gate asks for it.",
         ("/approvals",),
+        to_come="A card doesn't show its stored message yet, and a contact can't be allowed "
+        "from it yet.",
     ),
     Area(
         "/decisions",
         "Decisions",
-        "not_built",
         "Phase 8",
         "The critical decision records load from the decision log.",
         ("/decisions",),
     ),
-    Area("/live", "Live", "not_built", "Phase 9", "Running work and its transcripts.", ("/live",)),
+    Area("/live", "Live", "Phase 9", "Running work and its transcripts.", ("/live",)),
     Area(
         "/work",
         "Work",
-        "not_built",
         "Phases 9 and 11",
         "Threads, ideas, work items and products.",
         ("/work", "/work-items", "/ideas", "/products", "/threads", "/proposals"),
-        with_engine=(
-            "partial",
-            "Threads lists your chats with the leads by state, and resolves, reopens and moves "
-            "them. Boards lists the development pipeline's work items and their stages; item "
-            "pages, reviews, ideas and products arrive with the rest of Phases 11 and 12.",
-        ),
-        held_with_engine=("/work-items", "/ideas", "/products", "/proposals"),
     ),
     Area(
         "/chat",
         "Chat",
-        "built",
         "Phase 2 (R-28)",
         "Chat runs on the lead loop and the local model on this Mac; nothing is sent anywhere. "
         "Remember saves your message to Memory, and Search finds past chats.",
         ("/chat",),
+        private=True,
+        cleared=True,
     ),
     Area(
         "/personal",
         "Personal",
-        "not_built",
         "Phase 9",
-        "Cases, obligations, domain records and rules.",
+        "The daily brief (06:15) and weekly review (Sunday 18:00), cases, obligations, domain "
+        "records and rules.",
         (
             "/personal",
             "/domains",
@@ -122,43 +115,28 @@ AREAS: tuple[Area, ...] = (
             "/checklist",
             "/principals",
         ),
-        (
-            "partial",
-            "The daily brief (06:15) and the weekly review (Sunday 18:00) are filed and listed "
-            "here. Cases, obligations, "
-            "domains, rules and sync arrive with the rest of Phase 9.",
-        ),
-        (
-            "/domains",
-            "/cases",
-            "/changes",
-            "/obligations",
-            "/records",
-            "/rules",
-            "/checklist",
-            "/principals",
-        ),
+        private=True,
+        cleared=True,
     ),
     Area(
         "/finance",
         "Finance",
-        "not_built",
         "Phase 10",
         "Statements, accounts and figures for each principal.",
         ("/finance",),
+        private=True,
     ),
     Area(
         "/contacts",
         "Contacts",
-        "not_built",
         "Phase 9",
         "Contacts and household from the Mac bridge.",
         ("/contacts",),
+        private=True,
     ),
     Area(
         "/directory",
         "Directory",
-        "not_built",
         "Phase 11",
         "The AI team, their roles and proposals.",
         ("/directory",),
@@ -166,52 +144,30 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/system",
         "System",
-        "not_built",
         "Phase 8",
-        "Health, memory pressure and pool mode from the watchdog and scheduler.",
+        "Health, memory pressure, the thermal ladder, drives, degraded modes and the model pool.",
         ("/system",),
-        (
-            "partial",
-            "Memory pressure, swap, the thermal ladder, drives and degraded modes come from the "
-            "watchdog, and the pool mode and loaded models from the engine. Memory zones, lanes, "
-            "CPU shares and the model-time floor are not measured yet, and the pool mode can't be "
-            "changed from Brain yet.",
-        ),
+        to_come="Memory zones, lanes, CPU shares and the model-time floor are not measured yet.",
     ),
     Area(
         "/models",
         "Models",
-        "not_built",
         "Model selection (spec 8.8)",
-        "The local model already runs Chat, and System shows the pool. This page opens when "
-        "the token panel, candidates and selection runs are measured instead of simulated.",
+        "Model assignments, the token panel, candidates and selection runs.",
         ("/models",),
     ),
-    Area(
-        "/spend",
-        "Spend",
-        "not_built",
-        "Phase 6",
-        "Paid features and the spend ledger.",
-        ("/spend",),
-    ),
+    Area("/spend", "Spend", "Phase 6", "Paid features and the spend ledger.", ("/spend",)),
     Area(
         "/services",
         "Services",
-        "not_built",
         "Phase 8",
-        "Service health and logs from the watchdog.",
+        "Service health and restarts from the watchdog, and their logs.",
         ("/services",),
-        (
-            "partial",
-            "Each service's state and restarts come from the watchdog. Logs arrive with the log "
-            "viewer (R-53).",
-        ),
+        to_come="Logs arrive with the log viewer (R-53).",
     ),
     Area(
         "/connections",
         "Connections",
-        "not_built",
         "Phases 6 and 9",
         "Accounts and connectors.",
         ("/connections",),
@@ -219,75 +175,54 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/schedule",
         "Schedule",
-        "not_built",
         "Phase 8",
-        "Scheduled jobs.",
+        "Scheduled jobs. Jobs from later phases are listed as Not built yet until their runners "
+        "exist.",
         ("/schedule",),
-        (
-            "built",
-            "Jobs from later phases are listed as Not built yet until their runners exist.",
-        ),
     ),
     Area(
         "/backups",
         "Backups",
-        "not_built",
         "Phase 8",
-        "Backup targets, drills and pruning. The starter backup already runs nightly.",
+        "The nightly backup, restore drills, retention and prune plans.",
         ("/backups",),
-        (
-            "partial",
-            "The nightly backup, restore drills, retention and prune plans are live. Restore "
-            "points and pruning by hand from Brain come next (R-53).",
-        ),
+        to_come="Restore points and pruning by hand from Brain come next (R-53).",
     ),
     Area(
         "/maintenance",
         "Maintenance",
-        "not_built",
         "Phase 14",
         "Maintenance findings and fixes.",
         ("/maintenance",),
-        with_engine=(
-            "partial",
-            "The findings register is live: close a finding as won't-fix or reopen it. Scans, "
-            "fix batches, product levels and trends arrive with later Phase 14 slices.",
-        ),
-        held_with_engine=("/maintenance/running", "/maintenance/fixes"),
+        to_come="Scans, fix batches, product levels and trends arrive with later Phase 14 slices.",
     ),
     Area(
         "/security",
         "Security",
-        "partial",
         "Phases 4 and 6",
-        "Passkeys, the kill switch and workspaces are live. Recovery codes, devices, denied "
-        "calls and the audit view arrive with later phases.",
+        "Passkeys, the kill switch, workspaces, recovery codes, devices, denied calls and the "
+        "audit view.",
         ("/security",),
     ),
-    Area("/docs", "Docs", "not_built", "Phase 9", "The document reader.", ("/docs",)),
+    Area("/docs", "Docs", "Phase 9", "The document reader.", ("/docs",), private=True),
     Area(
         "/library",
         "Library",
-        "not_built",
         "Phase 17",
         "The offline library.",
         ("/library", "/offline-pack"),
     ),
-    Area(
-        "/setup", "Setup", "not_built", "Phase 9", "Profile interview and setup steps.", ("/setup",)
-    ),
+    Area("/setup", "Setup", "Phase 9", "Profile interview and setup steps.", ("/setup",)),
     Area(
         "/settings",
         "Settings",
-        "built",
         "Phase 4",
-        "Settings are read from and changed at the approval gate.",
-        ("/settings",),
+        "Settings are read from and changed at the approval gate, and your data can be exported.",
+        ("/settings", "/exports"),
     ),
     Area(
         "/updates",
         "Updates",
-        "built",
         "Phase 4 (R-37)",
         "Merged changes waiting to install, installed with your passkey (decision 225).",
         ("/updates",),
@@ -295,42 +230,41 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/agents",
         "Local agents",
-        "built",
         "Local queue (decision 230)",
         "What the local coding agents are working on, as the queue last reported. Read-only.",
         ("/local-queue", "/build-progress"),
     ),
-    Area("/voice", "Voice", "not_built", "Phase 7", "Voice profiles.", ("/voice",)),
+    Area("/voice", "Voice", "Phase 7", "Voice profiles.", ("/voice",)),
     Area(
         "/search",
         "Search",
-        "not_built",
         "Phase 9",
-        "Search across records and chats.",
+        "Search across your past chats, cases, documents and contacts, and the Guide.",
         ("/search", "/guide"),
-        with_engine=(
-            "partial",
-            "Search finds your past chats with the leads. Cases, documents, contacts and the "
-            "Guide arrive later in Phase 9.",
-        ),
-        held_with_engine=("/guide",),
+        private=True,
+        cleared=True,
+        to_come="Cases, documents and contacts join the results later in Phase 9.",
     ),
-    Area("/trash", "Recently deleted", "not_built", "Phase 9", "The 30-day trash.", ("/trash",)),
-    Area("/offline", "Offline pack", "not_built", "Phase 17", "The phone's offline pack.", ()),
+    Area("/trash", "Recently deleted", "Phase 9", "The 30-day trash.", ("/trash",), private=True),
+    Area("/offline", "Offline pack", "Phase 17", "The phone's offline pack.", ()),
     Area(
         "/memory",
         "Memory",
-        "not_built",
         "Phase 9",
-        "Conversation memory.",
+        "Notes you save with Remember in Chat or add here, kept on this Mac.",
         ("/memory",),
-        with_engine=(
-            "partial",
-            "Notes you save with Remember in Chat or add here are kept on this Mac. Learning from "
-            "chats and Used memory under a reply arrive later in Phase 9.",
-        ),
+        private=True,
+        cleared=True,
+        to_come="Learning from chats and Used memory under a reply arrive later in Phase 9.",
     ),
 )
+
+
+SHELL_ROUTES = ("/session", "/platform", "/events", "/step-up", "/build")
+"""Routes every page needs (the kill switch, banners, step-up): never held, whatever serves them."""
+
+SHELL = Area("", "This part of Brain", "a later phase", "Parts of Brain outside any page.")
+"""Owner of routes outside every page (such as `/metrics`): held while their data is sample."""
 
 
 class AreaStatus(ContractModel):
@@ -350,37 +284,136 @@ class BuildStatus(ContractModel):
     areas: list[AreaStatus]
 
 
-def build_status(live: bool, *, ops: bool = False, engine: bool = False) -> BuildStatus:
-    """Every page's status; with mock data every page counts as built."""
-    return BuildStatus(
-        live=live,
-        areas=[
-            AreaStatus(
-                path=a.path,
-                name=a.name,
-                status=a.resolved(ops, engine)[0] if live else "built",
-                phase=a.phase,
-                note=a.resolved(ops, engine)[1],
-            )
-            for a in AREAS
-        ],
-    )
+@dataclass(frozen=True)
+class Route:
+    """One API route and whether it answers on the installed Brain."""
+
+    method: str
+    template: str
+    sources: tuple[str, ...]
+    sample: tuple[str, ...]
+    """The sources still served by the mock world."""
+    pattern: re.Pattern[str] = field(compare=False)
+
+    @property
+    def open(self) -> bool:
+        """A read opens when any source is real; a write only when all are."""
+        if self.method == "GET":
+            return len(self.sample) < len(self.sources)
+        return not self.sample
 
 
-def blocked_api(*, ops: bool = False, engine: bool = False) -> dict[str, Area]:
-    """Every API prefix that answers `not_built`, with the area that owns it."""
-    blocked: dict[str, Area] = {}
+@dataclass(frozen=True)
+class PageStates:
+    """Every page's derived status on one set of backends, and the routes it holds."""
+
+    statuses: dict[str, tuple[Status, str]]
+    """Status and note by page path."""
+    held: tuple[Route, ...]
+    """Routes that answer `not_built`."""
+    closed: tuple[Area, ...]
+    """Pages not built: every path under them answers `not_built`."""
+
+    def blocked(self, method: str, api_path: str) -> Area | None:
+        """The page that refuses `method api_path` (after the API prefix), if any."""
+        for area in self.closed:
+            if area.owns(api_path):
+                return area
+        for route in self.held:
+            if route.method == method and route.pattern.fullmatch(api_path):
+                return area_for(api_path) or SHELL
+        return None
+
+
+def area_for(api_path: str) -> Area | None:
+    """The page that owns `api_path`, by its longest matching prefix."""
+    owners = [(len(p), a) for a in AREAS for p in a.api if api_path == p or api_path.startswith(p)]
+    owners = [(n, a) for n, a in owners if a.owns(api_path)]
+    return max(owners, key=lambda pair: pair[0])[1] if owners else None
+
+
+def _pattern(template: str) -> re.Pattern[str]:
+    """A regex for a route template such as `/finance/{principal}/requests`."""
+    parts = re.split(r"(\{[^}]+\})", template)
+    return re.compile("".join("[^/]+" if p.startswith("{") else re.escape(p) for p in parts))
+
+
+def _routes(backends: Backends) -> list[Route]:
+    """Every route that calls a backend, with its sample sources on `backends`."""
+    routes = []
+    for key, sources in route_sources().items():
+        if not sources:
+            continue
+        method, template = key.split(" ", 1)
+        sample = tuple(s for s in sources if not is_real(backends, s))
+        routes.append(Route(method, template, tuple(sources), sample, _pattern(template)))
+    return routes
+
+
+LABELS_SHOWN = 6
+"""The most "Not built yet" items a note names; the rest are counted."""
+
+
+def _labels(sources: list[str]) -> str:
+    """Plain words for `sources`, each once, in order, the first few named."""
+    labels = list(dict.fromkeys(source_label(s) for s in sources))
+    if len(labels) <= LABELS_SHOWN:
+        return ", ".join(labels)
+    return f"{', '.join(labels[:LABELS_SHOWN])} and {len(labels) - LABELS_SHOWN} more"
+
+
+def _derive(area: Area, routes: list[Route]) -> tuple[Status, str]:
+    """One page's status and note from its routes."""
+    if area.private and not area.cleared:
+        return "not_built", area.note
+    opened = [r for r in routes if r.open]
+    if not opened:
+        return "not_built", area.note
+    sample = [s for r in routes for s in r.sample]
+    if not sample and not area.to_come:
+        return "built", area.note
+    note = area.note
+    if sample:
+        note += f" Not built yet: {_labels(sample)}."
+    if area.to_come:
+        note += f" {area.to_come}"
+    return "partial", note
+
+
+def derive(backends: Backends) -> PageStates:
+    """Every page's status on `backends`, the routes partly built pages hold, and closed pages.
+
+    Args:
+        backends: The backends Brain runs on.
+
+    Returns:
+        The page states.
+    """
+    routes = _routes(backends)
+    statuses: dict[str, tuple[Status, str]] = {}
+    held: list[Route] = []
+    closed: list[Area] = []
     for area in AREAS:
-        if area.resolved(ops, engine)[0] == "not_built":
-            blocked.update(dict.fromkeys(area.api, area))
+        mine = [r for r in routes if area_for(r.template) is area]
+        statuses[area.path] = _derive(area, mine)
+        if statuses[area.path][0] == "not_built":
+            closed.append(area)
         else:
-            blocked.update(dict.fromkeys(area.held(ops, engine), area))
-    return blocked
+            held.extend(r for r in mine if not r.open)
+    held.extend(
+        r
+        for r in routes
+        if area_for(r.template) is None and not r.open and not r.template.startswith(SHELL_ROUTES)
+    )
+    return PageStates(statuses, tuple(held), tuple(closed))
 
 
-def blocked_prefix(api_path: str, *, ops: bool = False, engine: bool = False) -> Area | None:
-    """The unbuilt area that owns `api_path` (after the API prefix), if any."""
-    for prefix, area in blocked_api(ops=ops, engine=engine).items():
-        if api_path == prefix or api_path.startswith(prefix + "/"):
-            return area
-    return None
+def build_status(live: bool, states: PageStates | None = None) -> BuildStatus:
+    """Every page's status; with mock data every page counts as built."""
+    areas = []
+    for area in AREAS:
+        status, note = states.statuses[area.path] if live and states else ("built", area.note)
+        areas.append(
+            AreaStatus(path=area.path, name=area.name, status=status, phase=area.phase, note=note)
+        )
+    return BuildStatus(live=live, areas=areas)

@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "vitest";
 import type { BuildProgress, LocalQueueOverview } from "../../api/types";
 import { media } from "../../design/motion";
 import { fakeServer, renderPage } from "../../test/render";
+import SystemBuild from "../SystemBuild";
 import { TemporaryWidget } from "./BuildWidgets";
 
 const progress: BuildProgress = {
@@ -17,15 +18,25 @@ const progress: BuildProgress = {
     {
       id: "1",
       name: "Core services",
+      about: "What it builds.",
       state: "done",
       slices_done: null,
       slices_total: null,
       note: "",
     },
-    { id: "7", name: "Voice", state: "optional", slices_done: null, slices_total: null, note: "" },
+    {
+      id: "7",
+      name: "Voice",
+      about: "What it builds.",
+      state: "optional",
+      slices_done: null,
+      slices_total: null,
+      note: "",
+    },
     {
       id: "11",
       name: "Development pipeline",
+      about: "What it builds.",
       state: "building",
       slices_done: 2,
       slices_total: 11,
@@ -34,6 +45,7 @@ const progress: BuildProgress = {
     {
       id: "12",
       name: "Ideation pipeline",
+      about: "What it builds.",
       state: "waiting",
       slices_done: 1,
       slices_total: 5,
@@ -141,4 +153,30 @@ test("on a phone both widgets take their short form", async () => {
   ) as HTMLElement;
   expect(within(agents).getByText("Review")).toBeInTheDocument();
   expect(within(agents).queryByRole("timer")).toBeNull();
+});
+
+test("the System build page says what each phase builds, grouped by state, the focus first", async () => {
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<SystemBuild />, "/build-progress");
+  const building = (await screen.findByRole("heading", { name: "Being built" })).closest(
+    "section",
+  ) as HTMLElement;
+  const focus = within(building).getByRole("article", { name: "Phase 11" });
+  expect(within(focus).getByText("Building now")).toBeInTheDocument();
+  expect(within(focus).getByText("2 of 11 slices merged")).toBeInTheDocument();
+  const done = screen.getByRole("heading", { name: "Done" }).closest("section") as HTMLElement;
+  expect(within(done).getByRole("article", { name: "Phase 1" })).toHaveTextContent("Core services");
+  expect(screen.getAllByText("What it builds.")).toHaveLength(4);
+  expect(screen.getByRole("heading", { name: "Optional, off by default" })).toBeInTheDocument();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("the widget opens the System build page", async () => {
+  desktop(true);
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget id="build" />);
+  expect(await screen.findByRole("link", { name: /System build/ })).toHaveAttribute(
+    "href",
+    "/build-progress",
+  );
 });

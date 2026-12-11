@@ -24,7 +24,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
-from typing import Any, NoReturn, Protocol
+from typing import Any, Protocol
 
 from aiplatform.personal.send_path import Redeemer, SendError
 
@@ -72,11 +72,6 @@ class OutgoingText:
 Item = OutgoingInvite | OutgoingText
 
 
-def _not_written() -> NoReturn:
-    """Stand-in for a body the local queue writes; deleted by the last task."""
-    raise NotImplementedError("written by a local queue task")
-
-
 def item_hash(tool: str, item: Item) -> str:
     """The SHA-256 of ``{"tool": tool, "item": asdict(item)}`` as canonical JSON."""
     canonical = json.dumps({"tool": tool, "item": asdict(item)}, sort_keys=True, ensure_ascii=False)
@@ -100,10 +95,10 @@ def text_args(text: OutgoingText) -> dict[str, Any]:
     return {"account": text.account, "principal": text.principal, "to": list(text.to)}
 
 
-# Written by the local queue (ci1, tx1) ------------------------------------------------------
+# Readers and action builders ---------------------------------------------------------------
 
 
-def invite_from_json(text: str) -> OutgoingInvite:  # noqa: DOC502 the stub's NotImplementedError
+def invite_from_json(text: str) -> OutgoingInvite:
     """An ``OutgoingInvite`` from ``json.dumps(asdict(invite))`` (``attendees`` back to a tuple).
 
     Every field is read by name with ``data[...]``, so a missing field raises ``KeyError``.
@@ -114,11 +109,20 @@ def invite_from_json(text: str) -> OutgoingInvite:  # noqa: DOC502 the stub's No
     Returns:
         The invitation.
     """
-    _ = text
-    _not_written()
+    data: dict[str, Any] = json.loads(text)
+    return OutgoingInvite(
+        account=data["account"],
+        principal=data["principal"],
+        attendees=tuple(data["attendees"]),
+        title=data["title"],
+        start=data["start"],
+        end=data["end"],
+        location=data["location"],
+        notes=data["notes"],
+    )
 
 
-def text_from_json(text: str) -> OutgoingText:  # noqa: DOC502 the stub's NotImplementedError
+def text_from_json(text: str) -> OutgoingText:
     """An ``OutgoingText`` from ``json.dumps(asdict(message))`` (``to`` back to a tuple).
 
     Every field is read by name with ``data[...]``, so a missing field raises ``KeyError``.
@@ -129,13 +133,16 @@ def text_from_json(text: str) -> OutgoingText:  # noqa: DOC502 the stub's NotImp
     Returns:
         The text message.
     """
-    _ = text
-    _not_written()
+    data: dict[str, Any] = json.loads(text)
+    return OutgoingText(
+        account=data["account"],
+        principal=data["principal"],
+        to=tuple(data["to"]),
+        body=data["body"],
+    )
 
 
-def invite_action(  # noqa: DOC502 the stub's NotImplementedError
-    invite: OutgoingInvite, kind: str, context: Mapping[str, str]
-) -> dict[str, Any]:
+def invite_action(invite: OutgoingInvite, kind: str, context: Mapping[str, str]) -> dict[str, Any]:
     """The gate action that asks to send ``invite``, its arguments taken from the stored copy.
 
     ``{"tool": INVITE, "args": {"event_sha256": item_hash(INVITE, invite), **invite_args(invite),
@@ -150,13 +157,15 @@ def invite_action(  # noqa: DOC502 the stub's NotImplementedError
     Returns:
         The structured action for ``request_approval`` and, unchanged, for ``send``.
     """
-    _ = (invite, kind, context)
-    _not_written()
+    return {
+        "tool": INVITE,
+        "args": {"event_sha256": item_hash(INVITE, invite), **invite_args(invite), "kind": kind},
+        "principal": invite.principal,
+        **{key: context[key] for key in ("workspace", "data_class", "task_id", "tier", "class")},
+    }
 
 
-def text_action(  # noqa: DOC502 the stub's NotImplementedError
-    text: OutgoingText, kind: str, context: Mapping[str, str]
-) -> dict[str, Any]:
+def text_action(text: OutgoingText, kind: str, context: Mapping[str, str]) -> dict[str, Any]:
     """The gate action that asks to send ``text``, its arguments taken from the stored copy.
 
     ``{"tool": TEXT, "args": {"message_sha256": item_hash(TEXT, text), **text_args(text),
@@ -171,8 +180,12 @@ def text_action(  # noqa: DOC502 the stub's NotImplementedError
     Returns:
         The structured action for ``request_approval`` and, unchanged, for ``send``.
     """
-    _ = (text, kind, context)
-    _not_written()
+    return {
+        "tool": TEXT,
+        "args": {"message_sha256": item_hash(TEXT, text), **text_args(text), "kind": kind},
+        "principal": text.principal,
+        **{key: context[key] for key in ("workspace", "data_class", "task_id", "tier", "class")},
+    }
 
 
 @dataclass(frozen=True)
@@ -278,8 +291,6 @@ class ItemStore:
         if cursor.rowcount != 1:
             raise SendError("that copy is no longer waiting to be sent")
 
-    # Written by the local queue (st1, st2) -------------------------------------------------
-
     def get(self, digest: str) -> tuple[str, str, str]:
         """The stored copy with this hash: ``(tool, item_json, status)`` from its row.
 
@@ -291,9 +302,13 @@ class ItemStore:
 
         Raises:
             KeyError: No copy has this hash.
-        """  # noqa: DOC502 the stub's NotImplementedError
-        _ = digest
-        _not_written()
+        """
+        row = self.conn.execute(
+            "SELECT tool, item_json, status FROM sent_items WHERE sha256 = ?", (digest,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(digest)
+        return str(row["tool"]), str(row["item_json"]), str(row["status"])
 
     def finish(
         self, digest: str, status: str, *, approval_id: str, message_id: str | None, error: str
@@ -314,9 +329,16 @@ class ItemStore:
         Raises:
             SendError: Unknown status, or no copy with this hash is ``sending`` under
                 ``approval_id``.
-        """  # noqa: DOC502 the stub's NotImplementedError
-        _ = (digest, status, approval_id, message_id, error)
-        _not_written()
+        """
+        if status not in ("sent", "failed"):
+            raise SendError("status must be sent or failed")
+        cursor = self.conn.execute(
+            "UPDATE sent_items SET status = ?, message_id = ?, error = ?, done_at = ? "
+            "WHERE sha256 = ? AND status = 'sending' AND approval_id = ?",
+            (status, message_id, error or None, self.clock(), digest, approval_id),
+        )
+        if cursor.rowcount != 1:
+            raise SendError("that copy is not being sent under this approval")
 
 
 class ItemSendPath:

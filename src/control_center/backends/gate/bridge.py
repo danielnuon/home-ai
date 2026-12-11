@@ -5,10 +5,15 @@ by the gate), registering and removing passkeys (the first with the desk code), 
 store with its history, the kill switch, and signed restarts. Every other gated action in Brain
 still spends a real passkey proof at the gate (`check_proof`), so no page can skip the step-up.
 
-What later phases own (approval cards from the tool server and engine, contacts, connections,
-voice, records) still comes from the mock world, which this class extends, so every Brain page
-keeps working while the services behind it are built. The mock world is also where the gate's
-answers are mirrored for display, so the pages read one model.
+Approval cards come from the gate too (decision 247): the gate's pending cards, a batch folded
+into one card (`cards.py`), listed before any mock-world card. Brain keeps only what the gate
+does not: the messages the Owner unticked in each batch, and each card it decided in the last
+few minutes, so the card can show its result and be undone. Brain never receives a token.
+
+What later phases own (contacts, connections, voice, records) still comes from the mock world,
+which this class extends, so every Brain page keeps working while the services behind it are
+built. The mock world is also where the gate's answers are mirrored for display, so the pages
+read one model.
 """
 
 import json
@@ -22,8 +27,9 @@ from control_center.backends.errors import (
     RefusedError,
     StepUpRequiredError,
 )
+from control_center.backends.gate import cards
 from control_center.backends.mock.fixtures import platform as platform_fixtures
-from control_center.backends.mock.gate import MockApprovalGate
+from control_center.backends.mock.gate import APPROVAL_PAGES, UNDO_WINDOW, MockApprovalGate
 from control_center.backends.mock.world import MockWorld
 from control_center.contract.accounts import (
     NewPasskey,
@@ -35,6 +41,10 @@ from control_center.contract.accounts import (
     Workspace,
 )
 from control_center.contract.gate import (
+    Approval,
+    ApprovalDecision,
+    BatchToggle,
+    DraftEdit,
     PlatformState,
     Setting,
     SettingChange,
@@ -42,6 +52,9 @@ from control_center.contract.gate import (
     StepUpChallenge,
     StepUpProof,
 )
+
+DECIDED_KEPT = 50
+"""How many cards Brain decided it keeps showing (newest first), with their result."""
 
 DESK_ONLY = (
     "With the real gate this is done at the desk: sudo aigate totp-enroll for the authenticator."
@@ -61,6 +74,10 @@ class GateBridge(MockApprovalGate):
         self._client = client
         self._spent: set[str] = set()
         """Proofs the gate already spent on this request, so the mock's display step skips them."""
+        self._excluded: dict[str, set[str]] = {}
+        """The messages the Owner unticked, by batch id; the gate decides only at approval."""
+        self._decided: dict[str, tuple[Approval, list[str]]] = {}
+        """Cards decided here, newest last, with the gate approval ids each covers."""
         # The Security page lists the world's passkeys; start from the gate's, not the mock seed,
         # so a gate with none shows none and the first one asks for the desk code.
         try:
@@ -104,6 +121,176 @@ class GateBridge(MockApprovalGate):
             self._spent.discard(step_up)
             return
         self._call("check_proof", why=why, purpose=why, proof=step_up)
+
+    # Approval cards (decision 247) --------------------------------------------------------
+
+    def _gate_cards(self) -> list[Approval]:
+        """The gate's pending cards, each batch folded into one."""
+        rows = self._call("pending")
+        pending = cards.cards(rows, self._excluded, self._world.clock())
+        live = {c.id for c in pending}
+        self._excluded = {k: v for k, v in self._excluded.items() if k in live}
+        return pending
+
+    def _gate_card(self, approval_id: str) -> Approval | None:
+        """One pending gate card, or None when the gate has no pending card with this id."""
+        return next((c for c in self._gate_cards() if c.id == approval_id), None)
+
+    def _owned(self, approval_id: str) -> bool:
+        """Whether a card id is the gate's (an approval or a batch), not the mock world's."""
+        return approval_id.startswith(("ap_", "bt_"))
+
+    def list_approvals(self) -> list[Approval]:
+        """The gate's pending cards, then the cards decided here, then the mock world's."""
+        decided = [card for card, _ in reversed(self._decided.values())]
+        return [*self._gate_cards(), *decided, *super().list_approvals()]
+
+    def decide(self, approval_id: str, decision: ApprovalDecision, step_up: str | None) -> Approval:
+        """Approve or deny a gate card at the gate, which checks the proof the card needs.
+
+        A batch approves its ticked messages and denies the rest with one decision. The deny
+        reason is not passed on yet: the gate has no field for it.
+
+        Args:
+            approval_id: The card (``ap_`` an approval, ``bt_`` a batch).
+            decision: The Owner's answer.
+            step_up: A passkey proof, needed when the card asks for one.
+
+        Returns:
+            The card in its new state, with an undo window.
+
+        Raises:
+            ConflictError: The card was already decided or has expired.
+        """  # noqa: DOC503 the gate's other refusals are raised by self._call
+        if not self._owned(approval_id):
+            return super().decide(approval_id, decision, step_up)
+        card = self._gate_card(approval_id)
+        if card is None:
+            raise ConflictError("This card was already decided, or it expired. Nothing was sent.")
+        approve = decision.decision == "approve"
+        why = "This approval needs your passkey."
+        if card.batch is not None:
+            ticked = [m.id for m in card.batch if m.included] if approve else []
+            self._call("decide_batch", why=why, id=approval_id, approve=ticked, proof=step_up)
+            items = [m.id for m in card.batch]
+            sent = f" {len(ticked)} of {len(items)}" if approve and len(ticked) < len(items) else ""
+        else:
+            self._call("decide", why=why, id=approval_id, approve=approve, proof=step_up)
+            items, sent = [approval_id], ""
+        note = f"Approved · sending{sent}" if approve else f"Denied · {card.employee_name} notified"
+        done = card.model_copy(
+            update={
+                "state": "approved" if approve else "denied",
+                "decided_note": note,
+                "undo_until": self._world.clock() + UNDO_WINDOW,
+            }
+        )
+        self._decided[approval_id] = (done, items)
+        while len(self._decided) > DECIDED_KEPT:
+            del self._decided[next(iter(self._decided))]
+        self._excluded.pop(approval_id, None)
+        self._world.bus.changed(*APPROVAL_PAGES)
+        return done
+
+    def undo_decision(self, approval_id: str) -> Approval:
+        """Undo a gate decision inside its hold; the gate refuses once the hold has passed.
+
+        Args:
+            approval_id: The card.
+
+        Returns:
+            The card, pending again.
+
+        Raises:
+            ConflictError: Nothing decided here to undo, or too late.
+        """  # noqa: DOC503 the gate's refusal is raised by self._call
+        if not self._owned(approval_id):
+            return super().undo_decision(approval_id)
+        if approval_id not in self._decided:
+            raise ConflictError("There is nothing to undo on this card.")
+        card, items = self._decided[approval_id]
+        for item in items:
+            self._call("undo", id=item)
+        del self._decided[approval_id]
+        self._world.bus.changed(*APPROVAL_PAGES)
+        again = self._gate_card(approval_id)
+        return again or card.model_copy(
+            update={"state": "pending", "decided_note": None, "undo_until": None}
+        )
+
+    def toggle_batch_message(
+        self, approval_id: str, message_id: str, toggle: BatchToggle
+    ) -> Approval:
+        """Tick or untick one message of a gate batch; the gate hears of it only at approval.
+
+        Args:
+            approval_id: The batch card.
+            message_id: One of its messages.
+            toggle: Whether to send it.
+
+        Returns:
+            The card with its batch as it is now.
+
+        Raises:
+            ConflictError: The card is no longer pending, or nothing would be left to send.
+            NotFoundError: No such message on the card.
+        """
+        if not self._owned(approval_id):
+            return super().toggle_batch_message(approval_id, message_id, toggle)
+        card = self._gate_card(approval_id)
+        if card is None or card.batch is None:
+            raise ConflictError("This card was already decided.")
+        if message_id not in {m.id for m in card.batch}:
+            raise NotFoundError("That message isn't on this card.")
+        excluded = set(self._excluded.get(approval_id, set()))
+        if toggle.included:
+            excluded.discard(message_id)
+        else:
+            excluded.add(message_id)
+        if len(excluded) >= len(card.batch):
+            raise ConflictError("Keep at least one message, or deny the card.")
+        self._excluded[approval_id] = excluded
+        self._world.bus.changed(*APPROVAL_PAGES)
+        updated = self._gate_card(approval_id)
+        if updated is None:
+            raise ConflictError("This card was already decided.")
+        return updated
+
+    def edit_draft(self, approval_id: str, edit: DraftEdit) -> Approval:
+        """A gate card's message is fixed by the hash its approval names, so it can't be edited.
+
+        Args:
+            approval_id: The card.
+            edit: The new wording.
+
+        Returns:
+            The mock world's card, for a card that is not the gate's.
+
+        Raises:
+            ConflictError: The card is the gate's.
+        """
+        if self._owned(approval_id):
+            raise ConflictError(
+                "This message can't be reworded here. Deny it and ask for a new draft."
+            )
+        return super().edit_draft(approval_id, edit)
+
+    def allow_recipient(self, approval_id: str, step_up: str | None) -> Approval:
+        """Allowlisting from a gate card is not wired yet; the mock world's cards still can.
+
+        Args:
+            approval_id: The card.
+            step_up: A passkey proof.
+
+        Returns:
+            The mock world's card, for a card that is not the gate's.
+
+        Raises:
+            ConflictError: The card is the gate's.
+        """
+        if self._owned(approval_id):
+            raise ConflictError("Allowing a contact from this card isn't built yet.")
+        return super().allow_recipient(approval_id, step_up)
 
     # Step-up and passkeys -----------------------------------------------------------------
 
