@@ -9,7 +9,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from aiplatform.development import lifecycle
-from aiplatform.development._stub import not_written
 from control_center.contract.common import StatusLabel
 from control_center.contract.work import Stage, WorkItem
 
@@ -29,8 +28,21 @@ def stage_rail(risk_class: str, stage: str | None, state: str) -> list[Stage]:
     ``todo``. Before D0 (``stage`` None) all are ``todo``; when ``state`` is ``done`` all are
     ``done``.
     """
-    _ = (risk_class, stage, state)
-    not_written("bw1")
+    path = lifecycle.path(risk_class)
+    if state == "done":
+        return [Stage(code=code, state="done") for code in path]
+    if stage is None:
+        return [Stage(code=code, state="todo") for code in path]
+    stage_index = path.index(stage)
+    result = []
+    for i, code in enumerate(path):
+        if i < stage_index:
+            result.append(Stage(code=code, state="done"))
+        elif i == stage_index:
+            result.append(Stage(code=code, state="current"))
+        else:
+            result.append(Stage(code=code, state="todo"))
+    return result
 
 
 def to_work_item(summary: Mapping[str, Any]) -> WorkItem:
@@ -46,5 +58,64 @@ def to_work_item(summary: Mapping[str, Any]) -> WorkItem:
     ``eta`` is ``""``; ``cost_usd`` is ``0.0``; ``waiting_on_owner`` is True only for an
     active item at D0 (lite G1 waits on the Owner).
     """
-    _ = (summary, lifecycle, STATE_STATUS, StatusLabel, WorkItem)
-    not_written("bw2")
+    id_ = summary["id"]
+    title = summary["title"]
+    paused = summary["paused"]
+    product_id = summary["product"]
+    risk_class = summary["risk_class"]
+    state = summary["state"]
+    stage = summary["stage"]
+    stage_lead = summary["stage_lead"]
+    progress_str = summary["progress"]
+
+    # Status: if paused and active, use attention/Paused; otherwise use STATE_STATUS
+    if paused and state == "active":
+        status = StatusLabel(status="attention", label="Paused")
+    else:
+        status_key = state
+        status_status, status_label = STATE_STATUS[status_key]
+        status = StatusLabel(status=status_status, label=status_label)  # type: ignore[arg-type]
+
+    # Stages
+    stages = stage_rail(risk_class, stage, state)
+
+    # Progress: parse "<n>/<m>" and compute n/m rounded to 2 places
+    n_str, m_str = progress_str.split("/")
+    n = int(n_str)
+    m = int(m_str)
+    progress = round(n / m, 2) if m != 0 else 0.0
+
+    # Employee name
+    employee_name = stage_lead if stage_lead else ""
+
+    # Employee state
+    if paused:
+        employee_state = "waiting"
+    elif state == "blocked":
+        employee_state = "blocked"
+    else:
+        employee_state = "idle"
+
+    # Now: "<stage> <stage_lead>" or "" before D0
+    now = f"{stage} {stage_lead}" if stage is not None and stage_lead is not None else ""
+
+    # Waiting on owner: True only for active item at D0 (stage is None)
+    waiting_on_owner = state == "active" and stage is None
+
+    return WorkItem(
+        id=id_,
+        title=title,
+        risk=risk_class,
+        status=status,
+        stages=stages,
+        progress=progress,
+        employee_name=employee_name,
+        department="engineering",
+        employee_state=employee_state,  # type: ignore[arg-type]
+        now=now,
+        eta="",
+        cost_usd=0.0,
+        waiting_on_owner=waiting_on_owner,
+        paused=paused,
+        product_id=product_id,
+    )
