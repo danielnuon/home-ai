@@ -17,7 +17,7 @@ from typing import Any, NoReturn
 
 from aiplatform.approval_gate import outbound
 from control_center.contract.common import Department
-from control_center.contract.gate import Approval
+from control_center.contract.gate import Approval, BatchMessage
 
 Row = Mapping[str, Any]
 """One row of the gate's `pending` op."""
@@ -130,9 +130,7 @@ def card(row: Row, now: datetime) -> Approval:
     )
 
 
-def batch_card(  # noqa: DOC502 the stub's NotImplementedError
-    batch_id: str, rows: Sequence[Row], excluded: Set[str], now: datetime
-) -> Approval:
+def batch_card(batch_id: str, rows: Sequence[Row], excluded: Set[str], now: datetime) -> Approval:
     """The items of one batch as a single card.
 
     Built from ``card(rows[0], now)`` with these changes: ``id`` is ``batch_id``; ``title`` is
@@ -151,8 +149,31 @@ def batch_card(  # noqa: DOC502 the stub's NotImplementedError
     Returns:
         The batch card.
     """
-    _ = (batch_id, rows, excluded, now)
-    _not_written()
+    items = [card(r, now) for r in rows]
+    first = items[0]
+    expires_at = min((i.expires_at for i in items if i.expires_at is not None), default=None)
+    held_until = max((i.held_until for i in items if i.held_until is not None), default=None)
+    needs_step_up = any(i.needs_step_up for i in items)
+    batch_msgs = [
+        BatchMessage(
+            id=r["id"],
+            recipient=card(r, now).recipient or "",
+            summary=card(r, now).summary,
+            included=r["id"] not in excluded,
+        )
+        for r in rows
+    ]
+    return first.model_copy(
+        update={
+            "id": batch_id,
+            "title": BATCH_TITLE.format(count=len(rows)),
+            "recipient": None,
+            "needs_step_up": needs_step_up,
+            "expires_at": expires_at,
+            "held_until": held_until,
+            "batch": batch_msgs,
+        },
+    )
 
 
 def cards(  # noqa: DOC502 the stub's NotImplementedError
