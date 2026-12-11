@@ -183,6 +183,29 @@ def test_installed_brain_opens_work_in_part_on_the_engine() -> None:
             assert answer.json()["error"] == "not_built", path
 
 
+def test_installed_brain_shows_only_real_sections_on_today_and_work() -> None:
+    """Live data on the engine: Today opens in part, Work shows no fixture reviews (222)."""
+    config = replace(
+        make_config(dev_identity=False, owner_login="owner@example.com"),
+        engine="standin",
+        data="live",
+    )
+    owner = {"Tailscale-User-Login": "owner@example.com"}
+    with TestClient(create_app(config), headers=owner) as live:
+        live.headers["X-CSRF-Token"] = live.get("/api/v1/session").json()["csrf_token"]
+        areas = {a["path"]: a for a in live.get("/api/v1/build").json()["areas"]}
+        assert areas["/"]["status"] == "partial"
+        assert areas["/models"]["status"] == "not_built"
+        today = live.get("/api/v1/today").json()
+        assert set(today["unbuilt"]) == {"live", "agenda", "team", "health", "systems"}
+        for key in ("agenda", "team", "tasks", "tiles", "metrics"):
+            assert today[key] == [], key
+        assert today["spend_label"] == ""
+        assert today["setup"] is None
+        board = live.get("/api/v1/work").json()
+        assert board["reviews"] == [] and board["ideas"] == [] and board["products"] == []
+
+
 def test_mock_engine_keeps_work_unbuilt_on_the_installed_brain() -> None:
     """Without the engine there are no real threads, so Work stays not built."""
     config = replace(make_config(dev_identity=False, owner_login="owner@example.com"), data="live")
@@ -232,3 +255,18 @@ def test_installed_brain_opens_memory_and_search_on_the_engine() -> None:
         assert (
             live.post("/api/v1/guide/ask", json={"question": "hi", "path": "/"}).status_code == 404
         )
+
+
+def test_system_pool_comes_from_the_engine() -> None:
+    """With the engine, System's pool is the arbiter's mode and the lock's resident models."""
+    from aiplatform.pipeline_engine.standin import StandInOptions, build_standin
+    from control_center.backends.engine.status import EngineStatus
+    from control_center.backends.mock.world import build_world
+    from control_center.events import EventBus
+
+    pool = EngineStatus(
+        build_world(EventBus(), live=True), build_standin(StandInOptions())
+    ).pool_state()
+    assert pool.mode == "L" and pool.label == "Mode L"
+    assert pool.loaded == ["standin-converse", "standin-embed"]
+    assert pool.options == [] and pool.can_end is False

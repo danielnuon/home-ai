@@ -7297,6 +7297,8 @@ export interface components {
       spend_label: string;
       /** Alerts */
       alerts: components["schemas"]["Alert"][];
+      /** Unbuilt */
+      unbuilt: string[];
     };
     /**
      * TokensPanel

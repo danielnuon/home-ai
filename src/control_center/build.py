@@ -57,6 +57,12 @@ AREAS: tuple[Area, ...] = (
         "Phases 8 to 11",
         "Today gathers the brief, work and team from the pages below as each is built.",
         ("/today",),
+        with_engine=(
+            "partial",
+            "Needs you, Work and Away mode are live: your approval cards and the threads waiting "
+            "on you. Live sessions, the team, the agenda and the health and systems tiles are "
+            "left off until their sources are built.",
+        ),
     ),
     Area(
         "/approvals",
@@ -167,16 +173,18 @@ AREAS: tuple[Area, ...] = (
         (
             "partial",
             "Memory pressure, swap, the thermal ladder, drives and degraded modes come from the "
-            "watchdog. Memory zones, lanes, CPU shares and the model-time floor are not measured "
-            "yet, and the pool waits for the real engine (R-28).",
+            "watchdog, and the pool mode and loaded models from the engine. Memory zones, lanes, "
+            "CPU shares and the model-time floor are not measured yet, and the pool mode can't be "
+            "changed from Brain yet.",
         ),
     ),
     Area(
         "/models",
         "Models",
         "not_built",
-        "Phase 2 (R-28)",
-        "Model assignments and measurements once the engine adapter and first plan are in.",
+        "Model selection (spec 8.8)",
+        "The local model already runs Chat, and System shows the pool. This page opens when "
+        "the token panel, candidates and selection runs are measured instead of simulated.",
         ("/models",),
     ),
     Area(

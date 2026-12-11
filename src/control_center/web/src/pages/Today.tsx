@@ -74,7 +74,9 @@ function StatusChips({ today }: { today: TodayOverview }) {
   return (
     <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
       {platform && <StatusText value={platform.overall} className="chip" />}
-      <span className="chip status-in_progress">◐ {running} working</span>
+      {!today.unbuilt.includes("live") && (
+        <span className="chip status-in_progress">◐ {running} working</span>
+      )}
       {today.blocked_threads > 0 && (
         <Link to="/work" className="chip link-chip status-problem">
           ■ {today.blocked_threads} blocked
@@ -87,10 +89,12 @@ function StatusChips({ today }: { today: TodayOverview }) {
           <ChevronRight size={14} aria-hidden="true" />
         </Link>
       )}
-      <Link to="/spend" className="chip link-chip">
-        {today.spend_label}
-        <ChevronRight size={14} aria-hidden="true" />
-      </Link>
+      {today.spend_label && (
+        <Link to="/spend" className="chip link-chip">
+          {today.spend_label}
+          <ChevronRight size={14} aria-hidden="true" />
+        </Link>
+      )}
     </div>
   );
 }
@@ -368,7 +372,9 @@ function Widgets({ today }: { today: TodayOverview }) {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const toast = useToast();
-  const shown = visible(layout);
+  // Widgets with no real source yet stay off the installed Brain (decision 222).
+  const built = (id: WidgetId) => !today.unbuilt.includes(id);
+  const shown = visible(layout).filter(built);
 
   const change = (next: HomeLayout, message?: string) => {
     const before = layout;
@@ -380,7 +386,7 @@ function Widgets({ today }: { today: TodayOverview }) {
     <>
       <HomeTools
         editing={editing}
-        hidden={layout.hidden.length}
+        hidden={layout.hidden.filter(built).length}
         onEdit={setEditing}
         onAdd={() => setAdding(true)}
         onReset={() => change(DEFAULT_LAYOUT, "Today is back to the recommended layout")}
@@ -412,7 +418,7 @@ function Widgets({ today }: { today: TodayOverview }) {
         </div>
       </div>
       <AddWidgetSheet
-        layout={layout}
+        layout={{ ...layout, hidden: layout.hidden.filter(built) }}
         open={adding}
         onClose={() => setAdding(false)}
         onAdd={(id) => {

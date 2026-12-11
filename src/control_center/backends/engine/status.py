@@ -10,7 +10,7 @@ from aiplatform.pipeline_engine.standin import StandInEngine
 from control_center.backends.mock.status import MockStatusAggregator
 from control_center.backends.mock.world import MockWorld
 from control_center.contract.common import Metric, StatusLabel
-from control_center.contract.status import FamilyAssignment, ModelsOverview
+from control_center.contract.status import FamilyAssignment, ModelsOverview, PoolState
 
 MODE_WORDS = {"L": "Mode L", "S": "Mode S", "I": "Mode I", "B": "Mode B", "F": "Mode F"}
 
@@ -22,6 +22,21 @@ class EngineStatus(MockStatusAggregator):
         """Read pool, lock and ledger from `engine`; everything else from `world`."""
         super().__init__(world)
         self._engine = engine
+
+    def pool_state(self) -> PoolState:
+        """The pool's mode and the models the lock keeps resident, for the System page.
+
+        Changing the mode from Brain is not wired to the arbiter yet, so no options are offered.
+        """
+        arbiter = self._engine.arbiter
+        mode = arbiter.mode.value
+        return PoolState(
+            mode=mode,  # type: ignore[arg-type]
+            label=MODE_WORDS[mode],
+            loaded=list(arbiter.lock.resident_set),
+            can_end=False,
+            options=[],
+        )
 
     def models(self) -> ModelsOverview:
         """The Models page with live pool, assignments and call figures."""

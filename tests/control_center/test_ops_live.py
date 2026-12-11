@@ -135,6 +135,8 @@ def test_system_services_and_backups_show_what_was_measured(live: TestClient) ->
     assert system["thermal"]["serious_minutes"] == 7
     assert system["drives"][0]["next_action"] == "holds new work at 90%"
     assert system["zones"] == [] and system["lanes"] == []
+    assert system["pool"]["label"] == "not measured yet"  # no engine here: nothing made up
+    assert system["pool"]["options"] == []
     services = live.get(f"{API}/services").json()
     rows = {s["id"]: s for s in services["groups"][0]["services"]}
     assert rows["audit-logger"]["status"]["label"] == "Stopped: crash loop"

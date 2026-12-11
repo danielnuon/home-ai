@@ -99,6 +99,9 @@ class TodayOverview(ContractModel):
     spend_label: str
     alerts: list[Alert]
     """Open alerts (spec 7.2): acknowledge or snooze each, with Undo."""
+    unbuilt: list[str]
+    """Widgets with no real source yet on the installed Brain (decision 222). Today leaves them
+    out, and their fields stay empty, so no fixture reaches the Owner."""
 
 
 class ChatLead(ContractModel):
