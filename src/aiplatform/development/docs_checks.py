@@ -242,12 +242,8 @@ def _check_cadence(meta: dict[str, str | list[str]], path: str, problems: list[s
     if not isinstance(cadence, str):
         problems.append(f"{path}: review_cadence_days not a positive integer")
         return
-    try:
-        val = int(cadence)
-    except ValueError:
-        problems.append(f"{path}: review_cadence_days not a positive integer")
-        return
-    if val <= 0:
+    # ASCII digits only: int() would also take "7_0", "+7" and non-Latin digits
+    if not (cadence.isascii() and cadence.isdigit()) or int(cadence) <= 0:
         problems.append(f"{path}: review_cadence_days not a positive integer")
 
 
@@ -286,7 +282,7 @@ def _check_list_keys(meta: dict[str, str | list[str]], path: str, problems: list
             problems.append(f"{path}: {key} is not a list")
     for key, value in meta.items():
         if key not in LIST_KEYS and isinstance(value, list):
-            problems.append(f"{path}: {key} is not a list")
+            problems.append(f"{path}: {key} is a list")
 
 
 def headings(body: str) -> list[str]:

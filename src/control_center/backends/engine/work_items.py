@@ -99,8 +99,8 @@ def to_work_item(summary: Mapping[str, Any]) -> WorkItem:
     # Now: "<stage> <stage_lead>" or "" before D0
     now = f"{stage} {stage_lead}" if stage is not None and stage_lead is not None else ""
 
-    # Waiting on owner: True only for active item at D0 (stage is None)
-    waiting_on_owner = state == "active" and stage is None
+    # Waiting on owner: lite G1 waits on the Owner while an active item sits at D0
+    waiting_on_owner = state == "active" and stage == "D0"
 
     return WorkItem(
         id=id_,

@@ -62,7 +62,7 @@ def item_detail(items: WorkItems, work_item_id: str) -> dict[str, Any]:
 
     Raises:
         KeyError: No such work item.
-    """
+    """  # noqa: DOC502 raised by items.get()
     item = items.get(work_item_id)
     gates = [
         lifecycle.GATE_AFTER[stage]

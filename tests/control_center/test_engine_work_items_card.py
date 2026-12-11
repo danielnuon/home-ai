@@ -84,11 +84,11 @@ def test_before_d0():
 
 def test_waiting_on_owner_active_at_d0():
     """waiting_on_owner is True only for active item at D0."""
-    result = to_work_item(_summary(stage=None, stage_lead=None, state="active"))
-    assert result.waiting_on_owner is True
-    # For non-active at D0, it should be False
-    result2 = to_work_item(_summary(stage=None, stage_lead=None, state="blocked"))
-    assert result2.waiting_on_owner is False
+    assert to_work_item(_summary(stage="D0", stage_lead="PM-1")).waiting_on_owner is True
+    assert to_work_item(_summary(stage="D0", state="blocked")).waiting_on_owner is False
+    assert to_work_item(_summary(stage="D0", state="cancelled")).waiting_on_owner is False
+    assert to_work_item(_summary()).waiting_on_owner is False
+    assert to_work_item(_summary(stage=None, stage_lead=None)).waiting_on_owner is False
 
 
 def test_progress_edge_cases():

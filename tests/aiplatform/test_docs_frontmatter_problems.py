@@ -130,6 +130,13 @@ class TestBadCadence:
         result = frontmatter_problems(meta, path="doc.md")
         assert result == ["doc.md: review_cadence_days not a positive integer"]
 
+    def test_cadence_int_lookalikes(self) -> None:
+        """Strings int() accepts but are not plain ASCII digits are refused."""
+        for value in ("+7", " 7", "7_0", "\u0663"):
+            meta = {**GOOD, "review_cadence_days": value}
+            result = frontmatter_problems(meta, path="doc.md")
+            assert result == ["doc.md: review_cadence_days not a positive integer"], value
+
     def test_cadence_leading_zeros(self) -> None:
         """Cadence '007' is a positive integer (7)."""
         meta = {**GOOD, "review_cadence_days": "007"}
@@ -176,7 +183,7 @@ class TestListKeys:
         """Title as a list is not allowed."""
         meta = {**GOOD, "title": ["a"]}
         result = frontmatter_problems(meta, path="doc.md")
-        assert result == ["doc.md: title is not a list"]
+        assert result == ["doc.md: title is a list"]
 
 
 class TestMultipleProblems:
@@ -206,7 +213,7 @@ class TestMultipleProblems:
             "doc.md: review_cadence_days not a positive integer",
             "doc.md: data_class not one of public, internal, restricted",
             "doc.md: covers is not a list",
-            "doc.md: title is not a list",
+            "doc.md: title is a list",
         ]
 
     def test_multiple_problems_with_all_keys_present(self) -> None:
