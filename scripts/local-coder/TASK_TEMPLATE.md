@@ -11,7 +11,10 @@ checks:            # commands that must pass, run offline in /work
 # One-line imperative title
 
 ## Goal
-Why this change, in two or three sentences. Name the files to read first.
+Why this change, in two or three sentences. Name the files to read first, as line ranges
+(`sed -n 120,180p path`), never whole files: the agent's context is 32k tokens, and a spec that
+has it read a long module or test file overflows (the queue then blocks it for a split). Inline
+the signatures, constants and table columns it needs; keep to one function or about 10 tests.
 
 ## Do
 Numbered, concrete steps. Give exact names, inputs and expected outputs where you know them.
