@@ -211,9 +211,14 @@ class Outbox:
 
         Raises:
             KeyError: No copy has this hash.
-        """  # noqa: DOC502 raised by the body queue task s1 writes
-        _ = digest
-        _not_written()
+        """
+        row = self.conn.execute(
+            "SELECT mail_json, status FROM outbox WHERE draft_sha256 = ?",
+            (digest,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(digest)
+        return (mail_from_json(row["mail_json"]), row["status"])
 
     def finish(
         self, digest: str, status: str, *, approval_id: str, message_id: str | None, error: str
