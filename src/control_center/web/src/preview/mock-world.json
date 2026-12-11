@@ -875,6 +875,21 @@
     "cost_note": "",
     "history": []
    },
+   "browser.session_relay": {
+    "key": "browser.session_relay",
+    "label": "Browser session relay",
+    "note": "Agents drive a separate Chrome profile on sites you list; never banking or email",
+    "category": "Operations",
+    "kind": "switch",
+    "value": "off",
+    "default": "off",
+    "choices": [],
+    "on_is_loosening": true,
+    "ceiling": null,
+    "owner_page": "settings",
+    "cost_note": "",
+    "history": []
+   },
    "resources.desk_mode": {
     "key": "resources.desk_mode",
     "label": "Desk mode",

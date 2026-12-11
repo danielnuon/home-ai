@@ -972,6 +972,21 @@
      {
       "category": "Operations",
       "ceiling": null,
+      "choices": [],
+      "cost_note": "",
+      "default": "off",
+      "history": [],
+      "key": "browser.session_relay",
+      "kind": "switch",
+      "label": "Browser session relay",
+      "note": "Agents drive a separate Chrome profile on sites you list; never banking or email",
+      "on_is_loosening": true,
+      "owner_page": "settings",
+      "value": "off"
+     },
+     {
+      "category": "Operations",
+      "ceiling": null,
       "choices": [
        "off",
        "on"
@@ -38331,6 +38346,21 @@
       "kind": "switch",
       "label": "Sending texts",
       "note": "Off until Phase 16; iMessage and SMS follow action tiers",
+      "on_is_loosening": true,
+      "owner_page": "settings",
+      "value": "off"
+     },
+     {
+      "category": "Operations",
+      "ceiling": null,
+      "choices": [],
+      "cost_note": "",
+      "default": "off",
+      "history": [],
+      "key": "browser.session_relay",
+      "kind": "switch",
+      "label": "Browser session relay",
+      "note": "Agents drive a separate Chrome profile on sites you list; never banking or email",
       "on_is_loosening": true,
       "owner_page": "settings",
       "value": "off"
