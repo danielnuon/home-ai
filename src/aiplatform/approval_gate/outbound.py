@@ -330,7 +330,10 @@ class Allowlist:
         Returns:
             The entries, built with ``_entry``.
         """
-        _not_written()
+        rows = self._db.execute(
+            "SELECT * FROM contacts_allowlist ORDER BY domain, name, address"
+        ).fetchall()
+        return [_entry(row) for row in rows]
 
     def flag(self, address: str, flag: str) -> None:
         """Register a recipient as a tenant or lead, so every message to them is T3.
