@@ -9,8 +9,9 @@ money or a quantity. Errors are ``finance_import.StatementError`` with a 1-based
 
 import re
 from dataclasses import dataclass
-from typing import NoReturn
+from typing import NoReturn, cast
 
+from aiplatform.personal.finance_csv import parse_amount
 from aiplatform.personal.finance_import import StatementError
 from aiplatform.personal.store import Records  # noqa: F401
 
@@ -89,3 +90,105 @@ def parse_quantity(text: str) -> int:
     else:
         quantity_micro = int(no_commas) * 1000000
     return quantity_micro
+
+
+def _process_holding_row(
+    row: dict[str, str | None],
+    ticker_key: str,
+    quantity_key: str,
+    cost_basis_key: str | None,
+    line_num: int,
+) -> ParsedHolding:
+    """Process a single CSV row into a ParsedHolding."""
+    ticker = cast(str, row[ticker_key]).strip().upper()
+    if not ticker:
+        raise StatementError(f"line {line_num}: empty ticker")
+    ticker_re = re.compile(r"^[A-Z0-9.\-]{1,12}$")
+    if not ticker_re.match(ticker):
+        raise StatementError(f"line {line_num}: invalid ticker: {ticker!r}")
+
+    quantity_micro = parse_quantity(cast(str, row[quantity_key]))
+
+    cost_basis_cents: int | None = None
+    if cost_basis_key is not None:
+        cell = cast(str, row[cost_basis_key]).strip()
+        if cell:
+            cost_basis_cents = parse_amount(cell)
+
+    return ParsedHolding(
+        ticker=ticker,
+        quantity_micro=quantity_micro,
+        cost_basis_cents=cost_basis_cents,
+        source_row=line_num,
+    )
+
+
+def parse_holdings_csv(
+    text: str, columns: HoldingColumns | None = None
+) -> tuple[ParsedHolding, ...]:
+    """Parse a holdings CSV export into ``ParsedHolding`` rows.
+
+    The first line is the header; each subsequent non-blank line becomes a
+    ``ParsedHolding`` with ``source_row`` equal to its 1-based line number
+    (header is line 1).
+
+    Ticker: stripped, upper-cased, at most 12 characters, matching ``[A-Z0-9.-]+``.
+    Quantity: parsed via :func:`parse_quantity` (millionths).
+    Cost basis: parsed via :func:`aiplatform.personal.finance_csv.parse_amount`
+    (cents); ``None`` when the column is absent or the cell is empty.
+
+    Blank rows (all cells empty after stripping) are skipped.
+
+    Args:
+        text: The CSV file text.
+        columns: Column mapping; defaults to ``HoldingColumns()``.
+
+    Returns:
+        A tuple of ``ParsedHolding`` in file order.
+
+    Raises:
+        StatementError: If a required header is missing, or a row has an invalid
+            ticker, quantity, or cost basis.
+    """
+    if columns is None:
+        columns = HoldingColumns()
+
+    import csv
+    import io
+
+    reader = csv.DictReader(io.StringIO(text))
+
+    # Check required headers
+    if reader.fieldnames is None:
+        raise StatementError("empty CSV")
+    stripped_fields = [f.strip() for f in reader.fieldnames]
+    for col_name in (columns.ticker, columns.quantity):
+        if col_name not in stripped_fields:
+            raise StatementError(f"missing header: {col_name!r}")
+
+    # Map stripped header names to original fieldnames
+    field_map = {}
+    for orig, stripped in zip(reader.fieldnames, stripped_fields, strict=False):
+        field_map[stripped] = orig
+
+    ticker_key = field_map[columns.ticker]
+    quantity_key = field_map[columns.quantity]
+    cost_basis_key = field_map.get(columns.cost_basis) if columns.cost_basis else None
+
+    rows: list[ParsedHolding] = []
+
+    try:
+        for row in reader:
+            line_num = reader.line_num
+            # Skip blank rows (all cells empty after stripping)
+            if any(v is None for v in row.values()):
+                raise StatementError(f"wrong number of columns at line {line_num}")
+            if not any(v.strip() for v in row.values()):
+                continue
+
+            parsed = _process_holding_row(row, ticker_key, quantity_key, cost_basis_key, line_num)
+            rows.append(parsed)
+    except csv.Error as exc:
+        raise StatementError(f"malformed CSV near line {reader.line_num}: {exc}") from exc
+
+    return tuple(rows)
