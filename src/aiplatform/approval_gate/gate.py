@@ -106,6 +106,12 @@ class Gate:
         self.allowlist = outbound.Allowlist(parts.db, parts.clock)
         self._totp_at: float | None = None
         """When a Discord TOTP code was last accepted; in memory, so a restart asks again."""
+        self._pickup: dict[str, str] = {}
+        """Tokens waiting for their requester to collect them (decision 247).
+
+        In memory only, so a token never rests on disk in plain text; a restart loses it and the
+        requester asks again. The front end that decided never sees it (``server.py`` strips it).
+        """
 
     # Plumbing -----------------------------------------------------------------------------
 
@@ -403,6 +409,8 @@ class Gate:
                 token = self.approvals.decide(approval_id, approve, ask.actor, via)
             except ApprovalError as error:
                 raise GateError(error.code, str(error)) from None
+            if token:
+                self._pickup[approval_id] = token
             self.audit(
                 "approval_decision",
                 ask,
@@ -431,7 +439,39 @@ class Gate:
                 self.approvals.undo(approval_id)
             except ApprovalError as error:
                 raise GateError(error.code, str(error)) from None
+            self._pickup.pop(approval_id, None)
             self.audit("approval_undo", ask, approval_id, "ok")
+
+    def collect(self, approval_id: str, requester: str) -> str:
+        """Hand an approved card's token to the account that requested it, once (decision 247).
+
+        Args:
+            approval_id: The approval card.
+            requester: The asking account; it must be the one that requested the card.
+
+        Returns:
+            The single-use token.
+
+        Raises:
+            GateError: No such card for this requester, not approved, or already collected.
+        """
+        with self._lock:
+            try:
+                row = self.approvals.get(approval_id)
+            except ApprovalError as error:
+                raise GateError(error.code, str(error)) from None
+            if row["requested_by"] != requester:
+                raise GateError("not_found", "That approval no longer exists.")
+            if row["status"] != "approved":
+                self._pickup.pop(approval_id, None)
+                raise GateError("not_approved", f"This card is {row['status']}.")
+            token = self._pickup.pop(approval_id, None)
+            if token is None:
+                raise GateError(
+                    "collected", "The token was already collected or the gate restarted."
+                )
+            self.audit("approval_collect", None, approval_id, "collected")
+            return token
 
     def redeem(self, approval_id: str, token: str, action: dict[str, Any], requester: str) -> None:
         """Spend a token on the action about to run.
@@ -621,6 +661,11 @@ class Gate:
             self.audit("approval_request", None, batch_id, "pending", items=ids)
             return {"id": batch_id, "items": cards}
 
+    def batch_ids(self) -> dict[str, str]:
+        """The batch of every approval that belongs to one, by approval id."""
+        rows = self._db.execute("SELECT id, approval_ids FROM approval_batches").fetchall()
+        return {item: row["id"] for row in rows for item in json.loads(row["approval_ids"])}
+
     def batch(self, batch_id: str) -> list[str]:
         """The approval ids of a batch card, in order.
 
@@ -681,6 +726,7 @@ class Gate:
                 proof, "discord_totp"
             )
             approved, denied = self._decide_all(ids, ticked, ask.actor, via)
+            self._pickup.update(approved)
             self.audit(
                 "approval_decision",
                 ask,

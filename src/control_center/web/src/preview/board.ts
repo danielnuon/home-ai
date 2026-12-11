@@ -290,6 +290,7 @@ function retirementCard(world: MockWorld, id: string, title: string): Schemas["A
     draft: null,
     release: null,
     expires_at: null,
+    held_until: null,
     needs_step_up: false,
     state: "pending",
     decided_note: null,

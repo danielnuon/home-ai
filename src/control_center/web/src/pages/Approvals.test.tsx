@@ -171,3 +171,12 @@ test("Clear resets every filter at once", async () => {
   expect(screen.getByRole("button", { name: "Domain: All" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "For: All" })).toBeInTheDocument();
 });
+
+test("a card held for quiet hours says until when", async () => {
+  fakeServer({
+    "GET /api/v1/approvals": () => [makeApproval({ held_until: "2026-12-12T07:00:00Z" })],
+  });
+  renderPage(<Approvals />);
+
+  expect(await screen.findByText(/held for quiet hours until/)).toBeInTheDocument();
+});

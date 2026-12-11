@@ -60,6 +60,8 @@ class Approval(ContractModel):
     release: ReleaseSummary | None = None
     batch: list[BatchMessage] | None = None
     expires_at: datetime | None = None
+    held_until: datetime | None = None
+    """Quiet hours hold this card's notification until then (spec 11.8); it can be decided now."""
     needs_step_up: bool
     state: ApprovalState
     decided_note: str | None = None

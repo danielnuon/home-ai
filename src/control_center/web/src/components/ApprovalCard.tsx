@@ -22,13 +22,20 @@ const DECIDED_WORDS: Partial<Record<Approval["state"], string>> = {
   expired: "Lapsed. Nothing was sent.",
 };
 
-/** The line under the title: who drafted it, the tier and how it is approved. */
+/** The line under the title: who drafted it, the tier, how it is approved, and a quiet-hours hold. */
 function describe(approval: Approval): string {
   const parts = [approval.employee_name];
   if (approval.tier) parts.push(approval.tier);
   if (approval.recipient_trust) parts.push(`${approval.recipient_trust} contact`);
   if (approval.needs_step_up) parts.push("passkey");
   else if (approval.tier === "T2") parts.push("one tap");
+  if (approval.held_until) {
+    const time = new Date(approval.held_until).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    parts.push(`held for quiet hours until ${time}`);
+  }
   return parts.join(" · ");
 }
 

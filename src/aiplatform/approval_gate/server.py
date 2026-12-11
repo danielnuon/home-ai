@@ -4,8 +4,8 @@ The caller's account comes from the socket's peer user ID, which it cannot forge
 
 - `aiportal` (Brain) acts for the Owner, whose identity Brain checked (tailnet login, session,
   CSRF). Its asks go through the `control_center` channel, so loosening and class C need a passkey.
-- `aitools` (tool server and pipeline engine) may request approvals, redeem tokens and read the
-  kill switch. It can never decide, change a setting or resume.
+- `aitools` (tool server and pipeline engine) may request approvals, collect and redeem tokens,
+  and read the kill switch. It can never decide, change a setting or resume.
 - `root` is the desk CLI (`aigate`, run with `sudo`, which asks for the administrator password):
   the `cli` channel, plus desk codes, the step-up reset and TOTP enrollment.
 
@@ -49,6 +49,7 @@ OPS: dict[str, frozenset[str]] = {
     "request_batch": frozenset({TOOLS}),
     "batch": frozenset({PORTAL, ROOT}),
     "decide_batch": frozenset({PORTAL, ROOT}),
+    "collect": frozenset({TOOLS}),
     "allowlist": frozenset({PORTAL, TOOLS, ROOT}),
     "allow_contact": frozenset({TOOLS}),
     "remove_contact": frozenset({PORTAL, ROOT}),
@@ -93,8 +94,29 @@ def _list(request: Json, name: str) -> list[Any]:
 
 
 def _pending(gate: Gate) -> list[dict[str, Any]]:
-    """Pending cards with ``held_until`` (quiet hours, 11.8) for the front ends."""
-    return [{**dict(row), "held_until": held_until(row)} for row in gate.approvals.pending()]
+    """Pending cards with ``held_until`` (quiet hours, 11.8) and ``batch_id`` for the front ends.
+
+    ``token_hash`` is left out: a front end never needs it.
+    """
+    batches = gate.batch_ids()
+    return [
+        {
+            **{key: row[key] for key in row.keys() if key != "token_hash"},  # noqa: SIM118 a Row iterates values
+            "held_until": held_until(row),
+            "batch_id": batches.get(row["id"]),
+        }
+        for row in gate.approvals.pending()
+    ]
+
+
+def _without_token(result: dict[str, Any]) -> dict[str, Any]:
+    """A decision as the deciding front end sees it: the requester collects the token itself."""
+    return {key: value for key, value in result.items() if key != "token"}
+
+
+def _without_tokens(result: dict[str, Any]) -> dict[str, Any]:
+    """A batch decision with the approved ids only (decision 247)."""
+    return {**result, "approved": sorted(result["approved"])}
 
 
 def _entry(entry: Entry) -> dict[str, Any]:
@@ -159,7 +181,9 @@ _HANDLERS: dict[str, Callable[[Gate, Ask, str, Json], Any]] = {
         lambda: g.remove_passkey(_str(r, "credential_id"), a)
     ),
     "check_proof": lambda g, a, acct, r: _none(lambda: g.check_proof(_str(r, "purpose"), a)),
-    "decide": lambda g, a, acct, r: g.decide(_str(r, "id"), r.get("approve") is True, a),
+    "decide": lambda g, a, acct, r: _without_token(
+        g.decide(_str(r, "id"), r.get("approve") is True, a)
+    ),
     "undo": lambda g, a, acct, r: _none(lambda: g.undo(_str(r, "id"), a)),
     "change_setting": lambda g, a, acct, r: g.change_setting(_str(r, "key"), _str(r, "value"), a),
     "revert_setting": lambda g, a, acct, r: g.revert_setting(_str(r, "key"), a),
@@ -178,7 +202,10 @@ _HANDLERS: dict[str, Callable[[Gate, Ask, str, Json], Any]] = {
     ),
     "request_batch": lambda g, a, acct, r: g.request_batch(_list(r, "actions"), acct),
     "batch": lambda g, a, acct, r: g.batch(_str(r, "id")),
-    "decide_batch": lambda g, a, acct, r: g.decide_batch(_str(r, "id"), _list(r, "approve"), a),
+    "decide_batch": lambda g, a, acct, r: _without_tokens(
+        g.decide_batch(_str(r, "id"), _list(r, "approve"), a)
+    ),
+    "collect": lambda g, a, acct, r: {"token": g.collect(_str(r, "id"), acct)},
     "allowlist": lambda g, a, acct, r: [_entry(e) for e in g.allowlist.entries()],
     "allow_contact": lambda g, a, acct, r: _none(
         lambda: g.allow_contact(_str(r, "id"), _str(r, "token"), _dict(r, "action"), acct)
