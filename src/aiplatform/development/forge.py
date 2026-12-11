@@ -87,9 +87,16 @@ class MockForge:
 
         Raises:
             ForgeError: The slug is invalid or taken, or the repository would be public.
-        """  # noqa: DOC502 raised by the body queue task fg2 writes
-        _ = (slug, private)
-        not_written("fg2")
+        """
+        if not valid_slug(slug):
+            raise ForgeError(f"Invalid slug: {slug}")
+        if slug in self.repos:
+            raise ForgeError(f"Repository already exists: {slug}")
+        if not private:
+            raise ForgeError("Repositories must be private")
+        repo = MockRepo(slug=slug, private=True)
+        self.repos[slug] = repo
+        return repo
 
     def push(self, slug: str, branch: str, commit: str) -> None:
         """Point ``branch`` at ``commit``, and every open pull request from it at the new head.
@@ -101,9 +108,18 @@ class MockForge:
 
         Raises:
             ForgeError: No such repository, it is archived, or ``commit`` is not 40 hex digits.
-        """  # noqa: DOC502 raised by the body queue task fg2 writes
-        _ = (slug, branch, commit)
-        not_written("fg2")
+        """
+        if slug not in self.repos:
+            raise ForgeError(f"No such repository: {slug}")
+        repo = self.repos[slug]
+        if repo.archived:
+            raise ForgeError(f"Repository is archived: {slug}")
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ForgeError(f"Invalid commit: {commit}")
+        repo.branches[branch] = commit
+        for pr in repo.pulls.values():
+            if pr.head == branch and pr.state == "open":
+                pr.head_commit = commit
 
     def open_pull(self, slug: str, head: str, base: str, title: str) -> int:
         """Open a pull request from ``head`` to ``base``; numbers start at 1 per repository.
