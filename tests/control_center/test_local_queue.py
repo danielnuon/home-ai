@@ -368,3 +368,32 @@ def test_export_refuses_nan_and_leaves_no_temp_file(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         tq.export_status(tmp_path, {"minutes": float("nan")})
     assert list(tmp_path.iterdir()) == []
+
+
+def test_superseded_task_reads_back_with_its_replacements() -> None:
+    """Brain shows a split task as superseded, linked to its replacements."""
+    view = parse_export(export(), NOW)
+    split = next(t for t in view.tasks if t.state == "superseded")
+    assert split.replaced_by == ["p1a-csv-amount"]
+    data = export()
+    data["tasks"][0]["replaced_by"] = "not a list"
+    assert parse_export(data, NOW).tasks[0].replaced_by == []
+
+
+def test_activity_keeps_the_latest_24_hours_once_each() -> None:
+    """Only the newest 24 buckets are kept, one per hour, with bad counts as 0."""
+    hours = [
+        {
+            "hour": (NOW - timedelta(hours=30 - i)).isoformat(),
+            "started": 1,
+            "finished": i,
+            "failed": -3,
+        }
+        for i in range(30)
+    ]
+    hours.append(dict(hours[-1]))
+    hours.append({"hour": "nonsense", "started": 1})
+    view = parse_export(export(activity=hours), NOW)
+    assert len(view.activity) == 22  # newest 24 entries: one repeat hour, one without a time
+    assert view.activity[-1].finished == 29
+    assert all(h.failed == 0 for h in view.activity)

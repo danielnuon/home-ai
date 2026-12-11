@@ -5300,6 +5300,8 @@ export interface components {
       tasks: components["schemas"]["QueueTask"][];
       /** Events */
       events: components["schemas"]["QueueEvent"][];
+      /** Activity */
+      activity: components["schemas"]["QueueHour"][];
       /** Reviews */
       reviews: components["schemas"]["QueueReviewList"][];
     };
@@ -6130,6 +6132,23 @@ export interface components {
       note: string;
     };
     /**
+     * QueueHour
+     * @description How many tasks started, finished (ready for review or merged) and failed in one hour.
+     */
+    QueueHour: {
+      /**
+       * Hour
+       * Format: date-time
+       */
+      hour: string;
+      /** Started */
+      started: number;
+      /** Finished */
+      finished: number;
+      /** Failed */
+      failed: number;
+    };
+    /**
      * QueueReviewList
      * @description A review list a Claude thread keeps beside the queue (``REVIEW-<name>.md``), as text.
      */
@@ -6152,7 +6171,7 @@ export interface components {
        * State
        * @enum {string}
        */
-      state: "running" | "pending" | "review" | "done" | "blocked" | "cancelled";
+      state: "running" | "pending" | "review" | "done" | "blocked" | "cancelled" | "superseded";
       /** Waiting */
       waiting: string | null;
       /** Depends On */
@@ -6163,8 +6182,12 @@ export interface components {
       attempts: number;
       /** Max Attempts */
       max_attempts: number;
+      /** Minutes */
+      minutes: number;
       /** Branch */
       branch: string | null;
+      /** Replaced By */
+      replaced_by: string[];
       /** Note */
       note: string;
       /** Started */

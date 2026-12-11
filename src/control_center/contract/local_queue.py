@@ -9,7 +9,7 @@ from typing import Literal
 
 from control_center.contract.base import ContractModel
 
-QueueState = Literal["running", "pending", "review", "done", "blocked", "cancelled"]
+QueueState = Literal["running", "pending", "review", "done", "blocked", "cancelled", "superseded"]
 
 
 class QueueAttempt(ContractModel):
@@ -36,8 +36,12 @@ class QueueTask(ContractModel):
     priority: int
     attempts: int
     max_attempts: int
+    minutes: int
+    """The agent's time limit for one attempt; a run is cut off 20 minutes after it."""
     branch: str | None
     """The ``local/<id>`` branch waiting for Claude's review."""
+    replaced_by: list[str]
+    """For a superseded task, the tasks it was split into or rewritten as."""
     note: str
     started: datetime | None
     updated: datetime | None
@@ -53,6 +57,15 @@ class QueueEvent(ContractModel):
     task: str
     event: str
     note: str
+
+
+class QueueHour(ContractModel):
+    """How many tasks started, finished (ready for review or merged) and failed in one hour."""
+
+    hour: datetime
+    started: int
+    finished: int
+    failed: int
 
 
 class QueueReviewList(ContractModel):
@@ -74,4 +87,6 @@ class LocalQueueOverview(ContractModel):
     counts: dict[str, int]
     tasks: list[QueueTask]
     events: list[QueueEvent]
+    activity: list[QueueHour]
+    """The last 24 hours, oldest first; empty from a queue too old to report it."""
     reviews: list[QueueReviewList]

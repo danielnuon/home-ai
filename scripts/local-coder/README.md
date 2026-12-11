@@ -66,7 +66,10 @@ itself in a fresh sandbox clone built from the mini's repo, and pushes a passing
 - Install or refresh, as the Owner: `scripts/local-coder/install-queue.sh`.
 - Queue fields in a spec's front matter: `depends_on: [ids]` (runs once those are in review or
   done, based on the one still in review), `priority` (lower first, default 50),
-  `max_attempts` (default 2), `steps`, `minutes`, `class`.
+  `max_attempts` (default 2), `steps`, `minutes`, `class`, and `replaces: [ids]` for a split or
+  rewritten spec: each replaced task (not running, not merged) becomes `superseded`, linked to its
+  replacements, and anything that depended on it waits for those instead. For a split queued
+  before `replaces` existed, write the replacement ids into `control/<old-id>.split`.
 - A failed attempt is retried until `max_attempts`, then `blocked`. A failure outside the task
   (git, Docker, model server) does not count as an attempt; it backs off 15 minutes, and three
   such failures block the task. A task interrupted three times by restarts is blocked too.

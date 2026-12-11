@@ -72,6 +72,7 @@ const GET: Record<string, Handler> = {
     counts: {},
     tasks: [],
     events: [],
+    activity: [],
     reviews: [],
   }),
   "/approvals": (w) => gate.listApprovals(w),
