@@ -58,6 +58,8 @@ when, on the installed Brain, its world data is filled by a real service and nev
 SAMPLE_IN_REAL: dict[str, str] = {
     "status.models": "EngineStatus.models keeps the token panel, candidates, routing and "
     "selection from the fixtures (super().models()).",
+    "gate.allow_recipient": "Allowlisting from a gate card is refused as not built yet; only "
+    "the mock world's cards could, and there are none on live data.",
 }
 """Methods of real classes that still return fixture data on live, with what they keep. They
 count as sample data until they blank those parts on live data. `test_page_sources.py` fails
@@ -69,6 +71,12 @@ MASKED_ON_LIVE: dict[str, str] = {
     "engine.personal": "OpsEngine.personal empties the fixture cases and records on live data.",
     "engine.work_board": "The inner board has no fixture reviews on live data; EngineWork "
     "replaces threads, items and the WIP count.",
+    "gate.decide": "Gate cards go to the gate; the mock world's cards are none on live data.",
+    "gate.edit_draft": "Gate cards are refused by design (the approval names the hash); the mock "
+    "world's cards are none on live data.",
+    "gate.list_approvals": "The gate's pending cards; the mock world adds none on live data.",
+    "gate.toggle_batch_message": "Gate batches go to the gate; the mock world has none on live.",
+    "gate.undo_decision": "Gate cards go to the gate; the mock world's cards are none on live.",
     "gate.platform_state": "Reads the world after GateBridge mirrors the gate's state into it.",
     "gate.restart_service": "Checks the id against the service list, which is configuration.",
     "gate.resume_all": "Mirrors the gate's answer, as platform_state.",
