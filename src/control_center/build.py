@@ -240,6 +240,12 @@ AREAS: tuple[Area, ...] = (
         "Phase 14",
         "Maintenance findings and fixes.",
         ("/maintenance",),
+        with_engine=(
+            "partial",
+            "The findings register is live: close a finding as won't-fix or reopen it. Scans, "
+            "fix batches, product levels and trends arrive with later Phase 14 slices.",
+        ),
+        held_with_engine=("/maintenance/running", "/maintenance/fixes"),
     ),
     Area(
         "/security",

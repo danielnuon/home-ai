@@ -8,6 +8,7 @@ from aiplatform.pipeline_engine.lead_loop import LoopSettings
 from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_label
 from aiplatform.pipeline_engine.standin import StandInOptions, build_standin
 from control_center.backends.engine.chat import EngineLeadChat
+from control_center.backends.engine.maintenance import EngineMaintenance
 from control_center.backends.engine.memory import EngineMemory
 from control_center.backends.engine.status import EngineStatus
 from control_center.backends.engine.work import EngineWork
@@ -101,10 +102,11 @@ def build_mock_backends(
         status, pipeline = ops_status, OpsEngine(world, client)
     memory: ChatMemory = MockMemory(world)
     if endpoints is not None:
-        # Threads and past-chat search come from the engine (decisions 231, 233); the rest stays
-        # where it was. EngineWork forwards the other calls with __getattr__, which mypy cannot
-        # follow.
+        # Threads, past-chat search and findings come from the engine (decisions 231, 233, 239);
+        # the rest stays where it was. EngineWork and EngineMaintenance forward the other calls
+        # with __getattr__, which mypy cannot follow.
         pipeline = cast(PipelineEngine, EngineWork(pipeline, endpoints))
+        pipeline = cast(PipelineEngine, EngineMaintenance(pipeline, endpoints))
         memory = EngineMemory(endpoints, bus)
     backends = Backends(
         gate=gate,

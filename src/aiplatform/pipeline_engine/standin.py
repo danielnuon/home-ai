@@ -23,10 +23,12 @@ from aiplatform.inference.ledger import Ledger
 from aiplatform.inference.lock import Assignment, CatalogEntry, ModelsLock, PlanInfo
 from aiplatform.inference.router import PoolView, Router
 from aiplatform.inference.worker import Worker
+from aiplatform.maintenance.findings import Findings
 from aiplatform.personal.store import utc_now
 from aiplatform.pipeline_engine.endpoints import Callers, ChatEndpoints
 from aiplatform.pipeline_engine.front_door import FrontDoor
 from aiplatform.pipeline_engine.lead_loop import LeadLoop, LoopSettings
+from aiplatform.pipeline_engine.maintenance_ops import MaintenanceOps
 from aiplatform.pipeline_engine.memory_ops import MemoryOps, open_history, open_memory
 from aiplatform.pipeline_engine.model import LeadModel, RoutedModel, StandInModel
 from aiplatform.pipeline_engine.store import WorkStore
@@ -186,6 +188,8 @@ def assemble(core: Core, opts: StandInOptions) -> EngineParts:
         iso,
     )
     endpoints.serve(memory.ops())
+    register = sqlite3.connect(opts.db_path, check_same_thread=False, isolation_level=None)
+    endpoints.serve(MaintenanceOps(Findings(register, clock)).ops())
     loop.listeners.append(memory.index)
     return EngineParts(
         store, loop, endpoints, core.router, pool, core.ledger, tools, audit, core.words,
