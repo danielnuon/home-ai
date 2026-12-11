@@ -942,6 +942,8 @@ dl.list.facts {
   .shell-phone .chat-head,
   .shell-phone .composer {
     background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 
