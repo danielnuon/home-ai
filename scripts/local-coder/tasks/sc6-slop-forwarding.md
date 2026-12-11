@@ -2,7 +2,6 @@
 id: sc6-slop-forwarding
 kind: fix
 priority: 78
-depends_on: [sc5-slop-broad-except]
 allowed_paths:
   - src/aiplatform/development/slop_check.py
   - tests/aiplatform/test_slop_forwarding.py

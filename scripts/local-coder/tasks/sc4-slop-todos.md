@@ -2,7 +2,7 @@
 id: sc4-slop-todos
 kind: fix
 priority: 78
-depends_on: [sc3-slop-restating]
+depends_on: [sc1-slop-comments]
 allowed_paths:
   - src/aiplatform/development/slop_check.py
   - tests/aiplatform/test_slop_todos.py

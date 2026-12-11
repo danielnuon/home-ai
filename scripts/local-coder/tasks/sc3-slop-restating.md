@@ -2,7 +2,7 @@
 id: sc3-slop-restating
 kind: fix
 priority: 78
-depends_on: [sc2-slop-narration]
+depends_on: [sc1-slop-comments]
 allowed_paths:
   - src/aiplatform/development/slop_check.py
   - tests/aiplatform/test_slop_restating.py

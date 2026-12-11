@@ -2,7 +2,6 @@
 id: sc5-slop-broad-except
 kind: fix
 priority: 78
-depends_on: [sc4-slop-todos]
 allowed_paths:
   - src/aiplatform/development/slop_check.py
   - tests/aiplatform/test_slop_broad_except.py
