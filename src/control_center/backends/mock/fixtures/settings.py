@@ -386,6 +386,16 @@ def _operation_settings(now: datetime) -> list[Setting]:
             default="off",
             owner_page="settings",
         ),
+        Setting(
+            key="browser.session_relay",
+            label="Browser session relay",
+            note="Agents drive a separate Chrome profile on sites you list; never banking or email",
+            category="Operations",
+            kind="switch",
+            value="off",
+            default="off",
+            owner_page="settings",
+        ),
     ]
 
 

@@ -280,6 +280,12 @@
       "on_is_loosening": true
     },
     {
+      "key": "browser.session_relay",
+      "kind": "switch",
+      "default": "off",
+      "on_is_loosening": true
+    },
+    {
       "key": "resources.desk_mode",
       "kind": "choice",
       "default": "off",
