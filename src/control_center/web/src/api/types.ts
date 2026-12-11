@@ -72,6 +72,7 @@ export type LiveTask = Schemas["LiveTask"];
 export type MaintenanceOverview = Schemas["MaintenanceOverview"];
 export type LocalQueueOverview = Schemas["LocalQueueOverview"];
 export type QueueTask = Schemas["QueueTask"];
+export type QueueHour = Schemas["QueueHour"];
 export type MemoryZone = Schemas["MemoryZone"];
 export type Metric = Schemas["Metric"];
 export type ModelsOverview = Schemas["ModelsOverview"];

@@ -13,3 +13,4 @@ import "./components/ops.css";
 import "./shell/shell.css";
 import "./pages/today/today.css";
 import "./pages/personal/records.css";
+import "./pages/agents/agents.css";

@@ -206,9 +206,10 @@ class Queue:
             heading = re.search(r"^# (.+)$", text, re.MULTILINE)
             task["title"] = heading.group(1).strip()[:120] if heading else task_id
             self.save(task, "queued", "replaced" if old else "")
-            replaces = meta.get("replaces") or []
-            for old_id in replaces if isinstance(replaces, list) else [replaces]:
-                self.supersede(str(old_id), [task_id])
+            for old_id in id_list(meta.get("replaces")):
+                if self.supersede(old_id, [task_id]) == "running":
+                    # Applied once that run ends, through the control folder.
+                    (self.root / "control" / f"{old_id}.split").write_text(task_id + "\n")
             added.append(task_id)
         return added
 
@@ -221,6 +222,8 @@ class Queue:
     def apply_controls(self) -> None:
         """Act on ``control/<id>.<verb>`` files, then remove them; a running task's waits."""
         for path in sorted((self.root / "control").iterdir()):
+            if not path.is_file() or path.is_symlink():
+                continue  # only plain files are requests
             task_id, _, verb = path.name.rpartition(".")
             task = self._maybe_load(task_id) if ID_RE.match(task_id) else None
             if task is None or verb not in VERBS:
@@ -230,9 +233,9 @@ class Queue:
             if task["state"] == "running":
                 continue
             if verb == "split":
-                text = path.read_text(errors="replace")[:4000] if path.is_file() else ""
-                path.unlink()
-                self.supersede(task_id, re.split(r"[\s,]+", text.strip()))
+                outcome = self.supersede(task_id, id_list(path.read_text(errors="replace")[:4000]))
+                if outcome != "no replacement yet":  # otherwise kept until the specs arrive
+                    path.unlink()
                 continue
             path.unlink()
             if verb == "retry":
@@ -243,20 +246,33 @@ class Queue:
                 task["state"] = {"done": "done", "block": "blocked", "cancel": "cancelled"}[verb]
             self.save(task, verb, "control file")
 
-    def supersede(self, old_id: str, new_ids: list[str]) -> bool:
-        """Mark ``old_id`` as replaced by ``new_ids`` (known tasks only); False if refused."""
+    def supersede(self, old_id: str, new_ids: list[str]) -> str:
+        """Mark ``old_id`` as replaced by ``new_ids``; returns "superseded" or why it was not.
+
+        Refused: an unknown, running or merged task; replacements that are not queued yet; and a
+        replacement that depends on ``old_id`` or is itself replaced by it, which would leave its
+        dependents waiting forever or starting too early.
+        """
         old = self._maybe_load(old_id) if ID_RE.match(old_id) else None
-        known = [n for n in new_ids if n != old_id and ID_RE.match(n) and self._maybe_load(n)]
-        if old is None or not known or old["state"] not in REPLACEABLE:
+        if old is None or old["state"] not in REPLACEABLE:
             why = old["state"] if old else "unknown task"
-            self.log(f"not superseding {old_id!r} by {new_ids!r}: {why} or no known replacement")
-            return False
+        else:
+            by_id = {t["id"]: t for t in self.tasks()}
+            known = [n for n in new_ids if n != old_id and n in by_id]
+            loops = [n for n in known if old_id in reachable(n, by_id)]
+            known = [n for n in known if n not in loops]
+            why = "no replacement yet" if not known else ""
+            if loops:
+                self.log(f"not replacing {old_id} by {loops}: they depend on or lead back to it")
+        if why:
+            self.log(f"not superseding {old_id!r} by {new_ids!r}: {why}")
+            return why
         replaced = list(dict.fromkeys([*old.get("replaced_by", []), *known]))
         old.update(
             state="superseded", replaced_by=replaced, note="split into " + ", ".join(replaced)
         )
         self.save(old, "superseded", old["note"])
-        return True
+        return "superseded"
 
     def recover(self, alive: Callable[[int], bool] = orphan_run) -> None:
         """Requeue tasks left running by a supervisor that died, stopping any orphaned run."""
@@ -357,8 +373,33 @@ class Queue:
             self.log(f"export to {self.export_dir} failed: {err}")
 
 
+def id_list(value: Any) -> list[str]:
+    """Task ids from a front-matter value or a control file: a list, or text split on commas."""
+    items = value if isinstance(value, list) else re.split(r"[\s,]+", str(value or ""))
+    return [str(i).strip() for i in items if str(i).strip()]
+
+
+def reachable(task_id: str, by_id: dict[str, Task]) -> set[str]:
+    """Every id ``task_id`` leads to through its dependencies and its replacements."""
+    seen: set[str] = set()
+    todo = [task_id]
+    while todo:
+        current = by_id.get(todo.pop())
+        if current is None:
+            continue
+        for nxt in [*current.get("depends_on", []), *current.get("replaced_by", [])]:
+            if nxt not in seen:
+                seen.add(nxt)
+                todo.append(nxt)
+    return seen
+
+
 def resolved_deps(task: Task, by_id: dict[str, Task]) -> list[str]:
-    """A task's dependencies, with each superseded one replaced by its replacements, in order."""
+    """A task's dependencies, with each superseded one replaced by its replacements, in order.
+
+    A superseded dependency whose replacements loop back stays as it is, so the task waits on it
+    rather than starting with nothing to wait for.
+    """
     out: list[str] = []
     seen: set[str] = set()
     todo = list(task.get("depends_on", []))
@@ -368,11 +409,26 @@ def resolved_deps(task: Task, by_id: dict[str, Task]) -> list[str]:
             continue
         seen.add(dep)
         other = by_id.get(dep)
-        if other and other["state"] == "superseded" and other.get("replaced_by"):
-            todo = list(other["replaced_by"]) + todo
-        else:
+        replacements = (other or {}).get("replaced_by", [])
+        if not other or other["state"] != "superseded" or not replacements:
             out.append(dep)
+        elif dep in replaced_closure(dep, by_id):
+            out.append(dep)  # its replacements lead back to it: wait rather than start early
+        else:
+            todo = [r for r in replacements if r not in seen] + todo
     return out
+
+
+def replaced_closure(task_id: str, by_id: dict[str, Task]) -> set[str]:
+    """Every id reached from ``task_id`` by following replacements alone."""
+    seen: set[str] = set()
+    todo = list(by_id.get(task_id, {}).get("replaced_by", []))
+    while todo:
+        current = todo.pop()
+        if current not in seen:
+            seen.add(current)
+            todo += by_id.get(current, {}).get("replaced_by", [])
+    return seen
 
 
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
@@ -536,6 +592,44 @@ def read_plain(path: Path, cap: int) -> str | None:
         os.close(fd)
 
 
+ACTIVITY_HOURS = 24
+STARTED_EVENTS = ("claimed",)
+FINISHED_EVENTS = ("review",)
+"""Ready for review; a later merge (``done``) is the reviewer's step, not the agent's."""
+FAILED_EVENTS = ("failed", "blocked")
+
+
+def hourly_activity(path: Path, at: datetime.datetime) -> list[dict[str, Any]]:
+    """Tasks started, finished and failed in each of the last 24 hours, oldest first."""
+    top = at.replace(minute=0, second=0, microsecond=0)
+    hours = [top - datetime.timedelta(hours=ACTIVITY_HOURS - 1 - i) for i in range(ACTIVITY_HOURS)]
+    buckets = {h: {"hour": h.isoformat(), "started": 0, "finished": 0, "failed": 0} for h in hours}
+    try:
+        with path.open("rb") as src:
+            src.seek(max(0, src.seek(0, os.SEEK_END) - 400_000))
+            lines = src.read().decode(errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            event = json.loads(line)
+            when = datetime.datetime.fromisoformat(event["time"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        bucket = buckets.get(when.replace(minute=0, second=0, microsecond=0))
+        kind = event.get("event")
+        if bucket is None:
+            continue
+        for key, kinds in (
+            ("started", STARTED_EVENTS),
+            ("finished", FINISHED_EVENTS),
+            ("failed", FAILED_EVENTS),
+        ):
+            if kind in kinds:
+                bucket[key] += 1
+    return list(buckets.values())
+
+
 def review_lists(root: Path) -> list[dict[str, str]]:
     """The hand-written ``REVIEW-*.md`` lists in the queue folder, as plain text."""
     out = []
@@ -556,6 +650,7 @@ def export_view(
         "counts": {clean(k, 16): int(v) for k, v in counts.items()},
         "tasks": [export_task(t, by_id, q) for t in tasks],
         "events": recent_events(q.root / "events.jsonl"),
+        "activity": hourly_activity(q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)),
         "reviews": review_lists(q.root),
     }
 

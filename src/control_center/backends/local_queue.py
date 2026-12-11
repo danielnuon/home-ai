@@ -21,6 +21,7 @@ from control_center.contract.local_queue import (
     LocalQueueOverview,
     QueueAttempt,
     QueueEvent,
+    QueueHour,
     QueueReviewList,
     QueueState,
     QueueTask,
@@ -52,6 +53,7 @@ def empty(problem: str) -> LocalQueueOverview:
         counts={},
         tasks=[],
         events=[],
+        activity=[],
         reviews=[],
     )
 
@@ -140,6 +142,7 @@ def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
         priority=_int(raw.get("priority")),
         attempts=_int(raw.get("attempts")),
         max_attempts=_int(raw.get("max_attempts")),
+        minutes=_int(raw.get("minutes")),
         branch=_text(raw.get("branch"), 80) or None,
         replaced_by=[_text(r, 64) for r in _list(raw.get("replaced_by"))][:20],
         note=_text(raw.get("note")),
@@ -161,6 +164,17 @@ def _tasks(raw: list[Any], now: datetime) -> list[QueueTask]:
         except (ValidationError, ValueError, TypeError):
             continue
     return out
+
+
+def _activity(raw: list[Any]) -> list[QueueHour]:
+    """Up to 24 hourly buckets that have a time; counts that are not whole numbers read as 0."""
+    out: dict[datetime, QueueHour] = {}
+    for item in raw[-24:]:
+        hour = _when(item.get("hour")) if isinstance(item, dict) else None
+        if hour is not None:
+            counts = {k: max(_int(item.get(k)), 0) for k in ("started", "finished", "failed")}
+            out[hour] = QueueHour(hour=hour, **counts)  # one bucket per hour
+    return list(out.values())
 
 
 def _stale(updated: datetime | None, tasks: list[QueueTask], now: datetime) -> bool:
@@ -212,6 +226,7 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
             for e in events[:MAX_EVENTS]
             if isinstance(e, dict)
         ],
+        activity=_activity(_list(data.get("activity"))),
         reviews=[
             QueueReviewList(name=_text(r.get("name"), 64), text=_text(r.get("text"), REVIEW_CAP))
             for r in reviews[:MAX_REVIEWS]

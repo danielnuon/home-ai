@@ -11,6 +11,7 @@ import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { RowList } from "../components/Rows";
 import { clockTime } from "../design/time";
+import { ActivityChart, LiveRuns, QueueBar, QueueTiles } from "./agents/Visuals";
 
 /** "just now", "12 min ago", "3 h ago" or "2 d ago". */
 export function ago(at: string | null, now = Date.now()): string {
@@ -157,8 +158,10 @@ function Queue({ overview }: { overview: LocalQueueOverview }) {
           starts it, every 15 minutes, so it may not be running.
         </p>
       )}
+      <QueueTiles overview={overview} />
+      <QueueBar counts={overview.counts} />
       <Section title="Working now">
-        <RowList rows={rowsIn(overview, "running")} empty="No agent is running." />
+        <LiveRuns tasks={overview.tasks} />
       </Section>
       <Section title="Ready for Claude's review">
         <RowList rows={rowsIn(overview, "review")} empty="Nothing waiting for review." />
@@ -168,6 +171,9 @@ function Queue({ overview }: { overview: LocalQueueOverview }) {
       </Section>
       <Section title="Queued">
         <RowList rows={rowsIn(overview, "pending")} empty="Nothing queued." />
+      </Section>
+      <Section title="Last 24 hours">
+        <ActivityChart activity={overview.activity} />
       </Section>
       <ReviewLists overview={overview} />
       <Section title="Recent activity">
@@ -188,9 +194,15 @@ export default function LocalAgents() {
         <Page
           title="Local agents"
           subtitle={
-            overview.available
-              ? `${countLine(overview.counts)} · reported ${ago(overview.updated)} · view only`
-              : "What the local coding agents are working on · view only"
+            overview.available ? (
+              <>
+                <span className={`live-dot${overview.stale ? " stale" : ""}`} aria-hidden="true" />
+                {overview.stale ? "Not reporting" : "Live"} · {countLine(overview.counts)} ·
+                reported {ago(overview.updated)} · view only
+              </>
+            ) : (
+              "What the local coding agents are working on · view only"
+            )
           }
         >
           {overview.available ? (

@@ -36,6 +36,8 @@ class QueueTask(ContractModel):
     priority: int
     attempts: int
     max_attempts: int
+    minutes: int
+    """The agent's time limit for one attempt; a run is cut off 20 minutes after it."""
     branch: str | None
     """The ``local/<id>`` branch waiting for Claude's review."""
     replaced_by: list[str]
@@ -57,6 +59,15 @@ class QueueEvent(ContractModel):
     note: str
 
 
+class QueueHour(ContractModel):
+    """How many tasks started, finished (ready for review or merged) and failed in one hour."""
+
+    hour: datetime
+    started: int
+    finished: int
+    failed: int
+
+
 class QueueReviewList(ContractModel):
     """A review list a Claude thread keeps beside the queue (``REVIEW-<name>.md``), as text."""
 
@@ -76,4 +87,6 @@ class LocalQueueOverview(ContractModel):
     counts: dict[str, int]
     tasks: list[QueueTask]
     events: list[QueueEvent]
+    activity: list[QueueHour]
+    """The last 24 hours, oldest first; empty from a queue too old to report it."""
     reviews: list[QueueReviewList]

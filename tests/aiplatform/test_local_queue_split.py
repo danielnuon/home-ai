@@ -1,5 +1,6 @@
 """Split and rewritten tasks in the local queue: ``replaces`` and ``control/<id>.split``."""
 
+import datetime
 import importlib.util
 from pathlib import Path
 from typing import Any
@@ -97,17 +98,122 @@ def test_dependents_wait_for_the_replacements(tmp_path: Path) -> None:
     assert q.base_for(q.load("fv2")) == "refs/heads/local/fv1a"
 
 
-def test_supersede_cycle_does_not_hang(tmp_path: Path) -> None:
-    """Two tasks that name each other resolve without looping."""
+def test_cycle_waits_instead_of_starting(tmp_path: Path) -> None:
+    """Two tasks that name each other leave a dependent waiting, not eligible on main."""
     q = tq.Queue(tmp_path / "q")
-    for task_id in ("a", "b", "c"):
+    for task_id in ("a", "b"):
         drop(q, task_id)
     for task_id, other in (("a", "b"), ("b", "a")):
         task = q.load(task_id)
         task.update(state="superseded", replaced_by=[other])
         q.save(task, "superseded")
     drop(q, "d", "depends_on: [a]\n")
-    assert tq.resolved_deps(q.load("d"), {t["id"]: t for t in q.tasks()}) == []
+    by_id = {t["id"]: t for t in q.tasks()}
+    assert tq.resolved_deps(q.load("d"), by_id) == ["a"]
+    assert q.waiting_reason(q.load("d"), by_id) == "waits for a (superseded)"
+
+
+def test_split_back_onto_the_replacement_is_refused(tmp_path: Path) -> None:
+    """``b replaces a`` then ``a.split -> b``... and back: the loop is refused, a stays linked."""
+    q = tq.Queue(tmp_path / "q")
+    drop(q, "a")
+    drop(q, "b", "replaces: [a]\n")
+    (q.root / "control" / "b.split").write_text("a")
+    q.apply_controls()
+    assert q.load("b")["state"] == "pending"
+    assert q.load("a")["replaced_by"] == ["b"]
+
+
+def test_replacement_that_depends_on_the_old_task_is_refused(tmp_path: Path) -> None:
+    """A rewrite stacked on the old task's branch does not supersede it (it would wait forever)."""
+    q = tq.Queue(tmp_path / "q")
+    drop(q, "a")
+    drop(q, "b", "depends_on: [a]\nreplaces: [a]\n")
+    assert q.load("a")["state"] == "pending"
+    by_id = {t["id"]: t for t in q.tasks()}
+    assert q.waiting_reason(q.load("b"), by_id) == "waits for a (pending)"
+
+
+def test_two_deps_split_into_one_task(tmp_path: Path) -> None:
+    """Two dependencies replaced by the same task resolve to it once."""
+    q = tq.Queue(tmp_path / "q")
+    for task_id in ("a", "b"):
+        drop(q, task_id)
+    drop(q, "d", "depends_on: [a, b]\n")
+    drop(q, "x", "replaces: [a, b]\n")
+    assert tq.resolved_deps(q.load("d"), {t["id"]: t for t in q.tasks()}) == ["x"]
+
+
+def test_replacing_a_running_task_waits_for_the_run(tmp_path: Path) -> None:
+    """A spec replacing a running task leaves a split request that applies once the run ends."""
+    q = tq.Queue(tmp_path / "q")
+    drop(q, "a")
+    q.claim(q.load("a"))
+    drop(q, "b", "replaces: a\n")
+    q.apply_controls()
+    assert q.load("a")["state"] == "running"
+    task = q.load("a")
+    task["state"] = "blocked"
+    q.save(task, "blocked")
+    q.apply_controls()
+    assert q.load("a")["replaced_by"] == ["b"]
+
+
+def test_split_request_is_kept_until_the_specs_arrive(tmp_path: Path) -> None:
+    """A split naming tasks not queued yet waits in the control folder."""
+    q = tq.Queue(tmp_path / "q")
+    drop(q, "a")
+    block(q, "a")
+    (q.root / "control" / "a.split").write_text("a1, a2")
+    q.apply_controls()
+    assert (q.root / "control" / "a.split").exists()
+    drop(q, "a1")
+    q.apply_controls()
+    assert q.load("a")["replaced_by"] == ["a1"]
+    assert not (q.root / "control" / "a.split").exists()
+
+
+def test_comma_list_without_brackets(tmp_path: Path) -> None:
+    """``replaces: a, b`` names both tasks."""
+    q = tq.Queue(tmp_path / "q")
+    for task_id in ("a", "b"):
+        drop(q, task_id)
+    drop(q, "c", "replaces: a, b\n")
+    assert q.load("a")["state"] == q.load("b")["state"] == "superseded"
+
+
+def test_control_directory_is_skipped(tmp_path: Path) -> None:
+    """A folder in the control folder is not a request and does not stop the queue."""
+    q = tq.Queue(tmp_path / "q")
+    drop(q, "a")
+    (q.root / "control" / "a.split").mkdir()
+    q.apply_controls()
+    assert q.load("a")["state"] == "pending"
+
+
+def test_hourly_activity_buckets_and_counts_review_once(tmp_path: Path) -> None:
+    """Events land in their UTC hour; a merge after review is not counted again; junk is skipped."""
+    events = tmp_path / "events.jsonl"
+    lines = [
+        "{cut line",
+        '{"time": "2026-12-10T18:59:59+00:00", "id": "a", "event": "claimed"}',
+        '{"time": "2026-12-10T19:00:00+00:00", "id": "a", "event": "review"}',
+        '{"time": "2026-12-10T19:30:00+00:00", "id": "a", "event": "done"}',
+        '{"time": "2026-12-10T19:40:00+00:00", "id": "b", "event": "failed"}',
+        '{"time": "2026-12-09T10:00:00+00:00", "id": "c", "event": "review"}',
+    ]
+    events.write_text("\n".join(lines) + "\n")
+    at = datetime.datetime(2026, 12, 10, 19, 45, tzinfo=datetime.UTC)
+    hours = tq.hourly_activity(events, at)
+    assert len(hours) == 24
+    assert hours[-1] == {
+        "hour": "2026-12-10T19:00:00+00:00",
+        "started": 0,
+        "finished": 1,
+        "failed": 1,
+    }
+    assert hours[-2]["started"] == 1
+    assert sum(h["finished"] for h in hours) == 1
 
 
 def test_retry_clears_the_link(tmp_path: Path) -> None:

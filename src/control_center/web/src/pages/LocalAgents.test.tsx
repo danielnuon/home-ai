@@ -6,6 +6,7 @@ import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { LocalQueueOverview, QueueTask } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
+import { clock } from "./agents/Visuals";
 import LocalAgents, { ago, countLine, taskMeta, taskStatus } from "./LocalAgents";
 
 const NOW = new Date().toISOString();
@@ -19,6 +20,7 @@ const task = (overrides: Partial<QueueTask>): QueueTask => ({
   priority: 50,
   attempts: 0,
   max_attempts: 2,
+  minutes: 30,
   branch: null,
   replaced_by: [],
   note: "",
@@ -34,7 +36,7 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
   problem: null,
   updated: NOW,
   stale: false,
-  counts: { running: 1, review: 1, blocked: 1, pending: 1, done: 1 },
+  counts: { running: 1, review: 1, blocked: 1, pending: 1, done: 1, superseded: 1 },
   tasks: [
     task({ id: "i1", title: "Create an idea", state: "running", attempts: 1, started: NOW }),
     task({ id: "wi2", title: "List work items", state: "review", branch: "local/wi2" }),
@@ -64,6 +66,10 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
     }),
   ],
   events: [{ time: NOW, task: "i1", event: "claimed", note: "attempt 1" }],
+  activity: [
+    { hour: NOW, started: 2, finished: 3, failed: 1 },
+    { hour: new Date(Date.now() - 3600_000).toISOString(), started: 1, finished: 1, failed: 0 },
+  ],
   reviews: [{ name: "REVIEW-phase11", text: "# Phase 11\n- local/wi2" }],
   ...overrides,
 });
@@ -75,7 +81,14 @@ test("each task shows under its state, with what it waits on and how it failed",
   const sent = fakeServer({ "GET /api/v1/local-queue": () => overview() });
   renderPage(<LocalAgents />, "/agents");
   expect(await screen.findByRole("heading", { name: "Local agents" })).toBeInTheDocument();
-  expect(within(section("Working now")).getByText("Create an idea")).toBeInTheDocument();
+  const working = section("Working now");
+  expect(within(working).getByText("Create an idea")).toBeInTheDocument();
+  expect(within(working).getByRole("timer")).toHaveTextContent(/^\d\d:\d\d$/);
+  // Tiles, the state bar's legend and the 24-hour chart carry their numbers in words.
+  expect(screen.getByText("4 finished in 24 h")).toBeInTheDocument();
+  expect(screen.getByText("Failed · 1")).toBeInTheDocument();
+  expect(screen.getByText("Split · 1")).toBeInTheDocument();
+  expect(within(section("Last 24 hours")).getByText("Failed attempts · 1")).toBeInTheDocument();
   expect(within(section("Ready for Claude's review")).getByText(/local\/wi2/)).toBeInTheDocument();
   const failed = section("Failed");
   expect(within(failed).getByText(/LimitsExceeded/)).toBeInTheDocument();
@@ -108,6 +121,13 @@ test("with no report, the page says why instead of showing tasks", async () => {
   renderPage(<LocalAgents />, "/agents");
   expect(await screen.findByText("The queue has not reported yet.")).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Working now" })).not.toBeInTheDocument();
+});
+
+test("the run clock counts minutes and hours", () => {
+  const start = "2026-12-10T19:00:00Z";
+  expect(clock(start, Date.parse("2026-12-10T19:12:05Z"))).toBe("12:05");
+  expect(clock(start, Date.parse("2026-12-10T21:03:09Z"))).toBe("2:03:09");
+  expect(clock(start, Date.parse("2026-12-10T18:00:00Z"))).toBe("00:00");
 });
 
 test("words for times, counts and states", () => {

@@ -82,6 +82,17 @@ def fixture(now: datetime) -> dict[str, Any]:
         ("wi2-work-item-list", "review", "3 checks passed", 40),
         ("p2-finance-ofx", "blocked", SPLIT, 90),
     ]
+    top = now.replace(minute=0, second=0, microsecond=0)
+    pattern = [(1, 1, 0), (2, 1, 0), (0, 2, 1), (1, 0, 0), (2, 2, 0), (1, 1, 1)]
+    activity = [
+        {
+            "hour": (top - timedelta(hours=23 - i)).isoformat(),
+            "started": pattern[i % 6][0],
+            "finished": pattern[i % 6][1],
+            "failed": pattern[i % 6][2],
+        }
+        for i in range(24)
+    ]
     review = "# Phase 11 review list\n\n## Branches to review\n- local/wi2-work-item-list\n"
     return {
         "version": 1,
@@ -91,6 +102,7 @@ def fixture(now: datetime) -> dict[str, Any]:
         "events": [
             {"time": _at(now, ago), "id": i, "event": e, "note": n} for i, e, n, ago in events
         ],
+        "activity": activity,
         "reviews": [{"name": "REVIEW-phase11", "text": review}],
     }
 
