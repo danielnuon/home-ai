@@ -40,8 +40,22 @@ def detail(**over):
         "progress": "2/11",
         "updated": "2026-12-10T12:00:00+00:00",
         "stages": [
-            {"stage": "D0", "role": "GOV-3", "status": "done", "started": "t1", "finished": "t2", "evidence_path": None},
-            {"stage": "D1", "role": "PRD-3", "status": "running", "started": "t3", "finished": None, "evidence_path": None},
+            {
+                "stage": "D0",
+                "role": "GOV-3",
+                "status": "done",
+                "started": "t1",
+                "finished": "t2",
+                "evidence_path": None,
+            },
+            {
+                "stage": "D1",
+                "role": "PRD-3",
+                "status": "running",
+                "started": "t3",
+                "finished": None,
+                "evidence_path": None,
+            },
         ],
         "gates": [
             {"gate": "G1", "status": "passed"},
