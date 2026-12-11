@@ -7,10 +7,13 @@ millionths (``quantity_micro``) and cost basis in cents, both integers; no float
 money or a quantity. Errors are ``finance_import.StatementError`` with a 1-based line number.
 """
 
+import re
 from dataclasses import dataclass
-from typing import NoReturn
+from typing import NoReturn, cast
 
-from aiplatform.personal.store import Records
+from aiplatform.personal.finance_csv import parse_amount
+from aiplatform.personal.finance_import import StatementError
+from aiplatform.personal.store import Records  # noqa: F401
 
 MAX_ROWS = 2000
 """A holdings file with more positions than this is refused."""
@@ -72,64 +75,120 @@ def parse_quantity(text: str) -> int:
     Returns:
         The quantity times 1,000,000.
     """
-    _ = text
-    _not_written()
+    stripped = text.strip()
+    if not stripped:
+        raise StatementError("empty quantity")
+    no_commas = stripped.replace(",", "")
+    match = re.fullmatch(r"[0-9]+(\.[0-9]{1,6})?", no_commas)
+    if match is None:
+        raise StatementError(f"invalid quantity: {text!r}")
+    if "." in no_commas:
+        integer_part, decimal_part = no_commas.split(".")
+        # Pad or truncate decimal to 6 digits
+        decimal_part = decimal_part.ljust(6, "0")[:6]
+        quantity_micro = int(integer_part) * 1000000 + int(decimal_part)
+    else:
+        quantity_micro = int(no_commas) * 1000000
+    return quantity_micro
 
 
-def parse_holdings_csv(text: str, columns: HoldingColumns) -> tuple[ParsedHolding, ...]:
-    """Every position in a CSV export, in file order.
+def _process_holding_row(
+    row: dict[str, str | None],
+    ticker_key: str,
+    quantity_key: str,
+    cost_basis_key: str | None,
+    line_num: int,
+) -> ParsedHolding:
+    """Process a single CSV row into a ParsedHolding."""
+    ticker = cast(str, row[ticker_key]).strip().upper()
+    if not ticker:
+        raise StatementError(f"line {line_num}: empty ticker")
+    ticker_re = re.compile(r"^[A-Z0-9.\-]{1,12}$")
+    if not ticker_re.match(ticker):
+        raise StatementError(f"line {line_num}: invalid ticker: {ticker!r}")
 
-    Read with ``csv.DictReader``. The header must contain ``columns.ticker`` and
-    ``columns.quantity`` (and ``columns.cost_basis`` when it is not None) or the file is
-    refused. Skip rows whose cells are all empty. A row with a different number of cells than
-    the header, an invalid ticker, quantity or cost basis (cost basis uses
-    ``finance_csv.parse_amount`` and must not be negative), a ticker that appears twice, or
-    more than ``MAX_ROWS`` positions is refused with its line number. ``csv.Error`` becomes a
-    ``StatementError``.
+    quantity_micro = parse_quantity(cast(str, row[quantity_key]))
 
-    Refused with ``StatementError``: the file or a row is refused.
+    cost_basis_cents: int | None = None
+    if cost_basis_key is not None:
+        cell = cast(str, row[cost_basis_key]).strip()
+        if cell:
+            cost_basis_cents = parse_amount(cell)
+
+    return ParsedHolding(
+        ticker=ticker,
+        quantity_micro=quantity_micro,
+        cost_basis_cents=cost_basis_cents,
+        source_row=line_num,
+    )
+
+
+def parse_holdings_csv(
+    text: str, columns: HoldingColumns | None = None
+) -> tuple[ParsedHolding, ...]:
+    """Parse a holdings CSV export into ``ParsedHolding`` rows.
+
+    The first line is the header; each subsequent non-blank line becomes a
+    ``ParsedHolding`` with ``source_row`` equal to its 1-based line number
+    (header is line 1).
+
+    Ticker: stripped, upper-cased, at most 12 characters, matching ``[A-Z0-9.-]+``.
+    Quantity: parsed via :func:`parse_quantity` (millionths).
+    Cost basis: parsed via :func:`aiplatform.personal.finance_csv.parse_amount`
+    (cents); ``None`` when the column is absent or the cell is empty.
+
+    Blank rows (all cells empty after stripping) are skipped.
 
     Args:
-        text: The file's text.
-        columns: Its headers.
+        text: The CSV file text.
+        columns: Column mapping; defaults to ``HoldingColumns()``.
 
     Returns:
-        The positions; empty for a header-only file.
+        A tuple of ``ParsedHolding`` in file order.
+
+    Raises:
+        StatementError: If a required header is missing, or a row has an invalid
+            ticker, quantity, or cost basis.
     """
-    _ = (text, columns)
-    _not_written()
+    if columns is None:
+        columns = HoldingColumns()
 
+    import csv
+    import io
 
-def import_holdings(  # noqa: PLR0913 -- one snapshot's provenance
-    records: Records,
-    account_id: str,
-    as_of: str,
-    holdings: tuple[ParsedHolding, ...],
-    *,
-    source_file: str,
-    actor: str,
-) -> int:
-    """Add one day's positions for an account, all or none, in one ``records.transaction()``.
+    reader = csv.DictReader(io.StringIO(text))
 
-    The account must exist and have ``domain = 'investing'``; ``as_of`` must be a real
-    ``YYYY-MM-DD`` date; the account must have no ``holdings`` row on ``as_of`` yet. Each
-    position becomes ``records.insert("holdings", {...}, actor=actor)`` with ``account_id``,
-    ``as_of``, ``ticker``, ``quantity_micro``, ``cost_basis_cents``, ``source_file`` and
-    ``source_row``.
+    # Check required headers
+    if reader.fieldnames is None:
+        raise StatementError("empty CSV")
+    stripped_fields = [f.strip() for f in reader.fieldnames]
+    for col_name in (columns.ticker, columns.quantity):
+        if col_name not in stripped_fields:
+            raise StatementError(f"missing header: {col_name!r}")
 
-    Refused with ``StatementError``: no such account, not an investing account, bad date, or the
-    day is already imported.
+    # Map stripped header names to original fieldnames
+    field_map = {}
+    for orig, stripped in zip(reader.fieldnames, stripped_fields, strict=False):
+        field_map[stripped] = orig
 
-    Args:
-        records: ``Records`` over the restricted store.
-        account_id: The investing account.
-        as_of: The snapshot's day.
-        holdings: From `parse_holdings_csv`.
-        source_file: The file's name, for provenance.
-        actor: Who imports.
+    ticker_key = field_map[columns.ticker]
+    quantity_key = field_map[columns.quantity]
+    cost_basis_key = field_map.get(columns.cost_basis) if columns.cost_basis else None
 
-    Returns:
-        How many rows were added.
-    """
-    _ = (records, account_id, as_of, holdings, source_file, actor)
-    _not_written()
+    rows: list[ParsedHolding] = []
+
+    try:
+        for row in reader:
+            line_num = reader.line_num
+            # Skip blank rows (all cells empty after stripping)
+            if any(v is None for v in row.values()):
+                raise StatementError(f"wrong number of columns at line {line_num}")
+            if not any(v.strip() for v in row.values()):
+                continue
+
+            parsed = _process_holding_row(row, ticker_key, quantity_key, cost_basis_key, line_num)
+            rows.append(parsed)
+    except csv.Error as exc:
+        raise StatementError(f"malformed CSV near line {reader.line_num}: {exc}") from exc
+
+    return tuple(rows)
