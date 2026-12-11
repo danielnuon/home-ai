@@ -80,9 +80,23 @@ def comments(source: str) -> list[tuple[int, str]]:
         ValueError: ``source`` cannot be tokenized: ``tokenize.TokenError``, ``SyntaxError``
             (including ``IndentationError``) and ``RecursionError`` all become this, with a
             message that starts ``"does not parse"``.
-    """  # noqa: DOC502 raised by the body queue task sc1 writes
-    _ = source
-    not_written("sc1")
+    """
+    import io
+    import tokenize
+
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (tokenize.TokenError, SyntaxError, IndentationError, RecursionError) as exc:
+        raise ValueError(f"does not parse: {exc}") from exc
+
+    result: list[tuple[int, str]] = []
+    for tok in tokens:
+        if tok.type == tokenize.COMMENT:
+            text = tok.string.lstrip("#")  # strip all leading # characters
+            text = text.strip()
+            if text:
+                result.append((tok.start[0], text))
+    return result
 
 
 def narration(source: str) -> list[Finding]:
