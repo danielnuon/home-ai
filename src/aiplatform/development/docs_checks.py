@@ -7,8 +7,6 @@ problems as strings; it never evaluates anything. No PyYAML (the sandbox and CI 
 
 import re
 
-from aiplatform.development._stub import not_written
-
 DOC_TYPES: frozenset[str] = frozenset(
     {
         "adr",
@@ -350,5 +348,31 @@ def adr_numbering_problems(ids: list[str]) -> list[str]:
     Returns:
         The problems; empty when numbering is sequential.
     """
-    _ = ids
-    not_written("ds3")
+    duplicates: list[str] = []
+    malformed: list[str] = []
+    valid_ids: set[int] = set()
+
+    for id_ in ids:
+        if ADR_ID.match(id_):
+            num = int(id_.split("-")[1])
+            if num in valid_ids:
+                duplicates.append(f"duplicate {id_}")
+            else:
+                valid_ids.add(num)
+        else:
+            malformed.append(f"malformed {id_}")
+
+    # Find missing numbers (gaps below the highest)
+    missing: list[str] = []
+    if valid_ids:
+        max_num = max(valid_ids)
+        for n in range(1, max_num + 1):
+            if n not in valid_ids:
+                missing.append(f"missing ADR-{n:04d}")
+
+    # Sort each category
+    duplicates.sort()
+    malformed.sort()
+    missing.sort(key=lambda x: int(x.split()[-1].split("-")[1]))
+
+    return duplicates + malformed + missing
