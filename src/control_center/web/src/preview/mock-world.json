@@ -845,6 +845,36 @@
     "cost_note": "",
     "history": []
    },
+   "outbound.calendar_invite": {
+    "key": "outbound.calendar_invite",
+    "label": "Sending invitations",
+    "note": "Off until Phase 16; invitations to other people follow action tiers",
+    "category": "Operations",
+    "kind": "switch",
+    "value": "off",
+    "default": "off",
+    "choices": [],
+    "on_is_loosening": true,
+    "ceiling": null,
+    "owner_page": "settings",
+    "cost_note": "",
+    "history": []
+   },
+   "outbound.messages_send": {
+    "key": "outbound.messages_send",
+    "label": "Sending texts",
+    "note": "Off until Phase 16; iMessage and SMS follow action tiers",
+    "category": "Operations",
+    "kind": "switch",
+    "value": "off",
+    "default": "off",
+    "choices": [],
+    "on_is_loosening": true,
+    "ceiling": null,
+    "owner_page": "settings",
+    "cost_note": "",
+    "history": []
+   },
    "resources.desk_mode": {
     "key": "resources.desk_mode",
     "label": "Desk mode",

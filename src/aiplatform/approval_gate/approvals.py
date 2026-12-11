@@ -50,11 +50,16 @@ class Requirement:
     discord: str
 
 
-def requirement(approval_class: str, data_class: str) -> Requirement:
-    """The proof needed to approve. Denying never needs a proof."""
+def requirement(approval_class: str, data_class: str, *, sends: bool = False) -> Requirement:
+    """The proof needed to approve. Denying never needs a proof.
+
+    A send outside the house (``sends``) approved in Discord needs a TOTP code even at class R
+    (decision 102): a Discord button proves only that a session token pressed it. The
+    15-minute reuse window of 11.7 is not applied yet, so every such approval asks.
+    """
     if approval_class == "C" or data_class == "restricted":
         return Requirement(control_center="passkey", discord="totp")
-    return Requirement(control_center="none", discord="none")
+    return Requirement(control_center="none", discord="totp" if sends else "none")
 
 
 def _one_line(value: Any) -> str:
