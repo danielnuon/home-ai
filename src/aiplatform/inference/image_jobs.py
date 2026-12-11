@@ -282,9 +282,16 @@ class ImageQueue:
 
         Raises:
             ImageError: Unknown status, or no running job has this id.
-        """  # noqa: DOC502 raised by the body queue task g2 writes
-        _ = (job_id, status, output_path, error)
-        _not_written()
+        """
+        if status not in ("done", "failed"):
+            raise ImageError(f"unknown status {status!r}")
+        cursor = self.conn.execute(
+            "UPDATE image_jobs SET status = ?, output_path = ?, error = ?, finished = ? "
+            "WHERE id = ? AND status = 'running'",
+            (status, output_path or None, error or None, self.clock(), job_id),
+        )
+        if cursor.rowcount != 1:
+            raise ImageError("no running job has that id")
 
     def cancel(self, job_id: str) -> bool:
         """Cancel a ``queued`` job (``finished = self.clock()``); False if it is not queued.
@@ -295,8 +302,12 @@ class ImageQueue:
         Returns:
             True when a queued job was cancelled.
         """
-        _ = job_id
-        _not_written()
+        cursor = self.conn.execute(
+            "UPDATE image_jobs SET status = 'cancelled', finished = ? "
+            "WHERE id = ? AND status = 'queued'",
+            (self.clock(), job_id),
+        )
+        return cursor.rowcount == 1
 
     def requeue_running(self) -> int:
         """At worker start, put every ``running`` job back to ``queued`` (``started`` None).
