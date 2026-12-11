@@ -70,6 +70,8 @@ AREAS: tuple[Area, ...] = (
         "Phase 16.5",
         "Approval cards from the gate, decided with your passkey where the gate asks for it.",
         ("/approvals",),
+        to_come="A card doesn't show its stored message yet, and a contact can't be allowed "
+        "from it yet.",
     ),
     Area(
         "/decisions",
