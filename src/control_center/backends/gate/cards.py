@@ -13,7 +13,7 @@ own `rendered_card`, the tier and class are the ones the gate checked. The funct
 import json
 from collections.abc import Mapping, Sequence, Set
 from datetime import UTC, datetime
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.approval_gate import outbound
 from control_center.contract.common import Department
@@ -42,11 +42,6 @@ FALLBACK_EMPLOYEE = "Assistant"
 
 BATCH_TITLE = "Send {count} messages"
 """A batch card's title, with ``count`` the number of items in the batch."""
-
-
-def _not_written() -> NoReturn:
-    """Stand-in for a body the local queue writes; deleted by the last task."""
-    raise NotImplementedError("written by a local queue task")
 
 
 def when(seconds: float | None) -> datetime | None:
@@ -176,9 +171,7 @@ def batch_card(batch_id: str, rows: Sequence[Row], excluded: Set[str], now: date
     )
 
 
-def cards(  # noqa: DOC502 the stub's NotImplementedError
-    rows: Sequence[Row], excluded: Mapping[str, Set[str]], now: datetime
-) -> list[Approval]:
+def cards(rows: Sequence[Row], excluded: Mapping[str, Set[str]], now: datetime) -> list[Approval]:
     """Every pending row as cards, oldest first, with each batch folded into one card.
 
     A row whose ``batch_id`` is None becomes ``card(row, now)``. Rows sharing a ``batch_id``
@@ -193,5 +186,26 @@ def cards(  # noqa: DOC502 the stub's NotImplementedError
     Returns:
         The cards.
     """
-    _ = (rows, excluded, now)
-    _not_written()
+    order: list[tuple[str | None, list[Row]]] = []
+    batch_rows: dict[str, list[Row]] = {}
+
+    for row in rows:
+        bid = row.get("batch_id")
+        if bid is None:
+            order.append((None, [row]))
+        else:
+            if bid not in batch_rows:
+                batch_rows[bid] = []
+                order.append((bid, batch_rows[bid]))
+            batch_rows[bid].append(row)
+
+    result: list[Approval] = []
+    for bid, rows_list in order:
+        if bid is None:
+            result.append(card(rows_list[0], now))
+        else:
+            result.append(
+                batch_card(bid, rows_list, excluded.get(bid, set()), now),
+            )
+
+    return result
