@@ -5,10 +5,10 @@ description = "Home AI Platform: the Control Center (Brain) back end, with mocke
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi==0.165.0",
-    "uvicorn==0.55.0",
+    "fastapi==0.165.2",
+    "uvicorn==0.56.0",
     "pydantic==2.14.4",
-    "cryptography==51.0.0",
+    "cryptography==51.0.1",
     # The MLX worker's engine (R-28, CDR-0002): mlx-lm as measured in Phase 0a. Apple silicon only;
     # CI on Linux tests the adapter against a stand-in for these two modules.
     "mlx-lm==0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
@@ -18,7 +18,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx==0.29.0",
-    "hypothesis==6.170.28",
+    "hypothesis==6.170.32",
     "import-linter==2.17",
     "mypy==2.4.1",
     "pydoclint==0.12.0",
