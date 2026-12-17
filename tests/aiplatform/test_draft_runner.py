@@ -1,5 +1,7 @@
 """Tests for build_messages in the draft runner."""
 
+import pytest
+
 from aiplatform.inference.families import Family
 from aiplatform.jobs.draft_runner import (
     DATA_NOTE,
@@ -242,3 +244,149 @@ def test_render_draft_parse_roundtrip() -> None:
         # Verify ends with exactly one newline
         assert note_text.endswith("\n")
         assert not note_text.endswith("\n\n")
+
+
+class FakeModel:
+    """Records messages and max_tokens, returns a fixed answer or raises."""
+
+    def __init__(
+        self, answer: str = "Here is the draft.", raise_error: Exception | None = None
+    ) -> None:
+        """Initialize with a fixed answer or an exception to raise."""
+        self.answer = answer
+        self.raise_error = raise_error
+        self.messages: list[dict[str, str]] | None = None
+        self.max_tokens: int | None = None
+
+    def complete(self, messages: list[dict[str, str]], *, max_tokens: int) -> str:
+        """Complete with recorded messages and max_tokens."""
+        self.messages = messages
+        self.max_tokens = max_tokens
+        if self.raise_error is not None:
+            raise self.raise_error
+        return self.answer
+
+
+class FakeWriter:
+    """Records (cls, name, text) and returns 'drafts/' + name."""
+
+    def __init__(self) -> None:
+        """Initialize with an empty call list."""
+        self.calls: list[tuple[DataClass, str, str]] = []
+
+    def write_draft(self, cls: DataClass, name: str, text: str) -> str:
+        """Write a draft, recording the call and returning the path."""
+        self.calls.append((cls, name, text))
+        return f"drafts/{name}"
+
+
+def test_valid_job_returns_draft_path() -> None:
+    """A valid job returns the expected draft path with correct writer args."""
+    from datetime import date
+
+    from aiplatform.jobs.draft_runner import draft_name, render_draft, run
+
+    today = date(2026, 12, 17)
+    job = _job()
+    model = FakeModel()
+    writer = FakeWriter()
+
+    result = run(job, model, writer, today)
+
+    expected_name = draft_name(job, today)
+    expected_text = render_draft(job, model.answer, today)
+    expected_path = f"drafts/{expected_name}"
+
+    assert result == expected_path
+    assert writer.calls == [(DataClass.INTERNAL, expected_name, expected_text)]
+
+
+def test_model_receives_correct_args() -> None:
+    """The model got build_messages(job) and max_tokens == MAX_ANSWER_TOKENS."""
+    from datetime import date
+
+    from aiplatform.jobs.draft_runner import MAX_ANSWER_TOKENS, build_messages, run
+
+    today = date(2026, 12, 17)
+    job = _job()
+    model = FakeModel()
+    writer = FakeWriter()
+
+    run(job, model, writer, today)
+
+    assert model.messages == build_messages(job)
+    assert model.max_tokens == MAX_ANSWER_TOKENS
+
+
+def test_check_job_refuses_code_kind() -> None:
+    """A job refused by check_job (kind 'code') raises JobError; model and writer never called."""
+    from datetime import date
+
+    from aiplatform.jobs.draft_runner import JobError, run
+
+    today = date(2026, 12, 17)
+    job = _job(kind="code")
+    model = FakeModel()
+    writer = FakeWriter()
+
+    with pytest.raises(JobError):
+        run(job, model, writer, today)
+
+    assert model.messages is None
+    assert model.max_tokens is None
+    assert writer.calls == []
+
+
+def test_restricted_job_for_internal_persona_raises() -> None:
+    """A restricted job for an internal persona raises JobError and nothing is called."""
+    from datetime import date
+
+    from aiplatform.jobs.draft_runner import JobError, run
+
+    today = date(2026, 12, 17)
+    # cls=DataClass.RESTRICTED (2) > persona class_max=INTERNAL (1) means cls > class_max
+    job = _job(cls=DataClass.RESTRICTED)
+    model = FakeModel()
+    writer = FakeWriter()
+
+    with pytest.raises(JobError):
+        run(job, model, writer, today)
+
+    assert model.messages is None
+    assert model.max_tokens is None
+    assert writer.calls == []
+
+
+def test_model_error_propagates() -> None:
+    """A model error (RuntimeError) propagates and the writer is never called."""
+    from datetime import date
+
+    from aiplatform.jobs.draft_runner import run
+
+    today = date(2026, 12, 17)
+    job = _job()
+    model = FakeModel(raise_error=RuntimeError("model failed"))
+    writer = FakeWriter()
+
+    with pytest.raises(RuntimeError, match="model failed"):
+        run(job, model, writer, today)
+
+    assert writer.calls == []
+
+
+def test_writer_error_propagates() -> None:
+    """A writer error (FileExistsError) propagates."""
+    from datetime import date
+
+    from aiplatform.jobs.draft_runner import run
+
+    today = date(2026, 12, 17)
+    job = _job()
+    model = FakeModel()
+    writer = FakeWriter()
+    writer.write_draft = lambda cls, name, text: (_ for _ in ()).throw(
+        FileExistsError("already exists")
+    )  # type: ignore[assignment]
+
+    with pytest.raises(FileExistsError, match="already exists"):
+        run(job, model, writer, today)

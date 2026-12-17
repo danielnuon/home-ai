@@ -13,7 +13,7 @@ other bodies.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import NoReturn, Protocol
+from typing import Protocol
 
 from aiplatform.personas import Persona
 from aiplatform.tool_server.identity import DataClass
@@ -73,18 +73,6 @@ class DraftWriter(Protocol):
     def write_draft(self, cls: DataClass, name: str, text: str) -> str:
         """Create ``<cls>/drafts/<name>``; returns its path relative to the class folder."""
         ...
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def check_job(job: DraftJob) -> None:
@@ -246,5 +234,6 @@ def run(job: DraftJob, model: Model, writer: DraftWriter, today: date) -> str:
     Raises:
         JobError: From :func:`check_job`.
     """  # noqa: DOC502 raised by the body the queue task writes
-    _ = (job, model, writer, today)
-    _not_written("dj3-run")
+    check_job(job)
+    answer = model.complete(build_messages(job), max_tokens=MAX_ANSWER_TOKENS)
+    return writer.write_draft(job.cls, draft_name(job, today), render_draft(job, answer, today))
