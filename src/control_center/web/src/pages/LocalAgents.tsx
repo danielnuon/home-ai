@@ -192,7 +192,7 @@ export default function LocalAgents() {
     <QueryState query={query}>
       {(overview) => (
         <Page
-          title="Local agents"
+          title="Jobs"
           subtitle={
             overview.available ? (
               <>

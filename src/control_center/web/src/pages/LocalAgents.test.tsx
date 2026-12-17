@@ -80,7 +80,7 @@ const section = (name: string) =>
 test("each task shows under its state, with what it waits on and how it failed", async () => {
   const sent = fakeServer({ "GET /api/v1/local-queue": () => overview() });
   renderPage(<LocalAgents />, "/agents");
-  expect(await screen.findByRole("heading", { name: "Local agents" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
   const working = section("Working now");
   expect(within(working).getByText("Create an idea")).toBeInTheDocument();
   expect(within(working).getByRole("timer")).toHaveTextContent(/^\d\d:\d\d$/);

@@ -20,14 +20,24 @@ import { StopControl } from "../shell/StopControl";
 
 /** The groups, in order, and the pages each holds, in order. */
 export const MORE_GROUPS: { title: string; paths: string[] }[] = [
-  { title: "Needs you", paths: ["/approvals", "/decisions", "/live"] },
-  { title: "Your household", paths: ["/personal", "/finance", "/contacts", "/schedule"] },
+  { title: "Needs you", paths: ["/approvals"] },
+  { title: "Your household", paths: ["/personal", "/finance"] },
+  { title: "Work", paths: ["/agents"] },
   {
-    title: "The Mac",
-    paths: ["/system", "/models", "/services", "/backups", "/maintenance", "/agents", "/updates"],
+    title: "System",
+    paths: [
+      "/system",
+      "/services",
+      "/models",
+      "/backups",
+      "/updates",
+      "/security",
+      "/connections",
+      "/schedule",
+      "/setup",
+      "/settings",
+    ],
   },
-  { title: "Accounts and money", paths: ["/connections", "/spend", "/security"] },
-  { title: "Help and setup", paths: ["/setup", "/docs", "/library", "/settings"] },
 ];
 
 /** The pages More lists, grouped; empty groups are left out. */
