@@ -6,7 +6,13 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aiplatform.personal.memory import MemoryError, MemoryStore
+from aiplatform.personal.memory import (
+    RESTRICTED_REASON,
+    SECRET_REASON,
+    STANDING_ORDER_REASON,
+    MemoryError,
+    MemoryStore,
+)
 from aiplatform.personal.store import migrate
 
 
@@ -169,12 +175,19 @@ def test_items_ordering_and_filtering() -> None:
 # Test 6: Hypothesis test
 @given(st.text(max_size=400))
 def test_check_text_hypothesis(text: str) -> None:
-    """Hypothesis: check_text either raises or returns stripped text 1-300 chars."""
+    """Hypothesis: check_text either raises or returns stripped text 1-300 chars.
+
+    Text that looks like a code or account number (``000000``) is refused as a secret.
+    """
     stripped = text.strip()
     if not stripped or len(stripped) > 300:
         with pytest.raises(MemoryError):
             MemoryStore.check_text(text)
-    else:
+        return
+    try:
         result = MemoryStore.check_text(text)
+    except MemoryError as exc:
+        assert str(exc) in (SECRET_REASON, STANDING_ORDER_REASON, RESTRICTED_REASON)
+    else:
         assert result == stripped
         assert 1 <= len(result) <= 300
