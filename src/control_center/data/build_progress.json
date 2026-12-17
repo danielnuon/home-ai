@@ -1,16 +1,16 @@
 {
-  "updated": "2026-12-11",
+  "updated": "2026-12-17",
   "focus": {
-    "phase": "11",
-    "slice": "11.2",
-    "title": "Development pipeline: work items on the Work boards",
-    "note": "Phase 11 is the critical path: Phases 12 to 15 wait on its slices. Phases 9, 10, 14 and 16 are built in parallel through the local agents' queue."
+    "phase": "10",
+    "slice": "10.4",
+    "title": "Lean pivot (decision 251): finance rollup while the vault and slim Brain are designed",
+    "note": "Phases 11 to 15 are frozen by the lean pivot (decision 251): nothing new is built there, and their code is removed once the Markdown vault and the slimmed Brain work. Next: 64k context for coding, the scrubber and the external-model adapter, then the vault."
   },
   "next": [
-    "11.2 work item page and pause in Brain",
-    "11.4 no code before G4, enforced in the tool server",
-    "16.4 calendar invites and messages on the send path",
-    "Phase 10 Finance page on the real store"
+    "Coding, reasoning and review at 64k context (decision 251)",
+    "Secrets and personal-data scrubber, then the external free-model adapter (off by default)",
+    "Persona files with enforced tool grants",
+    "Markdown vault and the Areas page in Brain"
   ],
   "phases": [
     {
@@ -125,10 +125,10 @@
       "id": "11",
       "name": "Development pipeline",
       "about": "The team that builds software for you: work items move through stages and approval gates, with no code written before the design is approved.",
-      "state": "building",
+      "state": "waiting",
       "slices_done": 2,
       "slices_total": 11,
-      "note": "Stage machine and Work boards merged; review requests and docs checks in the queue."
+      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
     },
     {
       "id": "12",
@@ -137,7 +137,7 @@
       "state": "waiting",
       "slices_done": 1,
       "slices_total": 5,
-      "note": "Idea states merged; the rest waits on Phase 11."
+      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
     },
     {
       "id": "13",
@@ -146,25 +146,25 @@
       "state": "waiting",
       "slices_done": 0,
       "slices_total": 7,
-      "note": "Waits on Phase 11 and the replay suite (R-60)."
+      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
     },
     {
       "id": "14",
       "name": "Maintenance pipeline",
       "about": "Looking after what was built: scanning products for bugs and outdated dependencies, fixing them, and auditing the docs.",
-      "state": "building",
+      "state": "waiting",
       "slices_done": 1,
       "slices_total": 6,
-      "note": "Findings register merged; Maintenance page partly built; scanners wait on Phase 11."
+      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
     },
     {
       "id": "15",
       "name": "Remaining roles and engines",
       "about": "The last team roles plus image generation and an optional browser relay.",
-      "state": "building",
+      "state": "waiting",
       "slices_done": 2,
       "slices_total": 4,
-      "note": "Image jobs and the browser relay guard merged; Mac parts owed; roles wait on Phase 11."
+      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
     },
     {
       "id": "16",

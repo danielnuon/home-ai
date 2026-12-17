@@ -1,5 +1,5 @@
 {
-  "_comment": "The first model plan (CDR-0002, decision 220; R-28). aiplatform.inference.seed turns it into /etc/aiplatform/models.lock on the Mac, pinning each model's revision and file hashes from the local Hugging Face cache. Sizes and KV per token are derived from the Phase 0a runs (docs/work/phase-0a); the embedding and fallback models were not measured there [CHECK on first download].",
+  "_comment": "The first model plan (CDR-0002, decision 220; R-28). aiplatform.inference.seed turns it into /etc/aiplatform/models.lock on the Mac, pinning each model's revision and file hashes from the local Hugging Face cache. Sizes and KV per token are derived from the Phase 0a runs (docs/work/phase-0a); the embedding and fallback models were not measured there [CHECK on first download]. CODE, REASON and REVIEW run at 64k (decision 251): Phase 0a measured the resident model at 65536 tokens with a 16-bit KV cache at 25.4GB peak, 55.6 tok/s decode and 1,889 tok/s prefill (about 35 s to first token), inside the 42GB pool; only one request above 32k runs at a time.",
   "catalog": {
     "qwen3.6-35b-a3b": {"repo": "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit", "quant": "4bit", "family_of_origin": "qwen", "license": "apache-2.0", "size_gb": 22.5, "kv_bytes_per_token": 22528},
     "qwen3.6-27b": {"repo": "mlx-community/Qwen3.6-27B-OptiQ-4bit", "quant": "4bit", "family_of_origin": "qwen", "license": "apache-2.0", "size_gb": 19.5, "kv_bytes_per_token": 90112},
@@ -11,9 +11,9 @@
     "CONVERSE": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "context_target": 32768},
     "EXTRACT": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0},
     "WRITE": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0},
-    "REASON": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "reasoning": "low", "strong_model": "qwen3.8-27b"},
-    "CODE": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0},
-    "REVIEW": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "strong_model": "qwen3.6-27b"},
+    "REASON": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "context_target": 65536, "reasoning": "low", "strong_model": "qwen3.8-27b"},
+    "CODE": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "context_target": 65536},
+    "REVIEW": {"model": "qwen3.6-35b-a3b", "decode_tps": 74.9, "kv_bits": 0, "context_target": 65536, "strong_model": "qwen3.6-27b"},
     "EMBED": {"model": "qwen3-embedding-0.6b", "kv_bits": 0}
   },
   "resident_set": ["qwen3.6-35b-a3b", "qwen3-embedding-0.6b"],

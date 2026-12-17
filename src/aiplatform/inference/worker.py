@@ -51,6 +51,8 @@ class ContextTooLong(ValueError):
 
 
 LONG_CONTEXT = 32_768
+# How long a request above 32k waits for the one long slot before it is refused (decision 251).
+LONG_WAIT_S = 900.0
 
 
 class NotLoaded(RuntimeError):
@@ -133,6 +135,7 @@ class Worker:
         self.interactive = 0
         self.active = 0
         self.long_active = 0
+        self.long_wait_s = LONG_WAIT_S
 
     def run(self, call: Call) -> list[CallRecord]:
         """Serve a call; returns one record per attempt (two when the loop guard retries)."""
@@ -140,7 +143,8 @@ class Worker:
             raise ContextTooLong(f"{call.family} prompt is over its measured context target")
         long = call.prompt_tokens > LONG_CONTEXT
         with self.cond:
-            if long and self.long_active:
+            # Decision 251: a second long request waits its turn instead of failing the job.
+            if long and not self.cond.wait_for(lambda: not self.long_active, self.long_wait_s):
                 raise ContextTooLong("only one request above 32k runs at a time")
             self.long_active += long
         try:
@@ -148,6 +152,7 @@ class Worker:
         finally:
             with self.cond:
                 self.long_active -= long
+                self.cond.notify_all()
 
     def _run(self, call: Call) -> list[CallRecord]:
         """The attempt, and the loop guard's one retry."""
