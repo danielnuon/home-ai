@@ -1144,7 +1144,7 @@ export interface paths {
     };
     /**
      * Finance
-     * @description Finance for one principal.
+     * @description Finance for one principal; answers 403 step_up_required until the passkey is given.
      */
     get: operations["finance_api_v1_finance__principal__get"];
     put?: never;
@@ -9965,6 +9965,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
+        "X-Step-Up"?: string | null;
         "Tailscale-User-Login"?: string | null;
         "X-CSRF-Token"?: string | null;
       };
@@ -10962,6 +10963,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
+        "X-Step-Up"?: string | null;
         "Tailscale-User-Login"?: string | null;
         "X-CSRF-Token"?: string | null;
       };

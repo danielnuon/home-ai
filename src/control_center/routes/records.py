@@ -107,9 +107,11 @@ def delete_rule(rule_id: str, backends: BackendsDep) -> TrashItem:
 
 
 @router.get("/finance/{principal}/sources/{figure_id}")
-def figure_sources(principal: Principal, figure_id: str, backends: BackendsDep) -> FigureSources:
+def figure_sources(
+    principal: Principal, figure_id: str, backends: BackendsDep, step_up: StepUp = None
+) -> FigureSources:
     """The rows behind one figure."""
-    return backends.engine.figure_sources(principal, figure_id)
+    return backends.engine.figure_sources(principal, figure_id, step_up)
 
 
 @router.post("/finance/{principal}/transactions/{transaction_id}/category")

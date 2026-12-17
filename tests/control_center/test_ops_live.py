@@ -176,7 +176,11 @@ def test_every_api_answers_with_the_daemon_connected(live: TestClient) -> None:
         else:
             assert answer.status_code == 200, (path, answer.text)
     assert live.get(f"{API}/schedule").status_code == 200
-    assert live.get(f"{API}/finance/self").json()["error"] == "not_built"
+    for path in ("/finance/owner", "/finance/owner/sources/net-worth"):
+        for headers in ({}, {"X-Step-Up": "made-up"}):
+            locked = live.get(f"{API}{path}", headers=headers)  # decision 252: passkey first
+            assert locked.status_code == 403, path
+            assert locked.json()["error"] == "step_up_required"
 
 
 def test_personal_lists_the_filed_briefs_only(live: TestClient) -> None:
