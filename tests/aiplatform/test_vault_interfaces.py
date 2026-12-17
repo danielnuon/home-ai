@@ -8,6 +8,7 @@ pins in the same change (run ``ruff format`` first; the layout pin is its exact 
 
 import dataclasses
 import hashlib
+import importlib
 import inspect
 import re
 
@@ -109,3 +110,41 @@ def test_index_migrate_is_unchanged() -> None:
     """migrate() is Claude's: it runs SCHEMA and nothing else."""
     source = inspect.getsource(index.Index.migrate)
     assert source.strip().endswith("self.conn.executescript(SCHEMA)")
+
+
+MODULE_CONTRACTS = {
+    "rollup": "750c677844e33626",
+    "migrate": "d5efa49309c232aa",
+    "scan": "9b1ed38cfb1be8e9",
+}
+"""Digest of every public docstring, signature and UPPER constant in each module."""
+
+
+def _contract(module: object) -> str:
+    """The module's public contract as one digest."""
+    parts = []
+    for name, obj in sorted(vars(module).items()):
+        if name.startswith("_"):
+            continue
+        own = getattr(obj, "__module__", None) == getattr(module, "__name__", "")
+        if own and (inspect.isfunction(obj) or inspect.isclass(obj)):
+            parts.append(name + ":" + (inspect.getdoc(obj) or ""))
+            if inspect.isfunction(obj):
+                parts.append(",".join(inspect.signature(obj).parameters))  # names only
+        elif name.isupper():
+            parts.append(name + "=" + repr(obj))
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+
+@pytest.mark.parametrize("name", sorted(MODULE_CONTRACTS))
+def test_vault_module_contracts_are_unchanged(name: str) -> None:
+    """Queue tasks vr*, vm* and vs1 write bodies only; contracts and constants stay Claude's."""
+    module = importlib.import_module(f"aiplatform.vault.{name}")
+    assert _contract(module) == MODULE_CONTRACTS[name]
+
+
+def test_scan_reads_only_through_open_note() -> None:
+    """The scanner never opens a path itself: open_note is the only way in."""
+    source = inspect.getsource(importlib.import_module("aiplatform.vault.scan"))
+    for banned in (r"(?<![\w.])open\(", r"\.read_text\(", r"\.read_bytes\(", r"os\.open\("):
+        assert not re.search(banned, source), banned

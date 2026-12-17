@@ -190,3 +190,20 @@ def test_unknown_job_or_class_is_marked_unknown(tmp_path: Path) -> None:
     assert (task["job"], task["data_class"]) == ("unknown", "unknown")
     export = tq.export_task(task, {"a": task}, q)
     assert (export["job"], export["data_class"]) == ("unknown", "unknown")
+
+
+def test_retry_after_step_limit_gets_more_steps(tmp_path: Path) -> None:
+    """A retry after LimitsExceeded runs with 1.5x steps and minutes, capped; others unchanged."""
+    q = queue_with(tmp_path, a=spec("a", "steps: 100\nminutes: 40\n"))
+    t = q.claim(q.load("a"))
+    assert tq.attempt_limits(t) == (100, 40)
+    q.finish(t, {"ok": False, "note": "x", "exit_status": "LimitsExceeded"})
+    assert tq.attempt_limits(q.load("a")) == (150, 60)
+    q2 = queue_with(tmp_path / "b", b=spec("b", "steps: 180\nminutes: 80\n"))
+    t2 = q2.claim(q2.load("b"))
+    q2.finish(t2, {"ok": False, "note": "x", "exit_status": "LimitsExceeded"})
+    assert tq.attempt_limits(q2.load("b")) == (200, 90)
+    q3 = queue_with(tmp_path / "c", c=spec("c", "steps: 100\nminutes: 40\n"))
+    t3 = q3.claim(q3.load("c"))
+    q3.finish(t3, {"ok": False, "note": "x", "exit_status": "Submitted"})
+    assert tq.attempt_limits(q3.load("c")) == (100, 40)
