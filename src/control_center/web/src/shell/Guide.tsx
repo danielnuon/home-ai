@@ -258,7 +258,8 @@ export function WayfinderButton() {
   const { squash, tucked: reading, show } = useScrollFollow();
   // On a phone the button sits in the bar's row, clear of the text, and stays while the bar
   // steps back (decision 205); it tucks away only where it floats over the page.
-  const phone = useLayout() === "phone";
+  const layout = useLayout();
+  const phone = layout === "phone";
   const tucked = reading && !phone;
   const button = useRef<HTMLButtonElement>(null);
   // Closing is not a shared layout move: the panel shrinks and fades toward the button's corner
@@ -294,7 +295,7 @@ export function WayfinderButton() {
           layoutId={settled ? MORPH_ID : undefined}
           type="button"
           className="wayfinder-fab"
-          style={{ borderRadius: FAB_RADIUS, ...squash }}
+          style={{ borderRadius: FAB_RADIUS[layout], ...squash }}
           onClick={() => open()}
           onFocus={show}
           aria-hidden={tucked || undefined}
@@ -318,5 +319,8 @@ export function WayfinderButton() {
 const SHOWN = { opacity: 1, scale: 1, transition: { duration: 0.24, ease: EASE } };
 const TUCKED = { opacity: 0, scale: 0.6, transition: { duration: 0.2, ease: EASE } };
 
-/** Half of --fab-size: round on a phone, a pill beside its name elsewhere. */
-const FAB_RADIUS = 28;
+/**
+ * Half of --fab-size: round on a phone, where it matches iOS 26's 62px tab bar (decision 254),
+ * and a pill beside its name, 56px tall, on a tablet or desktop.
+ */
+const FAB_RADIUS = { phone: 31, tablet: 28, desktop: 28 } as const;
