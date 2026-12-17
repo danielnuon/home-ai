@@ -223,3 +223,87 @@ def parse_csv(text: str, columns: CsvColumns) -> ParsedStatement:
         raise StatementError(f"malformed CSV near line {reader.line_num}: {exc}") from exc
 
     return ParsedStatement(rows=tuple(rows))
+
+
+DATE_HEADERS = ("transaction date", "trans. date", "date", "posting date", "posted date")
+PAYEE_HEADERS = ("description", "payee", "merchant", "name", "memo")
+AMOUNT_HEADERS = ("amount",)
+DEBIT_HEADERS = ("debit", "withdrawal", "withdrawals")
+CREDIT_HEADERS = ("credit", "deposit", "deposits")
+"""Header names `detect_columns` knows, compared stripped and casefolded, earliest first."""
+
+DATE_FORMATS = ("%m/%d/%Y", "%Y-%m-%d", "%m/%d/%y", "%d/%m/%Y")
+"""Date formats `detect_columns` tries, in order; the first that reads every sampled date wins."""
+
+DATE_SAMPLE = 50
+"""How many data lines `detect_columns` reads to choose a date format."""
+
+
+def _pick(fieldnames: Sequence[str], known: Sequence[str]) -> str | None:
+    """The file's own header for the earliest name in ``known`` that it has, or None."""
+    by_name: dict[str, str] = {}
+    for name in fieldnames:
+        by_name.setdefault(name.strip().casefold(), name)
+    for want in known:
+        if want in by_name:
+            return by_name[want]
+    return None
+
+
+def _date_format(dates: Sequence[str]) -> str:
+    """The first of `DATE_FORMATS` that reads every date in ``dates``."""
+    for fmt in DATE_FORMATS:
+        try:
+            for cell in dates:
+                datetime.strptime(cell.strip(), fmt)
+        except ValueError:
+            continue
+        return fmt
+    raise StatementError("the dates are in a format Brain doesn't read")
+
+
+def detect_columns(text: str) -> CsvColumns:
+    """Choose the `CsvColumns` for a bank's CSV export from its header line (decision 255).
+
+    The date and payee columns are the first known names the header has (`DATE_HEADERS`,
+    `PAYEE_HEADERS`). An ``Amount`` column wins over a debit/credit pair; a pair needs both
+    halves. The date format is the first of `DATE_FORMATS` that reads the non-empty date cells
+    of the first `DATE_SAMPLE` data lines (``%m/%d/%Y`` when there are none).
+
+    Args:
+        text: The whole file.
+
+    Returns:
+        The mapping to pass to `parse_csv`.
+
+    Raises:
+        StatementError: No header line, a date, payee or amount column it can't find (the
+            message lists the headers it saw), or dates in no known format.
+    """
+    reader = csv.DictReader(io.StringIO(text))
+    fieldnames = reader.fieldnames
+    if not fieldnames:
+        raise StatementError("the file has no header line")
+    date = _pick(fieldnames, DATE_HEADERS)
+    payee = _pick(fieldnames, PAYEE_HEADERS)
+    amount = _pick(fieldnames, AMOUNT_HEADERS)
+    debit = _pick(fieldnames, DEBIT_HEADERS)
+    credit = _pick(fieldnames, CREDIT_HEADERS)
+    if date is None or payee is None or (amount is None and (debit is None or credit is None)):
+        seen = ", ".join(name.strip() for name in fieldnames)[:200]
+        msg = f"couldn't find the date, description and amount columns (headers: {seen})"
+        raise StatementError(msg)
+    dates: list[str] = []
+    try:
+        for row in reader:
+            if len(dates) >= DATE_SAMPLE:
+                break
+            cell = row.get(date)
+            if isinstance(cell, str) and cell.strip():
+                dates.append(cell)
+    except csv.Error as exc:
+        raise StatementError(f"bad CSV at line {reader.line_num}") from exc
+    fmt = _date_format(dates) if dates else DATE_FORMATS[0]
+    if amount is not None:
+        return CsvColumns(date=date, payee=payee, date_format=fmt, amount=amount)
+    return CsvColumns(date=date, payee=payee, date_format=fmt, debit=debit, credit=credit)

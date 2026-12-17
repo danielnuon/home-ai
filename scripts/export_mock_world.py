@@ -106,7 +106,6 @@ def world_state() -> dict[str, Any]:
         "checklist",
         "transactions",
         "imports",
-        "unmapped",
         "accounts",
     ]
     state = {name: dump(getattr(world, name)) for name in fields}
@@ -187,9 +186,7 @@ def fixtures() -> dict[str, Any]:
         },
         "net_worth_spark": records.NET_WORTH_SPARK,
         "bills": {p: dump(records.bills(p)) for p in records.PRINCIPALS},
-        "inbox_folders": records.INBOX_FOLDERS,
         "principal_names": records.PRINCIPAL_NAMES,
-        "request_words": {k: list(v) for k, v in records.REQUEST_WORDS.items()},
         "secret_proofs": records.SECRET_PROOFS,
         "interview_questions": [list(q) for q in records.INTERVIEW_QUESTIONS],
         "interview_done": records.INTERVIEW_DONE,

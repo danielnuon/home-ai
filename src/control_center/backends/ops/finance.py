@@ -5,7 +5,7 @@ whole dollars, so every amount is rounded here, half away from zero, and nowhere
 is rounded from its exact cents, not summed from rounded rows, so it can differ from the sum of
 the rows shown by a dollar or so; the formula line says the rows are rounded.
 
-Bills and accounts to map are not built on the installed Brain yet; those sections are empty.
+Bills are not built on the installed Brain yet; that section is empty.
 """
 
 import calendar
@@ -16,9 +16,6 @@ from aiplatform.personal.finance_view import budget_figure_id
 from control_center.contract.common import Metric, Principal, StatusLabel
 from control_center.contract.personal import BudgetLine, FinanceOverview, StatementImport
 from control_center.contract.records import CashFlowMonth, FigureSources, SourceRow
-
-INBOX = "(not set up yet)"
-"""The statement inbox folder is not built yet; the page says so where it names the folder."""
 
 _STATUS = {
     "current": StatusLabel(status="healthy", label="Current"),
@@ -84,8 +81,6 @@ def overview(principal: Principal, view: dict[str, Any] | None, today: dt.date) 
             cash_flow=[],
             bills=[],
             imports=[],
-            unmapped=[],
-            inbox=INBOX,
         )
     return FinanceOverview(
         principal=principal,
@@ -116,8 +111,6 @@ def overview(principal: Principal, view: dict[str, Any] | None, today: dt.date) 
         ],
         bills=[],
         imports=[_import(state) for state in view["imports"]],
-        unmapped=[],
-        inbox=INBOX,
     )
 
 

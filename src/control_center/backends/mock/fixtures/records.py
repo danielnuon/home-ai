@@ -20,7 +20,6 @@ from control_center.contract.records import (
     SecretField,
     SourceRow,
     SyncStatus,
-    UnmappedAccount,
 )
 
 PRINCIPALS: tuple[Principal, ...] = ("owner", "mom", "dad")
@@ -396,29 +395,6 @@ def imports() -> dict[Principal, list[StatementImport]]:
         ]
         for principal in PRINCIPALS
     }
-
-
-def unmapped_accounts() -> list[UnmappedAccount]:
-    """Accounts found in imports or mail that belong to no principal yet."""
-    return [
-        UnmappedAccount(id="UA-1", name="Savings ··3318", meta="In a dropped statement · Nov 2"),
-        UnmappedAccount(id="UA-2", name="HSA ··0907", meta="Found by the mail connector · Oct 30"),
-    ]
-
-
-INBOX_FOLDERS: dict[Principal, str] = {
-    "owner": "Inbox/finance",
-    "mom": "Inbox/mom/finance",
-    "dad": "Inbox/dad/finance",
-}
-"""Where a statement export can be dropped instead of uploaded; the subfolder sets the principal
-(spec 20.4)."""
-
-REQUEST_WORDS = {
-    "import_check": ("Import check for {who}", "Tally", "Tally is checking every import"),
-    "monthly_close": ("Monthly close for {who}", "Ledger", "Ledger is closing the month"),
-}
-"""A finance request's work item: its title, who does it and what Live says."""
 
 
 # Setup ----------------------------------------------------------------------------------------

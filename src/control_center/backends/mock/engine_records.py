@@ -12,9 +12,9 @@ import secrets
 from datetime import UTC, date, datetime, time
 from typing import Any
 
-from control_center.backends.errors import ConflictError, NotFoundError
+from control_center.backends.errors import ConflictError, NotFoundError, StepUpRequiredError
 from control_center.backends.mock.engine_shell import RESTORERS, send_to_trash
-from control_center.backends.mock.fixtures import personal, records, work
+from control_center.backends.mock.fixtures import personal, records
 from control_center.backends.mock.world import MockWorld
 from control_center.contract.common import Metric, Principal, StatusLabel
 from control_center.contract.personal import (
@@ -27,16 +27,13 @@ from control_center.contract.personal import (
     StatementImport,
 )
 from control_center.contract.records import (
-    AccountMapping,
     CaseCreate,
     CaseNote,
     CashFlowMonth,
-    CategoryFixed,
     ChecklistItem,
     DocumentUpload,
     DomainRecord,
     FigureSources,
-    FinanceRequest,
     Interview,
     InterviewTurn,
     Obligation,
@@ -46,11 +43,10 @@ from control_center.contract.records import (
     Rule,
     RuleEdit,
     SourceRow,
-    StatementUpload,
-    WorkRequested,
+    StatementImported,
+    StatementImportRequest,
 )
 from control_center.contract.shell import TrashItem
-from control_center.contract.work import WorkItem
 
 
 def _put_record(world: MockWorld, payload: Any) -> None:
@@ -433,7 +429,7 @@ class RecordsDesk:
             step_up: Ignored: the mock world needs no passkey to show sample finances.
 
         Returns:
-            Budget against actual, net worth, cash flow, bills, imports and unmapped accounts.
+            Budget against actual, net worth, cash flow, bills and imports.
         """
         rows = self._world.transactions[principal]
         spent = {
@@ -470,8 +466,6 @@ class RecordsDesk:
             cash_flow=[*history, october],
             bills=records.bills(principal),
             imports=list(self._world.imports[principal].values()),
-            unmapped=list(self._world.unmapped.values()),
-            inbox=records.INBOX_FOLDERS[principal],
         )
 
     def figure_sources(
@@ -543,139 +537,60 @@ class RecordsDesk:
             )
         return None
 
-    def fix_category(
-        self, principal: Principal, transaction_id: str, category: str
-    ) -> CategoryFixed:
-        """Move a transaction to another category and add a rule for its payee (spec 20.12).
+    def import_statement(
+        self, principal: Principal, body: StatementImportRequest, step_up: str | None = None
+    ) -> StatementImported:
+        """Import a statement export for one account (spec 7.2, Finance; decision 255).
 
-        Args:
-            principal: Whose transaction.
-            transaction_id: The transaction.
-            category: Its right category.
-
-        Returns:
-            The new rule and what the toast says.
-
-        Raises:
-            NotFoundError: No such transaction.
-            ConflictError: The category is unknown, or already the transaction's.
-        """
-        row = next((r for r in self._world.transactions[principal] if r.id == transaction_id), None)
-        if row is None:
-            raise NotFoundError("That transaction isn't in this month.")
-        if category not in [*records.CATEGORIES, records.INCOME]:
-            raise ConflictError("Pick one of the categories.")
-        if row.category == category:
-            raise ConflictError(f"It's already filed under {category}.")
-        row.category = category
-        rule = Rule(
-            id=f"RU-{secrets.token_hex(2)}",
-            kind="category",
-            when=f'Payee is "{row.text}"',
-            then=category,
-            source="Your correction · just now",
-        )
-        self._world.rules[rule.id] = rule
-        self._world.bus.changed("finance", "personal")
-        return CategoryFixed(
-            rule=rule, message=f"Moved {row.text} to {category} and added a rule for next time."
-        )
-
-    def upload_statement(
-        self, principal: Principal, import_id: str, body: StatementUpload
-    ) -> StatementImport:
-        """Import a statement export for one account (spec 7.2, Finance; 7.16, rule 4).
+        Each import spends a fresh passkey proof, as on the installed Brain. The mock reads no
+        bytes: it marks the account current, adding it first when ``new_account`` is set.
 
         Args:
             principal: Whose account.
-            import_id: The account's import row.
-            body: The file's name and size; the mock reads nothing else.
+            body: The file's name and content, and the account or a new one.
+            step_up: The Owner's passkey proof.
 
         Returns:
-            The import row, now current.
+            Made-up counts and the toast's words.
 
         Raises:
-            NotFoundError: No such account.
-            ConflictError: Not a CSV, OFX or QFX file, or too large.
+            StepUpRequiredError: No valid proof.
+            NotFoundError: The account isn't on this page.
+            ConflictError: Not a CSV, OFX or QFX file, or neither or both of the account fields.
         """
-        item = self._world.imports[principal].get(import_id)
-        if item is None:
-            raise NotFoundError("That account isn't on this page.")
+        expires_at = self._world.step_up_proofs.pop(step_up, None) if step_up else None
+        if expires_at is None or expires_at < self._world.clock():
+            raise StepUpRequiredError("Confirm with your passkey to import.")
         name = body.filename.strip()
         if not name.lower().endswith(records.STATEMENT_TYPES):
             raise ConflictError("Brain reads CSV, OFX or QFX exports. Export one from your bank.")
-        if body.size_bytes > records.MAX_UPLOAD_BYTES:
-            raise ConflictError("That file is over 25 MB. Drop it in the inbox folder instead.")
+        if (body.account is None) == (body.new_account is None):
+            raise ConflictError("Pick one account, or add a new one.")
+        imports = self._world.imports[principal]
+        if body.new_account is not None:
+            new = body.new_account
+            label = f"{new.institution} ••{new.last4}" if new.last4 else new.institution
+            item = StatementImport(
+                id=f"IM-new-{secrets.token_hex(2)}",
+                account=label,
+                meta="",
+                status=StatusLabel(status="healthy", label="Current"),
+            )
+            imports[item.id] = item
+        else:
+            found = imports.get(str(body.account))
+            if found is None:
+                raise NotFoundError("That account isn't on this page.")
+            item = found
         item.status = StatusLabel(status="healthy", label="Current")
-        item.meta = f"Imported {name} just now · Tally is checking it"
+        item.meta = f"Last import just now · {name}"
         self._world.bus.changed("finance", "personal")
-        return item
-
-    def map_account(self, account_id: str, body: AccountMapping) -> StatementImport:
-        """Give a found account to a principal, and record the routing rule (spec 20.4).
-
-        Args:
-            account_id: The unmapped account.
-            body: Its principal.
-
-        Returns:
-            The account's new import row on that principal's page.
-
-        Raises:
-            NotFoundError: No such unmapped account.
-        """
-        account = self._world.unmapped.pop(account_id, None)
-        if account is None:
-            raise NotFoundError("That account is already mapped.")
-        item = StatementImport(
-            id=f"IM-{account.id.lower()}",
-            account=account.name,
-            meta="Mapped just now · waiting for its first statement",
-            status=StatusLabel(status="in_progress", label="Waiting"),
+        return StatementImported(
+            rows_read=42,
+            rows_added=39,
+            rows_duplicate=3,
+            message="Imported 39 new rows, 3 already there.",
         )
-        self._world.imports[body.principal][item.id] = item
-        rule = Rule(
-            id=f"RU-{secrets.token_hex(2)}",
-            kind="routing",
-            when=f"Statements for {account.name}",
-            then=f"Principal {records.PRINCIPAL_NAMES[body.principal]}",
-            source="Mapped in Finance · just now",
-        )
-        self._world.rules[rule.id] = rule
-        self._world.bus.changed("finance", "personal")
-        return item
-
-    def finance_request(self, principal: Principal, body: FinanceRequest) -> WorkRequested:
-        """Ask for an import check or the monthly close; it becomes a work item (spec 20.9).
-
-        Args:
-            principal: Whose finances.
-            body: Which request.
-
-        Returns:
-            The work item's id and what the toast says.
-        """
-        title, employee, now = records.REQUEST_WORDS[body.kind]
-        item = WorkItem(
-            id=f"WI-{secrets.token_hex(2)}",
-            title=title.format(who=records.PRINCIPAL_NAMES[principal]),
-            risk="R0",
-            status=StatusLabel(status="in_progress", label=work.phase_label(0, "D0 intake")),
-            stages=work.stage_rail(0),
-            progress=0.0,
-            employee_name=employee,
-            department="personal",
-            employee_state="thinking",
-            now=now,
-            eta="Within the hour",
-            cost_usd=0.0,
-            waiting_on_owner=False,
-        )
-        self._world.work_items.append(item)
-        self._world.bus.changed("work", "today")
-        return WorkRequested(work_item_id=item.id, message=f"Requested. {item.id} is on Work.")
-
-    # Setup interview --------------------------------------------------------------------------
 
     def _interview(self, step_id: str) -> tuple[SetupStep, Interview]:
         step = self._world.setup.get(step_id)

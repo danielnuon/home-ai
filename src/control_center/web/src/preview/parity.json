@@ -3343,7 +3343,6 @@
       }
      }
     ],
-    "inbox": "Inbox/finance",
     "month": "October",
     "net_worth": {
      "name": "Net worth",
@@ -3365,19 +3364,7 @@
      "status": null,
      "value": "$412,800"
     },
-    "principal": "owner",
-    "unmapped": [
-     {
-      "id": "UA-1",
-      "meta": "In a dropped statement · Nov 2",
-      "name": "Savings ··3318"
-     },
-     {
-      "id": "UA-2",
-      "meta": "Found by the mail connector · Oct 30",
-      "name": "HSA ··0907"
-     }
-    ]
+    "principal": "owner"
    },
    "status": 200,
    "step_up": null
@@ -3522,7 +3509,6 @@
       }
      }
     ],
-    "inbox": "Inbox/mom/finance",
     "month": "October",
     "net_worth": {
      "name": "Net worth",
@@ -3544,19 +3530,7 @@
      "status": null,
      "value": "$247,680"
     },
-    "principal": "mom",
-    "unmapped": [
-     {
-      "id": "UA-1",
-      "meta": "In a dropped statement · Nov 2",
-      "name": "Savings ··3318"
-     },
-     {
-      "id": "UA-2",
-      "meta": "Found by the mail connector · Oct 30",
-      "name": "HSA ··0907"
-     }
-    ]
+    "principal": "mom"
    },
    "status": 200,
    "step_up": null
@@ -7356,7 +7330,6 @@
       }
      }
     ],
-    "inbox": "Inbox/dad/finance",
     "month": "October",
     "net_worth": {
      "name": "Net worth",
@@ -7378,19 +7351,7 @@
      "status": null,
      "value": "$247,680"
     },
-    "principal": "dad",
-    "unmapped": [
-     {
-      "id": "UA-1",
-      "meta": "In a dropped statement · Nov 2",
-      "name": "Savings ··3318"
-     },
-     {
-      "id": "UA-2",
-      "meta": "Found by the mail connector · Oct 30",
-      "name": "HSA ··0907"
-     }
-    ]
+    "principal": "dad"
    },
    "status": 200,
    "step_up": null
@@ -25105,78 +25066,6 @@
    "step_up": null
   },
   {
-   "body": {
-    "category": "Household"
-   },
-   "events": [
-    {
-     "kind": "changed",
-     "payload": {
-      "resources": [
-       "finance",
-       "personal"
-      ]
-     }
-    }
-   ],
-   "method": "POST",
-   "path": "/finance/owner/transactions/TX-owner-14/category",
-   "response": {
-    "message": "Moved Amazon to Household and added a rule for next time.",
-    "rule": {
-     "id": "RU-id61",
-     "kind": "category",
-     "source": "Your correction · just now",
-     "then": "Household",
-     "when": "Payee is \"Amazon\""
-    }
-   },
-   "status": 200,
-   "step_up": null
-  },
-  {
-   "body": {
-    "category": "Household"
-   },
-   "events": [],
-   "method": "POST",
-   "path": "/finance/owner/transactions/TX-owner-14/category",
-   "response": {
-    "error": "conflict",
-    "reason": "It's already filed under Household."
-   },
-   "status": 409,
-   "step_up": null
-  },
-  {
-   "body": {
-    "category": "Toys"
-   },
-   "events": [],
-   "method": "POST",
-   "path": "/finance/owner/transactions/TX-owner-14/category",
-   "response": {
-    "error": "conflict",
-    "reason": "Pick one of the categories."
-   },
-   "status": 409,
-   "step_up": null
-  },
-  {
-   "body": {
-    "category": "Household"
-   },
-   "events": [],
-   "method": "POST",
-   "path": "/finance/owner/transactions/nope/category",
-   "response": {
-    "error": "not_found",
-    "reason": "That transaction isn't in this month."
-   },
-   "status": 404,
-   "step_up": null
-  },
-  {
    "body": null,
    "events": [],
    "method": "GET",
@@ -25239,7 +25128,7 @@
       "budget": 650,
       "id": "budget-groceries",
       "name": "Groceries",
-      "spent": 476
+      "spent": 540
      },
      {
       "budget": 280,
@@ -25263,7 +25152,7 @@
       "budget": 120,
       "id": "budget-household",
       "name": "Household",
-      "spent": 64
+      "spent": 0
      }
     ],
     "cash_flow": [
@@ -25316,7 +25205,6 @@
       }
      }
     ],
-    "inbox": "Inbox/finance",
     "month": "October",
     "net_worth": {
      "name": "Net worth",
@@ -25338,86 +25226,145 @@
      "status": null,
      "value": "$412,800"
     },
-    "principal": "owner",
-    "unmapped": [
-     {
-      "id": "UA-1",
-      "meta": "In a dropped statement · Nov 2",
-      "name": "Savings ··3318"
-     },
-     {
-      "id": "UA-2",
-      "meta": "Found by the mail connector · Oct 30",
-      "name": "HSA ··0907"
-     }
-    ]
+    "principal": "owner"
    },
    "status": 200,
    "step_up": null
   },
   {
    "body": {
-    "filename": "oct.pdf",
-    "size_bytes": 100
+    "account": "IM-card",
+    "content_base64": "PE9GWD4=",
+    "filename": "Oct.QFX"
    },
    "events": [],
    "method": "POST",
-   "path": "/finance/owner/imports/IM-card/upload",
+   "path": "/finance/owner/imports",
+   "response": {
+    "error": "step_up_required",
+    "reason": "Confirm with your passkey to import."
+   },
+   "status": 403,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
+   "path": "/step-up/challenge",
+   "response": {
+    "challenge": "id61",
+    "public_key": null
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": {
+    "assertion": "virtual:id61",
+    "challenge": "id61"
+   },
+   "events": [],
+   "method": "POST",
+   "path": "/step-up/verify",
+   "response": {
+    "expires_at": "2026-10-25T16:02:09Z",
+    "proof": "id62"
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": {
+    "account": "IM-card",
+    "content_base64": "PE9GWD4=",
+    "filename": "oct.pdf"
+   },
+   "events": [],
+   "method": "POST",
+   "path": "/finance/owner/imports",
    "response": {
     "error": "conflict",
     "reason": "Brain reads CSV, OFX or QFX exports. Export one from your bank."
    },
    "status": 409,
-   "step_up": null
+   "step_up": "id62"
   },
   {
-   "body": {
-    "filename": "Oct.QFX",
-    "size_bytes": 100
-   },
-   "events": [
-    {
-     "kind": "changed",
-     "payload": {
-      "resources": [
-       "finance",
-       "personal"
-      ]
-     }
-    }
-   ],
+   "body": null,
+   "events": [],
    "method": "POST",
-   "path": "/finance/owner/imports/IM-card/upload",
+   "path": "/step-up/challenge",
    "response": {
-    "account": "Credit card ··7731",
-    "id": "IM-card",
-    "meta": "Imported Oct.QFX just now · Tally is checking it",
-    "status": {
-     "label": "Current",
-     "status": "healthy"
-    }
+    "challenge": "id63",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
   },
   {
    "body": {
-    "filename": "oct.csv",
-    "size_bytes": 100
+    "assertion": "virtual:id63",
+    "challenge": "id63"
    },
    "events": [],
    "method": "POST",
-   "path": "/finance/owner/imports/nope/upload",
+   "path": "/step-up/verify",
+   "response": {
+    "expires_at": "2026-10-25T16:02:09Z",
+    "proof": "id64"
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": {
+    "account": "nope",
+    "content_base64": "PE9GWD4=",
+    "filename": "Oct.QFX"
+   },
+   "events": [],
+   "method": "POST",
+   "path": "/finance/owner/imports",
    "response": {
     "error": "not_found",
     "reason": "That account isn't on this page."
    },
    "status": 404,
+   "step_up": "id64"
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
+   "path": "/step-up/challenge",
+   "response": {
+    "challenge": "id65",
+    "public_key": null
+   },
+   "status": 200,
    "step_up": null
   },
   {
    "body": {
-    "principal": "mom"
+    "assertion": "virtual:id65",
+    "challenge": "id65"
+   },
+   "events": [],
+   "method": "POST",
+   "path": "/step-up/verify",
+   "response": {
+    "expires_at": "2026-10-25T16:02:09Z",
+    "proof": "id66"
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": {
+    "account": "IM-card",
+    "content_base64": "PE9GWD4=",
+    "filename": "Oct.QFX"
    },
    "events": [
     {
@@ -25431,32 +25378,90 @@
     }
    ],
    "method": "POST",
-   "path": "/finance/accounts/UA-1/map",
+   "path": "/finance/owner/imports",
    "response": {
-    "account": "Savings ··3318",
-    "id": "IM-ua-1",
-    "meta": "Mapped just now · waiting for its first statement",
-    "status": {
-     "label": "Waiting",
-     "status": "in_progress"
-    }
+    "message": "Imported 39 new rows, 3 already there.",
+    "rows_added": 39,
+    "rows_duplicate": 3,
+    "rows_read": 42
+   },
+   "status": 200,
+   "step_up": "id66"
+  },
+  {
+   "body": {
+    "account": "IM-card",
+    "content_base64": "PE9GWD4=",
+    "filename": "Oct.QFX"
+   },
+   "events": [],
+   "method": "POST",
+   "path": "/finance/owner/imports",
+   "response": {
+    "error": "step_up_required",
+    "reason": "Confirm with your passkey to import."
+   },
+   "status": 403,
+   "step_up": "id66"
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
+   "path": "/step-up/challenge",
+   "response": {
+    "challenge": "id67",
+    "public_key": null
    },
    "status": 200,
    "step_up": null
   },
   {
    "body": {
-    "principal": "mom"
+    "assertion": "virtual:id67",
+    "challenge": "id67"
    },
    "events": [],
    "method": "POST",
-   "path": "/finance/accounts/UA-1/map",
+   "path": "/step-up/verify",
    "response": {
-    "error": "not_found",
-    "reason": "That account is already mapped."
+    "expires_at": "2026-10-25T16:02:09Z",
+    "proof": "id68"
    },
-   "status": 404,
+   "status": 200,
    "step_up": null
+  },
+  {
+   "body": {
+    "content_base64": "PE9GWD4=",
+    "filename": "hsa.ofx",
+    "new_account": {
+     "institution": "Fidelity",
+     "last4": "0907",
+     "type": "brokerage"
+    }
+   },
+   "events": [
+    {
+     "kind": "changed",
+     "payload": {
+      "resources": [
+       "finance",
+       "personal"
+      ]
+     }
+    }
+   ],
+   "method": "POST",
+   "path": "/finance/mom/imports",
+   "response": {
+    "message": "Imported 39 new rows, 3 already there.",
+    "rows_added": 39,
+    "rows_duplicate": 3,
+    "rows_read": 42
+   },
+   "status": 200,
+   "step_up": "id68"
   },
   {
    "body": null,
@@ -25598,16 +25603,15 @@
       }
      },
      {
-      "account": "Savings ··3318",
-      "id": "IM-ua-1",
-      "meta": "Mapped just now · waiting for its first statement",
+      "account": "Fidelity ••0907",
+      "id": "IM-new-id69",
+      "meta": "Last import just now · hsa.ofx",
       "status": {
-       "label": "Waiting",
-       "status": "in_progress"
+       "label": "Current",
+       "status": "healthy"
       }
      }
     ],
-    "inbox": "Inbox/mom/finance",
     "month": "October",
     "net_worth": {
      "name": "Net worth",
@@ -25629,62 +25633,7 @@
      "status": null,
      "value": "$247,680"
     },
-    "principal": "mom",
-    "unmapped": [
-     {
-      "id": "UA-2",
-      "meta": "Found by the mail connector · Oct 30",
-      "name": "HSA ··0907"
-     }
-    ]
-   },
-   "status": 200,
-   "step_up": null
-  },
-  {
-   "body": {
-    "kind": "import_check"
-   },
-   "events": [
-    {
-     "kind": "changed",
-     "payload": {
-      "resources": [
-       "work",
-       "today"
-      ]
-     }
-    }
-   ],
-   "method": "POST",
-   "path": "/finance/dad/requests",
-   "response": {
-    "message": "Requested. WI-id63 is on Work.",
-    "work_item_id": "WI-id63"
-   },
-   "status": 200,
-   "step_up": null
-  },
-  {
-   "body": {
-    "kind": "monthly_close"
-   },
-   "events": [
-    {
-     "kind": "changed",
-     "payload": {
-      "resources": [
-       "work",
-       "today"
-      ]
-     }
-    }
-   ],
-   "method": "POST",
-   "path": "/finance/owner/requests",
-   "response": {
-    "message": "Requested. WI-id64 is on Work.",
-    "work_item_id": "WI-id64"
+    "principal": "mom"
    },
    "status": 200,
    "step_up": null
@@ -25709,7 +25658,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id65",
+    "challenge": "id70",
     "public_key": null
    },
    "status": 200,
@@ -25717,15 +25666,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id65",
-    "challenge": "id65"
+    "assertion": "virtual:id70",
+    "challenge": "id70"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id66"
+    "proof": "id71"
    },
    "status": 200,
    "step_up": null
@@ -25742,7 +25691,7 @@
     "reason": "That looks too short. Paste the whole value."
    },
    "status": 409,
-   "step_up": "id66"
+   "step_up": "id71"
   },
   {
    "body": {
@@ -25792,7 +25741,7 @@
     "why": "Only you can create bots in your Discord account."
    },
    "status": 200,
-   "step_up": "id66"
+   "step_up": "id71"
   },
   {
    "body": null,
@@ -25800,7 +25749,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id67",
+    "challenge": "id72",
     "public_key": null
    },
    "status": 200,
@@ -25808,15 +25757,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id67",
-    "challenge": "id67"
+    "assertion": "virtual:id72",
+    "challenge": "id72"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id68"
+    "proof": "id73"
    },
    "status": 200,
    "step_up": null
@@ -25869,7 +25818,7 @@
     "why": "Only you can create bots in your Discord account."
    },
    "status": 200,
-   "step_up": "id68"
+   "step_up": "id73"
   },
   {
    "body": {
@@ -34429,7 +34378,7 @@
     "drills": [
      {
       "href": null,
-      "id": "drill-id69",
+      "id": "drill-id74",
       "meta": "one repository, tasks.db and the audit log restored to a scratch folder · hash chain verified · 4 min",
       "status": {
        "label": "Passed",
@@ -34663,7 +34612,7 @@
     "drills": [
      {
       "href": null,
-      "id": "drill-id69",
+      "id": "drill-id74",
       "meta": "one repository, tasks.db and the audit log restored to a scratch folder · hash chain verified · 4 min",
       "status": {
        "label": "Passed",
@@ -34743,7 +34692,7 @@
     "prune_plan": {
      "created_at": "2026-10-25T16:00:09Z",
      "frees": "3.2 GB",
-     "id": "PP-id70",
+     "id": "PP-id75",
      "keeps": "Everything inside 7 days + 30 daily, and the audit log in full",
      "removes": [
       {
@@ -34875,7 +34824,7 @@
   },
   {
    "body": {
-    "plan_id": "PP-id70"
+    "plan_id": "PP-id75"
    },
    "events": [],
    "method": "POST",
@@ -34893,7 +34842,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id71",
+    "challenge": "id76",
     "public_key": null
    },
    "status": 200,
@@ -34901,22 +34850,22 @@
   },
   {
    "body": {
-    "assertion": "virtual:id71",
-    "challenge": "id71"
+    "assertion": "virtual:id76",
+    "challenge": "id76"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id72"
+    "proof": "id77"
    },
    "status": 200,
    "step_up": null
   },
   {
    "body": {
-    "plan_id": "PP-id70"
+    "plan_id": "PP-id75"
    },
    "events": [
     {
@@ -34934,7 +34883,7 @@
     "message": "Pruned. 3.2 GB freed; everything retention keeps is untouched."
    },
    "status": 200,
-   "step_up": "id72"
+   "step_up": "id77"
   },
   {
    "body": null,
@@ -34961,7 +34910,7 @@
     "drills": [
      {
       "href": null,
-      "id": "drill-id69",
+      "id": "drill-id74",
       "meta": "one repository, tasks.db and the audit log restored to a scratch folder · hash chain verified · 4 min",
       "status": {
        "label": "Passed",
@@ -35041,7 +34990,7 @@
     "prune_plan": {
      "created_at": "2026-10-25T16:00:09Z",
      "frees": "3.2 GB",
-     "id": "PP-id73",
+     "id": "PP-id78",
      "keeps": "Everything inside 7 days + 30 daily, and the audit log in full",
      "removes": [
       {
@@ -35196,7 +35145,7 @@
     "drills": [
      {
       "href": null,
-      "id": "drill-id69",
+      "id": "drill-id74",
       "meta": "one repository, tasks.db and the audit log restored to a scratch folder · hash chain verified · 4 min",
       "status": {
        "label": "Passed",
@@ -35399,7 +35348,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id74",
+    "challenge": "id79",
     "public_key": null
    },
    "status": 200,
@@ -35407,15 +35356,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id74",
-    "challenge": "id74"
+    "assertion": "virtual:id79",
+    "challenge": "id79"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id75"
+    "proof": "id80"
    },
    "status": 200,
    "step_up": null
@@ -35465,7 +35414,7 @@
     "value": "fix"
    },
    "status": 200,
-   "step_up": "id75"
+   "step_up": "id80"
   },
   {
    "body": {
@@ -35948,7 +35897,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id76",
+    "challenge": "id81",
     "public_key": null
    },
    "status": 200,
@@ -35956,15 +35905,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id76",
-    "challenge": "id76"
+    "assertion": "virtual:id81",
+    "challenge": "id81"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id77"
+    "proof": "id82"
    },
    "status": 200,
    "step_up": null
@@ -36020,7 +35969,7 @@
     "stopped": false
    },
    "status": 200,
-   "step_up": "id77"
+   "step_up": "id82"
   },
   {
    "body": null,
@@ -36108,7 +36057,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id78",
+    "challenge": "id83",
     "public_key": null
    },
    "status": 200,
@@ -36116,15 +36065,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id78",
-    "challenge": "id78"
+    "assertion": "virtual:id83",
+    "challenge": "id83"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id79"
+    "proof": "id84"
    },
    "status": 200,
    "step_up": null
@@ -36171,7 +36120,7 @@
     "ok": true
    },
    "status": 200,
-   "step_up": "id79"
+   "step_up": "id84"
   },
   {
    "body": null,
@@ -36389,7 +36338,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id80",
+    "challenge": "id85",
     "public_key": null
    },
    "status": 200,
@@ -36397,15 +36346,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id80",
-    "challenge": "id80"
+    "assertion": "virtual:id85",
+    "challenge": "id85"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id81"
+    "proof": "id86"
    },
    "status": 200,
    "step_up": null
@@ -36452,7 +36401,7 @@
     "ok": true
    },
    "status": 200,
-   "step_up": "id81"
+   "step_up": "id86"
   },
   {
    "body": null,
@@ -36460,7 +36409,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id82",
+    "challenge": "id87",
     "public_key": null
    },
    "status": 200,
@@ -36468,15 +36417,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id82",
-    "challenge": "id82"
+    "assertion": "virtual:id87",
+    "challenge": "id87"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id83"
+    "proof": "id88"
    },
    "status": 200,
    "step_up": null
@@ -36525,7 +36474,7 @@
     "ok": true
    },
    "status": 200,
-   "step_up": "id83"
+   "step_up": "id88"
   },
   {
    "body": null,
@@ -37149,7 +37098,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id84",
+    "challenge": "id89",
     "public_key": null
    },
    "status": 200,
@@ -37157,15 +37106,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id84",
-    "challenge": "id84"
+    "assertion": "virtual:id89",
+    "challenge": "id89"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id85"
+    "proof": "id90"
    },
    "status": 200,
    "step_up": null
@@ -37204,7 +37153,7 @@
     "selected": false
    },
    "status": 200,
-   "step_up": "id85"
+   "step_up": "id90"
   },
   {
    "body": null,
@@ -37212,7 +37161,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id86",
+    "challenge": "id91",
     "public_key": null
    },
    "status": 200,
@@ -37220,15 +37169,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id86",
-    "challenge": "id86"
+    "assertion": "virtual:id91",
+    "challenge": "id91"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id87"
+    "proof": "id92"
    },
    "status": 200,
    "step_up": null
@@ -37267,7 +37216,7 @@
     "selected": false
    },
    "status": 200,
-   "step_up": "id87"
+   "step_up": "id92"
   },
   {
    "body": {
@@ -37431,7 +37380,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id88",
+    "challenge": "id93",
     "public_key": null
    },
    "status": 200,
@@ -37439,15 +37388,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id88",
-    "challenge": "id88"
+    "assertion": "virtual:id93",
+    "challenge": "id93"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id89"
+    "proof": "id94"
    },
    "status": 200,
    "step_up": null
@@ -37494,7 +37443,7 @@
     "value": "on"
    },
    "status": 200,
-   "step_up": "id89"
+   "step_up": "id94"
   },
   {
    "body": {
@@ -38540,7 +38489,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id90",
+    "challenge": "id95",
     "public_key": null
    },
    "status": 200,
@@ -38548,15 +38497,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id90",
-    "challenge": "id90"
+    "assertion": "virtual:id95",
+    "challenge": "id95"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id91"
+    "proof": "id96"
    },
    "status": 200,
    "step_up": null
@@ -38582,7 +38531,7 @@
     "stopped": false
    },
    "status": 200,
-   "step_up": "id91"
+   "step_up": "id96"
   },
   {
    "body": null,
@@ -38646,7 +38595,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id92",
+    "challenge": "id97",
     "public_key": null
    },
    "status": 200,
@@ -38654,15 +38603,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id92",
-    "challenge": "id92"
+    "assertion": "virtual:id97",
+    "challenge": "id97"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id93"
+    "proof": "id98"
    },
    "status": 200,
    "step_up": null
@@ -38685,7 +38634,7 @@
     "message": "The Security key passkey is removed"
    },
    "status": 200,
-   "step_up": "id93"
+   "step_up": "id98"
   },
   {
    "body": null,
@@ -38745,7 +38694,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id94",
+    "challenge": "id99",
     "public_key": null
    },
    "status": 200,
@@ -38753,15 +38702,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id94",
-    "challenge": "id94"
+    "assertion": "virtual:id99",
+    "challenge": "id99"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id95"
+    "proof": "id100"
    },
    "status": 200,
    "step_up": null
@@ -38783,12 +38732,12 @@
    "method": "POST",
    "path": "/security/passkeys",
    "response": {
-    "id": "pk-id96",
+    "id": "pk-id101",
     "meta": "Added just now · not used yet",
     "name": "Watch"
    },
    "status": 200,
-   "step_up": "id95"
+   "step_up": "id100"
   },
   {
    "body": null,
@@ -38820,7 +38769,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id97",
+    "challenge": "id102",
     "public_key": null
    },
    "status": 200,
@@ -38828,15 +38777,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id97",
-    "challenge": "id97"
+    "assertion": "virtual:id102",
+    "challenge": "id102"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id98"
+    "proof": "id103"
    },
    "status": 200,
    "step_up": null
@@ -38857,10 +38806,10 @@
    "path": "/security/totp/reset",
    "response": {
     "message": "Add this key to your authenticator now. It won't be shown again.",
-    "setup_key": "ID99"
+    "setup_key": "ID104"
    },
    "status": 200,
-   "step_up": "id98"
+   "step_up": "id103"
   },
   {
    "body": null,
@@ -38868,7 +38817,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id100",
+    "challenge": "id105",
     "public_key": null
    },
    "status": 200,
@@ -38876,15 +38825,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id100",
-    "challenge": "id100"
+    "assertion": "virtual:id105",
+    "challenge": "id105"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id101"
+    "proof": "id106"
    },
    "status": 200,
    "step_up": null
@@ -38905,19 +38854,19 @@
    "path": "/security/recovery-codes",
    "response": {
     "codes": [
-     "id102",
-     "id103",
-     "id104",
-     "id105",
-     "id106",
      "id107",
      "id108",
-     "id109"
+     "id109",
+     "id110",
+     "id111",
+     "id112",
+     "id113",
+     "id114"
     ],
     "message": "Print or save these now. The old codes no longer work."
    },
    "status": 200,
-   "step_up": "id101"
+   "step_up": "id106"
   },
   {
    "body": {},
@@ -39071,7 +39020,7 @@
       "name": "iPhone"
      },
      {
-      "id": "pk-id96",
+      "id": "pk-id101",
       "meta": "Added just now · not used yet",
       "name": "Watch"
      }
@@ -39177,7 +39126,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id110",
+    "challenge": "id115",
     "public_key": null
    },
    "status": 200,
@@ -39185,15 +39134,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id110",
-    "challenge": "id110"
+    "assertion": "virtual:id115",
+    "challenge": "id115"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id111"
+    "proof": "id116"
    },
    "status": 200,
    "step_up": null
@@ -39209,7 +39158,7 @@
     "message": "Exporting Dad's data to Exports on the working drive. Voice samples and clips are left out. You'll get a notice when it's ready."
    },
    "status": 200,
-   "step_up": "id111"
+   "step_up": "id116"
   },
   {
    "body": null,
@@ -39958,7 +39907,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id112",
+    "challenge": "id117",
     "public_key": null
    },
    "status": 200,
@@ -39966,15 +39915,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id112",
-    "challenge": "id112"
+    "assertion": "virtual:id117",
+    "challenge": "id117"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id113"
+    "proof": "id118"
    },
    "status": 200,
    "step_up": null
@@ -40021,7 +39970,7 @@
     "value": "15"
    },
    "status": 200,
-   "step_up": "id113"
+   "step_up": "id118"
   },
   {
    "body": null,
@@ -40029,7 +39978,7 @@
    "method": "POST",
    "path": "/step-up/challenge",
    "response": {
-    "challenge": "id114",
+    "challenge": "id119",
     "public_key": null
    },
    "status": 200,
@@ -40037,15 +39986,15 @@
   },
   {
    "body": {
-    "assertion": "virtual:id114",
-    "challenge": "id114"
+    "assertion": "virtual:id119",
+    "challenge": "id119"
    },
    "events": [],
    "method": "POST",
    "path": "/step-up/verify",
    "response": {
     "expires_at": "2026-10-25T16:02:09Z",
-    "proof": "id115"
+    "proof": "id120"
    },
    "status": 200,
    "step_up": null
@@ -40092,7 +40041,7 @@
     "value": "on"
    },
    "status": 200,
-   "step_up": "id115"
+   "step_up": "id120"
   },
   {
    "body": null,

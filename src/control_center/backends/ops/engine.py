@@ -16,10 +16,17 @@ from control_center.backends.ops import finance
 from control_center.backends.ops.client import OpsClient, OpsUnavailableError
 from control_center.contract.common import Principal, StatusLabel
 from control_center.contract.personal import FinanceOverview, PersonalOverview
-from control_center.contract.records import Brief, FigureSources
+from control_center.contract.records import (
+    Brief,
+    FigureSources,
+    StatementImported,
+    StatementImportRequest,
+)
 from control_center.contract.status import Job, ScheduleOverview
 
 NOT_BUILT = StatusLabel(status="neutral", label="Not built yet")
+IMPORT_WAIT = 75.0
+"""Seconds Brain waits for an import: the daemon gives its child 60."""
 LIVE_EMPTY = ("cases", "obligations", "domains", "rules", "sync", "checklist", "recent_changes")
 """Personal sections with no real backend yet; the installed Brain shows them empty."""
 
@@ -162,6 +169,55 @@ class OpsEngine(MockPipelineEngine):
         found = self._client.call("finance.overview", principal=principal, proof=step_up)
         view = found.get("view") if isinstance(found, dict) else None
         return finance.overview(principal, view, datetime.now(UTC).astimezone(TZ).date())
+
+    def import_statement(
+        self, principal: Principal, body: StatementImportRequest, step_up: str | None = None
+    ) -> StatementImported:
+        """Import a statement through the scheduler daemon, which spends the proof (255).
+
+        Brain never opens the restricted store: the daemon has the gate spend the passkey proof,
+        then imports as the store's owner and answers with counts.
+
+        Args:
+            principal: Whose account.
+            body: The file and the account (a page row id) or a new account.
+            step_up: The Owner's passkey proof.
+
+        Returns:
+            The counts and the toast's words.
+
+        Raises:
+            ConflictError: Neither or both account fields, or an account row id not from
+                this page.
+        """
+        if (body.account is None) == (body.new_account is None):
+            raise ConflictError("Pick one account, or add a new one.")
+        account_id = None
+        if body.account is not None:
+            if not body.account.startswith("IM-"):
+                raise ConflictError("That account isn't on this page.")
+            account_id = body.account.removeprefix("IM-")
+        found = self._client.call(
+            "finance.import",
+            wait=IMPORT_WAIT,
+            principal=principal,
+            filename=body.filename,
+            content_base64=body.content_base64,
+            account_id=account_id,
+            new_account=None if body.new_account is None else body.new_account.model_dump(),
+            proof=step_up,
+        )
+        counts = found if isinstance(found, dict) else {}
+        added = int(counts.get("rows_added", 0))
+        again = int(counts.get("rows_duplicate", 0))
+        rows = "row" if added == 1 else "rows"
+        message = f"Imported {added} new {rows}" + (f", {again} already there." if again else ".")
+        return StatementImported(
+            rows_read=int(counts.get("rows_read", 0)),
+            rows_added=added,
+            rows_duplicate=again,
+            message=message,
+        )
 
     def figure_sources(
         self, principal: Principal, figure_id: str, step_up: str | None = None

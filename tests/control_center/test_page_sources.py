@@ -36,7 +36,7 @@ EXPECTED = {
     "/work": "partial",
     "/chat": "built",
     "/personal": "partial",
-    "/finance": "partial",
+    "/finance": "built",
     "/contacts": "not_built",
     "/directory": "not_built",
     "/system": "partial",

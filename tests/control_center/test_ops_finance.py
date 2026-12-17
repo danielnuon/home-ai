@@ -70,8 +70,7 @@ def test_overview_maps_every_section() -> None:
         "No statement imported yet",
         "Waiting",
     )
-    assert page.bills == [] and page.unmapped == []
-    assert page.inbox == finance.INBOX
+    assert page.bills == []
 
 
 def test_empty_store_is_an_empty_page() -> None:

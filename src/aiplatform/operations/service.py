@@ -9,6 +9,7 @@ once, at most once an hour.
 
 import json
 import secrets
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from aiplatform.audit_logger.chain import Json
-from aiplatform.operations import finance_ops, prune
+from aiplatform.operations import finance_import_child, finance_ops, prune
 from aiplatform.operations.modes import BY_ID, paused_by
 from aiplatform.operations.schedule import TZ
 from aiplatform.operations.scheduler import Conditions, JobRefusedError, Scheduler
@@ -26,6 +27,8 @@ from aiplatform.personal.restricted import RESTRICTED_PATH
 PRUNE_AGAIN_AFTER = timedelta(hours=1)
 VIEW_GRANT = timedelta(minutes=5)
 """How long one passkey step-up opens Finance for (decision 252)."""
+OPS_MAX_LINE = 4 * 1024 * 1024
+"""The ops socket's longest request line: a 2 MB statement as base64 fits (decision 255)."""
 BRAIN_OPS = frozenset(
     {
         "schedule.overview",
@@ -40,6 +43,7 @@ BRAIN_OPS = frozenset(
         "briefs.recent",
         "finance.overview",
         "finance.sources",
+        "finance.import",
     }
 )
 
@@ -81,6 +85,11 @@ class OpsService:
     redeem_view_proof: Callable[[str], bool] | None = None
     """Ask the gate (as root) to spend a passkey proof Brain forwarded for Finance."""
     _view_grant_until: datetime | None = None
+    redeem_import_proof: Callable[[str], bool] | None = None
+    """Ask the gate (as root) to spend a passkey proof for one statement import (decision 255)."""
+    import_statement: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    """Run one import as the store's owner (`finance_import_child.run_as_store_owner`)."""
+    _import_lock: threading.Lock = field(default_factory=threading.Lock)
 
     # The world ---------------------------------------------------------------------------
 
@@ -140,7 +149,11 @@ class OpsService:
             return {"ok": True, "result": self._dispatch(str(op), request)}
         except finance_ops.FinanceStepUpError as exc:
             return {"ok": False, "error": "step_up_required", "message": str(exc)}
-        except (JobRefusedError, finance_ops.FinanceRefusedError) as exc:
+        except (
+            JobRefusedError,
+            finance_ops.FinanceRefusedError,
+            finance_import_child.ImportRefusedError,
+        ) as exc:
             return {"ok": False, "error": "conflict", "message": str(exc)}
 
     def _read(self, op: str) -> Any:
@@ -204,7 +217,44 @@ class OpsService:
             stepped_up=stepped_up,
         )
 
+    def _import(self, request: Json) -> Json:
+        """Import one statement for Brain, spending a fresh passkey proof (decision 255).
+
+        Every import needs its own proof: the view grant and ``stepup.restricted_views=off``
+        open reads only. A kill switch that is on, or whose state the gate never gave, refuses.
+
+        Args:
+            request: ``principal``, ``filename``, ``content_base64``, ``account_id`` or
+                ``new_account``, and ``proof``.
+
+        Returns:
+            The counts `finance_import_child.import_for_page` gives.
+
+        Raises:
+            FinanceStepUpError: No proof, or the gate refused it.
+            ImportRefusedError: The kill switch, another import running, or the child refused.
+        """
+        kill = self._gate("kill_switch")
+        if not isinstance(kill, dict) or kill.get("all"):
+            raise finance_import_child.ImportRefusedError(
+                "Imports are stopped while the kill switch is on or the gate is down."
+            )
+        if self.import_statement is None or self.redeem_import_proof is None:
+            raise finance_import_child.ImportRefusedError("Imports aren't set up on this Mac.")
+        proof = request.get("proof")
+        if not isinstance(proof, str) or not proof or not self.redeem_import_proof(proof):
+            raise finance_ops.FinanceStepUpError("Confirm with your passkey to import.")
+        if not self._import_lock.acquire(blocking=False):
+            raise finance_import_child.ImportRefusedError("Another import is running. Try again.")
+        try:
+            fields = ("principal", "filename", "content_base64", "account_id", "new_account")
+            return self.import_statement({name: request.get(name) for name in fields})
+        finally:
+            self._import_lock.release()
+
     def _dispatch(self, op: str, request: Json) -> Any:
+        if op == "finance.import":
+            return self._import(request)
         if op.startswith("finance."):
             return self._finance(op, request)
         now = self.clock()

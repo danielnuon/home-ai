@@ -81,25 +81,21 @@ from control_center.contract.personal import (
     PersonalOverview,
     SetupAction,
     SetupStep,
-    StatementImport,
 )
 from control_center.contract.records import (
-    AccountMapping,
     CaseCreate,
-    CategoryFixed,
     ChecklistItem,
     DocumentUpload,
     DomainRecord,
     FigureSources,
-    FinanceRequest,
     Obligation,
     ObligationCreate,
     RecordCreate,
     RecordEdit,
     Rule,
     RuleEdit,
-    StatementUpload,
-    WorkRequested,
+    StatementImported,
+    StatementImportRequest,
 )
 from control_center.contract.release import UpdateChallenge, UpdatesOverview
 from control_center.contract.shell import (
@@ -559,24 +555,10 @@ class PipelineEngine(Protocol):
         """The rows behind one Finance figure."""
         ...
 
-    def fix_category(
-        self, principal: Principal, transaction_id: str, category: str
-    ) -> CategoryFixed:
-        """Move a transaction to another category, adding a rule."""
-        ...
-
-    def upload_statement(
-        self, principal: Principal, import_id: str, body: StatementUpload
-    ) -> StatementImport:
-        """Import a statement export for one account."""
-        ...
-
-    def map_account(self, account_id: str, body: AccountMapping) -> StatementImport:
-        """Give a found account to a principal."""
-        ...
-
-    def finance_request(self, principal: Principal, body: FinanceRequest) -> WorkRequested:
-        """Ask for an import check or the monthly close."""
+    def import_statement(
+        self, principal: Principal, body: StatementImportRequest, step_up: str | None = None
+    ) -> StatementImported:
+        """Import a statement export for one account; needs a fresh passkey proof."""
         ...
 
     def interview_answer(self, step_id: str, text: str) -> SetupStep:

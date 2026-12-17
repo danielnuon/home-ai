@@ -3,20 +3,16 @@
 from fastapi import APIRouter
 
 from control_center.contract.common import Principal
-from control_center.contract.personal import Case, DomainDetail, SetupStep, StatementImport
+from control_center.contract.personal import Case, DomainDetail, SetupStep
 from control_center.contract.records import (
-    AccountMapping,
     CaseCreate,
     CaseNoteCreate,
     CaseReassign,
-    CategoryFix,
-    CategoryFixed,
     ChecklistChange,
     ChecklistItem,
     DocumentUpload,
     DomainRecord,
     FigureSources,
-    FinanceRequest,
     InterviewAnswer,
     Obligation,
     ObligationCreate,
@@ -25,8 +21,8 @@ from control_center.contract.records import (
     Rule,
     RuleEdit,
     SecretEntry,
-    StatementUpload,
-    WorkRequested,
+    StatementImported,
+    StatementImportRequest,
 )
 from control_center.contract.shell import TrashItem
 from control_center.routes import BackendsDep, StepUp
@@ -114,34 +110,15 @@ def figure_sources(
     return backends.engine.figure_sources(principal, figure_id, step_up)
 
 
-@router.post("/finance/{principal}/transactions/{transaction_id}/category")
-def fix_category(
-    principal: Principal, transaction_id: str, body: CategoryFix, backends: BackendsDep
-) -> CategoryFixed:
-    """Fix a transaction's category; it adds a rule."""
-    return backends.engine.fix_category(principal, transaction_id, body.category)
-
-
-@router.post("/finance/{principal}/imports/{import_id}/upload")
-def upload_statement(
-    principal: Principal, import_id: str, body: StatementUpload, backends: BackendsDep
-) -> StatementImport:
-    """Import a statement export."""
-    return backends.engine.upload_statement(principal, import_id, body)
-
-
-@router.post("/finance/accounts/{account_id}/map")
-def map_account(account_id: str, body: AccountMapping, backends: BackendsDep) -> StatementImport:
-    """Give a found account to a principal."""
-    return backends.engine.map_account(account_id, body)
-
-
-@router.post("/finance/{principal}/requests")
-def finance_request(
-    principal: Principal, body: FinanceRequest, backends: BackendsDep
-) -> WorkRequested:
-    """Ask for an import check or the monthly close."""
-    return backends.engine.finance_request(principal, body)
+@router.post("/finance/{principal}/imports")
+def import_statement(
+    principal: Principal,
+    body: StatementImportRequest,
+    backends: BackendsDep,
+    step_up: StepUp = None,
+) -> StatementImported:
+    """Import a statement export. Needs the passkey every time (decision 255)."""
+    return backends.engine.import_statement(principal, body, step_up)
 
 
 @router.post("/setup/{step_id}/secrets/{field_id}")

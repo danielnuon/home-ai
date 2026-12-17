@@ -21,13 +21,13 @@ from aiplatform.audit_logger.client import AuditClient
 from aiplatform.audit_logger.server import default_paths
 from aiplatform.ipc import JsonLineServer
 from aiplatform.isolation.paths import choose_data_root
-from aiplatform.operations import prune
+from aiplatform.operations import finance_import_child, prune
 from aiplatform.operations.lock import MaintenanceLock
 from aiplatform.operations.modes import BY_ID
 from aiplatform.operations.runners import BACKUP_STATUS, Paths, built_runners
 from aiplatform.operations.schedule import load_schedule
 from aiplatform.operations.scheduler import Scheduler
-from aiplatform.operations.service import OpsService
+from aiplatform.operations.service import OPS_MAX_LINE, OpsService
 from aiplatform.operations.store import OpsStore
 
 RUN = Path("/var/aiplatform/run")
@@ -35,11 +35,14 @@ DRILLS = RUN / "degraded-drills.json"
 """Root-owned; the watchdog reads it each tick and enters or clears the drilled modes."""
 
 
-def view_proof_redeemer(gate: GateClient) -> Callable[[str], bool]:
-    """Spend a Finance view proof at the gate as root; refusals and outages are a no.
+def view_proof_redeemer(
+    gate: GateClient, purpose: str = "restricted_view:finance"
+) -> Callable[[str], bool]:
+    """Spend a Finance proof at the gate as root; refusals and outages are a no.
 
     Args:
         gate: The gate's client.
+        purpose: ``restricted_view:finance`` or ``restricted_write:finance_import``.
 
     Returns:
         ``redeem(proof) -> bool``.
@@ -47,7 +50,7 @@ def view_proof_redeemer(gate: GateClient) -> Callable[[str], bool]:
 
     def redeem(proof: str) -> bool:
         try:
-            gate.call("redeem_view_proof", purpose="restricted_view:finance", proof=proof)
+            gate.call("redeem_view_proof", purpose=purpose, proof=proof)
         except (GateRefusedError, OSError):
             return False
         return True
@@ -75,10 +78,12 @@ def _serve(args: argparse.Namespace) -> int:
         callers=frozenset({0, pwd.getpwnam(args.brain_account).pw_uid}),
         gate=gate.call,
         redeem_view_proof=view_proof_redeemer(gate),
+        redeem_import_proof=view_proof_redeemer(gate, "restricted_write:finance_import"),
+        import_statement=finance_import_child.run_as_store_owner,
     )
     scheduler.conditions = service.conditions
     scheduler.start(datetime.now(UTC))
-    JsonLineServer(args.socket, service.handle).start_in_thread()
+    JsonLineServer(args.socket, service.handle, max_line=OPS_MAX_LINE).start_in_thread()
     while True:
         service.tick()
         time.sleep(args.interval)

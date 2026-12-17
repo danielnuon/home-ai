@@ -65,11 +65,12 @@ Agents read the allowlist and flag tenants or leads (flagging only adds friction
 contact only by redeeming an Owner-approved ``contacts.allow`` card; removing one is the
 Owner's (11.6). Batch cards are requested by `aitools` and decided by the Owner (decision 246).
 Only the scheduler daemon (root) redeems a passkey proof that Brain forwards for a restricted
-view, so a compromised Brain can't open one without the Owner's passkey (decision 252).
+view or a statement import, so a compromised Brain can't do either without the Owner's passkey
+(decisions 252, 255).
 """
 
-VIEW_PURPOSES = frozenset({"restricted_view:finance"})
-"""The restricted views a forwarded proof may unlock."""
+VIEW_PURPOSES = frozenset({"restricted_view:finance", "restricted_write:finance_import"})
+"""What a forwarded proof may be spent on: the Finance view, and each statement import (255)."""
 
 
 def _ask(account: str, request: Json) -> Ask:

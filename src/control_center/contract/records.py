@@ -209,19 +209,6 @@ class FigureSources(ContractModel):
     categories: list[str]
 
 
-class CategoryFix(ContractModel):
-    """The category a transaction should have."""
-
-    category: str
-
-
-class CategoryFixed(ContractModel):
-    """A category fix and the rule it added (spec 20.12)."""
-
-    rule: Rule
-    message: str
-
-
 class CashFlowMonth(ContractModel):
     """Money in and out for one month, in whole dollars, with the figure that holds its rows."""
 
@@ -242,37 +229,37 @@ class Bill(ContractModel):
     status: StatusLabel
 
 
-class UnmappedAccount(ContractModel):
-    """An account a connector or import found that belongs to no principal yet (spec 20.4)."""
-
-    id: str
-    name: str
-    meta: str
+MAX_STATEMENT_BASE64 = (2 * 1024 * 1024 * 4) // 3 + 4
+"""A 2 MB statement as base64; the scheduler daemon checks the decoded size again."""
 
 
-class AccountMapping(ContractModel):
-    """The principal an account belongs to."""
+class NewAccount(ContractModel):
+    """An account the Owner adds with its first statement."""
 
-    principal: Principal
-
-
-class StatementUpload(ContractModel):
-    """A statement export the Owner uploaded for one account (CSV, OFX or QFX)."""
-
-    filename: str
-    size_bytes: int = Field(ge=0)
+    institution: str = Field(min_length=1, max_length=60)
+    type: Literal["checking", "savings", "credit", "brokerage", "loan"]
+    last4: str = Field(default="", pattern=r"^([0-9]{4})?$")
 
 
-class FinanceRequest(ContractModel):
-    """Ask for an import check or the monthly close (spec 20.9)."""
+class StatementImportRequest(ContractModel):
+    """A statement export (CSV, OFX or QFX) for one account on the page, or for a new one.
 
-    kind: Literal["import_check", "monthly_close"]
+    Exactly one of ``account`` (a row id from the page's imports) and ``new_account`` is set.
+    The file name is a label only; Brain never opens a path (decision 255).
+    """
+
+    filename: str = Field(min_length=1, max_length=100)
+    content_base64: str = Field(min_length=1, max_length=MAX_STATEMENT_BASE64)
+    account: str | None = None
+    new_account: NewAccount | None = None
 
 
-class WorkRequested(ContractModel):
-    """The work item a request created, and the words the toast shows."""
+class StatementImported(ContractModel):
+    """What one import wrote, as counts, and the words the toast shows."""
 
-    work_item_id: str
+    rows_read: int
+    rows_added: int
+    rows_duplicate: int
     message: str
 
 

@@ -1,26 +1,27 @@
 /**
  * @file Finance's sections: the month against budget, net worth and cash flow (each figure opens
- * its rows), upcoming bills, statement imports with Upload, accounts to map, and requests
- * (spec 7.2, Finance; 20.4; 20.9). Read-only: Brain never moves money (22.2).
+ * its rows), upcoming bills, and statement imports (spec 7.2, Finance; 20.9; decision 255).
+ * A read-only rollup: the only write is importing a statement, with the passkey each time, and
+ * Brain never moves money (22.2).
  */
-import { ClipboardCheck, FileCheck2, Upload, UserRound } from "lucide-react";
-import type { ChangeEvent } from "react";
+import { Plus, Upload } from "lucide-react";
+import { useState, type ChangeEvent } from "react";
 import { useAction } from "../../api/actions";
-import { send } from "../../api/client";
+import { ApiError, send } from "../../api/client";
 import type {
   FinanceOverview,
+  NewAccount,
   Principal,
   StatementImport,
-  UnmappedAccount,
-  WorkRequested,
+  StatementImported,
 } from "../../api/types";
 import { ActionRow } from "../../components/ActionRow";
 import { Section } from "../../components/Page";
 import { Sparkline } from "../../components/Sparkline";
 import { StatusText } from "../../design/status";
-import { GlidingList, PRINCIPAL_NAMES, PRINCIPALS } from "../personal/shared";
+import { GlidingList, PRINCIPAL_NAMES } from "../personal/shared";
 import { dollars } from "./Sources";
-import { Reflow, REFLOW, Reveal } from "../../components/Reflow";
+import { Reflow, REFLOW } from "../../components/Reflow";
 import { m } from "../../design/motion";
 
 /** Opens a figure's source rows. */
@@ -141,22 +142,48 @@ export function Bills({ finance }: { finance: FinanceOverview }) {
   );
 }
 
-/** One import, with a file chooser that uploads a statement for that account. */
-function ImportRow({ item, principal }: { item: StatementImport; principal: Principal }) {
-  const { run, busy } = useAction<StatementImport>({
-    refresh: ["finance"],
-    done: () => `Imported a statement for ${item.account}`,
+/** The largest statement Brain imports; the scheduler checks it again (decision 255). */
+const MAX_STATEMENT_BYTES = 2 * 1024 * 1024;
+
+/** A file's bytes as base64 (FileReader's data URL, without its "data:…;base64," prefix). */
+function fileBase64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
+    reader.onerror = () =>
+      reject(new ApiError(400, "unreadable", "Brain couldn't read that file."));
+    reader.readAsDataURL(file);
   });
+}
+
+type Target = { account: string } | { new_account: NewAccount };
+
+/** Sends one statement for `target`, asking for the passkey; returns whether it imported. */
+function useImport(principal: Principal) {
+  const { run, busy } = useAction<StatementImported>({
+    refresh: ["finance"],
+    done: (result) => result.message,
+  });
+  const upload = async (file: File, target: Target) => {
+    if (file.size > MAX_STATEMENT_BYTES) {
+      const reason = "That file is over 2 MB. Export a shorter date range.";
+      return run(() => Promise.reject(new ApiError(413, "too_large", reason)));
+    }
+    const body = { filename: file.name, content_base64: await fileBase64(file), ...target };
+    return run((stepUp) =>
+      send<StatementImported>("POST", `/finance/${principal}/imports`, body, stepUp),
+    );
+  };
+  return { upload, busy };
+}
+
+/** One account, with a file chooser that imports a statement for it. */
+function ImportRow({ item, principal }: { item: StatementImport; principal: Principal }) {
+  const { upload, busy } = useImport(principal);
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (!file) return;
-    void run(() =>
-      send<StatementImport>("POST", `/finance/${principal}/imports/${item.id}/upload`, {
-        filename: file.name,
-        size_bytes: file.size,
-      }),
-    );
+    if (file) void upload(file, { account: item.id });
   };
   const overdue = item.status.status === "attention";
   return (
@@ -168,11 +195,11 @@ function ImportRow({ item, principal }: { item: StatementImport; principal: Prin
       <StatusText value={item.status} className="small" />
       <label className={`btn compact file-button ${overdue ? "primary" : ""}`}>
         <Upload size={16} aria-hidden="true" />
-        Upload
+        Import
         <input
           type="file"
           accept=".csv,.ofx,.qfx"
-          aria-label={`Upload a statement for ${item.account}`}
+          aria-label={`Import a statement for ${item.account}`}
           disabled={busy}
           onChange={choose}
         />
@@ -181,99 +208,118 @@ function ImportRow({ item, principal }: { item: StatementImport; principal: Prin
   );
 }
 
+const ACCOUNT_TYPES: { value: NewAccount["type"]; label: string }[] = [
+  { value: "checking", label: "Checking" },
+  { value: "savings", label: "Savings" },
+  { value: "credit", label: "Credit card" },
+  { value: "brokerage", label: "Brokerage" },
+  { value: "loan", label: "Loan" },
+];
+
+/** The account type picker. */
+function TypeSelect({
+  value,
+  onChange,
+}: {
+  value: NewAccount["type"];
+  onChange: (next: NewAccount["type"]) => void;
+}) {
+  return (
+    <select
+      className="field"
+      aria-label="Account type"
+      value={value}
+      onChange={(event) => onChange(event.target.value as NewAccount["type"])}
+    >
+      {ACCOUNT_TYPES.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Adds an account by importing its first statement. */
+function AddAccount({ principal }: { principal: Principal }) {
+  const { upload, busy } = useImport(principal);
+  const [institution, setInstitution] = useState("");
+  const [type, setType] = useState<NewAccount["type"]>("checking");
+  const [last4, setLast4] = useState("");
+  const ready = institution.trim().length > 0 && /^([0-9]{4})?$/.test(last4);
+  const choose = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const done = await upload(file, {
+      new_account: { institution: institution.trim(), type, last4 },
+    });
+    if (done) {
+      setInstitution("");
+      setLast4("");
+    }
+  };
+  return (
+    <div className="stack" style={{ ["--gap" as string]: "var(--space-2)" }}>
+      <p className="row-title">Add an account for {PRINCIPAL_NAMES[principal]}</p>
+      <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
+        <input
+          className="field grow"
+          aria-label="Bank"
+          placeholder="Bank, like Chase"
+          maxLength={60}
+          value={institution}
+          onChange={(event) => setInstitution(event.target.value)}
+        />
+        <TypeSelect value={type} onChange={setType} />
+        <input
+          className="field"
+          aria-label="Last four digits"
+          placeholder="Last 4"
+          inputMode="numeric"
+          maxLength={4}
+          size={6}
+          value={last4}
+          onChange={(event) => setLast4(event.target.value.replace(/[^0-9]/g, ""))}
+        />
+        <label className={`btn compact file-button ${ready ? "primary" : ""}`}>
+          <Plus size={16} aria-hidden="true" />
+          Choose statement
+          <input
+            type="file"
+            accept=".csv,.ofx,.qfx"
+            aria-label="Choose the new account's first statement"
+            disabled={busy || !ready}
+            onChange={(event) => void choose(event)}
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Statement imports, each with Upload, and the inbox folder that takes the same files.
+ * Each account with Import, and a form that adds an account with its first statement.
  *
- * @param props - The page's data and its principal.
+ * @param props - The page's data.
  * @returns The section.
  */
 export function Imports({ finance }: { finance: FinanceOverview }) {
   return (
     <Section title="Statement imports">
-      <ul className="list">
-        <Reflow>
-          {finance.imports.map((item) => (
-            <ImportRow key={item.id} item={item} principal={finance.principal} />
-          ))}
-        </Reflow>
-      </ul>
+      {finance.imports.length > 0 && (
+        <ul className="list">
+          <Reflow>
+            {finance.imports.map((item) => (
+              <ImportRow key={item.id} item={item} principal={finance.principal} />
+            ))}
+          </Reflow>
+        </ul>
+      )}
+      <AddAccount key={finance.principal} principal={finance.principal} />
       <p className="muted small">
-        CSV, OFX or QFX. Or drop the export in <span className="mono">{finance.inbox}</span>.
+        Export a CSV, OFX or QFX file from your bank, up to 2 MB. Each import asks for your passkey.
       </p>
     </Section>
-  );
-}
-
-/** One account to map: its "…" menu and swipe offer each principal. */
-function UnmappedRow({ account }: { account: UnmappedAccount }) {
-  const { run } = useAction<StatementImport>({
-    refresh: ["finance", "personal"],
-    done: () => `${account.name} mapped`,
-  });
-  const mapTo = (principal: Principal) => ({
-    label: `Map to ${PRINCIPAL_NAMES[principal]}`,
-    icon: UserRound,
-    onSelect: () =>
-      void run(() =>
-        send<StatementImport>("POST", `/finance/accounts/${account.id}/map`, { principal }),
-      ),
-  });
-  return (
-    <ActionRow
-      title={account.name}
-      meta={account.meta}
-      status={{ status: "attention", label: "Not mapped" }}
-      start={mapTo("owner")}
-      more={PRINCIPALS.map((p) => mapTo(p.value))}
-    />
-  );
-}
-
-/**
- * Accounts that belong to no one yet, shown until each is mapped.
- *
- * @param props - The page's data.
- * @returns The section, or nothing when every account is mapped.
- */
-export function Unmapped({ finance }: { finance: FinanceOverview }) {
-  return (
-    <Reveal when={finance.unmapped.length > 0} className="stack">
-      <Section title="Accounts to map" aside={`${finance.unmapped.length} found`}>
-        <GlidingList
-          empty="Every account belongs to someone."
-          items={finance.unmapped.map((account) => ({
-            key: account.id,
-            node: <UnmappedRow account={account} />,
-          }))}
-        />
-      </Section>
-    </Reveal>
-  );
-}
-
-/**
- * Ask Ledger for an import check or the monthly close.
- *
- * @param props - The page's data.
- * @returns The two buttons.
- */
-export function Requests({ finance }: { finance: FinanceOverview }) {
-  const { run, busy } = useAction<WorkRequested>({
-    refresh: ["work", "today"],
-    done: (work) => work.message,
-  });
-  const ask = (kind: "import_check" | "monthly_close") =>
-    void run(() => send<WorkRequested>("POST", `/finance/${finance.principal}/requests`, { kind }));
-  return (
-    <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
-      <button type="button" className="btn" disabled={busy} onClick={() => ask("import_check")}>
-        <FileCheck2 size={18} aria-hidden="true" />
-        Request an import check
-      </button>
-      <button type="button" className="btn" disabled={busy} onClick={() => ask("monthly_close")}>
-        <ClipboardCheck size={18} aria-hidden="true" />
-        Request the monthly close
-      </button>
-    </div>
   );
 }

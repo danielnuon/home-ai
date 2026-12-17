@@ -327,8 +327,6 @@ export function finance(world: MockWorld, principal: string): FinanceOverview {
     cash_flow: [...history, october],
     bills: bills[principal] ?? [],
     imports: Object.values(world.imports[principal] ?? {}),
-    unmapped: Object.values(world.unmapped),
-    inbox: world.fixtures.inbox_folders[principal] ?? "",
   };
 }
 
@@ -387,110 +385,48 @@ export function figureSources(
   };
 }
 
-/** Moves a transaction to another category and adds a rule for its payee. */
-export function fixCategory(
+/** Imports a statement for one account or a new one; each import spends a passkey proof. */
+export function importStatement(
   world: MockWorld,
   principal: string,
-  id: string,
-  category: string,
-): Schemas["CategoryFixed"] {
-  const row = (world.transactions[principal] ?? []).find((r) => r.id === id);
-  if (!row) throw notFound("That transaction isn't in this month.");
-  if (![...world.fixtures.categories, world.fixtures.income].includes(category)) {
-    throw conflict("Pick one of the categories.");
-  }
-  if (row.category === category) throw conflict(`It's already filed under ${category}.`);
-  row.category = category;
-  const rule: Rule = {
-    id: `RU-${world.ids(2)}`,
-    kind: "category",
-    when: `Payee is "${row.text}"`,
-    then: category,
-    source: "Your correction · just now",
-  };
-  world.rules[rule.id] = rule;
-  world.bus.changed("finance", "personal");
-  return { rule, message: `Moved ${row.text} to ${category} and added a rule for next time.` };
-}
-
-/** Imports a statement export for one account. */
-export function uploadStatement(
-  world: MockWorld,
-  principal: string,
-  id: string,
   body: Record<string, unknown>,
-): StatementImport {
-  const item = world.imports[principal]?.[id];
-  if (!item) throw notFound("That account isn't on this page.");
+  stepUp: string | null,
+): Schemas["StatementImported"] {
+  requireStepUp(world, stepUp, "Confirm with your passkey to import.");
   const name = String(body.filename ?? "").trim();
   if (!world.constants.statement_types.some((ext) => name.toLowerCase().endsWith(ext))) {
     throw conflict("Brain reads CSV, OFX or QFX exports. Export one from your bank.");
   }
-  if (Number(body.size_bytes ?? 0) > world.constants.max_upload_bytes) {
-    throw conflict("That file is over 25 MB. Drop it in the inbox folder instead.");
+  const account = body.account ?? null;
+  const fresh = (body.new_account ?? null) as Schemas["NewAccount"] | null;
+  if ((account === null) === (fresh === null)) {
+    throw conflict("Pick one account, or add a new one.");
+  }
+  const imports = (world.imports[principal] ??= {});
+  let item: StatementImport;
+  if (fresh !== null) {
+    const label = fresh.last4 ? `${fresh.institution} ••${fresh.last4}` : fresh.institution;
+    item = {
+      id: `IM-new-${world.ids(2)}`,
+      account: label,
+      meta: "",
+      status: { status: "healthy", label: "Current" },
+    };
+    imports[item.id] = item;
+  } else {
+    const found = imports[String(account)];
+    if (!found) throw notFound("That account isn't on this page.");
+    item = found;
   }
   item.status = { status: "healthy", label: "Current" };
-  item.meta = `Imported ${name} just now · Tally is checking it`;
+  item.meta = `Last import just now · ${name}`;
   world.bus.changed("finance", "personal");
-  return item;
-}
-
-/** Gives a found account to a principal and records the routing rule. */
-export function mapAccount(world: MockWorld, id: string, principal: string): StatementImport {
-  const account = world.unmapped[id];
-  if (!account) throw notFound("That account is already mapped.");
-  world.unmapped = Object.fromEntries(Object.entries(world.unmapped).filter(([k]) => k !== id));
-  const item: StatementImport = {
-    id: `IM-${account.id.toLowerCase()}`,
-    account: account.name,
-    meta: "Mapped just now · waiting for its first statement",
-    status: { status: "in_progress", label: "Waiting" },
+  return {
+    rows_read: 42,
+    rows_added: 39,
+    rows_duplicate: 3,
+    message: "Imported 39 new rows, 3 already there.",
   };
-  (world.imports[principal] ??= {})[item.id] = item;
-  const rule: Rule = {
-    id: `RU-${world.ids(2)}`,
-    kind: "routing",
-    when: `Statements for ${account.name}`,
-    then: `Principal ${world.fixtures.principal_names[principal]}`,
-    source: "Mapped in Finance · just now",
-  };
-  world.rules[rule.id] = rule;
-  world.bus.changed("finance", "personal");
-  return item;
-}
-
-/** Asks for an import check or the monthly close; it becomes a work item. */
-export function financeRequest(
-  world: MockWorld,
-  principal: string,
-  kind: string,
-): Schemas["WorkRequested"] {
-  const [title, employee, now] = world.fixtures.request_words[kind] ?? ["", "", ""];
-  const { stages, label } = world.fixtures.intake_stage;
-  const item: Schemas["WorkItem"] = {
-    id: `WI-${world.ids(2)}`,
-    title: title.replace("{who}", world.fixtures.principal_names[principal] ?? ""),
-    risk: "R0",
-    status: { status: "in_progress", label },
-    stages,
-    progress: 0,
-    employee_name: employee,
-    department: "personal",
-    employee_state: "thinking",
-    now,
-    eta: "Within the hour",
-    cost_usd: 0,
-    waiting_on_owner: false,
-    priority: "normal",
-    paused: false,
-    rework_count: 0,
-    product_id: null,
-    thread_id: null,
-    kind: "build",
-  };
-  world.work_items.push(item);
-  world.bus.changed("work", "today");
-  return { work_item_id: item.id, message: `Requested. ${item.id} is on Work.` };
 }
 
 // Setup ----------------------------------------------------------------------------------------

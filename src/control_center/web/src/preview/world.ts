@@ -102,7 +102,6 @@ interface WorldState {
   transactions: Record<string, Schemas["SourceRow"][]>;
   /** Statement import rows by principal, then by id. */
   imports: Record<string, Record<string, Schemas["StatementImport"]>>;
-  unmapped: Record<string, Schemas["UnmappedAccount"]>;
   /** Connections, voice profiles, workspaces, devices and passkeys (`fixtures/accounts.py`). */
   accounts: AccountsState;
   stopped: boolean;
@@ -188,9 +187,7 @@ interface Fixtures {
   >;
   net_worth_spark: number[];
   bills: Record<string, Schemas["Bill"][]>;
-  inbox_folders: Record<string, string>;
   principal_names: Record<string, string>;
-  request_words: Record<string, [string, string, string]>;
   secret_proofs: Record<string, string>;
   interview_questions: [string, string][];
   interview_done: string;

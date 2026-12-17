@@ -143,58 +143,53 @@ def test_every_finance_figure_adds_up_from_its_source_rows(client: TestClient) -
     assert page["net_worth"]["value"] == f"${worth['total']:,}"
 
 
-def test_fixing_a_category_moves_the_money_and_adds_a_rule(client: TestClient) -> None:
-    """Spec 7.2, Finance; 20.12: a category fix becomes a rule."""
-    groceries = client.get(f"{API}/finance/owner/sources/budget-groceries").json()
-    amazon = next(r for r in groceries["rows"] if r["text"] == "Amazon")
+def test_a_statement_import_needs_a_fresh_passkey_each_time(client: TestClient) -> None:
+    """Decision 255: each import spends its own proof; the overdue account turns current."""
+    body = {"filename": "card-oct.qfx", "content_base64": "PE9GWD4=", "account": "IM-card"}
+    path = f"{API}/finance/owner/imports"
 
-    fixed = client.post(
-        f"{API}/finance/owner/transactions/{amazon['id']}/category", json={"category": "Household"}
-    ).json()
-
-    budget = {b["name"]: b["spent"] for b in client.get(f"{API}/finance/owner").json()["budget"]}
-    assert budget["Groceries"] == groceries["total"] - amazon["amount"]
-    assert budget["Household"] == amazon["amount"]
-    rules = client.get(f"{API}/personal").json()["rules"]
-    assert fixed["rule"]["id"] in [r["id"] for r in rules]
-    again = client.post(
-        f"{API}/finance/owner/transactions/{amazon['id']}/category", json={"category": "Household"}
-    )
-    assert again.status_code == 409
+    assert client.post(path, json=body).status_code == 403
+    proof = step_up(client)
+    done = client.post(path, json=body, headers={"X-Step-Up": proof})
+    assert done.status_code == 200
+    assert done.json()["message"].startswith("Imported ")
+    page = client.get(f"{API}/finance/owner").json()
+    card = next(i for i in page["imports"] if i["id"] == "IM-card")
+    assert card["status"]["label"] == "Current"
+    assert client.post(path, json=body, headers={"X-Step-Up": proof}).status_code == 403
 
 
-def test_an_overdue_statement_is_uploaded_in_place(client: TestClient) -> None:
-    """Spec 7.16, rule 4: the overdue import has its upload button on Finance itself."""
-    wrong = client.post(
-        f"{API}/finance/owner/imports/IM-card/upload",
-        json={"filename": "statement.pdf", "size_bytes": 2000},
-    )
-    assert wrong.status_code == 409
+def test_a_statement_import_refuses_bad_files_and_accounts(client: TestClient) -> None:
+    """Decision 255: CSV, OFX or QFX only; one account field; only this page's accounts."""
+    path = f"{API}/finance/owner/imports"
+    good = {"filename": "a.csv", "content_base64": "YQ=="}
+    cases = [
+        ({**good, "filename": "statement.pdf", "account": "IM-card"}, 409),
+        (good, 409),
+        ({**good, "account": "IM-nope"}, 404),
+        ({**good, "account": "IM-card", "new_account": {"institution": "X", "type": "loan"}}, 409),
+        ({**good, "new_account": {"institution": "X", "type": "boat"}}, 422),
+        ({**good, "new_account": {"institution": "X", "type": "loan", "last4": "12a4"}}, 422),
+        ({**good, "account": "IM-card", "content_base64": "Q" * 2_796_209}, 422),
+    ]
+    for body, status in cases:
+        answer = client.post(path, json=body, headers={"X-Step-Up": step_up(client)})
+        assert answer.status_code == status, body.get("filename")
 
+
+def test_a_new_account_arrives_with_its_first_statement(client: TestClient) -> None:
+    """Decision 255: "Add an account" imports and lists the account on that page."""
+    body = {
+        "filename": "hsa.ofx",
+        "content_base64": "PE9GWD4=",
+        "new_account": {"institution": "Fidelity HSA", "type": "brokerage", "last4": "0907"},
+    }
     done = client.post(
-        f"{API}/finance/owner/imports/IM-card/upload",
-        json={"filename": "card-oct.qfx", "size_bytes": 2000},
-    ).json()
-    assert done["status"]["label"] == "Current"
-
-
-def test_a_found_account_is_mapped_to_a_principal(client: TestClient) -> None:
-    """Spec 7.2, Finance; 20.4: map a new account; the mapping is recorded as a rule."""
-    item = client.post(f"{API}/finance/accounts/UA-2/map", json={"principal": "dad"}).json()
-
+        f"{API}/finance/dad/imports", json=body, headers={"X-Step-Up": step_up(client)}
+    )
+    assert done.status_code == 200
     dad = client.get(f"{API}/finance/dad").json()
-    assert item["id"] in [i["id"] for i in dad["imports"]]
-    assert "UA-2" not in [a["id"] for a in dad["unmapped"]]
-    again = client.post(f"{API}/finance/accounts/UA-2/map", json={"principal": "mom"})
-    assert again.status_code == 404
-
-
-def test_a_monthly_close_request_becomes_a_work_item(client: TestClient) -> None:
-    """Spec 7.2, Finance: request an import check or monthly close."""
-    made = client.post(f"{API}/finance/mom/requests", json={"kind": "monthly_close"}).json()
-
-    items = client.get(f"{API}/work").json()["items"]
-    assert any(i["id"] == made["work_item_id"] for i in items)
+    assert "Fidelity HSA ••0907" in [i["account"] for i in dad["imports"]]
 
 
 def test_a_secret_needs_a_passkey_and_never_comes_back(client: TestClient) -> None:
