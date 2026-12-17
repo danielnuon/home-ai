@@ -6,6 +6,7 @@ read back through :func:`aiplatform.vault.notes.parse_note` to the same values (
 it). Queue tasks vm1-vm3 write the bodies.
 """
 
+import re
 from collections.abc import Mapping
 from typing import NoReturn
 
@@ -87,8 +88,32 @@ def slug(text: str, row_id: str) -> str:
     Returns:
         The stem, without ``.md``.
     """
-    _ = (text, row_id)
-    _not_written("vm1-front-matter-writer")
+    # Convert text: lowercase, keep only ASCII alnum, replace others with -
+    result = ""
+    for ch in text.lower():
+        if ch.isascii() and ch.isalnum():
+            result += ch
+        else:
+            result += "-"
+    # Collapse multiple separators
+    result = re.sub(r"-+", "-", result)
+    # Strip leading/trailing -
+    result = result.strip("-")
+    # Cut to MAX_SLUG
+    if len(result) > MAX_SLUG:
+        result = result[:MAX_SLUG]
+        result = result.rstrip("-")
+    # Build row_id part
+    rid = row_id.lower()
+    rid = re.sub(r"[^a-z0-9]", "-", rid).strip("-")
+    if not rid:
+        rid = "x"
+    result = result + "-" + rid if result else rid
+    # Never starts with . or -
+    result = result.lstrip(".-")
+    if not result:
+        result = "x"
+    return result
 
 
 def front_matter(values: Mapping[str, str | int | None]) -> str:
@@ -108,8 +133,25 @@ def front_matter(values: Mapping[str, str | int | None]) -> str:
     Returns:
         The front matter block.
     """
-    _ = values
-    _not_written("vm1-front-matter-writer")
+    lines = ["---"]
+    for key, val in values.items():
+        if val is None:
+            continue
+        if isinstance(val, int):
+            lines.append(f"{key}: {val}")
+        else:
+            s = str(val).replace("\n", " ").replace("\r", " ").strip()
+            if not s:
+                continue
+            needs_quote = False
+            if s[0] in "[{&*!|>\"'#" or ": " in s or " #" in s:
+                needs_quote = True
+            if needs_quote:
+                lines.append(f'{key}: "{s}"')
+            else:
+                lines.append(f"{key}: {s}")
+    lines.append("---")
+    return "\n".join(lines) + "\n"
 
 
 def render(table: str, row: Row, *, asset_slugs: Mapping[str, str]) -> tuple[str, str]:
