@@ -336,6 +336,37 @@ class Queue:
     def finish(self, task: Task, outcome: Outcome) -> None:
         """Record an attempt's outcome: review on success, else retry or block."""
         task["pid"] = None
+        # Write metrics line to metrics.jsonl
+        try:
+            now_dt = datetime.datetime.now(datetime.UTC)
+            started_str = task.get("started")
+            if started_str is not None:
+                started_dt = datetime.datetime.fromisoformat(started_str)
+                wall_s = round((now_dt - started_dt).total_seconds(), 1)
+            else:
+                wall_s = None
+            if outcome.get("ok"):
+                result = "review"
+            elif outcome.get("infra"):
+                result = "infra"
+            else:
+                result = "failed"
+            line = {
+                "time": now_dt.isoformat(),
+                "id": task["id"],
+                "attempt": task["attempts"],
+                "persona": task.get("persona", ""),
+                "data_class": task.get("data_class", "public"),
+                "result": result,
+                "wall_s": wall_s,
+                "steps": outcome.get("steps"),
+                "minutes": outcome.get("minutes"),
+                "exit_status": outcome.get("exit_status"),
+            }
+            with self._mutex:
+                (self.root / "metrics.jsonl").open("a").write(json.dumps(line) + "\n")
+        except OSError:
+            pass
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
@@ -446,6 +477,8 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
         "steps": int(meta.get("steps", 60)),
         "minutes": int(meta.get("minutes", 30)),
         "class": str(meta.get("class", "test")),
+        "persona": str(meta.get("persona", "")),
+        "data_class": str(meta.get("data_class", "public")),
         "attempts": 0,
         "interrupts": 0,
         "pid": None,
