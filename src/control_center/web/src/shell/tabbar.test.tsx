@@ -36,13 +36,13 @@ afterEach(() => {
 });
 
 test("scrolling down steps the bar back to the current tab, and scrolling up brings it back", async () => {
-  setup("/directory");
+  setup("/personal");
   const bar = screen.getByRole("navigation", { name: "Main" });
   await screen.findByRole("link", { name: "2 working, 1 blocked, open Work" });
 
   scrollTo(200);
   expect(bar).toHaveAttribute("data-back");
-  expect(screen.getByRole("button", { name: "Directory, show all tabs" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Personal, show all tabs" })).toBeInTheDocument();
 
   // Stepped back, the strip crossfades to its marks-only wording (shell.css, by data-back); its
   // name keeps the words.
@@ -56,10 +56,10 @@ test("scrolling down steps the bar back to the current tab, and scrolling up bri
 });
 
 test("tapping the current tab while the bar has stepped back brings every tab back", async () => {
-  setup("/directory");
+  setup("/personal");
   scrollTo(200);
 
-  await userEvent.click(screen.getByRole("button", { name: "Directory, show all tabs" }));
+  await userEvent.click(screen.getByRole("button", { name: "Personal, show all tabs" }));
   expect(screen.getByRole("navigation", { name: "Main" })).not.toHaveAttribute("data-back");
 });
 
@@ -72,6 +72,6 @@ test("the status strip counts live work and opens Work", async () => {
 
 test("the status strip stays off Work, where it would repeat the page", async () => {
   setup("/work");
-  await screen.findByRole("link", { name: /Work/ });
+  await screen.findByRole("link", { name: /Chat/ });
   expect(screen.queryByText(/working/)).not.toBeInTheDocument();
 });
