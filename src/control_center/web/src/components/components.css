@@ -202,7 +202,8 @@ dl.list.facts {
   flex: none;
   width: 48px;
   height: 28px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   border: 0;
   padding: 0;
   background: var(--line-strong);
@@ -228,6 +229,7 @@ dl.list.facts {
   width: 22px;
   height: 22px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--surface);
   transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -280,6 +282,7 @@ dl.list.facts {
   display: inline-flex;
   flex: none;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 .avatar::after {
@@ -287,6 +290,7 @@ dl.list.facts {
   position: absolute;
   inset: -3px;
   border-radius: 50%;
+  corner-shape: round;
   pointer-events: none;
 }
 
@@ -322,6 +326,7 @@ dl.list.facts {
   width: 12.5%;
   height: 12.5%;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--avatar-eye);
 }
 
@@ -411,6 +416,7 @@ dl.list.facts {
   height: 6px;
   margin-left: -3px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--sand-fill);
 }
 
@@ -619,7 +625,7 @@ dl.list.facts {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
-  border-radius: var(--radius-row);
+  border-radius: var(--radius-control);
   background: var(--raised);
 }
 
@@ -637,6 +643,7 @@ dl.list.facts {
 
 .field-card .list {
   border: 0;
+  border-radius: var(--radius-control);
 }
 
 .field-card .live-deck {
@@ -661,7 +668,8 @@ dl.list.facts {
 .tool-chip {
   align-self: flex-start;
   padding: 2px var(--space-2);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: var(--raised);
 }
 
@@ -878,7 +886,8 @@ dl.list.facts {
   padding: 4px 4px 4px var(--space-4);
   gap: var(--space-2);
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
@@ -949,7 +958,8 @@ dl.list.facts {
 
 /* A pill field and a round send arrow, as in a messaging app */
 .composer .field {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
 }
 
 .composer .send {
@@ -958,6 +968,7 @@ dl.list.facts {
   height: 40px;
   padding: 0;
   border-radius: 50%;
+  corner-shape: round;
   justify-content: center;
 }
 
@@ -1398,11 +1409,14 @@ dl.list.facts {
   display: flex;
   gap: 2px;
   height: 14px;
+  /* One capsule split into segments, so only its two ends are round (decision 253) */
+  border-radius: var(--radius-pill);
+  corner-shape: round;
+  overflow: hidden;
 }
 
 .memory-bar > span {
   position: relative;
-  border-radius: 3px;
   opacity: 0.25;
   overflow: hidden;
 }
@@ -1480,6 +1494,7 @@ dl.list.facts {
 
 .avatar-group .avatar {
   border-radius: 50%;
+  corner-shape: round;
   box-shadow: 0 0 0 2px var(--surface);
 }
 
@@ -1491,7 +1506,8 @@ dl.list.facts {
   height: var(--avatar-size, 24px);
   padding: 0 4px;
   box-sizing: border-box;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: var(--raised);
   color: var(--muted);
   font-size: 10px;
@@ -1508,6 +1524,7 @@ dl.list.facts {
   display: inline-flex;
   flex: none;
   border-radius: 50%;
+  corner-shape: round;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-touch-callout: none;
@@ -1687,7 +1704,8 @@ dl.list.facts {
 .live-deck-mode {
   margin-left: auto;
   padding: 2px var(--space-2);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: rgba(255, 255, 255, 0.08);
   color: var(--field-muted);
   font-size: 12px;
@@ -1713,6 +1731,7 @@ dl.list.facts {
   top: 50%;
   border: 1px dashed rgba(255, 255, 255, 0.1);
   border-radius: 50%;
+  corner-shape: round;
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -1735,6 +1754,7 @@ dl.list.facts {
   height: 56px;
   margin: -28px 0 0 -28px;
   border-radius: 50%;
+  corner-shape: round;
   background: radial-gradient(circle, rgba(143, 179, 160, 0.55), rgba(143, 179, 160, 0) 70%);
   animation: live-core var(--breath) ease-in-out infinite;
 }
@@ -1826,7 +1846,8 @@ dl.list.facts {
   min-height: 36px;
   padding: 0 var(--space-3);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: var(--surface);
   color: var(--text);
   font-size: 14px;
@@ -1854,7 +1875,8 @@ dl.list.facts {
   align-items: center;
   gap: 5px;
   padding: 2px var(--space-2);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: var(--raised);
   color: var(--muted);
   font-size: 12px;
@@ -1865,6 +1887,7 @@ dl.list.facts {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: currentColor;
 }
 
@@ -2035,7 +2058,7 @@ dl.list.facts {
   flex-direction: column;
   gap: 2px;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-row);
+  border-radius: var(--radius-control);
   background: var(--raised);
 }
 

@@ -13,6 +13,7 @@
   inset: 0;
   background: var(--accent-fill);
   border-radius: inherit;
+  corner-shape: inherit;
   transform-origin: left;
   transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
 }

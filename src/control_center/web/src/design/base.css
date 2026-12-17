@@ -10,6 +10,18 @@
   box-sizing: border-box;
 }
 
+/* Continuous corners (spec 7.12 "Corners", decision 253): where the browser can draw them,
+   every rounded shape uses a squircle's smooth curve instead of a circular arc, as Apple's
+   continuous corners do. Capsules and circles set corner-shape: round where they are drawn.
+   Browsers without corner-shape keep the same radii as circular arcs. */
+@supports (corner-shape: squircle) {
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+  }
+}
+
 html {
   -webkit-text-size-adjust: 100%;
 }
@@ -327,6 +339,8 @@ button.list-row {
 .btn.icon {
   width: var(--touch);
   padding: 0;
+  border-radius: 50%;
+  corner-shape: round;
 }
 
 .btn.block {
@@ -354,8 +368,9 @@ button.list-row {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-1) 10px;
-  border-radius: 999px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   border: 1px solid var(--line);
   background: var(--surface);
   font-size: 13px;
@@ -376,7 +391,8 @@ button.chip {
 .tag {
   display: inline-block;
   padding: 2px var(--space-2);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   font-size: 12px;
   font-weight: var(--weight-medium);
   background: var(--raised);
@@ -414,7 +430,7 @@ button.chip {
   min-height: var(--touch);
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-control) - 2px);
   background: transparent;
   cursor: pointer;
 }
@@ -429,6 +445,7 @@ button.chip {
   inset: 0;
   z-index: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--surface);
 }
 
@@ -464,14 +481,14 @@ button.chip {
 .field {
   width: 100%;
   min-height: var(--touch);
-  padding: 0 14px;
+  padding: 0 var(--space-3);
   border-radius: var(--radius-control);
   border: 1px solid var(--line);
   background: var(--surface);
 }
 
 textarea.field {
-  padding: var(--space-3) 14px;
+  padding: var(--space-3);
   min-height: 88px;
   resize: vertical;
 }

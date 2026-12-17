@@ -4,7 +4,7 @@
 WEB := src/control_center/web
 export UV_SYSTEM_CERTS := 1
 
-.PHONY: install dev server web types mock-data preview lint test build a11y motion generated ci containment front-door standin install-dry-run
+.PHONY: install dev server web types mock-data preview lint test build a11y motion generated corners ci containment front-door standin install-dry-run
 
 install:  ## Install Python and front-end dependencies, and the browser `make a11y` drives.
 	uv sync
@@ -75,6 +75,9 @@ a11y: build  ## axe on every page in a real browser, Day and Night, phone and de
 		{ echo "a11y: Brain did not answer /health within 10 s." >&2; exit 1; }; \
 	cd $(WEB) && BRAIN_URL=http://127.0.0.1:$(A11Y_PORT) pnpm a11y
 
+corners: preview  ## Concentric corners: every page, phone and desktop, in a real browser (spec 7.12).
+	cd $(WEB) && pnpm corners
+
 motion: preview  ## Nothing appears or flashes: every page and control in a real browser (spec 7.14).
 	@# MOTION_SHARD=k/n checks one of n slices; CI runs the eight slices side by side.
 	cd $(WEB) && pnpm motion
@@ -88,7 +91,7 @@ generated:  ## Fails if the generated API types or the preview's mock data are o
 	cd $(WEB) && pnpm types
 	git diff --exit-code -- $(WEB)/src/api/schema.d.ts
 
-ci: lint test a11y motion generated  ## Everything CI checks (a11y includes the build and bundle budget).
+ci: lint test a11y corners motion generated  ## Everything CI checks (a11y includes the build and bundle budget).
 
 install-dry-run:  ## Print every step the Phase 1-5 installer would take (scripts/install/RUNBOOK.md).
 	scripts/install/install.sh --dry-run

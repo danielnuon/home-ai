@@ -99,6 +99,7 @@ jobs:
         with:
           browser: "true"
       - run: make a11y
+      - run: make corners
 
   motion:
     name: motion (${{ matrix.shard }}/8)
