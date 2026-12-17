@@ -1,0 +1,128 @@
+"""Pins the pivot contracts that queued local-agent tasks fill in, and checks Claude's parts.
+
+Queue tasks me1-me2 (memory export) and dj1-dj3 (draft runner) write function bodies only. The
+docstrings, signatures and constants are the contract and stay Claude's. ``cli_config`` and
+``check_job`` are security code Claude wrote; they are pinned by exact source. Changing them on
+purpose is Claude's job: run ``ruff format`` first, then update the pins in the same change.
+"""
+
+import hashlib
+import importlib
+import inspect
+
+import pytest
+
+from aiplatform.inference.families import Family
+from aiplatform.isolation import cli_config
+from aiplatform.jobs import draft_runner
+from aiplatform.jobs.draft_runner import DraftJob, JobError, check_job
+from aiplatform.personas import Persona
+from aiplatform.tool_server.identity import DataClass
+
+MODULE_CONTRACTS = {
+    "aiplatform.vault.memory_export": "4833c46fc76ea50c",
+    "aiplatform.jobs.draft_runner": "17015a7a19fd2cea",
+}
+SOURCES = {
+    "cli_config": "bba642b33489bbec",
+    "check_job": "d7f96e0d21e2f2da",
+}
+
+
+def _digest(value: object) -> str:
+    """The pin digest of a value."""
+    return hashlib.sha256(str(value).encode()).hexdigest()[:16]
+
+
+def _contract(module: object) -> str:
+    """The module's public contract as one digest (parameter names only, not annotations)."""
+    parts = []
+    for name, obj in sorted(vars(module).items()):
+        if name.startswith("_"):
+            continue
+        own = getattr(obj, "__module__", None) == getattr(module, "__name__", "")
+        if own and (inspect.isfunction(obj) or inspect.isclass(obj)):
+            parts.append(name + ":" + (inspect.getdoc(obj) or ""))
+            if inspect.isfunction(obj):
+                parts.append(",".join(inspect.signature(obj).parameters))
+        elif name.isupper():
+            parts.append(name + "=" + repr(obj))
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+
+@pytest.mark.parametrize("name", sorted(MODULE_CONTRACTS))
+def test_module_contracts_are_unchanged(name: str) -> None:
+    """Queue tasks write bodies only; contracts and constants stay Claude's."""
+    assert _contract(importlib.import_module(name)) == MODULE_CONTRACTS[name]
+
+
+def test_claude_written_sources_are_unchanged() -> None:
+    """The CLI config check and the job class cap are Claude's; a queue task must not edit them."""
+    assert _digest(inspect.getsource(cli_config)) == SOURCES["cli_config"]
+    assert _digest(inspect.getsource(draft_runner.check_job)) == SOURCES["check_job"]
+
+
+def _persona(class_max: DataClass = DataClass.INTERNAL, *, burst: bool = False) -> Persona:
+    """A persona that may read up to ``class_max``."""
+    return Persona(
+        id="home-admin",
+        name="Home admin",
+        profile="P16",
+        class_max=class_max,
+        grants=frozenset({"records.read"}),
+        model_family=Family.WRITE,
+        prompt="You help.",
+        burst=burst,
+    )
+
+
+def _job(**changes: object) -> DraftJob:
+    """A valid internal draft job, with ``changes`` applied."""
+    fields: dict[str, object] = {
+        "id": "j1",
+        "kind": "draft",
+        "persona": _persona(),
+        "cls": DataClass.INTERNAL,
+        "title": "Roof email",
+        "instructions": "Draft an email to the roofer.",
+    }
+    fields.update(changes)
+    return DraftJob(**fields)  # type: ignore[arg-type]
+
+
+def test_valid_job_passes() -> None:
+    """A job within its persona's class runs."""
+    check_job(_job())
+    check_job(_job(cls=DataClass.PUBLIC, kind="summarize"))
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"kind": "code"}, "unknown job kind"),
+        ({"cls": DataClass.RESTRICTED}, "may read up to internal, not restricted"),
+        ({"title": "  "}, "title and instructions"),
+        ({"instructions": ""}, "title and instructions"),
+        ({"inputs": ("x",) * 21}, "at most 20 inputs"),
+    ],
+)
+def test_bad_jobs_are_refused(changes: dict[str, object], message: str) -> None:
+    """A job above its class cap, of an unknown kind or badly formed never runs."""
+    with pytest.raises(JobError, match=message):
+        check_job(_job(**changes))
+
+
+def test_restricted_job_needs_a_persona_that_never_bursts() -> None:
+    """Restricted data never reaches a persona allowed to use the cloud burst."""
+    persona = _persona(DataClass.RESTRICTED, burst=True)
+    with pytest.raises(JobError, match="never bursts"):
+        check_job(_job(persona=persona, cls=DataClass.RESTRICTED))
+    check_job(_job(persona=_persona(DataClass.RESTRICTED), cls=DataClass.RESTRICTED))
+
+
+def test_cli_config_mismatch_refuses() -> None:
+    """A config differing in one byte from the generated one stops the job."""
+    text = cli_config.generate("opencode", model_endpoint="http://shim/v1", model="m", grants=[])
+    assert cli_config.check(text, text) == cli_config.digest(text)
+    with pytest.raises(cli_config.ConfigMismatchError, match="does not start"):
+        cli_config.check(text.replace('"network":false', '"network":true'), text)

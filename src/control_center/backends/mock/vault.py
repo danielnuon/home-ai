@@ -1,0 +1,202 @@
+"""Areas, notes and Capture on mock data: three areas and a few notes, for development and tests.
+
+On the installed Brain this class is never real (it lives in the mock package), so the Areas and
+Capture pages stay "Not built yet" until the ``aivault`` client replaces it.
+"""
+
+import hashlib
+import re
+from datetime import UTC, date, datetime, timedelta
+
+from control_center.backends.errors import NotFoundError, RefusedError, StepUpRequiredError
+from control_center.contract.vault import (
+    AreaCard,
+    AreaDetail,
+    AreasOverview,
+    CaptureRequest,
+    CaptureResult,
+    NoteView,
+    VaultClass,
+    VaultItem,
+    VaultToday,
+)
+
+TODAY_LIMIT = 20
+AREAS: dict[str, tuple[str, VaultClass]] = {
+    "home-yard": ("Home and yard", "internal"),
+    "vehicles": ("Vehicles", "internal"),
+    "side-projects": ("Side projects", "public"),
+}
+"""Slug -> (name, class)."""
+
+
+def _notes(today: date) -> dict[tuple[str, str], dict[str, str]]:
+    """The mock notes by (class, rel): front matter text values plus a body under ``"_body"``."""
+    return {
+        ("internal", "projects/roof-repair.md"): {
+            "type": "project",
+            "area": "home-yard",
+            "status": "active",
+            "due": (today - timedelta(days=3)).isoformat(),
+            "next_action": "Call the roofer for a quote",
+            "_body": (
+                "# Roof repair\n\nThe north side leaks in heavy rain.\n\n- [ ] Get two quotes\n"
+            ),
+        },
+        ("internal", "projects/gutters.md"): {
+            "type": "project",
+            "area": "home-yard",
+            "status": "waiting",
+            "next_action": "Waiting on the city about the downspout",
+            "_body": "# Clean the gutters\n",
+        },
+        ("internal", "notes/crv-registration.md"): {
+            "type": "obligation",
+            "area": "vehicles",
+            "due": (today + timedelta(days=5)).isoformat(),
+            "lead_days": "14",
+            "_body": "# CR-V registration\n",
+        },
+        ("public", "projects/garden-planner.md"): {
+            "type": "project",
+            "area": "side-projects",
+            "status": "active",
+            "due": (today + timedelta(days=4)).isoformat(),
+            "_body": "# Garden planner app\n",
+        },
+    }
+
+
+class MockVault:
+    """An in-memory vault; Capture adds notes until restart."""
+
+    def __init__(self, today: date | None = None) -> None:
+        """Start with the fixture notes, dated around `today` (default: the current UTC date)."""
+        self._today = today or datetime.now(UTC).date()
+        self._notes = _notes(self._today)
+        self._updated = datetime.combine(self._today, datetime.min.time(), UTC)
+
+    def _item(self, key: tuple[str, str], detail: str = "") -> VaultItem:
+        cls, rel = key
+        note = self._notes[key]
+        due = note.get("due")
+        return VaultItem(
+            rel=rel,
+            cls=cls,  # type: ignore[arg-type]
+            title=_title(note, rel),
+            due=date.fromisoformat(due) if due else None,
+            detail=detail,
+            area=note.get("area", ""),
+        )
+
+    def _lists(self, slug: str | None) -> dict[str, list[VaultItem]]:
+        lists: dict[str, list[VaultItem]] = {
+            k: [] for k in ("open_projects", "overdue", "due_soon", "waiting", "obligations")
+        }
+        for key, note in sorted(self._notes.items()):
+            if slug is not None and note.get("area") != slug:
+                continue
+            due = date.fromisoformat(note["due"]) if note.get("due") else None
+            status, kind = note.get("status"), note.get("type")
+            if kind == "project" and status in ("active", "waiting"):
+                lists["open_projects"].append(self._item(key, note.get("next_action", "")))
+            if status == "waiting":
+                lists["waiting"].append(self._item(key, note.get("next_action", "")))
+            if kind == "obligation" and due is not None:
+                days = (due - self._today).days
+                if days <= int(note.get("lead_days", "0")):
+                    lists["obligations"].append(self._item(key, _due_words(days)))
+            if (
+                due is not None
+                and kind in ("project", "task")
+                and status not in ("done", "dropped")
+            ):
+                if due < self._today:
+                    lists["overdue"].append(self._item(key))
+                elif (due - self._today).days <= 7:
+                    lists["due_soon"].append(self._item(key))
+        return lists
+
+    def areas(self) -> AreasOverview:
+        """Every area with notes, by name."""
+        cards = []
+        for slug, (name, cls) in AREAS.items():
+            lists = self._lists(slug)
+            cards.append(
+                AreaCard(
+                    slug=slug,
+                    name=name,
+                    cls=cls,
+                    last_activity=self._updated,
+                    **{k: len(v) for k, v in lists.items()},
+                )
+            )
+        cards.sort(key=lambda c: c.name)
+        return AreasOverview(areas=cards, problems=0, updated=self._updated)
+
+    def area(self, slug: str) -> AreaDetail:
+        """One area's lists."""
+        if slug not in AREAS:
+            raise NotFoundError(f"No area {slug!r}.")
+        name, cls = AREAS[slug]
+        return AreaDetail(slug=slug, name=name, cls=cls, **self._lists(slug))
+
+    def note(self, cls: VaultClass, rel: str) -> NoteView:
+        """One note."""
+        if cls == "restricted":
+            raise StepUpRequiredError("Restricted notes need your passkey.")
+        note = self._notes.get((cls, rel))
+        if note is None:
+            raise NotFoundError("That note doesn't exist.")
+        front = {k: v for k, v in note.items() if not k.startswith("_")}
+        return NoteView(
+            rel=rel,
+            cls=cls,
+            title=_title(note, rel),
+            front=front,
+            body=note.get("_body", ""),
+            editor_url=None,
+        )
+
+    def today(self) -> VaultToday:
+        """Overdue, due soon and waiting across every area."""
+        lists = self._lists(None)
+        return VaultToday(
+            overdue=lists["overdue"][:TODAY_LIMIT],
+            due_soon=lists["due_soon"][:TODAY_LIMIT],
+            waiting=lists["waiting"][:TODAY_LIMIT],
+        )
+
+    def capture(self, request: CaptureRequest) -> CaptureResult:
+        """Add a capture note."""
+        if request.area not in AREAS:
+            raise RefusedError(f"No area {request.area!r}.")
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        words = re.sub(r"[^a-z0-9]+", "-", (request.title or request.text[:40]).lower())
+        rel = f"captures/{stamp}-{words.strip('-') or 'capture'}.md"
+        title = request.title or request.text.splitlines()[0][:60]
+        self._notes[(request.cls, rel)] = {
+            "type": "note",
+            "area": request.area,
+            "_body": f"# {title}\n\n{request.text}\n",
+        }
+        return CaptureResult(rel=rel, cls=request.cls)
+
+    def fingerprint(self) -> str:
+        """Changes when a capture is added."""
+        return hashlib.sha256(repr(sorted(self._notes)).encode()).hexdigest()[:16]
+
+
+def _title(note: dict[str, str], rel: str) -> str:
+    for line in note.get("_body", "").splitlines():
+        if line.startswith("# "):
+            return line[2:].strip()
+    return rel.rsplit("/", 1)[-1].removesuffix(".md")
+
+
+def _due_words(days: int) -> str:
+    if days < 0:
+        return "overdue"
+    if days == 0:
+        return "due today"
+    return f"due in {days} days"
