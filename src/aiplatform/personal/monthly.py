@@ -15,6 +15,7 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from aiplatform.personal.exposure import format_cents
 from aiplatform.personal.figures import BudgetLine, Figure, budget_vs_actual, net_worth
 from aiplatform.personal.rent import RentStatement, rent_statement
 
@@ -190,8 +191,6 @@ def render(close: MonthlyClose, principal_name: str) -> str:
     Returns:
         The Markdown, ending with one newline.
     """
-    from aiplatform.personal.exposure import format_cents
-
     lines: list[str] = []
 
     # Heading
@@ -227,7 +226,7 @@ def render(close: MonthlyClose, principal_name: str) -> str:
         lines.append("| Category | Budget | Actual | Left |")
         lines.append("| --- | --- | --- | --- |")
         for bl in close.budget:
-            cat = bl.category.replace("|", r"\|")
+            cat = " ".join(bl.category.split()).replace("|", r"\|")  # one line, pipes escaped
             budget_str = format_cents(bl.budget_cents)
             actual_str = format_cents(bl.actual.cents)
             left_str = format_cents(bl.remaining_cents)

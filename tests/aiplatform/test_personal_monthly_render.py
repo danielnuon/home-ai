@@ -231,3 +231,10 @@ class TestPipeInCategory:
         assert r"\| x \|" in text
         # The table row should have escaped pipes
         assert "| \\| x \\| | $500.00 | $10.00 | $490.00 |" in lines
+
+
+def test_a_category_with_line_breaks_stays_one_row():
+    """A newline in a category name can't split the budget table (spec 8.9.6, T3)."""
+    line = BudgetLine(category="Food\n| x", budget_cents=100, actual=fig(0), remaining_cents=100)
+    lines = render(_close(budget=(line,)), "Me").splitlines()
+    assert "| Food \\| x | $1.00 | $0.00 | $1.00 |" in lines
