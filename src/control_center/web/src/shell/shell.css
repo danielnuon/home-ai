@@ -242,28 +242,30 @@
 /* Phone: one column with the bottom bar */
 
 /*
- * The phone's bar is a floating island (decision 205): 56px tall, resting 8px above the screen's
- * safe edge, with the round Wayfinder button beside it in the same row. --tab-bar-height is the
- * whole band the bar takes, gaps included, so the message box, toasts and page ends that sit
- * above it keep one measure. The status strip, when shown, adds its own band.
+ * The phone's bar is a floating island (decision 205) placed as iOS 26 places its tab bar
+ * (decision 254): 62px tall, 21px in from the screen's sides and bottom edge, inside the home
+ * indicator's safe area rather than above it, so the capsule (radius 31) sits nearly concentric
+ * with the phone's rounded display corner. The round Wayfinder button, also 62px, sits 8px beside
+ * it in the same row. --tab-bar-height is the whole band the bar takes from the screen's bottom
+ * edge, gaps included, so the message box, toasts and page ends that sit above it keep one
+ * measure. The status strip, when shown, adds its own band.
  */
 .shell-phone {
-  --tab-bar-height: 72px;
-  --tab-bar-size: 56px;
+  --tab-bar-edge: 21px;
+  --tab-bar-size: 62px;
   --tab-bar-gap: var(--space-2);
+  --tab-bar-height: calc(var(--tab-bar-edge) + var(--tab-bar-size) + var(--tab-bar-gap));
   --tab-strip-height: 40px;
-  --fab-size: 56px;
+  --fab-size: 62px;
 }
 
 .shell-phone .content {
-  padding: var(--space-4) var(--space-4)
-    calc(var(--tab-bar-height) + var(--space-6) + env(safe-area-inset-bottom));
+  padding: var(--space-4) var(--space-4) calc(var(--tab-bar-height) + var(--space-6));
 }
 
 .shell-phone:has(.tab-strip) .content {
   padding-bottom: calc(
-    var(--tab-bar-height) + var(--tab-strip-height) + var(--tab-bar-gap) + var(--space-6) +
-      env(safe-area-inset-bottom)
+    var(--tab-bar-height) + var(--tab-strip-height) + var(--tab-bar-gap) + var(--space-6)
   );
 }
 
@@ -314,15 +316,15 @@
  */
 .shell-phone {
   --tab-bar-full: calc(
-    100vw - 2 * var(--space-4) - var(--fab-size) - var(--tab-bar-gap) - env(safe-area-inset-left) -
-      env(safe-area-inset-right)
+    100vw - 2 * var(--tab-bar-edge) - var(--fab-size) - var(--tab-bar-gap) -
+      env(safe-area-inset-left) - env(safe-area-inset-right)
   );
   --tab-glide: 340ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .tab-bar {
-  left: calc(var(--space-4) + env(safe-area-inset-left));
-  bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
+  left: calc(var(--tab-bar-edge) + env(safe-area-inset-left));
+  bottom: var(--tab-bar-edge);
   width: var(--tab-bar-full);
   height: var(--tab-bar-size);
   padding: 3px;
@@ -378,11 +380,9 @@
 }
 
 .tab-strip {
-  left: calc(var(--space-4) + env(safe-area-inset-left));
-  right: calc(var(--space-4) + env(safe-area-inset-right));
-  bottom: calc(
-    var(--tab-bar-gap) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-bottom)
-  );
+  left: calc(var(--tab-bar-edge) + env(safe-area-inset-left));
+  right: calc(var(--tab-bar-edge) + env(safe-area-inset-right));
+  bottom: calc(var(--tab-bar-edge) + var(--tab-bar-size) + var(--tab-bar-gap));
   height: var(--tab-strip-height);
   contain: layout paint;
   transition:
@@ -395,9 +395,13 @@
 /* When the bar steps back the strip glides down into its row between the tab and Wayfinder,
    growing to their height so the row reads as one line of three equal shapes. */
 .tab-strip[data-back] {
-  left: calc(var(--space-4) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-left));
-  right: calc(var(--space-4) + var(--fab-size) + var(--tab-bar-gap) + env(safe-area-inset-right));
-  bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
+  left: calc(
+    var(--tab-bar-edge) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-left)
+  );
+  right: calc(
+    var(--tab-bar-edge) + var(--fab-size) + var(--tab-bar-gap) + env(safe-area-inset-right)
+  );
+  bottom: var(--tab-bar-edge);
   height: var(--tab-bar-size);
 }
 
@@ -458,9 +462,7 @@
  * bar, the strip and the pill carry their own glass, so text between them stays readable.
  */
 .shell-phone {
-  --tab-shade-height: calc(
-    env(safe-area-inset-bottom) + var(--tab-bar-gap) + var(--tab-bar-size) / 2
-  );
+  --tab-shade-height: calc(var(--tab-bar-edge) + var(--tab-bar-size) / 2);
 }
 
 /*
@@ -470,16 +472,14 @@
  */
 .shell-phone:has(.composer) {
   --tab-shade-height: calc(
-    env(safe-area-inset-bottom) + 2 * var(--tab-bar-gap) + var(--tab-bar-size) +
-      var(--composer-height) + var(--space-5)
+    var(--tab-bar-edge) + var(--tab-bar-gap) + var(--tab-bar-size) + var(--composer-height) +
+      var(--space-5)
   );
 }
 
 /* Stepped back, the box sits in the bar's row, so the solid part covers that row. */
 .shell-phone:has(.composer):has(.tab-bar[data-back]) {
-  --tab-shade-height: calc(
-    env(safe-area-inset-bottom) + var(--tab-bar-gap) + var(--tab-bar-size) + var(--space-5)
-  );
+  --tab-shade-height: calc(var(--tab-bar-edge) + var(--tab-bar-size) + var(--space-5));
 }
 
 .shell-phone:has(.composer) .tab-shade {
@@ -625,7 +625,7 @@
  * a phone and above the message box when a page has one. Pages end clear of it, so the last row
  * can always scroll out from under it. Sheets (z-index 50) cover it; each has its own button.
  */
-.shell {
+.shell:not(.shell-phone) {
   --fab-size: 56px;
 }
 
@@ -679,8 +679,8 @@
 /* A round button on a phone, with its name kept for screen readers. */
 /* On a phone it sits at the end of the bar's row (decision 205), the same height as the island. */
 .shell-phone .wayfinder-fab {
-  right: calc(var(--space-4) + env(safe-area-inset-right));
-  bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
+  right: calc(var(--tab-bar-edge) + env(safe-area-inset-right));
+  bottom: var(--tab-bar-edge);
   width: var(--fab-size);
   padding: 0;
   justify-content: center;
@@ -711,5 +711,5 @@
  * rather than across them.
  */
 :root:has(.shell-phone) .toasts {
-  bottom: calc(72px + 40px + 2 * var(--space-2) + env(safe-area-inset-bottom));
+  bottom: calc(var(--tab-bar-height) + var(--tab-strip-height) + var(--tab-bar-gap));
 }
