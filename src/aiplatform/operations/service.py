@@ -24,6 +24,8 @@ from aiplatform.personal import brief_job
 from aiplatform.personal.restricted import RESTRICTED_PATH
 
 PRUNE_AGAIN_AFTER = timedelta(hours=1)
+VIEW_GRANT = timedelta(minutes=5)
+"""How long one passkey step-up opens Finance for (decision 252)."""
 BRAIN_OPS = frozenset(
     {
         "schedule.overview",
@@ -76,6 +78,9 @@ class OpsService:
     restricted_path: Path = RESTRICTED_PATH
     _last_auto_prune: datetime | None = None
     _gate_cache: dict[str, Any] = field(default_factory=dict)
+    redeem_view_proof: Callable[[str], bool] | None = None
+    """Ask the gate (as root) to spend a passkey proof Brain forwarded for Finance."""
+    _view_grant_until: datetime | None = None
 
     # The world ---------------------------------------------------------------------------
 
@@ -133,6 +138,8 @@ class OpsService:
             return {"ok": False, "error": "refused"}
         try:
             return {"ok": True, "result": self._dispatch(str(op), request)}
+        except finance_ops.FinanceStepUpError as exc:
+            return {"ok": False, "error": "step_up_required", "message": str(exc)}
         except (JobRefusedError, finance_ops.FinanceRefusedError) as exc:
             return {"ok": False, "error": "conflict", "message": str(exc)}
 
@@ -147,17 +154,54 @@ class OpsService:
         reader = readers.get(op)
         return None if reader is None else reader()
 
+    def _stepped_up(self, settings: dict[str, str], proof: object) -> bool:
+        """Whether a Finance read may go ahead as stepped up (decision 252).
+
+        A live view grant counts. Otherwise a proof Brain forwarded is spent at the gate, and
+        a good one starts a grant of `VIEW_GRANT` held only in memory. The kill switch ends it.
+
+        Args:
+            settings: The gate's settings.
+            proof: The ``proof`` field Brain sent, if any.
+
+        Returns:
+            True when the read counts as stepped up.
+        """
+        now = self.clock()
+        kill = self._gate("kill_switch")
+        if isinstance(kill, dict) and kill.get("all"):
+            self._view_grant_until = None
+            return False
+        if not finance_ops.needs_step_up(settings):
+            return False
+        if self._view_grant_until is not None and now < self._view_grant_until:
+            return True
+        self._view_grant_until = None
+        if not isinstance(proof, str) or not proof or self.redeem_view_proof is None:
+            return False
+        if not self.redeem_view_proof(proof):
+            return False
+        self._view_grant_until = now + VIEW_GRANT
+        return True
+
     def _finance(self, op: str, request: Json) -> Json:
         """Answer a Finance read for Brain (``finance_ops``)."""
         today = self.clock().astimezone(TZ).date()
         principal = str(request.get("principal", ""))
+        settings = self.settings()
+        stepped_up = self._stepped_up(settings, request.get("proof"))
         if op == "finance.overview":
             return finance_ops.overview(
-                principal, self.settings(), path=self.restricted_path, today=today
+                principal, settings, path=self.restricted_path, today=today, stepped_up=stepped_up
             )
         figure = str(request.get("figure_id", ""))
         return finance_ops.sources(
-            principal, figure, self.settings(), path=self.restricted_path, today=today
+            principal,
+            figure,
+            settings,
+            path=self.restricted_path,
+            today=today,
+            stepped_up=stepped_up,
         )
 
     def _dispatch(self, op: str, request: Json) -> Any:

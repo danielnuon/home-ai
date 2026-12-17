@@ -12,7 +12,7 @@ const PLATFORM = {
   overall: { status: "healthy", label: "All running" },
   stopped: false,
   features_on: ["offline_library"],
-  badges: { approvals: { status: "attention", label: "3" } },
+  badges: { backups: { status: "attention", label: "3" } },
 };
 
 test("every page off the bottom bar is in exactly one group", () => {
@@ -31,10 +31,22 @@ test("More shows the groups, badges and Settings, with Stop all at the top", asy
   fakeServer({ "GET /api/v1/platform": () => PLATFORM });
   renderPage(<More />, "/more");
 
-  const needs = await screen.findByRole("navigation", { name: "Needs you" });
-  const approvals = within(needs).getByRole("link", { name: /Approvals/ });
-  await waitFor(() => expect(approvals).toHaveTextContent("3"));
-  const help = screen.getByRole("navigation", { name: "Help and setup" });
-  expect(within(help).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+  const system = await screen.findByRole("navigation", { name: "System" });
+  const backups = within(system).getByRole("link", { name: /Backups/ });
+  await waitFor(() => expect(backups).toHaveTextContent("3"));
+  expect(within(system).getByRole("link", { name: "Settings" })).toHaveAttribute(
+    "href",
+    "/settings",
+  );
   expect(await screen.findByRole("button", { name: /Stop all/ })).toBeInTheDocument();
+});
+
+test("pages spec v2 drops are off the navigation but keep their addresses", () => {
+  const dropped = ["/decisions", "/live", "/work", "/contacts", "/directory", "/spend"];
+  const more = ["/maintenance", "/docs", "/library", "/voice"];
+  for (const path of [...dropped, ...more]) {
+    const page = ROUTES.find((route) => route.path === path);
+    expect(page && !inNavigation(page, ["offline_library"]), path).toBe(true);
+  }
+  expect(TAB_PATHS).toEqual(["/", "/approvals", "/chat", "/personal", "/more"]);
 });

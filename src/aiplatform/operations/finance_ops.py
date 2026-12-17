@@ -1,4 +1,4 @@
-"""The Finance page's figures for Brain, read by the scheduler daemon (7.2, 23.5; decision 237).
+"""The Finance page's figures for Brain, read by the scheduler daemon (7.2, 23.5; decision 240).
 
 Brain (``aiportal``) cannot open ``personal-restricted.db``: it is mode 600 and owned by the tool
 server's user. The scheduler daemon runs as root, so it reads the file for Brain, read-only,
@@ -7,8 +7,9 @@ call the daemon's socket, and Brain only lets the signed-in Owner reach the Fina
 call here is an Owner command from Brain.
 
 ``stepup.restricted_views`` is honoured fail-closed: unless the gate's settings say ``off``,
-the read is refused, because Brain has no step-up for opening a page yet. The answer then says
-so instead of showing anything.
+the read needs ``stepped_up``, which the daemon sets only while a view grant is live: after the
+gate spent a passkey proof that Brain forwarded (decision 252). Without it the read raises
+`FinanceStepUpError` and Brain asks for the passkey.
 
 Brain's principals are ``owner``, ``mom`` and ``dad``. ``owner`` is the store's single principal
 with relationship ``self``; ``mom`` and ``dad`` are the principals with those ids. A principal
@@ -32,12 +33,26 @@ from aiplatform.personal.restricted import (
 from aiplatform.personal.store import WrongStoreError
 
 BRAIN_PRINCIPALS = frozenset({"owner", "mom", "dad"})
-CALLER = Caller("brain", owner_command=True)
-"""Brain asking for the Owner. Not stepped up: Brain has no page step-up yet."""
 
 
 class FinanceRefusedError(Exception):
     """The read is refused; the message says why in words for the Finance page."""
+
+
+class FinanceStepUpError(FinanceRefusedError):
+    """The read needs the Owner's passkey first."""
+
+
+def needs_step_up(settings: dict[str, str]) -> bool:
+    """Whether a Finance read needs a passkey step-up (fail-closed: anything but ``off``).
+
+    Args:
+        settings: The gate's settings.
+
+    Returns:
+        True unless ``stepup.restricted_views`` is ``off``.
+    """
+    return settings.get("stepup.restricted_views") != "off"
 
 
 def store_principal(conn: sqlite3.Connection, principal: str) -> str | None:
@@ -57,18 +72,13 @@ def store_principal(conn: sqlite3.Connection, principal: str) -> str | None:
     return None if row is None else str(row["id"])
 
 
-def _open(settings: dict[str, str], path: Path) -> sqlite3.Connection | None:
+def _open(settings: dict[str, str], path: Path, stepped_up: bool) -> sqlite3.Connection | None:
+    caller = Caller("brain", owner_command=True, stepped_up=stepped_up)
     try:
-        return read_restricted(
-            CALLER, path, stepup_restricted_views=settings.get("stepup.restricted_views") != "off"
-        )
+        return read_restricted(caller, path, stepup_restricted_views=needs_step_up(settings))
     except RestrictedAccessError as exc:
         if "step-up" in str(exc):
-            msg = (
-                "Finance needs a passkey step-up (stepup.restricted_views is on), and Brain "
-                "can't ask for one when opening a page yet. Turn the setting off to view it."
-            )
-            raise FinanceRefusedError(msg) from exc
+            raise FinanceStepUpError("Confirm with your passkey to open Finance.") from exc
         msg = "The finance store's file permissions are too open, so Brain won't read it."
         raise FinanceRefusedError(msg) from exc
     except WrongStoreError as exc:
@@ -77,7 +87,12 @@ def _open(settings: dict[str, str], path: Path) -> sqlite3.Connection | None:
 
 
 def overview(
-    principal: str, settings: dict[str, str], *, path: Path = RESTRICTED_PATH, today: dt.date
+    principal: str,
+    settings: dict[str, str],
+    *,
+    path: Path = RESTRICTED_PATH,
+    today: dt.date,
+    stepped_up: bool = False,
 ) -> dict[str, Any]:
     """The page for one of Brain's principals.
 
@@ -86,17 +101,19 @@ def overview(
         settings: The gate's settings.
         path: The restricted file.
         today: The page's day (the daemon's local date).
+        stepped_up: A view grant is live (the daemon's call).
 
     Returns:
         ``{"view": <FinanceView as a dict> | None}``; None before the first import or when the
         store has no such principal.
 
     Raises:
-        FinanceRefusedError: Unknown principal, or the read is refused.
+        FinanceRefusedError: Unknown principal, or the read is refused (`FinanceStepUpError`
+            when it needs the passkey).
     """
     if principal not in BRAIN_PRINCIPALS:
         raise FinanceRefusedError("Unknown principal.")
-    conn = _open(settings, path)
+    conn = _open(settings, path, stepped_up)
     if conn is None:
         return {"view": None}
     with contextlib.closing(conn):
@@ -106,13 +123,14 @@ def overview(
         return {"view": dataclasses.asdict(finance_view.view(conn, pid, today))}
 
 
-def sources(
+def sources(  # noqa: PLR0913 -- the read, its day and its step-up
     principal: str,
     figure_id: str,
     settings: dict[str, str],
     *,
     path: Path = RESTRICTED_PATH,
     today: dt.date,
+    stepped_up: bool = False,
 ) -> dict[str, Any]:
     """One figure's rows for one of Brain's principals.
 
@@ -122,16 +140,18 @@ def sources(
         settings: The gate's settings.
         path: The restricted file.
         today: The page's day.
+        stepped_up: A view grant is live (the daemon's call).
 
     Returns:
         ``{"figure": <FigureRows as a dict> | None}``; None for an unknown figure.
 
     Raises:
-        FinanceRefusedError: Unknown principal, or the read is refused.
+        FinanceRefusedError: Unknown principal, or the read is refused (`FinanceStepUpError`
+            when it needs the passkey).
     """
     if principal not in BRAIN_PRINCIPALS:
         raise FinanceRefusedError("Unknown principal.")
-    conn = _open(settings, path)
+    conn = _open(settings, path, stepped_up)
     if conn is None:
         return {"figure": None}
     with contextlib.closing(conn):

@@ -72,33 +72,37 @@ export const ROUTES: PageRoute[] = [
     badge: "approvals",
   }),
   route("/decisions", "Decisions", Scale, () => import("./pages/Decisions"), {
+    inNav: false,
     badge: "decisions",
   }),
-  route("/live", "Live", Activity, () => import("./pages/Live"), { badge: "live" }),
-  route("/work", "Work", Briefcase, () => import("./pages/Work")),
+  route("/live", "Live", Activity, () => import("./pages/Live"), { inNav: false, badge: "live" }),
+  route("/work", "Work", Briefcase, () => import("./pages/Work"), { inNav: false }),
   route("/chat", "Chat", MessageCircle, () => import("./pages/Chat")),
   route("/personal", "Personal", User, () => import("./pages/Personal")),
   route("/finance", "Finance", Wallet, () => import("./pages/Finance")),
-  route("/contacts", "Contacts", BookUser, () => import("./pages/Contacts")),
-  route("/directory", "Directory", Users, () => import("./pages/Directory")),
+  route("/contacts", "Contacts", BookUser, () => import("./pages/Contacts"), { inNav: false }),
+  route("/directory", "Directory", Users, () => import("./pages/Directory"), { inNav: false }),
   route("/system", "System", Cpu, () => import("./pages/System")),
   route("/models", "Models", Layers, () => import("./pages/Models")),
-  route("/spend", "Spend", CircleDollarSign, () => import("./pages/Spend")),
+  route("/spend", "Spend", CircleDollarSign, () => import("./pages/Spend"), { inNav: false }),
   route("/services", "Services", Server, () => import("./pages/Services")),
   route("/connections", "Connections", Plug, () => import("./pages/Connections")),
   route("/schedule", "Schedule", CalendarClock, () => import("./pages/Schedule")),
   route("/backups", "Backups", HardDrive, () => import("./pages/Backups"), { badge: "backups" }),
-  route("/maintenance", "Maintenance", Wrench, () => import("./pages/Maintenance")),
-  route("/agents", "Local agents", Bot, () => import("./pages/LocalAgents")),
+  route("/maintenance", "Maintenance", Wrench, () => import("./pages/Maintenance"), {
+    inNav: false,
+  }),
+  route("/agents", "Jobs", Bot, () => import("./pages/LocalAgents")),
   // Temporary while the system is built (decision 249): opened from Today's System build widget.
   route("/build-progress", "System build", Hammer, () => import("./pages/SystemBuild"), {
     inNav: false,
   }),
   route("/security", "Security", Shield, () => import("./pages/Security")),
   route("/updates", "Updates", Download, () => import("./pages/Updates")),
-  route("/docs", "Docs", BookOpen, () => import("./pages/Docs")),
+  route("/docs", "Docs", BookOpen, () => import("./pages/Docs"), { inNav: false }),
   route("/library", "Library", Library, () => import("./pages/Library"), {
     feature: "offline_library",
+    inNav: false,
   }),
   route("/setup", "Setup", ListChecks, () => import("./pages/Setup"), { badge: "setup" }),
   route("/settings", "Settings", Settings, () => import("./pages/Settings")),
@@ -125,5 +129,8 @@ export const ROUTES: PageRoute[] = [
 export const inNavigation = (page: PageRoute, featuresOn: readonly string[]) =>
   page.inNav && (!page.feature || featuresOn.includes(page.feature));
 
-/** The phone's bottom bar (spec 7.12): four pages and More, which lists every other page. */
-export const TAB_PATHS = ["/", "/work", "/chat", "/directory", "/more"];
+/**
+ * The phone's bottom bar (spec 7.12): four pages and More, which lists every other page. The page
+ * set follows spec v2 section 8.1; Personal holds the place Areas takes when it lands.
+ */
+export const TAB_PATHS = ["/", "/approvals", "/chat", "/personal", "/more"];

@@ -35,7 +35,7 @@ export default function Finance() {
         />
       }
     >
-      <QueryState query={query}>
+      <QueryState query={query} unlockPath={`/finance/${principal}`}>
         {(finance) => (
           <Swap id={principal}>
             <Requests finance={finance} />

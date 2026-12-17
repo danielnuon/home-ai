@@ -35,6 +35,7 @@ OPS: dict[str, frozenset[str]] = {
     "register_passkey": frozenset({PORTAL}),
     "remove_passkey": frozenset({PORTAL, ROOT}),
     "check_proof": frozenset({PORTAL}),
+    "redeem_view_proof": frozenset({ROOT}),
     "decide": frozenset({PORTAL, ROOT}),
     "undo": frozenset({PORTAL, ROOT}),
     "change_setting": frozenset({PORTAL, ROOT}),
@@ -63,13 +64,37 @@ OPS: dict[str, frozenset[str]] = {
 Agents read the allowlist and flag tenants or leads (flagging only adds friction), but add a
 contact only by redeeming an Owner-approved ``contacts.allow`` card; removing one is the
 Owner's (11.6). Batch cards are requested by `aitools` and decided by the Owner (decision 246).
+Only the scheduler daemon (root) redeems a passkey proof that Brain forwards for a restricted
+view, so a compromised Brain can't open one without the Owner's passkey (decision 252).
 """
+
+VIEW_PURPOSES = frozenset({"restricted_view:finance"})
+"""The restricted views a forwarded proof may unlock."""
 
 
 def _ask(account: str, request: Json) -> Ask:
     if account == ROOT:
         return Ask("cli", "root")
     return Ask("control_center", "owner", request.get("proof"))
+
+
+def _redeem_view_proof(gate: Gate, request: Json) -> None:
+    """Spend the Owner's passkey proof that Brain forwarded for a restricted view.
+
+    The ask is built as Brain's, never as the desk's, so root's own channel can't stand in for
+    the passkey.
+
+    Args:
+        gate: The gate.
+        request: ``purpose`` (one of `VIEW_PURPOSES`) and ``proof``.
+
+    Raises:
+        GateError: The purpose is unknown, or the proof is missing or invalid.
+    """  # noqa: DOC502 check_proof raises the proof errors
+    purpose = _str(request, "purpose")
+    if purpose not in VIEW_PURPOSES:
+        raise GateError("bad_request", "That view doesn't take a passkey proof.")
+    gate.check_proof(purpose, Ask("control_center", "owner", _str(request, "proof")))
 
 
 def _str(request: Json, name: str) -> str:
@@ -181,6 +206,7 @@ _HANDLERS: dict[str, Callable[[Gate, Ask, str, Json], Any]] = {
         lambda: g.remove_passkey(_str(r, "credential_id"), a)
     ),
     "check_proof": lambda g, a, acct, r: _none(lambda: g.check_proof(_str(r, "purpose"), a)),
+    "redeem_view_proof": lambda g, a, acct, r: _none(lambda: _redeem_view_proof(g, r)),
     "decide": lambda g, a, acct, r: _without_token(
         g.decide(_str(r, "id"), r.get("approve") is True, a)
     ),

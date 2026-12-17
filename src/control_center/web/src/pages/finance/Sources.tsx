@@ -100,7 +100,10 @@ export function SourcesSheet({
   return (
     <Sheet open={figure !== null} title={shown?.name ?? "Sources"} onClose={onClose}>
       {shown && (
-        <QueryState query={query}>
+        <QueryState
+          query={query}
+          unlockPath={`/finance/${principal}/sources/${encodeURIComponent(shown.id)}`}
+        >
           {(sources) => <Body sources={sources} principal={principal} />}
         </QueryState>
       )}

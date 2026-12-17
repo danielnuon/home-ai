@@ -72,14 +72,20 @@ def test_missing_principal_or_file_is_empty(tmp_path: Path, seen: list[tuple[Any
 
 
 def test_step_up_setting_fails_closed(tmp_path: Path, seen: list[tuple[Any, ...]]) -> None:
-    """Unless the setting is ``off`` (also when unknown), the read is refused."""
+    """Unless the setting is ``off`` (also when unknown), the read needs ``stepped_up``."""
     path = _store(tmp_path, [("me", "self")])
-    for settings in ({}, {"stepup.restricted_views": "on"}):
-        with pytest.raises(finance_ops.FinanceRefusedError, match="step-up"):
+    for settings in ({}, {"stepup.restricted_views": "on"}, {"stepup.restricted_views": "Off"}):
+        assert finance_ops.needs_step_up(settings)
+        with pytest.raises(finance_ops.FinanceStepUpError, match="passkey"):
             finance_ops.overview("owner", settings, path=path, today=TODAY)
-        with pytest.raises(finance_ops.FinanceRefusedError, match="step-up"):
+        with pytest.raises(finance_ops.FinanceStepUpError, match="passkey"):
             finance_ops.sources("owner", "net-worth", settings, path=path, today=TODAY)
     assert seen == []
+    assert not finance_ops.needs_step_up(OFF)
+    on = {"stepup.restricted_views": "on"}
+    assert finance_ops.overview("owner", on, path=path, today=TODAY, stepped_up=True)["view"]
+    finance_ops.sources("owner", "net-worth", on, path=path, today=TODAY, stepped_up=True)
+    assert seen == [("view", "me", TODAY), ("rows", "me", "net-worth")]
 
 
 def test_refusals(tmp_path: Path, seen: list[tuple[Any, ...]]) -> None:

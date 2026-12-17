@@ -146,25 +146,32 @@ class OpsEngine(MockPipelineEngine):
             update |= {key: [] for key in LIVE_EMPTY}
         return overview.model_copy(update=update)
 
-    def finance(self, principal: Principal) -> FinanceOverview:
+    def finance(self, principal: Principal, step_up: str | None = None) -> FinanceOverview:
         """The Finance page, computed by the scheduler daemon from the restricted store.
+
+        The passkey proof goes to the daemon unchanged: the daemon has the gate spend it, so
+        Brain never decides on its own that Finance is unlocked (decision 252).
 
         Args:
             principal: Whose finances.
+            step_up: The Owner's passkey proof, when the page asked for one.
 
         Returns:
             The page in whole dollars; empty before the first statement import.
         """
-        found = self._client.call("finance.overview", principal=principal)
+        found = self._client.call("finance.overview", principal=principal, proof=step_up)
         view = found.get("view") if isinstance(found, dict) else None
         return finance.overview(principal, view, datetime.now(UTC).astimezone(TZ).date())
 
-    def figure_sources(self, principal: Principal, figure_id: str) -> FigureSources:
+    def figure_sources(
+        self, principal: Principal, figure_id: str, step_up: str | None = None
+    ) -> FigureSources:
         """The rows behind one Finance figure, from the scheduler daemon.
 
         Args:
             principal: Whose finances.
             figure_id: The figure.
+            step_up: The Owner's passkey proof, when the page asked for one.
 
         Returns:
             The figure and its rows.
@@ -172,7 +179,9 @@ class OpsEngine(MockPipelineEngine):
         Raises:
             NotFoundError: No figure has that id.
         """
-        found = self._client.call("finance.sources", principal=principal, figure_id=figure_id)
+        found = self._client.call(
+            "finance.sources", principal=principal, figure_id=figure_id, proof=step_up
+        )
         rows = found.get("figure") if isinstance(found, dict) else None
         if not isinstance(rows, dict):
             raise NotFoundError("That figure has no sources here.")

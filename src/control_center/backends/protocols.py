@@ -501,8 +501,8 @@ class PipelineEngine(Protocol):
         """Undo a recent automatic change."""
         ...
 
-    def finance(self, principal: Principal) -> FinanceOverview:
-        """Budget, net worth and statement imports for one principal."""
+    def finance(self, principal: Principal, step_up: str | None = None) -> FinanceOverview:
+        """Budget, net worth and statement imports for one principal (step-up: decision 252)."""
         ...
 
     def create_case(self, body: CaseCreate) -> Case:
@@ -553,7 +553,9 @@ class PipelineEngine(Protocol):
         """Move a rule to the 30-day trash."""
         ...
 
-    def figure_sources(self, principal: Principal, figure_id: str) -> FigureSources:
+    def figure_sources(
+        self, principal: Principal, figure_id: str, step_up: str | None = None
+    ) -> FigureSources:
         """The rows behind one Finance figure."""
         ...
 

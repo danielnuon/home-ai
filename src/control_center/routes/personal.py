@@ -22,7 +22,7 @@ from control_center.contract.today import (
     SearchResults,
     TodayOverview,
 )
-from control_center.routes import BackendsDep
+from control_center.routes import BackendsDep, StepUp
 from control_center.today import build_today
 
 router = APIRouter()
@@ -54,9 +54,9 @@ def undo_change(change_id: str, backends: BackendsDep) -> PersonalOverview:
 
 
 @router.get("/finance/{principal}")
-def finance(principal: Principal, backends: BackendsDep) -> FinanceOverview:
-    """Finance for one principal."""
-    return backends.engine.finance(principal)
+def finance(principal: Principal, backends: BackendsDep, step_up: StepUp = None) -> FinanceOverview:
+    """Finance for one principal; answers 403 step_up_required until the passkey is given."""
+    return backends.engine.finance(principal, step_up)
 
 
 @router.get("/setup")

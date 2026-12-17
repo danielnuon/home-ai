@@ -6,24 +6,34 @@
  */
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { ApiError } from "../api/client";
+import { ApiError, getJson } from "../api/client";
 import { Swap } from "./Reflow";
+import { useStepUp } from "./StepUp";
 
 interface QueryStateProps<Data> {
   query: UseQueryResult<Data>;
   children: (data: Data) => ReactNode;
+  /**
+   * For a restricted view: the path to read once with the Owner's passkey proof when the server
+   * answers step_up_required. That read opens the view for a few minutes (decision 252).
+   */
+  unlockPath?: string;
 }
 
 /**
  * Renders `children(data)` once the query has data. The placeholder, an error and the data
  * crossfade into one another rather than replacing each other in one frame (decision 128).
  */
-export function QueryState<Data>({ query, children }: QueryStateProps<Data>) {
+export function QueryState<Data>({ query, children, unlockPath }: QueryStateProps<Data>) {
   const state = query.data !== undefined ? "data" : query.isError ? "error" : "loading";
   const slow = useSlow(state === "loading");
   return (
     <Swap id={state === "loading" && !slow ? "waiting" : state} className="swap stack">
-      {state === "loading" && !slow ? null : <QueryBody query={query}>{children}</QueryBody>}
+      {state === "loading" && !slow ? null : (
+        <QueryBody query={query} unlockPath={unlockPath}>
+          {children}
+        </QueryBody>
+      )}
     </Swap>
   );
 }
@@ -49,8 +59,15 @@ function useSlow(loading: boolean): boolean {
 }
 
 /** The placeholder, the error with Try again, or the data. */
-function QueryBody<Data>({ query, children }: QueryStateProps<Data>) {
+function QueryBody<Data>({ query, children, unlockPath }: QueryStateProps<Data>) {
   if (query.data !== undefined) return <>{children(query.data)}</>;
+  if (
+    unlockPath !== undefined &&
+    query.error instanceof ApiError &&
+    query.error.code === "step_up_required"
+  ) {
+    return <Locked reason={query.error.reason} path={unlockPath} retry={query.refetch} />;
+  }
   if (query.error instanceof ApiError && query.error.code === "not_built") {
     // A held part of a partly built page (decision 250): say so, with nothing to retry.
     return (
@@ -75,6 +92,36 @@ function QueryBody<Data>({ query, children }: QueryStateProps<Data>) {
       <span className="visually-hidden">Loading</span>
       <div className="placeholder" />
       <div className="placeholder" />
+    </div>
+  );
+}
+
+/** A restricted view waiting for the passkey: one button asks for it, then reads again. */
+function Locked({ reason, path, retry }: { reason: string; path: string; retry: () => unknown }) {
+  const askForProof = useStepUp();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const unlock = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      const proof = await askForProof(reason);
+      if (proof === null) return;
+      await getJson(path, proof);
+      await retry();
+    } catch (error) {
+      setFailed(error instanceof ApiError ? error.reason : "Brain didn't answer.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="card stack" role="status">
+      <p>{reason}</p>
+      {failed && <p className="status-problem">■ {failed}</p>}
+      <button type="button" className="btn" disabled={busy} onClick={() => void unlock()}>
+        Unlock with passkey
+      </button>
     </div>
   );
 }

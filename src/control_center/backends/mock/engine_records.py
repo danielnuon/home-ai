@@ -425,11 +425,12 @@ class RecordsDesk:
 
     # Finance ----------------------------------------------------------------------------------
 
-    def finance(self, principal: Principal) -> FinanceOverview:
+    def finance(self, principal: Principal, step_up: str | None = None) -> FinanceOverview:
         """One principal's month, computed from its rows. No figure is typed in (spec 20.9).
 
         Args:
             principal: Whose finances.
+            step_up: Ignored: the mock world needs no passkey to show sample finances.
 
         Returns:
             Budget against actual, net worth, cash flow, bills, imports and unmapped accounts.
@@ -473,12 +474,15 @@ class RecordsDesk:
             inbox=records.INBOX_FOLDERS[principal],
         )
 
-    def figure_sources(self, principal: Principal, figure_id: str) -> FigureSources:
+    def figure_sources(
+        self, principal: Principal, figure_id: str, step_up: str | None = None
+    ) -> FigureSources:
         """The rows behind one figure and how it is computed from them (spec 7.2, Finance).
 
         Args:
             principal: Whose finances.
             figure_id: A budget line's id, "net-worth", or a cash-flow month's id.
+            step_up: Ignored, as in `finance`.
 
         Returns:
             The figure's title, formula, total and rows.

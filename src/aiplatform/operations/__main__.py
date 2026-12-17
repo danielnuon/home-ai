@@ -10,11 +10,12 @@ import os
 import pwd
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 from aiplatform.approval_gate.client import DEFAULT_SOCKET as GATE_SOCKET
-from aiplatform.approval_gate.client import GateClient
+from aiplatform.approval_gate.client import GateClient, GateRefusedError
 from aiplatform.audit_logger.client import DEFAULT_SOCKET as AUDIT_SOCKET
 from aiplatform.audit_logger.client import AuditClient
 from aiplatform.audit_logger.server import default_paths
@@ -32,6 +33,26 @@ from aiplatform.operations.store import OpsStore
 RUN = Path("/var/aiplatform/run")
 DRILLS = RUN / "degraded-drills.json"
 """Root-owned; the watchdog reads it each tick and enters or clears the drilled modes."""
+
+
+def view_proof_redeemer(gate: GateClient) -> Callable[[str], bool]:
+    """Spend a Finance view proof at the gate as root; refusals and outages are a no.
+
+    Args:
+        gate: The gate's client.
+
+    Returns:
+        ``redeem(proof) -> bool``.
+    """
+
+    def redeem(proof: str) -> bool:
+        try:
+            gate.call("redeem_view_proof", purpose="restricted_view:finance", proof=proof)
+        except (GateRefusedError, OSError):
+            return False
+        return True
+
+    return redeem
 
 
 def _serve(args: argparse.Namespace) -> int:
@@ -53,6 +74,7 @@ def _serve(args: argparse.Namespace) -> int:
         backup_status=BACKUP_STATUS,
         callers=frozenset({0, pwd.getpwnam(args.brain_account).pw_uid}),
         gate=gate.call,
+        redeem_view_proof=view_proof_redeemer(gate),
     )
     scheduler.conditions = service.conditions
     scheduler.start(datetime.now(UTC))
