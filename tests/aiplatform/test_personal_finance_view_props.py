@@ -188,24 +188,19 @@ def test_outside_month_transactions_dont_affect_november(
     me_acct = account(r, "me", "me-checking")
     mom_acct = account(r, "mom", "mom-checking")
 
-    # First, compute baseline with only November transactions
-    nov_rxs = [(owner, day, cents, cat) for owner, day, cents, cat in rxs if 1 <= day <= 30]
-    for owner, day, cents, category in nov_rxs:
+    for owner, day, cents, category in rxs:
         acct_id = me_acct if owner == "me" else mom_acct
         txn(r, acct_id, f"2026-11-{day:02d}", cents, category=category)
 
     cf_base = cash_flow(r.conn, "me", "2026-11")
 
-    # Now add transactions on 2026-10-31 and 2026-12-01
-    extra_rxs = [(owner, day, cents, cat) for owner, day, cents, cat in rxs if day in {31, 1}]
-    for owner, day, cents, category in extra_rxs:
+    # The same rows again, one day either side of November.
+    for owner, _day, cents, category in rxs:
         acct_id = me_acct if owner == "me" else mom_acct
-        if day == 31:
-            txn(r, acct_id, "2026-10-31", cents, category=category)
-        else:
-            txn(r, acct_id, "2026-12-01", cents, category=category)
+        txn(r, acct_id, "2026-10-31", cents, category=category)
+        txn(r, acct_id, "2026-12-01", cents, category=category)
 
     cf_after = cash_flow(r.conn, "me", "2026-11")
 
-    assert cf_base.money_in.cents == cf_after.money_in.cents
-    assert cf_base.money_out.cents == cf_after.money_out.cents
+    assert cf_base.money_in == cf_after.money_in
+    assert cf_base.money_out == cf_after.money_out
