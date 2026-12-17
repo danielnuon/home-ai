@@ -7,7 +7,9 @@ each in ``review.md``; they never fail G5a. Source is parsed with ``tokenize`` a
 never imported or run, so a hostile file can at worst be reported as unparseable.
 """
 
+import io
 import re
+import tokenize
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -80,9 +82,19 @@ def comments(source: str) -> list[tuple[int, str]]:
         ValueError: ``source`` cannot be tokenized: ``tokenize.TokenError``, ``SyntaxError``
             (including ``IndentationError``) and ``RecursionError`` all become this, with a
             message that starts ``"does not parse"``.
-    """  # noqa: DOC502 raised by the body queue task sc1 writes
-    _ = source
-    not_written("sc1")
+    """
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (tokenize.TokenError, SyntaxError, IndentationError, RecursionError) as exc:
+        raise ValueError(f"does not parse: {exc}") from exc
+
+    result: list[tuple[int, str]] = []
+    for tok in tokens:
+        if tok.type == tokenize.COMMENT:
+            text = tok.string.lstrip("#").strip()
+            if text:
+                result.append((tok.start[0], text))
+    return result
 
 
 def narration(source: str) -> list[Finding]:
@@ -100,9 +112,50 @@ def narration(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``comments``.
-    """  # noqa: DOC502 raised by the body queue task sc2 writes
-    _ = source
-    not_written("sc2")
+    """  # noqa: DOC502 raised by comments()
+    findings: list[Finding] = []
+    for line, text in comments(source):
+        text_lower = text.lower()
+        for phrase in NARRATION:
+            words = phrase.split()
+            pattern = r"\b" + r"\s+\b".join(words) + r"\b"
+            if re.search(pattern, text_lower):
+                findings.append(Finding(rule="narration", line=line, text=text))
+                break
+    return findings
+
+
+def _extract_comment_words(text: str) -> set[str]:
+    """Extract words from a comment text, filtering stopwords and short words."""
+    words = re.findall(r"[A-Za-z0-9]+", text)
+    words = [w.lower() for w in words if len(w) >= 3]
+    return {w for w in words if w not in STOPWORDS}
+
+
+def _extract_line_words(text: str) -> set[str]:
+    """Extract words from a code line by splitting identifiers on _ and camelCase."""
+    identifiers = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text)
+    words: list[str] = []
+    for ident in identifiers:
+        parts = ident.split("_")
+        for part in parts:
+            sub = re.sub(r"([a-z])([A-Z])", r"\1_\2", part)
+            words.extend(sub.lower().split("_"))
+    return {w for w in words if len(w) >= 3}
+
+
+def _is_alone_on_line(line: str, hash_pos: int) -> bool:
+    """Return True if the comment is the only thing on its line."""
+    return hash_pos == 0 or not line[:hash_pos].strip()
+
+
+def _find_next_code_line(comment_line: int, lines: list[str]) -> str | None:
+    """Find the first line after ``comment_line`` that is neither blank nor only a comment."""
+    for text in lines[comment_line:]:
+        stripped = text.strip()
+        if stripped and not stripped.startswith("#"):
+            return text
+    return None
 
 
 def restating_comments(source: str) -> list[Finding]:
@@ -122,9 +175,30 @@ def restating_comments(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``comments``.
-    """  # noqa: DOC502 raised by the body queue task sc3 writes
-    _ = source
-    not_written("sc3")
+    """  # noqa: DOC502 raised by comments()
+    all_comments = comments(source)
+    lines = source.splitlines()
+
+    findings: list[Finding] = []
+    for comment_line, comment_text in all_comments:
+        line = lines[comment_line - 1]
+        hash_pos = line.find("#")
+        if not _is_alone_on_line(line, hash_pos):
+            continue
+
+        next_code_line = _find_next_code_line(comment_line, lines)
+        if next_code_line is None:
+            continue
+
+        comment_words = _extract_comment_words(comment_text)
+        if len(comment_words) < 2:
+            continue
+
+        line_words = _extract_line_words(next_code_line)
+        if comment_words.issubset(line_words):
+            findings.append(Finding("restating-comment", comment_line, comment_text))
+
+    return findings
 
 
 def todos_without_id(source: str) -> list[Finding]:
@@ -141,9 +215,12 @@ def todos_without_id(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``comments``.
-    """  # noqa: DOC502 raised by the body queue task sc4 writes
-    _ = source
-    not_written("sc4")
+    """  # noqa: DOC502 raised by comments()
+    return [
+        Finding("todo-without-id", line, text)
+        for line, text in comments(source)
+        if any(not TODO_WITH_ID.match(text, m.start()) for m in TODO_MARK.finditer(text))
+    ]
 
 
 def broad_excepts(source: str) -> list[Finding]:
