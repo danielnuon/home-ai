@@ -269,12 +269,12 @@ Checklists (`- [ ] item`) in a body are tasks. The indexer reads them with their
 | **Areas** (new; replaces Personal and DomainRecords) | One card per area from `rollup.json`; open an area → its projects and tasks; open a note read-only (rendered Markdown, the safe renderer from PR 154) with an "open in editor" link |
 | **Capture** (new; small) | Text, photo or voice note → `vault/<class>/captures/` with the area picked; a triage job can propose filing |
 | **Approvals** | As built (decision 247) |
-| **Jobs** (LocalAgents renamed) | Queue state, running job, history, review list, burst vs. local per job |
+| **Jobs** (LocalAgents renamed) | **Now running** at the top (decision 257): each running job's current step out of its step limit, elapsed time, where it runs (local worker or burst endpoint) with the model id, and its last few actions, updating live. Below it: queue state, history, review list, burst vs. local per job |
 | **Chat** | Chat with a chosen persona in a chosen class |
 | **Finance** | As built, read-only rollup |
 | **System** | Services, Models, Backups, Updates, Security, Settings, ServiceLogs combined under one System section |
 
-**Removed from navigation (code removed in the cleanup step):** Work, WorkItem, Decisions, Directory, Live, Maintenance, OfflinePack, Voice, Spend (until burst is on), Library, Docs and DocReader (the vault replaces them), Contacts (until contacts move to the vault), Schedule (folded into System), Setup (folded into System).
+**Removed from navigation (code removed in the cleanup step):** Work, WorkItem, Decisions, Directory, Live (its live view moves into Jobs, decision 257), Maintenance, OfflinePack, Voice, Spend (until burst is on), Library, Docs and DocReader (the vault replaces them), Contacts (until contacts move to the vault), Schedule (folded into System), Setup (folded into System).
 
 ### 8.2 Rules kept
 
@@ -345,6 +345,7 @@ Added to `queue/metrics.jsonl` and shown on the Jobs page: `lane` (`local` or `b
 
 | 251 | Lean pivot, 2026-12-16/17 (the Owner delegated the call). After an adversarial review (OpenClaw record: 211 advisories by 2026-11, gateway RCE CVE-2026-25593, one trust boundary per gateway, ClawHub infostealers per Unit 42; OpenCode CVE-2026-22812 showing that thin CLIs need containment too), the platform keeps its built security glue and runs on mlx-lm, mini-swe-agent in Colima, a class-split Markdown vault and a slimmed Brain. OpenClaw is not adopted (quarantined messaging lane only on request). Pipelines A–D, the roster and gates G1–G7 are superseded: frozen now, removed in Phase 3. External free models see `public` data only by default; `internal` needs zero-retention enforcement and the scrubber; `restricted` never. | Fits 1–2 sequential jobs and one Owner; keeps everything built for security; stops review cost on unused process | v2 §1–12 |
 | 256 | Parallel burst lane, 2026-12-17 (the Owner's 2026-12-12 request; approved on the decision card "Write it as proposed"). Adds up to 2 free-model cloud slots beside the 2 local workers for `public` code jobs only, opted in per spec, behind a path denylist, pre-flight scrub, review-backlog cap, per-endpoint daily budget and breaker, one attempt then local, model-id and diff checks. `internal` stays off for the lane. Built only if a week of queue data shows ≥ 3 runnable eligible jobs ≥ 20% of active time. | Adds capacity where the local model is saturated without sending anything private out; daily caps and Claude review, not the model, limit it | v2 §4.4.1, §9.1, §9.2, Appendix A.8 |
+| 257 | Live status lives in Jobs, 2026-12-17 (the Owner asked to bring Live back, then asked whether it should be its own page or part of Jobs). Live stays off the navigation and is deleted in Phase 3; Jobs gains a **Now running** section. The queue writes each running job's progress (step, step limit, elapsed time, local worker or burst endpoint, model id, last 5 actions of at most 200 characters each, passed through the scrubber) into its allowlisted Brain export at most every 10 s while a job runs, and Brain refreshes the page from it. Actions are shown for `public` jobs only; `internal` jobs show step, time and runner without their actions. Read-only: Brain cannot steer or stop a job. | One place for queue work, with no second page to keep in step; the queue stays the only writer and Brain reads nothing it could act on | v2 §8.1, §9 |
 
 ## 13. Open items
 
