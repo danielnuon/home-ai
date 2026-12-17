@@ -114,9 +114,17 @@ def narration(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``comments``.
-    """  # noqa: DOC502 raised by the body queue task sc2 writes
-    _ = source
-    not_written("sc2")
+    """
+    findings: list[Finding] = []
+    for line, text in comments(source):
+        text_lower = text.lower()
+        for phrase in NARRATION:
+            words = phrase.split()
+            pattern = r"\b" + r"\s+\b".join(words) + r"\b"
+            if re.search(pattern, text_lower):
+                findings.append(Finding(rule="narration", line=line, text=text))
+                break
+    return findings
 
 
 def restating_comments(source: str) -> list[Finding]:
