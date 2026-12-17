@@ -8,7 +8,6 @@ method bodies; the schema and its migration are here.
 
 import sqlite3
 from dataclasses import dataclass
-from typing import NoReturn
 
 from aiplatform.vault.notes import Note
 
@@ -53,18 +52,6 @@ class Hit:
     rel: str
     title: str
     snippet: str
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 class Index:
@@ -184,5 +171,27 @@ class Index:
         Returns:
             The hits.
         """
-        _ = (query, limit)
-        _not_written("vi3-index-search")
+        # Split on whitespace, keep only alnum/-/_ chars, drop empty, keep first 8
+        terms: list[str] = []
+        for token in query.split():
+            cleaned = "".join(c for c in token if c.isalnum() or c in "-_")
+            if cleaned:
+                terms.append(cleaned)
+        terms = terms[:MAX_QUERY_TERMS]
+        if not terms:
+            return []
+
+        # Wrap each term in double quotes and join with spaces
+        fts_query = " ".join(f'"{t}"' for t in terms)
+
+        # Clamp limit to 1..MAX_RESULTS
+        clamped_limit = max(1, min(limit, MAX_RESULTS))
+
+        rows = self.conn.execute(
+            "SELECT rel, title, snippet(notes_fts, 2, '[', ']', '…', 12) "
+            "FROM notes_fts WHERE notes_fts MATCH ? "
+            "ORDER BY rank LIMIT ?",
+            (fts_query, clamped_limit),
+        ).fetchall()
+
+        return [Hit(rel=row[0], title=row[1], snippet=row[2]) for row in rows]
