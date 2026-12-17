@@ -34,6 +34,7 @@
   inset: -1px;
   z-index: -1;
   border-radius: inherit;
+  corner-shape: inherit;
   pointer-events: none;
   background: radial-gradient(
       var(--light-size) at var(--light-x, 100%) var(--light-y, -1000px),

@@ -298,7 +298,8 @@
   z-index: 40;
   box-sizing: border-box;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
@@ -353,7 +354,8 @@
   height: calc(var(--tab-bar-size) - 8px);
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: var(--nav-pill);
   color: var(--accent-text);
   cursor: pointer;
@@ -406,6 +408,7 @@
   height: 100%;
   padding: 0 var(--space-3) 0 var(--space-4);
   border-radius: inherit;
+  corner-shape: inherit;
   color: var(--text);
   font-size: 13px;
   text-decoration: none;
@@ -527,7 +530,8 @@
   height: 100%;
   padding: 0;
   font-size: 11px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
 }
 
 /* No accent label here: on the pill it would miss contrast. The label keeps the text colour and
@@ -536,7 +540,8 @@
 /* The pill fills the whole tab, concentric with the island's rounded ends. */
 .tab-bar .nav-pill {
   inset: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   box-shadow: none;
 }
 
@@ -635,7 +640,8 @@
   height: var(--fab-size);
   padding: 0 var(--space-5) 0 var(--space-4);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: var(--accent-text);
   color: var(--on-accent);
   font: inherit;

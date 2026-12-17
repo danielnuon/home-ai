@@ -126,3 +126,8 @@
     transition: none;
   }
 }
+
+/* The brief card is padded by 8 rather than 16, so its Expand bar takes the concentric radius. */
+.brief-card .expand-bar {
+  border-radius: calc(var(--radius-card) - var(--space-2) - 1px);
+}

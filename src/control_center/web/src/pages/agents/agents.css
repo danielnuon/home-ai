@@ -17,6 +17,7 @@
   height: 8px;
   margin-right: var(--space-1);
   border-radius: 50%;
+  corner-shape: round;
   background: var(--healthy-fill);
   animation: breathe var(--breath) ease-in-out infinite;
 }

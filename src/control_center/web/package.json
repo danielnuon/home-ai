@@ -15,7 +15,8 @@
     "size": "node scripts/check-bundle-size.mjs",
     "build:preview": "tsc -b && vite build --mode preview && node scripts/build-preview.mjs dist-preview/brain-preview.html",
     "a11y": "node scripts/check-accessibility.mjs",
-    "motion": "node scripts/check-motion.mjs"
+    "motion": "node scripts/check-motion.mjs",
+    "corners": "node scripts/check-corners.mjs"
   },
   "dependencies": {
     "@fontsource/geist-mono": "5.3.0",

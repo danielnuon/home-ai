@@ -68,10 +68,15 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* Shape */
-  --radius-card: 16px;
+  /* Shape: continuous, concentric corners (spec 7.12 "Corners", decision 253). A shape
+     nested in another shares its centre: inner radius = outer radius - the gap between them.
+     A card's radius is a control's plus the card's padding and border, so a control in a
+     card's corner sits concentric with it. Tags and chips are capsules; icon buttons and
+     avatars are circles. */
   --radius-control: 12px;
   --radius-row: 10px;
+  --radius-card: calc(var(--radius-control) + var(--space-4) + 1px);
+  --radius-pill: 999px;
   --content-max: 1100px;
   --touch: 44px;
 

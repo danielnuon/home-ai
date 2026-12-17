@@ -381,6 +381,7 @@ kbd {
 
 .action-card .swipe-face {
   border-radius: inherit;
+  corner-shape: inherit;
 }
 
 .action-card-body {
@@ -412,7 +413,8 @@ kbd {
 }
 
 .filter-clear {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   color: var(--muted);
 }
 
@@ -435,7 +437,8 @@ kbd {
 }
 
 .filter-button {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   transition:
     background-color 0.2s ease,
     border-color 0.2s ease,
@@ -535,7 +538,7 @@ kbd {
 
 .batch {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   padding: var(--space-2) var(--space-3);
   margin: 0;
 }
