@@ -165,10 +165,16 @@ def collect(
     )
 
 
+def _one_line(text: str) -> str:
+    """``text`` with every run of whitespace, newlines included, made one space."""
+    return " ".join(text.split())
+
+
 def render(close: MonthlyClose, principal_name: str) -> str:
     """The close as Markdown for the Finance page and the restricted brief folder.
 
-    Layout, in order, each section always present:
+    Free text (names, institutions, categories, lease ids) is made one line first, so no value
+    can start a heading or split a row. Layout, in order, each section always present:
 
     - ``# Monthly close, <month>, <principal_name>``
     - ``## Statements``: one line per missing statement,
@@ -194,7 +200,7 @@ def render(close: MonthlyClose, principal_name: str) -> str:
     lines: list[str] = []
 
     # Heading
-    lines.append(f"# Monthly close, {close.month}, {principal_name}")
+    lines.append(f"# Monthly close, {close.month}, {_one_line(principal_name)}")
 
     # Statements
     lines.append("## Statements")
@@ -203,7 +209,8 @@ def render(close: MonthlyClose, principal_name: str) -> str:
             last4_part = f" ••{ms.last4}" if ms.last4 else ""
             last_import = ms.last_imported if ms.last_imported else "never"
             lines.append(
-                f"- {ms.institution}{last4_part}: no statement yet (last import {last_import})"
+                f"- {_one_line(ms.institution)}{last4_part}: no statement yet "
+                f"(last import {last_import})"
             )
     else:
         lines.append("All statements are in.")
@@ -226,7 +233,7 @@ def render(close: MonthlyClose, principal_name: str) -> str:
         lines.append("| Category | Budget | Actual | Left |")
         lines.append("| --- | --- | --- | --- |")
         for bl in close.budget:
-            cat = " ".join(bl.category.split()).replace("|", r"\|")  # one line, pipes escaped
+            cat = _one_line(bl.category).replace("|", r"\|")
             budget_str = format_cents(bl.budget_cents)
             actual_str = format_cents(bl.actual.cents)
             left_str = format_cents(bl.remaining_cents)
@@ -245,7 +252,7 @@ def render(close: MonthlyClose, principal_name: str) -> str:
     if close.rent:
         for rs in close.rent:
             lines.append(
-                f"- Lease {rs.lease_id}: charged {format_cents(rs.charged.cents)}, "
+                f"- Lease {_one_line(rs.lease_id)}: charged {format_cents(rs.charged.cents)}, "
                 f"paid {format_cents(rs.paid.cents)}, balance {format_cents(rs.balance.cents)}"
             )
     else:
