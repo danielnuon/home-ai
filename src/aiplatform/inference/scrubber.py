@@ -24,6 +24,11 @@ from dataclasses import dataclass
 
 # Text longer than this is refused unscanned (kind "too_large"): an external call never needs it.
 MAX_CHARS = 2_000_000
+MAX_CARD_DIGITS = 19
+# Printed card numbers use groups of 3 to 7 digits (4-4-4-4, 4-6-5, 4-4-4-4-3); shorter groups
+# are not tried, which keeps a long run of single digits linear.
+MIN_CARD_GROUP = 3
+MAX_CARD_GROUP = 7
 
 # Home folders that are not personal: the Mac's service account and CI runners.
 DEFAULT_ALLOWED_HOMES = frozenset({"owner", "runner", "user", "root", "shared"})
@@ -99,7 +104,8 @@ _PHONE = re.compile(
     r"|(?<![\w])\+[1-9](?:[ .-]?\d){6,14}(?!\w)"
 )
 _SSN = re.compile(r"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d)")
-_CARD = re.compile(r"(?<![\d-])(?:\d[ -]?){12,40}\d(?![\d-])")
+_CARD = re.compile(r"(?<![\d-])\d(?:[ -]?\d){12,}(?![\d-])")
+"""A whole run of 13 or more digits with single space or dash separators, never cut short."""
 _ROUTING = re.compile(r"\b(?:routing|aba)\b[^\n\d]{0,20}(\d{9})(?!\d)", _FLAGS)
 _ACCOUNT = re.compile(
     r"\b(?:acct|account|iban)\b(?:\s{0,3}(?:no|number|num|#))?\.?\s{0,3}[:#]?\s{0,3}"
@@ -139,7 +145,7 @@ def _luhn(digits: str) -> bool:
 
 
 def _is_card(digits: str) -> bool:
-    return 13 <= len(digits) <= 19 and len(set(digits)) > 1 and _luhn(digits)
+    return 13 <= len(digits) <= MAX_CARD_DIGITS and len(set(digits)) > 1 and _luhn(digits)
 
 
 def _has_card(run: str) -> bool:
@@ -147,13 +153,17 @@ def _has_card(run: str) -> bool:
     groups = [g for g in re.split(r"[ -]", run) if g]
     if _is_card("".join(groups)):
         return True
-    if len(groups) < 2:
-        return False
-    return any(
-        _is_card("".join(groups[i:j]))
-        for i in range(len(groups))
-        for j in range(i + 1, len(groups) + 1)
-    )
+    for i in range(len(groups)):
+        digits = ""
+        for group in groups[i : i + MAX_CARD_DIGITS]:
+            if not MIN_CARD_GROUP <= len(group) <= MAX_CARD_GROUP:
+                break
+            digits += group
+            if len(digits) > MAX_CARD_DIGITS:
+                break
+            if _is_card(digits):
+                return True
+    return False
 
 
 def _aba(digits: str) -> bool:
