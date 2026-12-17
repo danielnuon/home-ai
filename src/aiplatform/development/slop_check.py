@@ -7,7 +7,9 @@ each in ``review.md``; they never fail G5a. Source is parsed with ``tokenize`` a
 never imported or run, so a hostile file can at worst be reported as unparseable.
 """
 
+import io
 import re
+import tokenize
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -81,9 +83,6 @@ def comments(source: str) -> list[tuple[int, str]]:
             (including ``IndentationError``) and ``RecursionError`` all become this, with a
             message that starts ``"does not parse"``.
     """
-    import io
-    import tokenize
-
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
     except (tokenize.TokenError, SyntaxError, IndentationError, RecursionError) as exc:
@@ -92,8 +91,7 @@ def comments(source: str) -> list[tuple[int, str]]:
     result: list[tuple[int, str]] = []
     for tok in tokens:
         if tok.type == tokenize.COMMENT:
-            text = tok.string.lstrip("#")  # strip all leading # characters
-            text = text.strip()
+            text = tok.string.lstrip("#").strip()
             if text:
                 result.append((tok.start[0], text))
     return result
@@ -114,7 +112,7 @@ def narration(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``comments``.
-    """
+    """  # noqa: DOC502 raised by comments()
     findings: list[Finding] = []
     for line, text in comments(source):
         text_lower = text.lower()
@@ -151,15 +149,12 @@ def _is_alone_on_line(line: str, hash_pos: int) -> bool:
     return hash_pos == 0 or not line[:hash_pos].strip()
 
 
-def _find_next_code_line(
-    comment_line: int, comment_lines: set[int], lines: list[str]
-) -> str | None:
-    """Find the first non-blank, non-comment line after comment_line."""
-    for i in range(comment_line, len(lines)):
-        if i + 1 in comment_lines:
-            continue
-        if lines[i].strip():
-            return lines[i]
+def _find_next_code_line(comment_line: int, lines: list[str]) -> str | None:
+    """Find the first line after ``comment_line`` that is neither blank nor only a comment."""
+    for text in lines[comment_line:]:
+        stripped = text.strip()
+        if stripped and not stripped.startswith("#"):
+            return text
     return None
 
 
@@ -180,13 +175,8 @@ def restating_comments(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``comments``.
-    """  # noqa: DOC502 raised by the body queue task sc3 writes
-    try:
-        all_comments = comments(source)
-    except ValueError:
-        raise
-
-    comment_lines = {line for line, _ in all_comments}
+    """  # noqa: DOC502 raised by comments()
+    all_comments = comments(source)
     lines = source.splitlines()
 
     findings: list[Finding] = []
@@ -196,7 +186,7 @@ def restating_comments(source: str) -> list[Finding]:
         if not _is_alone_on_line(line, hash_pos):
             continue
 
-        next_code_line = _find_next_code_line(comment_line, comment_lines, lines)
+        next_code_line = _find_next_code_line(comment_line, lines)
         if next_code_line is None:
             continue
 
@@ -225,24 +215,12 @@ def todos_without_id(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``comments``.
-    """
-    all_comments = comments(source)
-    findings: list[Finding] = []
-    for line_no, text in all_comments:
-        markers = list(TODO_MARK.finditer(text))
-        if not markers:
-            continue
-        for m in markers:
-            rest = text[m.end() :]
-            id_match = re.match(r"\s*\(([^)]+)\)", rest)
-            if not id_match:
-                findings.append(Finding("todo-without-id", line_no, text))
-                break
-            full = m.group() + "(" + id_match.group(1) + ")"
-            if not TODO_WITH_ID.fullmatch(full):
-                findings.append(Finding("todo-without-id", line_no, text))
-                break
-    return findings
+    """  # noqa: DOC502 raised by comments()
+    return [
+        Finding("todo-without-id", line, text)
+        for line, text in comments(source)
+        if any(not TODO_WITH_ID.match(text, m.start()) for m in TODO_MARK.finditer(text))
+    ]
 
 
 def broad_excepts(source: str) -> list[Finding]:

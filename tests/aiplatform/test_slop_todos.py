@@ -70,3 +70,11 @@ def test_unparseable_source_raises_value_error():
         raise AssertionError("Expected ValueError")
     except ValueError as exc:
         assert "does not parse" in str(exc)
+
+
+def test_space_before_the_id_is_not_an_id() -> None:
+    """``TODO (WI-1)`` is not ``TODO(WI-1)``: TODO_WITH_ID allows no space (review fix)."""
+    from aiplatform.development.slop_check import todos_without_id
+
+    assert [f.line for f in todos_without_id("x = 1  # TODO (WI-1) later\n")] == [1]
+    assert todos_without_id("x = 1  # TODO(WI-1) later\n") == []
