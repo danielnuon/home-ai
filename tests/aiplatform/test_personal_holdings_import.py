@@ -134,7 +134,7 @@ def test_invalid_as_of_refused():
 
     holdings = (_make_holding("AAPL", 1000000),)
 
-    for bad_date in ("2026-13-01", "2026-12-1", ""):
+    for bad_date in ("2026-13-01", "2026-12-1", "", "2026-02-30", " 2026-12-01", "2026-12-01T00"):
         with pytest.raises(StatementError):
             import_holdings(r, "acct-inv", bad_date, holdings, source_file="h.csv", actor="me")
 
