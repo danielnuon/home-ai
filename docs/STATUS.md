@@ -42,7 +42,7 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 | Step 1: freeze Phases 11 to 15 | Done | Their queue tasks were cancelled; no new specs. Code stays until Phase 3 removes it |
 | 0. Measure | Partly done | 64k context measured in Phase 0a (25.4 GB peak, about 35 s to first token), so coding, reasoning and review run at 64k (PR 166). Still open: the OpenCode vs. mini-swe-agent bake-off and Colima CI wall time (`docs/work/phase-0b/` not written yet) |
 | 1. Glue | In progress | Scrubber, burst adapter (off, not wired) and persona loader merged (PR 166); 55 persona files (PR 171). Open: CLI config generation and hash check, scrubber wired into the router, job kinds beyond code |
-| 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183). Navigation trimmed to the v2 page set (PR 167). Live status moves into Jobs as a Now running section (decision 257, not built yet). Open: the `aivault` service user and socket, Brain vault pages, the migration run |
+| 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183). Navigation trimmed to the v2 page set (PR 167). Live moves into Jobs: Now running plus a per-job timeline of every agent step (decision 257, not built yet). Open: the `aivault` service user and socket, Brain vault pages, the migration run |
 | 3. Tune and remove | Not started | Needs `queue/metrics.jsonl` data from Phases 1 and 2 |
 
 ## Installed and running on the Mac
