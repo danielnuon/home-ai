@@ -8,7 +8,6 @@ it). Queue tasks vm1-vm3 write the bodies.
 
 import re
 from collections.abc import Mapping
-from typing import NoReturn
 
 AREA_FOR_DOMAIN: dict[str, str] = {
     "admin": "family-admin",
@@ -58,18 +57,6 @@ Row = Mapping[str, object]
 
 class MigrationError(ValueError):
     """A row that can't become a note (restricted or unknown domain); names the table and id."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def slug(text: str, row_id: str) -> str:
@@ -154,6 +141,91 @@ def front_matter(values: Mapping[str, str | int | None]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _status_for(table: str, row: Row) -> str | None:
+    """Return the status string for a row, or None."""
+    if table == "cases":
+        return STATUS_FOR_CASE.get(str(row["status"]), str(row["status"]))
+    if table == "projects":
+        return STATUS_FOR_PROJECT.get(str(row["status"]), "active")
+    if table == "leads":
+        st = str(row["status"])
+        if st in ("won", "lost"):
+            return "done"
+        return "active"
+    return None
+
+
+def _due_for(table: str, row: Row) -> str | None:
+    """Return the due date string (first 10 chars) for a row, or None."""
+    if table == "cases" and "due" in row:
+        return str(row["due"])[:10]
+    if table == "obligations" and "next_due" in row:
+        return str(row["next_due"])[:10]
+    if table == "projects" and "due" in row:
+        return str(row["due"])[:10]
+    return None
+
+
+def _body_for(table: str, row: Row) -> str:
+    """Return the body text for a row."""
+    if table in ("cases", "leads"):
+        notes_text = row.get("notes")
+        if notes_text is None:
+            notes_text = row.get("next_action")
+        if notes_text:
+            return str(notes_text) + "\n"
+    if table == "assets":
+        parts: list[str] = []
+        details = row.get("details_json")
+        if details and isinstance(details, dict):
+            for dk in sorted(details):
+                parts.append(f"- {dk}: {details[dk]}")
+        if "warranty_end" in row and row["warranty_end"] is not None:
+            parts.append(f"- warranty_end: {row['warranty_end']}")
+        if "odometer" in row and row["odometer"] is not None:
+            parts.append(f"- odometer: {row['odometer']}")
+        if parts:
+            return "\n".join(parts) + "\n"
+    return ""
+
+
+def _fm_base(table: str, row: Row) -> dict[str, str | int | None]:
+    """Build the base front matter dict (type, area, status, due, next_action, updated)."""
+    domain = row["domain"]
+    if domain not in AREA_FOR_DOMAIN:
+        raise MigrationError(f"restricted domain {domain!r} in {table}")
+    area = AREA_FOR_DOMAIN[domain]
+    fm: dict[str, str | int | None] = {
+        "type": NOTE_TYPES[table],
+        "area": area,
+    }
+    st = _status_for(table, row)
+    if st is not None:
+        fm["status"] = st
+    d = _due_for(table, row)
+    if d is not None:
+        fm["due"] = d
+    if table == "cases" and "next_action" in row:
+        fm["next_action"] = str(row["next_action"])
+    if "updated" in row:
+        fm["updated"] = str(row["updated"])[:16]
+    return fm
+
+
+def _fm_obligations(row: Row, asset_slugs: Mapping[str, str]) -> dict[str, str | int | None]:
+    """Build the obligation-specific front matter fields."""
+    fm: dict[str, str | int | None] = {}
+    if "rule" in row:
+        fm["repeat"] = str(row["rule"])
+    if "lead_days" in row:
+        fm["lead_days"] = int(row["lead_days"])
+    if "asset_id" in row:
+        aid = str(row["asset_id"])
+        if aid and aid in asset_slugs:
+            fm["asset"] = asset_slugs[aid]
+    return fm
+
+
 def render(table: str, row: Row, *, asset_slugs: Mapping[str, str]) -> tuple[str, str]:
     """One row as ``(rel, text)``: the note path inside the internal class folder, and its text.
 
@@ -184,6 +256,22 @@ def render(table: str, row: Row, *, asset_slugs: Mapping[str, str]) -> tuple[str
 
     Raises:
         MigrationError: The row's domain is not one of :data:`AREA_FOR_DOMAIN`.
-    """  # noqa: DOC502 written by queue task vm2-render
-    _ = (table, row, asset_slugs)
-    _not_written("vm2-render")
+    """
+    domain = row["domain"]
+    if domain not in AREA_FOR_DOMAIN:
+        raise MigrationError(f"restricted domain {domain!r} in {table}")
+    row_id = str(row["id"])
+    title = str(row["title"]) if table in ("cases", "obligations") else str(row["name"])
+    rel = FOLDERS[table] + "/" + slug(title, row_id) + ".md"
+    fm = _fm_base(table, row)
+    if table == "obligations":
+        fm.update(_fm_obligations(row, asset_slugs))
+    text = front_matter(fm)
+    text += "\n# " + title + "\n\n"
+    body = _body_for(table, row)
+    if body:
+        text += body
+    else:
+        text += "\n"
+    text += "\nMigrated from personal.db " + table + " " + row_id + "."
+    return rel, text
