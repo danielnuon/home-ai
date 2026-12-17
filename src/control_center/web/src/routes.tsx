@@ -68,6 +68,7 @@ const route = (
 /** All pages. The first is the home page. */
 export const ROUTES: PageRoute[] = [
   route("/", "Today", Sun, () => import("./pages/Today")),
+  route("/areas", "Areas", LayoutGrid, () => import("./pages/Areas")),
   route("/approvals", "Approvals", Inbox, () => import("./pages/Approvals"), {
     badge: "approvals",
   }),
