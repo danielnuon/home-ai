@@ -80,6 +80,9 @@ EXPORT_TEXT_CAP = 300
 EXPORT_REVIEW_CAP = 16_000
 """Longest review list exported, in characters; at most ``EXPORT_REVIEWS`` of them."""
 EXPORT_REVIEWS = 8
+JOBS = ("code", "draft", "triage", "summarize")
+"""Job kinds (spec v2 section 9); a spec names one in ``job:``, default ``code``."""
+DATA_CLASSES = ("public", "internal", "restricted")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 Task = dict[str, Any]
 Outcome = dict[str, Any]
@@ -351,6 +354,7 @@ class Queue:
             "time": stamp.replace(microsecond=0).isoformat(),
             "id": task["id"],
             "attempt": task.get("attempts"),
+            "job": task.get("job", "code"),
             "persona": task.get("persona", ""),
             "data_class": task.get("data_class", "public"),
             "result": result,
@@ -466,6 +470,11 @@ def replaced_closure(task_id: str, by_id: dict[str, Task]) -> set[str]:
     return seen
 
 
+def known(value: Any, allowed: tuple[str, ...]) -> str:
+    """``value`` if it is one of ``allowed``, else ``"unknown"`` (never a silent default)."""
+    return value if isinstance(value, str) and value in allowed else "unknown"
+
+
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
     """A task's initial state from its spec's front matter."""
     deps = meta.get("depends_on") or []
@@ -479,8 +488,9 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
         "steps": int(meta.get("steps", 60)),
         "minutes": int(meta.get("minutes", 30)),
         "class": str(meta.get("class", "test")),
+        "job": known(meta.get("job", "code"), JOBS),
         "persona": str(meta.get("persona", "")),
-        "data_class": str(meta.get("data_class", "public")),
+        "data_class": known(meta.get("data_class", "public"), DATA_CLASSES),
         "attempts": 0,
         "interrupts": 0,
         "pid": None,
@@ -562,6 +572,9 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
         "id": clean(task["id"], 64),
         "title": clean(task.get("title") or task["id"]),
         "state": clean(task["state"], 16),
+        "job": known(task.get("job", "code"), JOBS),
+        "persona": clean(task.get("persona"), 64) or None,
+        "data_class": known(task.get("data_class", "public"), DATA_CLASSES),
         "waiting": clean(waiting) if waiting else None,
         "depends_on": [clean(d, 64) for d in task.get("depends_on", [])][:20],
         "priority": int(task.get("priority", 50)),

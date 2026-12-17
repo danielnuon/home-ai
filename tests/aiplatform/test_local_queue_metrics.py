@@ -65,6 +65,7 @@ def test_successful_outcome_writes_review_line(tmp_path: Path) -> None:
     assert m["minutes"] == 3.5
     assert m["exit_status"] == "Submitted"
     assert m["id"] == "a"
+    assert m["job"] == "code"
 
 
 def test_infra_outcome_gives_result_infra(tmp_path: Path) -> None:
@@ -166,3 +167,26 @@ def test_task_file_from_before_metrics_gets_defaults(tmp_path: Path) -> None:
     q.finish(t, {"ok": False, "note": "x"})
     m = _read_metrics(q)[0]
     assert (m["persona"], m["data_class"]) == ("", "public")
+
+
+def test_job_persona_and_class_reach_the_export(tmp_path: Path) -> None:
+    """The Jobs page contract: job kind, persona and class are exported per task."""
+    q = queue_with(
+        tmp_path,
+        a=spec("a", "job: draft\npersona: po-9-ledger\ndata_class: internal\n"),
+        b=spec("b"),
+    )
+    by_id = {t["id"]: t for t in q.tasks()}
+    a = tq.export_task(q.load("a"), by_id, q)
+    b = tq.export_task(q.load("b"), by_id, q)
+    assert (a["job"], a["persona"], a["data_class"]) == ("draft", "po-9-ledger", "internal")
+    assert (b["job"], b["persona"], b["data_class"]) == ("code", None, "public")
+
+
+def test_unknown_job_or_class_is_marked_unknown(tmp_path: Path) -> None:
+    """A misspelled job or class is never silently read as code or public."""
+    q = queue_with(tmp_path, a=spec("a", "job: deploy\ndata_class: secret\n"))
+    task = q.load("a")
+    assert (task["job"], task["data_class"]) == ("unknown", "unknown")
+    export = tq.export_task(task, {"a": task}, q)
+    assert (export["job"], export["data_class"]) == ("unknown", "unknown")
