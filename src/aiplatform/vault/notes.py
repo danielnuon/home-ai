@@ -168,8 +168,24 @@ def checklist(body: str, first_line: int) -> tuple[Task, ...]:
     Returns:
         The tasks found.
     """
-    _ = (body, first_line)
-    _not_written("vn2-checklist")
+    _TASK = re.compile(r"^[ ]*[-*+][ ]\[[ xX]\][ ]+(.+)$")
+    tasks: list[Task] = []
+    in_fence = False
+    for i, line in enumerate(body.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = _TASK.match(line)
+        if m:
+            text = m.group(1).strip()
+            if text:
+                bracket = m.group(0)[m.group(0).find("[") : m.group(0).find("]") + 1]
+                done = bracket[1] in ("x", "X")
+                tasks.append(Task(text, done, first_line + i))
+    return tuple(tasks)
 
 
 def parse_note(text: str, *, rel: str, cls: DataClass) -> Note:
