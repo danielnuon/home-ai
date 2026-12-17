@@ -9,13 +9,13 @@ Token controls suite (25.1) that belong to the worker and router.
 import dataclasses
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from aiplatform.inference.arbiter import Mode
-from aiplatform.inference.engine import MockModel
+from aiplatform.inference.engine import EngineRequest, MockModel, Token
 from aiplatform.inference.families import GB, POOL_BYTES, SPECS, Family
 from aiplatform.inference.ledger import CallRecord, Ledger
 from aiplatform.inference.router import (
@@ -299,53 +299,53 @@ def _long_worker() -> Worker:
     return Worker(arbiter)
 
 
-def _until(check: Callable[[], bool], timeout_s: float = 30.0) -> None:
-    """Wait for ``check`` without a fixed sleep (the Mac runs these right after loading models)."""
-    deadline = time.monotonic() + timeout_s
-    while not check():
-        assert time.monotonic() < deadline, "timed out"
-        time.sleep(0.01)
-
-
-def _gated(worker: Worker, gate: threading.Event, spans: list[tuple[int, float, float]]) -> None:
-    """Hold the 60k stream until the test opens ``gate``; record every stream's span."""
-    real_run = worker._run
-
-    def run(call: Call) -> list[CallRecord]:
-        if call.prompt_tokens == 60_000:
-            assert gate.wait(60)
-        start = time.perf_counter()
-        try:
-            return real_run(call)
-        finally:
-            spans.append((call.prompt_tokens, start, time.perf_counter()))
-
-    worker._run = run  # type: ignore[method-assign]
-
-
 def test_second_request_above_32k_waits_for_the_first() -> None:
     """One stream above 32k at a time; a second waits for it instead of failing (8.5, decision 251).
 
     Batch priority, as the local queue uses: only the long slot's release wakes the waiter.
-    No bound depends on how fast the machine is: the first stream is held by a gate, and a
-    lost wake-up shows as a waiter that sleeps out most of ``long_wait_s`` (60 s).
+    The first stream is held open by an event, not by wall-clock token delays, so the test
+    does not depend on how busy the machine is (the installer runs it right after the MLX
+    worker restarts and loads models).
     """
     worker = _long_worker()
-    worker.long_wait_s = 60.0
-    spans: list[tuple[int, float, float]] = []
-    gate = threading.Event()
-    _gated(worker, gate, spans)
+    worker.long_wait_s = 30.0  # a lost wake-up shows as a late start below, not a 15-minute hang
+    first_streaming, release = threading.Event(), threading.Event()
+    real_generate = worker.engine.generate
+
+    def gated_generate(model: str, request: EngineRequest) -> Iterator[Token]:
+        if request.prompt_tokens == 60_000:
+            first_streaming.set()
+            assert release.wait(30), "test never released the first long stream"
+        yield from real_generate(model, request)
+
+    worker.engine.generate = gated_generate  # type: ignore[method-assign]
+    spans: dict[int, tuple[float, float]] = {}
+    real_run = worker._run
+
+    def timed_run(call: Call) -> list[CallRecord]:
+        start = time.perf_counter()
+        try:
+            return real_run(call)
+        finally:
+            spans[call.prompt_tokens] = (start, time.perf_counter())
+
+    worker._run = timed_run  # type: ignore[method-assign]
     t = threading.Thread(
         target=worker.run, args=(Call(Family.CONVERSE, "Atlas", 60_000, priority=Priority.BATCH),)
     )
     t.start()
-    _until(lambda: worker.long_active == 1)
+    assert first_streaming.wait(30)
+    assert worker.long_active == 1
+
     short: list[CallRecord] = []
     s = threading.Thread(
         target=lambda: short.extend(worker.run(Call(Family.CONVERSE, "Atlas", 30_000)))
     )
     s.start()
-    s.join()  # short calls never wait for the long slot: this one ends while the gate is shut
+    s.join(30)  # short calls never wait for the long slot: it finishes while the first holds it
+    assert not s.is_alive()
+    assert [r.stop_reason for r in short] == ["finished"]
+
     second: list[CallRecord] = []
     w = threading.Thread(
         target=lambda: second.extend(
@@ -354,16 +354,15 @@ def test_second_request_above_32k_waits_for_the_first() -> None:
     )
     w.start()
     time.sleep(0.2)
-    assert not any(n == 50_000 for n, _, _ in spans)  # still waiting for the slot
-    gate.set()
-    t.join()
-    w.join()
-    assert [r.stop_reason for r in short] == ["finished"]
+    assert w.is_alive() and 50_000 not in spans  # still waiting: the first holds the slot
+    released = time.perf_counter()
+    release.set()
+    t.join(30)
+    w.join(30)
+    assert not t.is_alive() and not w.is_alive()
     assert [r.stop_reason for r in second] == ["finished"]
-    long_spans = sorted((s, e) for n, s, e in spans if n > 32_768)
-    assert len(long_spans) == 2
-    assert long_spans[0][1] <= long_spans[1][0]  # the long streams never overlapped
-    assert long_spans[1][0] - long_spans[0][1] < 30.0  # woken by the release, not the timeout
+    assert spans[60_000][1] <= spans[50_000][0]  # the long streams never overlapped
+    assert spans[50_000][0] - released < 10.0  # the waiter woke when the slot freed
     assert worker.long_active == 0
 
 
@@ -371,13 +370,10 @@ def test_second_request_above_32k_refused_after_waiting() -> None:
     """A long request that waits past long_wait_s is refused, and the slot is not leaked."""
     worker = _long_worker()
     worker.long_wait_s = 0.01
-    gate = threading.Event()
-    _gated(worker, gate, [])
     t = threading.Thread(target=worker.run, args=(Call(Family.CONVERSE, "Atlas", 60_000),))
     t.start()
-    _until(lambda: worker.long_active == 1)
+    time.sleep(0.05)
     with pytest.raises(ContextTooLong, match="only one"):
         worker.run(Call(Family.CONVERSE, "Atlas", 50_000))
-    gate.set()
     t.join()
     assert worker.long_active == 0
