@@ -333,40 +333,42 @@ class Queue:
         self.save(task, "claimed", f"attempt {task['attempts']}")
         return task
 
+    def _write_metrics(self, task: Task, outcome: Outcome) -> None:
+        """Append one line for this attempt to ``metrics.jsonl`` (spec v2 section 9).
+
+        Metrics never stop the queue: a write error is dropped, and a missing or bad
+        ``started`` time gives ``wall_s`` None.
+        """
+        stamp = datetime.datetime.now(datetime.UTC)
+        try:
+            wall_s: float | None = round(
+                (stamp - datetime.datetime.fromisoformat(task["started"])).total_seconds(), 1
+            )
+        except (KeyError, TypeError, ValueError):
+            wall_s = None
+        result = "review" if outcome.get("ok") else "infra" if outcome.get("infra") else "failed"
+        line = {
+            "time": stamp.replace(microsecond=0).isoformat(),
+            "id": task["id"],
+            "attempt": task.get("attempts"),
+            "persona": task.get("persona", ""),
+            "data_class": task.get("data_class", "public"),
+            "result": result,
+            "wall_s": wall_s,
+            "steps": outcome.get("steps"),
+            "minutes": outcome.get("minutes"),
+            "exit_status": outcome.get("exit_status"),
+        }
+        try:
+            with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
+                out.write(json.dumps(line) + "\n")
+        except OSError:
+            pass
+
     def finish(self, task: Task, outcome: Outcome) -> None:
         """Record an attempt's outcome: review on success, else retry or block."""
         task["pid"] = None
-        # Write metrics line to metrics.jsonl
-        try:
-            now_dt = datetime.datetime.now(datetime.UTC)
-            started_str = task.get("started")
-            if started_str is not None:
-                started_dt = datetime.datetime.fromisoformat(started_str)
-                wall_s = round((now_dt - started_dt).total_seconds(), 1)
-            else:
-                wall_s = None
-            if outcome.get("ok"):
-                result = "review"
-            elif outcome.get("infra"):
-                result = "infra"
-            else:
-                result = "failed"
-            line = {
-                "time": now_dt.isoformat(),
-                "id": task["id"],
-                "attempt": task["attempts"],
-                "persona": task.get("persona", ""),
-                "data_class": task.get("data_class", "public"),
-                "result": result,
-                "wall_s": wall_s,
-                "steps": outcome.get("steps"),
-                "minutes": outcome.get("minutes"),
-                "exit_status": outcome.get("exit_status"),
-            }
-            with self._mutex:
-                (self.root / "metrics.jsonl").open("a").write(json.dumps(line) + "\n")
-        except OSError:
-            pass
+        self._write_metrics(task, outcome)
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))

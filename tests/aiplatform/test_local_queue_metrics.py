@@ -62,6 +62,9 @@ def test_successful_outcome_writes_review_line(tmp_path: Path) -> None:
     assert m["data_class"] == "restricted"
     assert m["attempt"] == 1
     assert m["steps"] == 12
+    assert m["minutes"] == 3.5
+    assert m["exit_status"] == "Submitted"
+    assert m["id"] == "a"
 
 
 def test_infra_outcome_gives_result_infra(tmp_path: Path) -> None:
@@ -142,3 +145,24 @@ def test_metrics_jsonl_is_directory_no_exception(tmp_path: Path) -> None:
     # Task state should be updated
     t = q.load("a")
     assert t["state"] == "review"
+
+
+def test_bad_or_naive_started_gives_no_wall_time(tmp_path: Path) -> None:
+    """A hand-edited start time (bad text, no time zone, not a string) never stops finish."""
+    for bad in ("yesterday", "2026-12-17T01:00:00", 12):
+        q = queue_with(tmp_path / str(bad), a=spec("a"))
+        t = q.claim(q.load("a"))
+        t["started"] = bad
+        q.finish(t, {"ok": False, "note": "x"})
+        assert _read_metrics(q)[-1]["wall_s"] is None
+        assert q.load("a")["state"] != "running"
+
+
+def test_task_file_from_before_metrics_gets_defaults(tmp_path: Path) -> None:
+    """A task saved before persona and data_class existed still writes defaults."""
+    q = queue_with(tmp_path, a=spec("a"))
+    t = q.claim(q.load("a"))
+    del t["persona"], t["data_class"]
+    q.finish(t, {"ok": False, "note": "x"})
+    m = _read_metrics(q)[0]
+    assert (m["persona"], m["data_class"]) == ("", "public")
