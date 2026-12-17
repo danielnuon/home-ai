@@ -9,7 +9,7 @@ Token controls suite (25.1) that belong to the worker and router.
 import dataclasses
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -299,49 +299,71 @@ def _long_worker() -> Worker:
     return Worker(arbiter)
 
 
-def test_second_request_above_32k_waits_for_the_first() -> None:
-    """One stream above 32k at a time; a second waits for it instead of failing (8.5, decision 251).
+def _until(check: Callable[[], bool], timeout_s: float = 30.0) -> None:
+    """Wait for ``check`` without a fixed sleep (the Mac runs these right after loading models)."""
+    deadline = time.monotonic() + timeout_s
+    while not check():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
 
-    Batch priority, as the local queue uses: only the long slot's release wakes the waiter.
-    """
-    worker = _long_worker()
-    worker.long_wait_s = 5.0  # a lost wake-up fails in seconds, not 15 minutes
-    spans: list[tuple[int, float, float]] = []
+
+def _gated(worker: Worker, gate: threading.Event, spans: list[tuple[int, float, float]]) -> None:
+    """Hold the 60k stream until the test opens ``gate``; record every stream's span."""
     real_run = worker._run
 
-    def timed_run(call: Call) -> list[CallRecord]:
+    def run(call: Call) -> list[CallRecord]:
+        if call.prompt_tokens == 60_000:
+            assert gate.wait(60)
         start = time.perf_counter()
         try:
             return real_run(call)
         finally:
             spans.append((call.prompt_tokens, start, time.perf_counter()))
 
-    worker._run = timed_run  # type: ignore[method-assign]
+    worker._run = run  # type: ignore[method-assign]
+
+
+def test_second_request_above_32k_waits_for_the_first() -> None:
+    """One stream above 32k at a time; a second waits for it instead of failing (8.5, decision 251).
+
+    Batch priority, as the local queue uses: only the long slot's release wakes the waiter.
+    No bound depends on how fast the machine is: the first stream is held by a gate, and a
+    lost wake-up shows as a waiter that sleeps out most of ``long_wait_s`` (60 s).
+    """
+    worker = _long_worker()
+    worker.long_wait_s = 60.0
+    spans: list[tuple[int, float, float]] = []
+    gate = threading.Event()
+    _gated(worker, gate, spans)
     t = threading.Thread(
         target=worker.run, args=(Call(Family.CONVERSE, "Atlas", 60_000, priority=Priority.BATCH),)
     )
     t.start()
-    time.sleep(0.05)
-    assert worker.long_active == 1
+    _until(lambda: worker.long_active == 1)
     short: list[CallRecord] = []
     s = threading.Thread(
         target=lambda: short.extend(worker.run(Call(Family.CONVERSE, "Atlas", 30_000)))
     )
-    s.start()  # short calls never wait for the long slot
-    [second] = worker.run(
-        Call(Family.CONVERSE, "Atlas", 50_000, priority=Priority.BATCH)
-    )  # the first is still running
+    s.start()
+    s.join()  # short calls never wait for the long slot: this one ends while the gate is shut
+    second: list[CallRecord] = []
+    w = threading.Thread(
+        target=lambda: second.extend(
+            worker.run(Call(Family.CONVERSE, "Atlas", 50_000, priority=Priority.BATCH))
+        )
+    )
+    w.start()
+    time.sleep(0.2)
+    assert not any(n == 50_000 for n, _, _ in spans)  # still waiting for the slot
+    gate.set()
     t.join()
-    s.join()
+    w.join()
     assert [r.stop_reason for r in short] == ["finished"]
-    assert second.stop_reason == "finished"
+    assert [r.stop_reason for r in second] == ["finished"]
     long_spans = sorted((s, e) for n, s, e in spans if n > 32_768)
     assert len(long_spans) == 2
     assert long_spans[0][1] <= long_spans[1][0]  # the long streams never overlapped
-    assert long_spans[1][0] - long_spans[0][1] < 1.0  # and the waiter woke when the slot freed
-    assert any(
-        n == 30_000 and s < long_spans[0][1] for n, s, _ in spans
-    )  # the short one did not wait
+    assert long_spans[1][0] - long_spans[0][1] < 30.0  # woken by the release, not the timeout
     assert worker.long_active == 0
 
 
@@ -349,10 +371,13 @@ def test_second_request_above_32k_refused_after_waiting() -> None:
     """A long request that waits past long_wait_s is refused, and the slot is not leaked."""
     worker = _long_worker()
     worker.long_wait_s = 0.01
+    gate = threading.Event()
+    _gated(worker, gate, [])
     t = threading.Thread(target=worker.run, args=(Call(Family.CONVERSE, "Atlas", 60_000),))
     t.start()
-    time.sleep(0.05)
+    _until(lambda: worker.long_active == 1)
     with pytest.raises(ContextTooLong, match="only one"):
         worker.run(Call(Family.CONVERSE, "Atlas", 50_000))
+    gate.set()
     t.join()
     assert worker.long_active == 0
