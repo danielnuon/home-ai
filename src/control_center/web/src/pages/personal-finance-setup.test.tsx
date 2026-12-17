@@ -77,15 +77,21 @@ test("a deleted record goes to the trash, and Undo brings it back", async () => 
   );
 });
 
-test("fixing a category moves the money and adds a rule", async () => {
+test("a statement import asks for the passkey and reports what it added", async () => {
+  renderPage(<Finance />);
+  const input = await screen.findByLabelText(/Import a statement for Credit card/);
+  const file = new File(["Date,Description,Amount\n"], "oct.csv", { type: "text/csv" });
+  await userEvent.upload(input, file);
+  await userEvent.click(await screen.findByRole("button", { name: "Use passkey" }));
+
+  expect(await screen.findByText(/Imported 39 new rows/)).toBeInTheDocument();
+});
+
+test("sources are read-only: no category picker", async () => {
   renderPage(<Finance />);
   await userEvent.click(await screen.findByRole("button", { name: /Groceries/ }));
-  const select = await screen.findByLabelText(/Category of Amazon/);
-  await userEvent.selectOptions(select, "Household");
-
-  expect(
-    await screen.findByText(/Household/, { selector: ".toast *, [role=status] *" }),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/Amazon/)).toBeInTheDocument();
+  expect(screen.queryByLabelText(/Category of/)).toBeNull();
 });
 
 test("a secret needs the passkey and is never shown again", async () => {

@@ -59,8 +59,9 @@ class _Connection(socketserver.StreamRequestHandler):
 
     def handle(self) -> None:
         uid = peer_uid(self.request)
-        while line := self.rfile.readline(MAX_LINE + 1):
-            if len(line) > MAX_LINE or not line.endswith(b"\n"):
+        limit = self.server.max_line
+        while line := self.rfile.readline(limit + 1):
+            if len(line) > limit or not line.endswith(b"\n"):
                 self._send({"ok": False, "error": "too_long"})
                 return
             self._send(_answer(self.server.handler, uid, line))
@@ -78,10 +79,20 @@ class JsonLineServer(socketserver.ThreadingUnixStreamServer):
 
     daemon_threads = True
 
-    def __init__(self, path: Path, handler: Handler, *, mode: int = 0o666) -> None:
-        """Bind the socket, replacing a stale one left by a previous run."""
+    def __init__(
+        self, path: Path, handler: Handler, *, mode: int = 0o666, max_line: int = MAX_LINE
+    ) -> None:
+        """Bind the socket, replacing a stale one left by a previous run.
+
+        Args:
+            path: The socket file.
+            handler: Answers each request with the caller's user ID.
+            mode: The socket file's mode.
+            max_line: The longest request line accepted, in bytes.
+        """
         remove_stale_socket(path)
         self.handler = handler
+        self.max_line = max_line
         super().__init__(str(path), _Connection)
         os.chmod(path, mode)
 

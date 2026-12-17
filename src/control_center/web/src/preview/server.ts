@@ -267,12 +267,7 @@ const POST: Record<string, Handler> = {
   "/obligations": (w, c) => records.createObligation(w, c.body),
   "/domains/:id/records": (w, c) => records.addRecord(w, p(c, "id"), c.body),
   "/domains/:id/documents": (w, c) => records.uploadDocument(w, p(c, "id"), c.body),
-  "/finance/:who/transactions/:id/category": (w, c) =>
-    records.fixCategory(w, p(c, "who"), p(c, "id"), str(c.body.category)),
-  "/finance/:who/imports/:id/upload": (w, c) =>
-    records.uploadStatement(w, p(c, "who"), p(c, "id"), c.body),
-  "/finance/accounts/:id/map": (w, c) => records.mapAccount(w, p(c, "id"), str(c.body.principal)),
-  "/finance/:who/requests": (w, c) => records.financeRequest(w, p(c, "who"), str(c.body.kind)),
+  "/finance/:who/imports": (w, c) => records.importStatement(w, p(c, "who"), c.body, c.stepUp),
   "/setup/:id/secrets/:field": (w, c) =>
     records.saveSetupSecret(w, p(c, "id"), p(c, "field"), str(c.body.value), c.stepUp),
   "/setup/:id/interview/answer": (w, c) => records.interviewAnswer(w, p(c, "id"), str(c.body.text)),

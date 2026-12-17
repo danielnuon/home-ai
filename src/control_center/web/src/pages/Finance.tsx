@@ -10,7 +10,7 @@ import { Segmented } from "../components/Controls";
 import { Swap } from "../components/Reflow";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
-import { Bills, Budget, CashFlow, Imports, Requests, Unmapped } from "./finance/Sections";
+import { Bills, Budget, CashFlow, Imports } from "./finance/Sections";
 import { SourcesSheet } from "./finance/Sources";
 import { PRINCIPALS } from "./personal/shared";
 
@@ -38,11 +38,9 @@ export default function Finance() {
       <QueryState query={query} unlockPath={`/finance/${principal}`}>
         {(finance) => (
           <Swap id={principal}>
-            <Requests finance={finance} />
             <Budget finance={finance} onOpen={setFigure} />
             <CashFlow finance={finance} onOpen={setFigure} />
             <Bills finance={finance} />
-            <Unmapped finance={finance} />
             <Imports finance={finance} />
           </Swap>
         )}

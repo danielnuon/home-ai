@@ -20,11 +20,12 @@ class OpsClient:
         """Talk to the daemon at `path`."""
         self.path = path
 
-    def call(self, op: str, **fields: Any) -> Any:
+    def call(self, op: str, *, wait: float = 5.0, **fields: Any) -> Any:
         """Send `op` and return its result.
 
         Args:
             op: An operation the daemon allows Brain's user.
+            wait: Seconds to wait for the connection and the answer.
             **fields: The operation's arguments.
 
         Returns:
@@ -36,7 +37,7 @@ class OpsClient:
             StepUpRequiredError: The daemon needs the Owner's passkey first.
         """
         try:
-            answer = call(self.path, {"op": op, **fields}, timeout=5.0)
+            answer = call(self.path, {"op": op, **fields}, timeout=wait)
         except OSError as exc:
             msg = "The scheduler isn't answering. It restarts by itself; try again in a minute."
             raise OpsUnavailableError(msg) from exc

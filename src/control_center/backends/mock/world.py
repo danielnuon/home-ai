@@ -38,7 +38,6 @@ from control_center.contract.records import (
     Obligation,
     Rule,
     SourceRow,
-    UnmappedAccount,
 )
 from control_center.contract.shell import TrashItem
 from control_center.contract.status import Job, MaintenanceFix
@@ -105,7 +104,6 @@ class MockWorld:
     """This month's transactions by principal; every Finance figure is computed from them."""
     imports: dict[str, dict[str, StatementImport]]
     """Statement import rows by principal, then by id."""
-    unmapped: dict[str, UnmappedAccount]
     accounts: accounts.AccountsState
     """Connections, voice profiles, workspaces, devices and passkeys (`fixtures/accounts.py`)."""
     sampled_at: datetime
@@ -196,7 +194,6 @@ def build_world(bus: EventBus, clock: Clock = system_clock, *, live: bool = Fals
         checklist=by_id(records.checklist()),
         transactions={p: records.transactions(p) for p in records.PRINCIPALS},
         imports={p: by_id(rows) for p, rows in records.imports().items()},
-        unmapped=by_id(records.unmapped_accounts()),
         accounts=accounts.accounts_state(now),
         sampled_at=now,
     )
@@ -237,7 +234,6 @@ def empty_world(bus: EventBus, clock: Clock, now: datetime) -> MockWorld:
         checklist={},
         transactions={p: [] for p in records.PRINCIPALS},
         imports={p: {} for p in records.PRINCIPALS},
-        unmapped={},
         accounts=accounts.AccountsState(
             connections={},
             voices={},

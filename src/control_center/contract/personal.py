@@ -18,7 +18,6 @@ from control_center.contract.records import (
     Rule,
     SecretField,
     SyncStatus,
-    UnmappedAccount,
 )
 
 
@@ -113,9 +112,6 @@ class FinanceOverview(ContractModel):
     cash_flow: list[CashFlowMonth]
     bills: list[Bill]
     imports: list[StatementImport]
-    unmapped: list[UnmappedAccount]
-    inbox: str
-    """The inbox folder a statement export can be dropped into instead of uploading it."""
 
 
 SetupState = Literal["ready", "waiting", "deferred", "done"]

@@ -3690,18 +3690,6 @@
     }
    }
   },
-  "unmapped": {
-   "UA-1": {
-    "id": "UA-1",
-    "name": "Savings ··3318",
-    "meta": "In a dropped statement · Nov 2"
-   },
-   "UA-2": {
-    "id": "UA-2",
-    "name": "HSA ··0907",
-    "meta": "Found by the mail connector · Oct 30"
-   }
-  },
   "accounts": {
    "connections": {
     "calendar": {
@@ -6729,27 +6717,10 @@
     }
    ]
   },
-  "inbox_folders": {
-   "owner": "Inbox/finance",
-   "mom": "Inbox/mom/finance",
-   "dad": "Inbox/dad/finance"
-  },
   "principal_names": {
    "owner": "You",
    "mom": "Mom",
    "dad": "Dad"
-  },
-  "request_words": {
-   "import_check": [
-    "Import check for {who}",
-    "Tally",
-    "Tally is checking every import"
-   ],
-   "monthly_close": [
-    "Monthly close for {who}",
-    "Ledger",
-    "Ledger is closing the month"
-   ]
   },
   "secret_proofs": {
    "OI-13": "Both tokens saved to the Keychain · /whoami answered from the local Discord mock",

@@ -1627,7 +1627,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/finance/{principal}/transactions/{transaction_id}/category": {
+  "/api/v1/finance/{principal}/imports": {
     parameters: {
       query?: never;
       header?: never;
@@ -1637,70 +1637,10 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Fix Category
-     * @description Fix a transaction's category; it adds a rule.
+     * Import Statement
+     * @description Import a statement export. Needs the passkey every time (decision 255).
      */
-    post: operations["fix_category_api_v1_finance__principal__transactions__transaction_id__category_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/finance/{principal}/imports/{import_id}/upload": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Upload Statement
-     * @description Import a statement export.
-     */
-    post: operations["upload_statement_api_v1_finance__principal__imports__import_id__upload_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/finance/accounts/{account_id}/map": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Map Account
-     * @description Give a found account to a principal.
-     */
-    post: operations["map_account_api_v1_finance_accounts__account_id__map_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/finance/{principal}/requests": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Finance Request
-     * @description Ask for an import check or the monthly close.
-     */
-    post: operations["finance_request_api_v1_finance__principal__requests_post"];
+    post: operations["import_statement_api_v1_finance__principal__imports_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3333,17 +3273,6 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     /**
-     * AccountMapping
-     * @description The principal an account belongs to.
-     */
-    AccountMapping: {
-      /**
-       * Principal
-       * @enum {string}
-       */
-      principal: "owner" | "mom" | "dad";
-    };
-    /**
      * AgendaItem
      * @description One entry in today's agenda.
      */
@@ -3874,23 +3803,6 @@ export interface components {
       money_in: number;
       /** Money Out */
       money_out: number;
-    };
-    /**
-     * CategoryFix
-     * @description The category a transaction should have.
-     */
-    CategoryFix: {
-      /** Category */
-      category: string;
-    };
-    /**
-     * CategoryFixed
-     * @description A category fix and the rule it added (spec 20.12).
-     */
-    CategoryFixed: {
-      rule: components["schemas"]["Rule"];
-      /** Message */
-      message: string;
     };
     /**
      * ChatEdit
@@ -4708,21 +4620,6 @@ export interface components {
       bills: components["schemas"]["Bill"][];
       /** Imports */
       imports: components["schemas"]["StatementImport"][];
-      /** Unmapped */
-      unmapped: components["schemas"]["UnmappedAccount"][];
-      /** Inbox */
-      inbox: string;
-    };
-    /**
-     * FinanceRequest
-     * @description Ask for an import check or the monthly close (spec 20.9).
-     */
-    FinanceRequest: {
-      /**
-       * Kind
-       * @enum {string}
-       */
-      kind: "import_check" | "monthly_close";
     };
     /**
      * Finding
@@ -5693,6 +5590,24 @@ export interface components {
       plan_decisions: string[];
       /** Pin Impact */
       pin_impact: components["schemas"]["ImpactLine"][];
+    };
+    /**
+     * NewAccount
+     * @description An account the Owner adds with its first statement.
+     */
+    NewAccount: {
+      /** Institution */
+      institution: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "checking" | "savings" | "credit" | "brokerage" | "loan";
+      /**
+       * Last4
+       * @default
+       */
+      last4: string;
     };
     /**
      * NewPasskey
@@ -6968,14 +6883,34 @@ export interface components {
       status: components["schemas"]["StatusLabel"];
     };
     /**
-     * StatementUpload
-     * @description A statement export the Owner uploaded for one account (CSV, OFX or QFX).
+     * StatementImportRequest
+     * @description A statement export (CSV, OFX or QFX) for one account on the page, or for a new one.
+     *
+     *     Exactly one of ``account`` (a row id from the page's imports) and ``new_account`` is set.
+     *     The file name is a label only; Brain never opens a path (decision 255).
      */
-    StatementUpload: {
+    StatementImportRequest: {
       /** Filename */
       filename: string;
-      /** Size Bytes */
-      size_bytes: number;
+      /** Content Base64 */
+      content_base64: string;
+      /** Account */
+      account?: string | null;
+      new_account?: components["schemas"]["NewAccount"] | null;
+    };
+    /**
+     * StatementImported
+     * @description What one import wrote, as counts, and the words the toast shows.
+     */
+    StatementImported: {
+      /** Rows Read */
+      rows_read: number;
+      /** Rows Added */
+      rows_added: number;
+      /** Rows Duplicate */
+      rows_duplicate: number;
+      /** Message */
+      message: string;
     };
     /**
      * StatusLabel
@@ -7457,18 +7392,6 @@ export interface components {
       trust: "allowlisted" | "known" | "unknown" | "blocked";
     };
     /**
-     * UnmappedAccount
-     * @description An account a connector or import found that belongs to no principal yet (spec 20.4).
-     */
-    UnmappedAccount: {
-      /** Id */
-      id: string;
-      /** Name */
-      name: string;
-      /** Meta */
-      meta: string;
-    };
-    /**
      * UpdateChallenge
      * @description A passkey challenge that approves installing exactly `commit`.
      *
@@ -7749,16 +7672,6 @@ export interface components {
       diff: components["schemas"]["DiffFile"][];
       /** Transcripts */
       transcripts: components["schemas"]["TranscriptLog"][];
-    };
-    /**
-     * WorkRequested
-     * @description The work item a request created, and the words the toast shows.
-     */
-    WorkRequested: {
-      /** Work Item Id */
-      work_item_id: string;
-      /** Message */
-      message: string;
     };
     /**
      * Workspace
@@ -10997,132 +10910,11 @@ export interface operations {
       };
     };
   };
-  fix_category_api_v1_finance__principal__transactions__transaction_id__category_post: {
+  import_statement_api_v1_finance__principal__imports_post: {
     parameters: {
       query?: never;
       header?: {
-        "Tailscale-User-Login"?: string | null;
-        "X-CSRF-Token"?: string | null;
-      };
-      path: {
-        principal: "owner" | "mom" | "dad";
-        transaction_id: string;
-      };
-      cookie?: {
-        brain_session?: string | null;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["CategoryFix"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["CategoryFixed"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  upload_statement_api_v1_finance__principal__imports__import_id__upload_post: {
-    parameters: {
-      query?: never;
-      header?: {
-        "Tailscale-User-Login"?: string | null;
-        "X-CSRF-Token"?: string | null;
-      };
-      path: {
-        principal: "owner" | "mom" | "dad";
-        import_id: string;
-      };
-      cookie?: {
-        brain_session?: string | null;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["StatementUpload"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["StatementImport"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  map_account_api_v1_finance_accounts__account_id__map_post: {
-    parameters: {
-      query?: never;
-      header?: {
-        "Tailscale-User-Login"?: string | null;
-        "X-CSRF-Token"?: string | null;
-      };
-      path: {
-        account_id: string;
-      };
-      cookie?: {
-        brain_session?: string | null;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AccountMapping"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["StatementImport"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  finance_request_api_v1_finance__principal__requests_post: {
-    parameters: {
-      query?: never;
-      header?: {
+        "X-Step-Up"?: string | null;
         "Tailscale-User-Login"?: string | null;
         "X-CSRF-Token"?: string | null;
       };
@@ -11135,7 +10927,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["FinanceRequest"];
+        "application/json": components["schemas"]["StatementImportRequest"];
       };
     };
     responses: {
@@ -11145,7 +10937,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["WorkRequested"];
+          "application/json": components["schemas"]["StatementImported"];
         };
       };
       /** @description Validation Error */

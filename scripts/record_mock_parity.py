@@ -30,6 +30,9 @@ from control_center.config import load_config
 from control_center.events import EventBus
 from control_center.routes import personal
 
+IMPORT = "/finance/owner/imports"
+STATEMENT = {"filename": "Oct.QFX", "content_base64": "PE9GWD4=", "account": "IM-card"}
+"""A statement import for the Owner's overdue card (decision 255)."""
 PROOF = "$proof"
 """Stands for the proof from the most recent step-up in a scripted request."""
 
@@ -651,47 +654,37 @@ def records_steps() -> list[Step]:
         {"method": "DELETE", "path": "/rules/RU-3"},
         {"method": "DELETE", "path": "/rules/nope"},
         {"method": "GET", "path": "/personal"},
-        {
-            "method": "POST",
-            "path": "/finance/owner/transactions/TX-owner-14/category",
-            "body": {"category": "Household"},
-        },
-        {
-            "method": "POST",
-            "path": "/finance/owner/transactions/TX-owner-14/category",
-            "body": {"category": "Household"},
-        },
-        {
-            "method": "POST",
-            "path": "/finance/owner/transactions/TX-owner-14/category",
-            "body": {"category": "Toys"},
-        },
-        {
-            "method": "POST",
-            "path": "/finance/owner/transactions/nope/category",
-            "body": {"category": "Household"},
-        },
         {"method": "GET", "path": "/finance/owner"},
+        {"method": "POST", "path": IMPORT, "body": STATEMENT},
+        *step_up(),
         {
             "method": "POST",
-            "path": "/finance/owner/imports/IM-card/upload",
-            "body": {"filename": "oct.pdf", "size_bytes": 100},
+            "path": IMPORT,
+            "body": {**STATEMENT, "filename": "oct.pdf"},
+            "step_up": PROOF,
         },
+        *step_up(),
         {
             "method": "POST",
-            "path": "/finance/owner/imports/IM-card/upload",
-            "body": {"filename": "Oct.QFX", "size_bytes": 100},
+            "path": IMPORT,
+            "body": {**STATEMENT, "account": "nope"},
+            "step_up": PROOF,
         },
+        *step_up(),
+        {"method": "POST", "path": IMPORT, "body": STATEMENT, "step_up": PROOF},
+        {"method": "POST", "path": IMPORT, "body": STATEMENT, "step_up": PROOF},
+        *step_up(),
         {
             "method": "POST",
-            "path": "/finance/owner/imports/nope/upload",
-            "body": {"filename": "oct.csv", "size_bytes": 100},
+            "path": "/finance/mom/imports",
+            "body": {
+                "filename": "hsa.ofx",
+                "content_base64": "PE9GWD4=",
+                "new_account": {"institution": "Fidelity", "type": "brokerage", "last4": "0907"},
+            },
+            "step_up": PROOF,
         },
-        {"method": "POST", "path": "/finance/accounts/UA-1/map", "body": {"principal": "mom"}},
-        {"method": "POST", "path": "/finance/accounts/UA-1/map", "body": {"principal": "mom"}},
         {"method": "GET", "path": "/finance/mom"},
-        {"method": "POST", "path": "/finance/dad/requests", "body": {"kind": "import_check"}},
-        {"method": "POST", "path": "/finance/owner/requests", "body": {"kind": "monthly_close"}},
         {"method": "POST", "path": secret, "body": {"value": "long-enough-token"}},
         *step_up(),
         {"method": "POST", "path": secret, "body": {"value": "short"}, "step_up": PROOF},
