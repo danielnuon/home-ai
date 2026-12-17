@@ -107,7 +107,7 @@ def test_batch_card_message_ids_in_incoming_order(layout: list[str | None]) -> N
     layouts,
     st.dictionaries(
         st.sampled_from(["bt_1", "bt_2", "bt_3"]),
-        st.sets(st.text(min_size=2, max_size=4, alphabet="ap_0123456789"), min_size=0, max_size=4),
+        st.sets(st.sampled_from([f"ap_{i}" for i in range(12)]), max_size=6),
         min_size=0,
         max_size=3,
     ),

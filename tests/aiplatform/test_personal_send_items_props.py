@@ -140,8 +140,7 @@ def test_unknown_tool_raises_send_error(tool: str) -> None:
     assert gate.redeemed == 0
 
 
-@given(st.text())
-def test_swapped_hash_raises_send_error(hash_value: str) -> None:
+def test_swapped_hash_raises_send_error() -> None:
     """Swapping the hash fields (invite action naming the text's hash) raises SendError."""
     _store, gate, _sender, path = world()
     action = invite_action(INV, "invitation", CONTEXT)
