@@ -63,8 +63,45 @@ def memory_note(item: Item) -> tuple[str, str]:
             ``aiplatform.personal.memory.RESTRICTED_DOMAINS``, or ``id``, ``text``, ``kind``,
             ``created`` or ``updated`` is missing or not a string.
     """  # noqa: DOC502 raised by the body the queue task writes
-    _ = (item, _memory.RESTRICTED_DOMAINS)
-    _not_written("me1-memory-note")
+    from aiplatform.vault.migrate import AREA_FOR_DOMAIN, front_matter, slug
+
+    # Validate required fields
+    for field in ("id", "text", "kind", "created", "updated"):
+        if field not in item or not isinstance(item[field], str):
+            raise MemoryExportError(f"missing or non-string field: {field}")
+
+    # Check restricted domain
+    domain = item.get("domain")
+    if domain is not None:
+        domain = str(domain)
+    if domain is not None and domain in _memory.RESTRICTED_DOMAINS:
+        raise MemoryExportError(f"restricted domain: {domain}")
+
+    # Build rel
+    item_id = str(item["id"])
+    text = str(item["text"])
+    rel = f"{FOLDER}/{slug(text, item_id)}.md"
+
+    # Build front matter
+    area = AREA_FOR_DOMAIN.get(domain) if domain else None
+    updated = str(item["updated"])[:16]  # YYYY-MM-DDTHH:MM
+    fm_values: dict[str, str | None] = {"type": "note", "area": area, "updated": updated}
+    fm = front_matter(fm_values)
+
+    # Build heading: first TITLE_CHARS chars, one line, stripped
+    title_text = text[:TITLE_CHARS].replace("\n", " ").strip()
+
+    # Build kind word
+    kind = str(item["kind"])
+    kind_word = KIND_WORDS.get(kind, kind)
+
+    # Build body
+    created_date = str(item["created"])[:10]
+    kind_line = f"{kind_word} · saved {created_date} · memory {item_id}"
+
+    body = f"\n# {title_text}\n\n{text}\n\n{kind_line}\n"
+
+    return rel, fm + body
 
 
 def export_items(items: Iterable[Item]) -> list[tuple[str, str]]:
