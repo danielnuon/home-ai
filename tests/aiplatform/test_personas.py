@@ -172,3 +172,19 @@ def test_split_keeps_body_and_ignores_comments() -> None:
     values, body = split("---\n# note\nid: a1\n---\nline one\nline two\n")
     assert values == {"id": "a1"}
     assert body == "line one\nline two"
+
+
+PERSONAS = Path(__file__).resolve().parents[2] / "personas"
+
+
+def test_every_shipped_persona_loads() -> None:
+    """Every persona file in personas/ parses, matches its file name and stays in its profile."""
+    files = sorted(f for f in PERSONAS.glob("*.md") if f.name != "README.md")
+    assert len(files) == 55
+    personas = [load(f) for f in files]
+    assert len({p.id for p in personas}) == len(personas)
+    for p in personas:
+        assert p.grants <= PROFILES[p.profile].tools
+        assert not p.burst
+        if p.profile == "P17":
+            assert p.class_max is DataClass.RESTRICTED
