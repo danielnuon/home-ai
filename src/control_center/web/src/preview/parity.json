@@ -724,7 +724,7 @@
       "ceiling": null,
       "choices": [],
       "cost_note": "",
-      "default": "off",
+      "default": "on",
       "history": [],
       "key": "stepup.restricted_views",
       "kind": "switch",
@@ -732,7 +732,7 @@
       "note": "Passkey before opening those pages",
       "on_is_loosening": false,
       "owner_page": "settings",
-      "value": "off"
+      "value": "on"
      },
      {
       "category": "Calls",
@@ -38088,7 +38088,7 @@
       "ceiling": null,
       "choices": [],
       "cost_note": "",
-      "default": "off",
+      "default": "on",
       "history": [],
       "key": "stepup.restricted_views",
       "kind": "switch",
@@ -38096,7 +38096,7 @@
       "note": "Passkey before opening those pages",
       "on_is_loosening": false,
       "owner_page": "settings",
-      "value": "off"
+      "value": "on"
      },
      {
       "category": "Calls",

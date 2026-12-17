@@ -166,7 +166,12 @@ class SettingsStore:
         limits: HardLimits,
         clock: Callable[[], float],
     ) -> None:
-        """Seed any setting the store has never held with its default."""
+        """Seed any setting the store has never held with its default.
+
+        A value still as seeded (nobody has changed it) follows its default when a release
+        tightens that default, so an install fails closed without the Owner's help; a looser
+        new default never moves a stored value, and a value the Owner set is never touched.
+        """
         self._db = db
         self.specs = specs
         self.limits = limits
@@ -177,6 +182,15 @@ class SettingsStore:
                 "INSERT OR IGNORE INTO settings VALUES (?, ?, 'defaults', 'defaults', ?)",
                 (spec.key, json.dumps(spec.default), now),
             )
+            row = db.execute(
+                "SELECT value_json FROM settings WHERE key = ? AND updated_via = 'defaults'",
+                (spec.key,),
+            ).fetchone()
+            if row is not None and direction(spec, json.loads(row[0]), spec.default) == "tighten":
+                db.execute(
+                    "UPDATE settings SET value_json = ?, updated_at = ? WHERE key = ?",
+                    (json.dumps(spec.default), now, spec.key),
+                )
 
     def spec(self, key: str) -> SettingSpec:
         """The setting's spec.
