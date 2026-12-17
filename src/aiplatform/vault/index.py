@@ -139,8 +139,16 @@ class Index:
         Args:
             rel: The note's path relative to its class folder.
         """
-        _ = rel
-        _not_written("vi2-index-remove")
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.conn.execute("DELETE FROM notes_fts WHERE rel = ?", (rel,))
+            self.conn.execute("DELETE FROM tasks WHERE rel = ?", (rel,))
+            self.conn.execute("DELETE FROM problems WHERE rel = ?", (rel,))
+            self.conn.execute("DELETE FROM notes WHERE rel = ?", (rel,))
+            self.conn.execute("COMMIT")
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
 
     def problem(self, rel: str, message: str) -> None:
         """Record that a note failed to parse, dropping any older indexed copy of it.
@@ -152,8 +160,11 @@ class Index:
             rel: The note's path relative to its class folder.
             message: The parse error (a ``NoteError`` message, never the note's text).
         """
-        _ = (rel, message)
-        _not_written("vi2-index-remove")
+        self.remove(rel)
+        self.conn.execute(
+            "INSERT OR REPLACE INTO problems (rel, message) VALUES (?, ?)",
+            (rel, message[:300]),
+        )
 
     def search(self, query: str, limit: int = 20) -> list[Hit]:
         """Full-text search over titles and bodies, best match first.
