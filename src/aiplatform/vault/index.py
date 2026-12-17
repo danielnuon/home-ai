@@ -1,0 +1,141 @@
+"""The per-class search index over vault notes (spec v2 section 7.3).
+
+Each class has its own SQLite file (``_system/index-<class>.sqlite``), so a job cleared for one
+class can only search that class. The index is rebuilt from the notes at any time and holds
+nothing the notes don't: it is a cache, never a source of truth. Queue tasks vi1-vi3 write the
+method bodies; the schema and its migration are here.
+"""
+
+import sqlite3
+from dataclasses import dataclass
+from typing import NoReturn
+
+from aiplatform.vault.notes import Note
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS notes (
+    rel TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    area TEXT,
+    status TEXT,
+    due TEXT,
+    next_action TEXT,
+    lead_days INTEGER,
+    priority INTEGER,
+    updated TEXT,
+    mtime REAL NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    rel TEXT NOT NULL REFERENCES notes(rel) ON DELETE CASCADE,
+    line INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    done INTEGER NOT NULL,
+    PRIMARY KEY (rel, line)
+);
+CREATE TABLE IF NOT EXISTS problems (
+    rel TEXT PRIMARY KEY,
+    message TEXT NOT NULL
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(rel UNINDEXED, title, body);
+"""
+"""Tables: one row per note, its checklist tasks, notes that failed to parse, and FTS5."""
+
+MAX_QUERY_TERMS = 8
+MAX_RESULTS = 50
+
+
+@dataclass(frozen=True)
+class Hit:
+    """One search result: the note's path, its title and a short snippet of the match."""
+
+    rel: str
+    title: str
+    snippet: str
+
+
+def _not_written(task: str) -> NoReturn:
+    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+
+    Args:
+        task: The queue task id.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError(f"written by queue task {task}")
+
+
+class Index:
+    """One class's index on an open SQLite connection (``isolation_level=None``)."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        """Use ``conn``, turning on foreign keys so a note's tasks go with it."""
+        self.conn = conn
+        conn.execute("PRAGMA foreign_keys = ON")
+
+    def migrate(self) -> None:
+        """Create the tables if they are missing."""
+        self.conn.executescript(SCHEMA)
+
+    def upsert(self, note: Note, body: str, mtime: float) -> None:
+        """Store a parsed note, replacing any earlier row, its tasks and its FTS row.
+
+        Runs in one transaction (``BEGIN IMMEDIATE`` ... ``COMMIT``, ``ROLLBACK`` on any
+        error). ``due`` and ``updated`` are stored with ``isoformat()``, ``done`` as 0 or 1.
+        The note's row in ``problems`` is deleted (it parses now). The FTS row is deleted by
+        ``rel`` and inserted again with the note's title and ``body``.
+
+        Args:
+            note: The parsed note.
+            body: The note's body text (front matter removed), for full-text search.
+            mtime: The file's modification time.
+        """
+        _ = (note, body, mtime)
+        _not_written("vi1-index-upsert")
+
+    def remove(self, rel: str) -> None:
+        """Delete a note's row, tasks, FTS row and problem, in one transaction.
+
+        Removing a path that isn't indexed does nothing.
+
+        Args:
+            rel: The note's path relative to its class folder.
+        """
+        _ = rel
+        _not_written("vi2-index-remove")
+
+    def problem(self, rel: str, message: str) -> None:
+        """Record that a note failed to parse, dropping any older indexed copy of it.
+
+        Calls :meth:`remove` first, then inserts or replaces the ``problems`` row. ``message``
+        is cut to 300 characters.
+
+        Args:
+            rel: The note's path relative to its class folder.
+            message: The parse error (a ``NoteError`` message, never the note's text).
+        """
+        _ = (rel, message)
+        _not_written("vi2-index-remove")
+
+    def search(self, query: str, limit: int = 20) -> list[Hit]:
+        """Full-text search over titles and bodies, best match first.
+
+        The query is never passed to FTS5 as syntax. It is split on whitespace; each term
+        keeps only letters, digits, ``-`` and ``_`` (``str.isalnum`` or those two); empty terms
+        are dropped; at most :data:`MAX_QUERY_TERMS` are kept. Each term is wrapped in double
+        quotes and the terms are joined with spaces (FTS5 then requires all of them). No terms
+        left means ``[]``. ``limit`` is clamped to 1 .. :data:`MAX_RESULTS`. Results come from
+        ``notes_fts MATCH ?`` ordered by ``rank``, with ``snippet(notes_fts, 2, '[', ']', '…',
+        12)`` as the snippet and the title from ``notes_fts``.
+
+        Args:
+            query: What the Owner or a job typed.
+            limit: Most results wanted.
+
+        Returns:
+            The hits.
+        """
+        _ = (query, limit)
+        _not_written("vi3-index-search")

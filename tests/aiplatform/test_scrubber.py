@@ -189,3 +189,15 @@ def test_scan_never_crashes_and_positions_are_in_range(text: str) -> None:
     result = scan(text)
     for f in result.findings:
         assert 0 <= f.start <= f.end
+
+
+def test_card_after_a_long_digit_run_is_caught() -> None:
+    """A card beside a long digit run is caught; the run is never cut short (Hypothesis find)."""
+    assert scan("0" * 26 + " 4111 1111 1111 1111 ").kinds == ("card_number",)
+
+
+def test_single_digit_groups_are_not_card_groups() -> None:
+    """Groups of 1-2 digits are only checked as a whole run, which keeps long runs linear."""
+    assert scan(" ".join("4111111111111111")).kinds == ("card_number",)
+    assert scan("1 2 " + " ".join("4111111111111111")).clear
+    assert scan(" ".join(["1"] * 200_000)).clear

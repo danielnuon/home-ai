@@ -8,6 +8,7 @@ matter is a plain ``note``. The parser never changes the file; a bad value raise
 :class:`NoteError`, which the indexer reports in Brain.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import NoReturn
@@ -32,6 +33,8 @@ MAX_NOTE_BYTES = 1_000_000
 MAX_VALUE_CHARS = 500
 MAX_LEAD_DAYS = 366
 PRIORITIES = (1, 2, 3)
+_KEY_LINE = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(.*)")
+_REFUSED_START = tuple("[{&*!|>")
 
 
 class NoteError(ValueError):
@@ -109,9 +112,45 @@ def split_front_matter(text: str) -> tuple[dict[str, str], str, int]:
 
     Raises:
         NoteError: As in the rules above.
-    """  # noqa: DOC502 written by queue task vn1-front-matter
-    _ = text
-    _not_written("vn1-front-matter")
+    """
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines[0].rstrip(" ") != "---":
+        return {}, text, 1
+    end = next((i for i in range(1, len(lines)) if lines[i] == "---"), None)
+    if end is None:
+        raise NoteError("front matter has no closing --- line")
+    values: dict[str, str] = {}
+    key: str | None = None
+    for number, line in enumerate(lines[1:end], start=2):
+        if not line.strip() or line.startswith("#"):
+            continue
+        if line[0] in " \t" or line.startswith("- "):
+            if key in FIELDS:
+                raise NoteError(f"line {number}: a list under {key}")
+            continue
+        key = _front_line(line, number, values)
+    return values, "\n".join(lines[end + 1 :]), end + 2
+
+
+def _front_line(line: str, number: int, values: dict[str, str]) -> str:
+    """Read one ``key: value`` line into ``values`` (known keys only); return the key."""
+    match = _KEY_LINE.fullmatch(line)
+    if match is None:
+        raise NoteError(f"line {number} is not 'key: value'")
+    key, value = match.group(1), match.group(2).strip()
+    if key not in FIELDS:
+        return key
+    if key in values:
+        raise NoteError(f"line {number} repeats {key}")
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    elif value.startswith(_REFUSED_START):
+        raise NoteError(f"line {number}: {key} uses YAML syntax this parser refuses")
+    if len(value) > MAX_VALUE_CHARS:
+        raise NoteError(f"line {number}: {key} is too long")
+    if value:
+        values[key] = value
+    return key
 
 
 def checklist(body: str, first_line: int) -> tuple[Task, ...]:

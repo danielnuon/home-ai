@@ -13,7 +13,7 @@ import re
 
 import pytest
 
-from aiplatform.vault import layout, notes
+from aiplatform.vault import index, layout, notes
 
 DOCSTRINGS = {
     "split_front_matter": "e3cb398aa00cfe7d",
@@ -74,3 +74,38 @@ def test_notes_is_still_a_closed_parser() -> None:
     for banned in (r"(?<![\w.])eval\(", r"(?<![\w.])exec\(", r"(?<![\w.])compile\(",
                    "importlib", "__import__", "subprocess", "pickle"):  # fmt: skip
         assert not re.search(banned, source), banned
+
+
+INDEX_DOCSTRINGS = {
+    "Index.upsert": "0ae242cc1bc5d420",
+    "Index.remove": "801d12ed632db3fd",
+    "Index.problem": "319ea937bdf2d13f",
+    "Index.search": "4c24b10fb867af7a",
+    "Hit": "971639a0c1531ec6",
+}
+INDEX_CONSTANTS = {
+    "SCHEMA": "6ddf66c99f503ed1",
+    "MAX_QUERY_TERMS": "2c624232cdd22177",
+    "MAX_RESULTS": "1a6562590ef19d10",
+}
+
+
+@pytest.mark.parametrize("name", sorted(INDEX_DOCSTRINGS))
+def test_index_docstrings_are_unchanged(name: str) -> None:
+    """Queue tasks vi1-vi3 write method bodies only; the contracts stay Claude's."""
+    obj: object = index
+    for part in name.split("."):
+        obj = getattr(obj, part)
+    assert _digest(inspect.getdoc(obj) or "") == INDEX_DOCSTRINGS[name]
+
+
+@pytest.mark.parametrize("name", sorted(INDEX_CONSTANTS))
+def test_index_constants_are_unchanged(name: str) -> None:
+    """The schema and search limits stay as Claude set them."""
+    assert _digest(repr(getattr(index, name))) == INDEX_CONSTANTS[name]
+
+
+def test_index_migrate_is_unchanged() -> None:
+    """migrate() is Claude's: it runs SCHEMA and nothing else."""
+    source = inspect.getsource(index.Index.migrate)
+    assert source.strip().endswith("self.conn.executescript(SCHEMA)")

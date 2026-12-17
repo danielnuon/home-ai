@@ -7,13 +7,12 @@ each in ``review.md``; they never fail G5a. Source is parsed with ``tokenize`` a
 never imported or run, so a hostile file can at worst be reported as unparseable.
 """
 
+import ast
 import io
 import re
 import tokenize
 from collections.abc import Mapping
 from dataclasses import dataclass
-
-from aiplatform.development._stub import not_written
 
 RULES: tuple[str, ...] = (
     "narration",
@@ -223,6 +222,43 @@ def todos_without_id(source: str) -> list[Finding]:
     ]
 
 
+def _parse(source: str) -> ast.Module:
+    """Parse ``source`` with ``ast``, turning every parse failure into ``ValueError``."""
+    try:
+        return ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
+        raise ValueError(f"does not parse: {exc}") from exc
+
+
+def _is_broad(node: ast.expr | None) -> bool:
+    """True for a bare handler, a ``BROAD`` name, ``builtins.X``, or a tuple holding one."""
+    if node is None:
+        return True
+    if isinstance(node, ast.Tuple):
+        return any(_is_broad(e) for e in node.elts)
+    if isinstance(node, ast.Name):
+        return node.id in BROAD
+    return (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "builtins"
+        and node.attr in BROAD
+    )
+
+
+def _reraises(statements: list[ast.stmt]) -> bool:
+    """True when a ``raise`` appears outside nested function and class definitions."""
+    nested = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+    todo: list[ast.AST] = list(statements)
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.Raise):
+            return True
+        if not isinstance(node, nested):
+            todo.extend(ast.iter_child_nodes(node))
+    return False
+
+
 def broad_excepts(source: str) -> list[Finding]:
     """A ``broad-except`` finding for each handler that catches broadly and does not re-raise.
 
@@ -241,9 +277,43 @@ def broad_excepts(source: str) -> list[Finding]:
         ValueError: ``source`` does not parse with ``ast``: ``SyntaxError``, ``ValueError``
             (null bytes), ``RecursionError`` and ``MemoryError`` all become this, with a message
             that starts ``"does not parse"``.
-    """  # noqa: DOC502 raised by the body queue task sc5 writes
-    _ = source
-    not_written("sc5")
+    """  # noqa: DOC502 raised by _parse()
+    tree = _parse(source)
+    lines = source.splitlines()
+    found = [
+        Finding("broad-except", node.lineno, lines[node.lineno - 1].strip())
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ExceptHandler) and _is_broad(node.type) and not _reraises(node.body)
+    ]
+    return sorted(found, key=lambda f: f.line)
+
+
+def _forwards(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """True when ``fn`` only passes its positional parameters, in order, to one call."""
+    args = fn.args
+    if fn.decorator_list or args.vararg or args.kwarg or args.kwonlyargs:
+        return False
+    params = [a.arg for a in [*args.posonlyargs, *args.args]]
+    if params and params[0] in {"self", "cls"}:
+        params = params[1:]
+    body = fn.body
+    if (
+        body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        body = body[1:]
+    if len(body) != 1 or not isinstance(body[0], ast.Return | ast.Expr):
+        return False
+    value = body[0].value
+    if isinstance(fn, ast.AsyncFunctionDef):
+        if not isinstance(value, ast.Await):
+            return False
+        value = value.value
+    if not isinstance(value, ast.Call) or value.keywords:
+        return False
+    return [a.id if isinstance(a, ast.Name) else None for a in value.args] == params
 
 
 def forwarding_wrappers(source: str) -> list[Finding]:
@@ -265,9 +335,14 @@ def forwarding_wrappers(source: str) -> list[Finding]:
 
     Raises:
         ValueError: As ``broad_excepts``.
-    """  # noqa: DOC502 raised by the body queue task sc6 writes
-    _ = source
-    not_written("sc6")
+    """  # noqa: DOC502 raised by _parse()
+    tree = _parse(source)
+    found = [
+        Finding("forwarding-wrapper", node.lineno, node.name)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _forwards(node)
+    ]
+    return sorted(found, key=lambda f: f.line)
 
 
 def check_source(source: str) -> list[Finding]:
@@ -281,9 +356,16 @@ def check_source(source: str) -> list[Finding]:
 
     Raises:
         ValueError: The source does not tokenize or parse.
-    """  # noqa: DOC502 raised by the body queue task sc7 writes
-    _ = source
-    not_written("sc7")
+    """  # noqa: DOC502 raised by the rules
+    order = {rule: i for i, rule in enumerate(RULES)}
+    found = [
+        *narration(source),
+        *restating_comments(source),
+        *todos_without_id(source),
+        *broad_excepts(source),
+        *forwarding_wrappers(source),
+    ]
+    return sorted(found, key=lambda f: (f.line, order[f.rule]))
 
 
 def check_files(files: Mapping[str, str]) -> list[str]:
@@ -298,5 +380,12 @@ def check_files(files: Mapping[str, str]) -> list[str]:
     Returns:
         The report lines.
     """
-    _ = files
-    not_written("sc7")
+    lines: list[str] = []
+    for path in sorted(p for p in files if p.endswith(".py")):
+        try:
+            found = check_source(files[path])
+        except ValueError:
+            lines.append(f"{path}:0: parse: does not parse")
+            continue
+        lines.extend(f"{path}:{f.line}: {f.rule}: {f.text}" for f in found)
+    return lines
