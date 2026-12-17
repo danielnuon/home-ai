@@ -69,6 +69,10 @@ REPLACEABLE = ("pending", "blocked", "cancelled", "review", "superseded")
 """States a task may be superseded from: never while it runs, and never once merged."""
 READY_DEPS = ("review", "done")
 INTERRUPT_CAP = 3
+RETRY_STEP_FACTOR = 1.5
+"""A retry after the agent ran out of steps gets this many times the steps and minutes."""
+MAX_RETRY_STEPS = 200
+MAX_RETRY_MINUTES = 90
 """Restarts that may interrupt one task before it is blocked, so a crash loop cannot spin."""
 INFRA_BACKOFF_S = 900
 """Wait after a failure outside the task (model server, Docker, git), before it is tried again."""
@@ -749,12 +753,29 @@ def sh(cmd: list[str], log: Path, timeout: int = 600, cwd: Path | None = None) -
     return proc.returncode
 
 
+def attempt_limits(task: Task) -> tuple[int, int]:
+    """Steps and minutes for this attempt: raised after a step-limit failure, else as specced.
+
+    Most failures are the step limit (``LimitsExceeded``), not wrong code, so a retry after
+    one gets :data:`RETRY_STEP_FACTOR` times the limits, capped.
+    """
+    steps, minutes = int(task["steps"]), int(task["minutes"])
+    last = (task.get("history") or [{}])[-1]
+    if last.get("exit_status") != "LimitsExceeded":
+        return steps, minutes
+    return (
+        min(max(steps, round(steps * RETRY_STEP_FACTOR)), MAX_RETRY_STEPS),
+        min(max(minutes, round(minutes * RETRY_STEP_FACTOR)), MAX_RETRY_MINUTES),
+    )
+
+
 def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any] | None, str]:
     """Run ``run.py`` for one attempt in its own process group; returns its result and output."""
     spec = q.root / "tasks" / f"{task['id']}.md"
+    steps, minutes = attempt_limits(task)
     cmd = [str(PYTHON), str(HERE / "run.py"), "--repo", str(REPO), "--base", base,
-           "--spec", str(spec), "--steps", str(task["steps"]),
-           "--minutes", str(task["minutes"]), "--class", task["class"]]  # fmt: skip
+           "--spec", str(spec), "--steps", str(steps),
+           "--minutes", str(minutes), "--class", task["class"]]  # fmt: skip
     with log.open("a") as out:
         out.write(f"$ {' '.join(cmd)}\n")
     proc = subprocess.Popen(
@@ -763,7 +784,7 @@ def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any
     task["pid"] = proc.pid
     q.save(task, "started", f"pid {proc.pid} on {base}")
     try:
-        output, _ = proc.communicate(timeout=(task["minutes"] + 20) * 60)
+        output, _ = proc.communicate(timeout=(minutes + 20) * 60)
     except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
         output, _ = proc.communicate()
