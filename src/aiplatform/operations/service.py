@@ -231,8 +231,9 @@ class OpsService:
             The counts `finance_import_child.import_for_page` gives.
 
         Raises:
-            FinanceStepUpError: No proof, or the gate refused it.
-            ImportRefusedError: The kill switch, another import running, or the child refused.
+            finance_ops.FinanceStepUpError: No proof, or the gate refused it.
+            finance_import_child.ImportRefusedError: The kill switch, another import running,
+                or the child refused.
         """
         kill = self._gate("kill_switch")
         if not isinstance(kill, dict) or kill.get("all"):

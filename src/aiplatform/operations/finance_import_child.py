@@ -221,7 +221,10 @@ def main() -> int:
 
     Returns:
         0; the answer says whether the import worked.
-    """
+
+    Raises:
+        ImportRefusedError: Never escapes: a request that isn't an object is answered as refused.
+    """  # noqa: DOC502 caught below
     try:
         request = json.loads(sys.stdin.buffer.read(MAX_STATEMENT_BYTES * 2))
         if not isinstance(request, dict):
