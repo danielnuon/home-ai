@@ -5,7 +5,7 @@ priority: 41
 steps: 110
 minutes: 45
 data_class: public
-depends_on: [vr1-area-items]
+depends_on: [vr1t-area-items-tests]
 allowed_paths:
   - src/aiplatform/vault/rollup.py
   - tests/aiplatform/test_vault_rollup_json.py

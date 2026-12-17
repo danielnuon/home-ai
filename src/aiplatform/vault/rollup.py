@@ -6,7 +6,7 @@ tasks vr1-vr2 write the bodies; the shapes are here.
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import NoReturn
 
 from aiplatform.vault.index import Index
@@ -79,8 +79,90 @@ def area_items(index: Index, area: str, today: date) -> AreaRollup:
     Returns:
         The area's rollup.
     """
-    _ = (index, area, today)
-    _not_written("vr1-area-items")
+    conn = index.conn
+    rows = conn.execute(
+        "SELECT rel, type, title, status, due, next_action, lead_days FROM notes WHERE area = ?",
+        (area,),
+    ).fetchall()
+    open_projects: list[Item] = []
+    overdue: list[Item] = []
+    due_soon: list[Item] = []
+    waiting: list[Item] = []
+    obligations: list[Item] = []
+    soon_end = today + timedelta(days=DUE_SOON_DAYS)
+    for rel, kind, title, status, due_text, next_action, lead_days in rows:
+        due = date.fromisoformat(due_text) if due_text else None
+        detail = next_action or ""
+        if kind == "project" and status in OPEN_STATUSES:
+            open_projects.append(Item(rel, title, due, detail))
+        if status == "waiting":
+            waiting.append(Item(rel, title, due, detail))
+        if kind == "obligation" and due is not None:
+            item = _obligation(rel, title, due, lead_days, today)
+            if item is not None:
+                obligations.append(item)
+        if due is None or status in _CLOSED:
+            continue
+        bucket = overdue if due < today else due_soon if due <= soon_end else None
+        if bucket is None:
+            continue
+        if kind in ("project", "task"):
+            bucket.append(Item(rel, title, due, ""))
+        for line, text in conn.execute(
+            "SELECT line, text FROM tasks WHERE rel = ? AND done = 0 ORDER BY line", (rel,)
+        ):
+            bucket.append(Item(f"{rel}#L{line}", text, due, title))
+    (last,) = conn.execute("SELECT MAX(mtime) FROM notes WHERE area = ?", (area,)).fetchone()
+    return AreaRollup(
+        area=area,
+        open_projects=_sorted(open_projects),
+        overdue=_sorted(overdue),
+        due_soon=_sorted(due_soon),
+        waiting=_sorted(waiting),
+        obligations=_sorted(obligations),
+        last_activity=last,
+    )
+
+
+_CLOSED = ("done", "dropped")
+
+
+def _obligation(rel: str, title: str, due: date, lead_days: int | None, today: date) -> Item | None:
+    """An obligation's item once its lead time has started, else None.
+
+    Args:
+        rel: The note's path.
+        title: The note's title.
+        due: The obligation's due date.
+        lead_days: Days of notice before ``due`` (None: 0).
+        today: The date the rollup is for.
+
+    Returns:
+        The item, or None before the lead time starts.
+    """
+    days = (due - today).days
+    if days > (lead_days or 0):
+        return None
+    if days < 0:
+        detail = "overdue"
+    elif days == 0:
+        detail = "due today"
+    else:
+        detail = f"due in {days} days"
+    return Item(rel, title, due, detail)
+
+
+def _sorted(items: list[Item]) -> tuple[Item, ...]:
+    """Items by due date (no date last), then ``rel``, cut to :data:`MAX_ITEMS`.
+
+    Args:
+        items: Unsorted items.
+
+    Returns:
+        The sorted, cut items.
+    """
+    items.sort(key=lambda i: (i.due is None, i.due or date.min, i.rel))
+    return tuple(items[:MAX_ITEMS])
 
 
 def rollup(index: Index, today: date) -> dict[str, AreaRollup]:
