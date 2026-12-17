@@ -182,7 +182,7 @@
     {
       "key": "stepup.restricted_views",
       "kind": "switch",
-      "default": "off",
+      "default": "on",
       "on_is_loosening": false
     },
     {

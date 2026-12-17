@@ -11,10 +11,12 @@ from aiplatform.approval_gate.settings import (
     HardLimits,
     SettingError,
     SettingSpec,
+    SettingsStore,
     direction,
     load_specs,
     validate,
 )
+from aiplatform.approval_gate.store import open_db
 from aiplatform.policy import load_policy
 from control_center.backends.errors import RefusedError
 from control_center.backends.mock import setting_rules
@@ -133,3 +135,28 @@ def test_policy_ceilings_cap_each_budget() -> None:
     validate(voice, "20", limits)
     with pytest.raises(SettingError):
         validate(voice, "21", limits)
+
+
+def test_a_tightened_default_reaches_only_untouched_values(tmp_path: Path) -> None:
+    """A new stricter default moves a value still as seeded; never the Owner's, never looser."""
+
+    def specs(stepup: str, voice: str) -> dict[str, SettingSpec]:
+        return {
+            "stepup.restricted_views": SettingSpec(
+                "stepup.restricted_views", "switch", stepup, on_is_loosening=False
+            ),
+            "voice.enabled": SettingSpec("voice.enabled", "switch", voice),
+        }
+
+    db = open_db(tmp_path / "gate.db")
+    old = SettingsStore(db, specs("off", "off"), HardLimits(), lambda: 1.0)
+    assert old.value("stepup.restricted_views") == "off"
+    store = SettingsStore(db, specs("on", "on"), HardLimits(), lambda: 2.0)
+    assert store.value("stepup.restricted_views") == "on"  # stricter default: followed
+    assert store.value("voice.enabled") == "off"  # looser default: not followed
+    db.execute(
+        "UPDATE settings SET value_json = '\"off\"', updated_via = 'control_center' "
+        "WHERE key = 'stepup.restricted_views'"
+    )
+    store = SettingsStore(db, specs("on", "on"), HardLimits(), lambda: 3.0)
+    assert store.value("stepup.restricted_views") == "off"  # the Owner's choice stands
