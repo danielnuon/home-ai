@@ -13,11 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aiplatform.audit_logger.chain import verify_file
-from aiplatform.operations import prune
+from aiplatform.operations import monthly_job, prune
 from aiplatform.operations.schedule import TZ
 from aiplatform.operations.scheduler import RunContext, Runner
 from aiplatform.personal import brief_job
 from aiplatform.personal.brief_inputs import TASKS_DB, GateCall, Sources
+from aiplatform.personal.restricted import RESTRICTED_PATH
 from aiplatform.personal.store import DEFAULT_PATH as PERSONAL_DB
 
 BACKUP_SCRIPT = Path("/opt/aiplatform/bin/starter-backup.sh")
@@ -55,6 +56,8 @@ class Paths:
     personal_db: Path = PERSONAL_DB
     brief_dir: Path = brief_job.BRIEF_DIR
     tasks_db: Path = TASKS_DB
+    restricted_db: Path = RESTRICTED_PATH
+    monthly_dir: Path = monthly_job.MONTHLY_DIR
 
 
 def _timeout(context: RunContext) -> float | None:
@@ -135,6 +138,16 @@ def weekly_review_runner(paths: Paths) -> Runner:
     return run
 
 
+def monthly_close_runner(paths: Paths) -> Runner:
+    """Close last month from the restricted store and file it, root only (20.9; the 1st, 08:00)."""
+
+    def run(context: RunContext) -> str:
+        today = context.started.astimezone(TZ).date()
+        return monthly_job.run_close(today, path=paths.restricted_db, folder=paths.monthly_dir)
+
+    return run
+
+
 def built_runners(
     paths: Paths, command: Command = run_command, gate: GateCall | None = None
 ) -> dict[str, Runner]:
@@ -145,4 +158,5 @@ def built_runners(
         "restore-drill": drill_runner(paths, command),
         "daily-brief": daily_brief_runner(paths, gate),
         "weekly-review": weekly_review_runner(paths),
+        "monthly-close": monthly_close_runner(paths),
     }
