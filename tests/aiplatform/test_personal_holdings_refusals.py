@@ -1,5 +1,8 @@
 """Tests for parse_holdings_csv refusal paths (hd1b2r)."""
 
+import csv
+import io
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -107,3 +110,22 @@ class TestParseHoldingsCsvRefusals:
             pass
         except ValueError as exc:
             pytest.fail(f"Unexpected ValueError: {exc}")
+
+
+_CELL = st.text(alphabet='AZ09.-$," -x\n', max_size=8)
+
+
+@given(st.lists(st.lists(_CELL, min_size=0, max_size=4), max_size=6))
+@settings(max_examples=300)
+def test_rows_under_a_valid_header_parse_or_refuse(rows: list[list[str]]):
+    """Hostile rows under a real header give positions or StatementError, nothing else."""
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Symbol", "Quantity", "Cost Basis"])
+    writer.writerows(rows)
+    try:
+        result = parse_holdings_csv(buf.getvalue(), HoldingColumns())
+    except StatementError:
+        return
+    tickers = [h.ticker for h in result]
+    assert len(tickers) == len(set(tickers))
