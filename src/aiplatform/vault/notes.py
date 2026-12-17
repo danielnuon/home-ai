@@ -35,6 +35,7 @@ MAX_LEAD_DAYS = 366
 PRIORITIES = (1, 2, 3)
 _KEY_LINE = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(.*)")
 _REFUSED_START = tuple("[{&*!|>")
+_TASK = re.compile(r"[ \t]*[-*+] \[([ xX])\] (.+)")
 
 
 class NoteError(ValueError):
@@ -168,8 +169,19 @@ def checklist(body: str, first_line: int) -> tuple[Task, ...]:
     Returns:
         The tasks found.
     """
-    _ = (body, first_line)
-    _not_written("vn2-checklist")
+    tasks: list[Task] = []
+    in_fence = False
+    for i, line in enumerate(body.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = _TASK.fullmatch(line)
+        if m and m.group(2).strip():
+            tasks.append(Task(m.group(2).strip(), m.group(1) != " ", first_line + i))
+    return tuple(tasks)
 
 
 def parse_note(text: str, *, rel: str, cls: DataClass) -> Note:

@@ -8,7 +8,6 @@ method bodies; the schema and its migration are here.
 
 import sqlite3
 from dataclasses import dataclass
-from typing import NoReturn
 
 from aiplatform.vault.notes import Note
 
@@ -55,18 +54,6 @@ class Hit:
     snippet: str
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 class Index:
     """One class's index on an open SQLite connection (``isolation_level=None``)."""
 
@@ -91,9 +78,45 @@ class Index:
             note: The parsed note.
             body: The note's body text (front matter removed), for full-text search.
             mtime: The file's modification time.
-        """
-        _ = (note, body, mtime)
-        _not_written("vi1-index-upsert")
+        """  # noqa: DOC501 DOC503 re-raises after ROLLBACK
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.conn.execute("DELETE FROM notes_fts WHERE rel = ?", (note.rel,))
+            self.conn.execute("DELETE FROM tasks WHERE rel = ?", (note.rel,))
+            self.conn.execute("DELETE FROM problems WHERE rel = ?", (note.rel,))
+            self.conn.execute(
+                "INSERT OR REPLACE INTO notes ("
+                "rel, type, title, area, status, due, next_action, "
+                "lead_days, priority, updated, mtime, body"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    note.rel,
+                    note.type,
+                    note.title,
+                    note.area,
+                    note.status,
+                    note.due.isoformat() if note.due else None,
+                    note.next_action,
+                    note.lead_days,
+                    note.priority,
+                    note.updated.isoformat() if note.updated else None,
+                    mtime,
+                    body,
+                ),
+            )
+            for task in note.tasks:
+                self.conn.execute(
+                    "INSERT INTO tasks (rel, line, text, done) VALUES (?, ?, ?, ?)",
+                    (note.rel, task.line, task.text, 1 if task.done else 0),
+                )
+            self.conn.execute(
+                "INSERT INTO notes_fts (rel, title, body) VALUES (?, ?, ?)",
+                (note.rel, note.title, body),
+            )
+            self.conn.execute("COMMIT")
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
 
     def remove(self, rel: str) -> None:
         """Delete a note's row, tasks, FTS row and problem, in one transaction.
@@ -102,9 +125,17 @@ class Index:
 
         Args:
             rel: The note's path relative to its class folder.
-        """
-        _ = rel
-        _not_written("vi2-index-remove")
+        """  # noqa: DOC501 DOC503 re-raises after ROLLBACK
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.conn.execute("DELETE FROM notes_fts WHERE rel = ?", (rel,))
+            self.conn.execute("DELETE FROM tasks WHERE rel = ?", (rel,))
+            self.conn.execute("DELETE FROM problems WHERE rel = ?", (rel,))
+            self.conn.execute("DELETE FROM notes WHERE rel = ?", (rel,))
+            self.conn.execute("COMMIT")
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
 
     def problem(self, rel: str, message: str) -> None:
         """Record that a note failed to parse, dropping any older indexed copy of it.
@@ -116,8 +147,11 @@ class Index:
             rel: The note's path relative to its class folder.
             message: The parse error (a ``NoteError`` message, never the note's text).
         """
-        _ = (rel, message)
-        _not_written("vi2-index-remove")
+        self.remove(rel)
+        self.conn.execute(
+            "INSERT OR REPLACE INTO problems (rel, message) VALUES (?, ?)",
+            (rel, message[:300]),
+        )
 
     def search(self, query: str, limit: int = 20) -> list[Hit]:
         """Full-text search over titles and bodies, best match first.
@@ -137,5 +171,27 @@ class Index:
         Returns:
             The hits.
         """
-        _ = (query, limit)
-        _not_written("vi3-index-search")
+        # Split on whitespace, keep only alnum/-/_ chars, drop empty, keep first 8
+        terms: list[str] = []
+        for token in query.split():
+            cleaned = "".join(c for c in token if c.isalnum() or c in "-_")
+            if cleaned:
+                terms.append(cleaned)
+        terms = terms[:MAX_QUERY_TERMS]
+        if not terms:
+            return []
+
+        # Wrap each term in double quotes and join with spaces
+        fts_query = " ".join(f'"{t}"' for t in terms)
+
+        # Clamp limit to 1..MAX_RESULTS
+        clamped_limit = max(1, min(limit, MAX_RESULTS))
+
+        rows = self.conn.execute(
+            "SELECT rel, title, snippet(notes_fts, 2, '[', ']', '…', 12) "
+            "FROM notes_fts WHERE notes_fts MATCH ? "
+            "ORDER BY rank LIMIT ?",
+            (fts_query, clamped_limit),
+        ).fetchall()
+
+        return [Hit(rel=row[0], title=row[1], snippet=row[2]) for row in rows]
