@@ -14,19 +14,9 @@ import datetime as dt
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import NoReturn
 
 from aiplatform.personal.figures import BudgetLine, Figure, budget_vs_actual, net_worth
 from aiplatform.personal.rent import RentStatement, rent_statement
-
-
-def _not_written() -> NoReturn:
-    """Stand in for a body a queued local-agent task writes (mc1, mc2); delete once written.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError("written by queue tasks mc1 and mc2")
 
 
 @dataclass(frozen=True)
@@ -200,5 +190,66 @@ def render(close: MonthlyClose, principal_name: str) -> str:
     Returns:
         The Markdown, ending with one newline.
     """
-    _ = (close, principal_name)
-    _not_written()
+    from aiplatform.personal.exposure import format_cents
+
+    lines: list[str] = []
+
+    # Heading
+    lines.append(f"# Monthly close, {close.month}, {principal_name}")
+
+    # Statements
+    lines.append("## Statements")
+    if close.missing_statements:
+        for ms in close.missing_statements:
+            last4_part = f" ••{ms.last4}" if ms.last4 else ""
+            last_import = ms.last_imported if ms.last_imported else "never"
+            lines.append(
+                f"- {ms.institution}{last4_part}: no statement yet (last import {last_import})"
+            )
+    else:
+        lines.append("All statements are in.")
+
+    # Categorize
+    lines.append("## Categorize")
+    n = close.uncategorized
+    if n == 0:
+        lines.append("Everything is categorized.")
+    elif n == 1:
+        lines.append("1 transaction needs a category.")
+    else:
+        lines.append(f"{n} transactions need a category.")
+
+    # Budget
+    lines.append("## Budget")
+    if not close.budget:
+        lines.append("No budget set.")
+    else:
+        lines.append("| Category | Budget | Actual | Left |")
+        lines.append("| --- | --- | --- | --- |")
+        for bl in close.budget:
+            cat = bl.category.replace("|", r"\|")
+            budget_str = format_cents(bl.budget_cents)
+            actual_str = format_cents(bl.actual.cents)
+            left_str = format_cents(bl.remaining_cents)
+            lines.append(f"| {cat} | {budget_str} | {actual_str} | {left_str} |")
+
+    # Net worth
+    lines.append("## Net worth")
+    nw = close.net_worth
+    month_end_date = month_end(close.month)
+    n_accounts = len(nw.sources)
+    account_word = "account" if n_accounts == 1 else "accounts"
+    lines.append(f"{format_cents(nw.cents)} on {month_end_date}, from {n_accounts} {account_word}.")
+
+    # Rent
+    lines.append("## Rent")
+    if close.rent:
+        for rs in close.rent:
+            lines.append(
+                f"- Lease {rs.lease_id}: charged {format_cents(rs.charged.cents)}, "
+                f"paid {format_cents(rs.paid.cents)}, balance {format_cents(rs.balance.cents)}"
+            )
+    else:
+        lines.append("No leases.")
+
+    return "\n".join(lines) + "\n"
