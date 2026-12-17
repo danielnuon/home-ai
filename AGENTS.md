@@ -1,0 +1,97 @@
+# Working on home-ai (for AI assistants and new contributors)
+
+Read this first, then [docs/STATUS.md](docs/STATUS.md) for where the build stands and
+[docs/spec/build-spec-v2.md](docs/spec/build-spec-v2.md) for what is being built.
+
+## What this is
+
+A private AI platform on one Mac mini (M5 Pro, 64 GB) for one person, called **the Owner** in
+every document. It keeps the Owner's life and project data in one place, runs one or two AI jobs at
+a time on local models, and keeps private data compartmentalized: untrusted input never steers an
+agent that can see private data, nothing leaves the Mac unless its data class allows it, and writes
+or external actions wait for the Owner's approval.
+
+**Brain** is the command center: a web app (FastAPI server plus React front end) reached over
+Tailscale.
+
+## Architecture in one screen
+
+```
+Owner (phone / desk) ── Tailscale ──▶ Brain (src/control_center/, 127.0.0.1:8406)
+                                         ▼
+  Security and routing glue (src/aiplatform/): approval gate (passkey/TOTP), policy engine and
+  tool server (the only MCP surface), model router by data class (+ scrubber, burst adapter),
+  persona loader, job queue, audit log, secrets broker
+        ▼                         ▼                              ▼
+  mlx-lm worker (host)     Colima VM: no-network          Vault (Markdown by data class)
+  Qwen3.6-35B-A3B          coding sandbox + CI gate       + SQLite (finance, audit, queue, gate)
+  Egress proxy: the only way out of the Mac
+```
+
+- **Data classes** (spec v2 §4.1): `restricted` (finance, health, rental, credentials: local
+  model only, never leaves the Mac), `internal` (private notes and projects), `public` (this repo,
+  open-source work), and `untrusted` inbox content, read only by a tool-less reader.
+- **Tiers** (§4.2): read and draft follow a persona's grant; local writes need an approval card;
+  anything external or irreversible needs a passkey step-up bound to the exact action.
+- **Personas** (§6): `personas/<id>.md`, front matter (class, tool grants, model, context cap)
+  plus a prompt. The tool server enforces grants; a prompt can never widen them.
+- **Frozen code**: `src/aiplatform/development/`, `ideation/`, `maintenance/` and the
+  `pipeline_engine/work_item_*` files belong to the old Phases 11 to 15. Don't extend them; they
+  are removed at the end of pivot Phase 3. `development/slop_check.py` stays.
+
+Module-level detail: [ARCHITECTURE.md](ARCHITECTURE.md) (written for v1; the module sections
+still describe what is built). Decisions are numbered (for example "decision 251") and recorded in
+the private spec; the ones that shape v2 are summarized in the v2 spec §12.
+
+## How work gets done
+
+1. **Specs, then code.** A Claude session writes the interface and a task spec
+   (`scripts/local-coder/TASK_TEMPLATE.md`): one function or about 10 tests, 1 to 3 allowed files,
+   checks that run offline, files to read given as line ranges.
+2. **The local queue builds it.** Specs dropped in the Mac's `queue/inbox/` run without any chat
+   session: `scripts/local-coder/task_queue.py` (a LaunchAgent, 2 workers) runs mini-swe-agent
+   with the local model in a no-network container, re-runs the spec's checks in a fresh sandbox
+   and pushes a `local/<id>` branch. `depends_on` chains tasks; `replaces:` splits a failed spec.
+   Control files `done|retry|block|cancel|split` steer it. See
+   [scripts/local-coder/README.md](scripts/local-coder/README.md).
+3. **Review in batches.** A reviewer merges a batch of `local/*` branches into one PR, runs the
+   full `pytest tests/aiplatform tests/control_center`, mutation-checks the logic, fixes what's
+   weak, and marks each task done after the merge.
+4. **Merge after green CI**, then install on the Mac from Brain and check the feature in the
+   running Brain.
+
+Who writes what: the local model writes tests, docs, CRUD over a fixed schema, and page
+components against a fixed API. The security-critical parts are written and reviewed by a
+stronger model: the approval gate, secrets broker, isolation, egress, scrubber, burst adapter,
+vault access control, and anything that parses outside input.
+
+## Review rules
+
+- Plans, interfaces, specs, and code touching security, private or restricted data, or parsing of
+  outside input get an **adversarial review** and a revision before they are queued or merged.
+- Every PR must pass the `ci` check. If `main`'s CI fails, no release is made.
+- Brain never shows mock data when installed. A page whose backend isn't wired shows as not
+  built; a feature PR updates the page state in `src/control_center/build.py` and its test.
+- Brain's look: "Still Water", Apple-style continuous, concentric corners and on-grid spacing
+  (`make corners` enforces it).
+- A PR that changes code, config, scripts or personas updates `docs/STATUS.md` (CI checks it).
+
+## Conventions
+
+- Python 3.12+, `uv`; Node 22, `pnpm` 10. `make install`, `make dev`, `make ci` (everything CI
+  runs). See [docs/engineering/onboarding.md](docs/engineering/onboarding.md).
+- Every file starts with a comment saying what it's for; every exported function has a docstring.
+  Comments explain why. Linters cap complexity and length.
+- No permission rule goes in a route or component: it belongs in the gate or the tool server.
+- Outside services sit behind one adapter; persisted formats carry a version; tunables live in
+  config (`config/policy.yaml`).
+- Words on screen are short, plain and in sentence case.
+- Branches: `claude/<topic>` for assistant work, `local/<id>` for queue output. PRs use
+  `.github/pull_request_template.md`; release notes are public, so no personal details.
+
+## This repository is public
+
+Never commit personal details: names other than the GitHub login, family, health, finance or
+rental information, addresses, account numbers, hostnames or tailnet names, or secrets. Refer to
+the person as "the Owner". Personal data lives only in the vault and SQLite stores on the Mac,
+never in the repo, fixtures, logs or test data (use made-up values).

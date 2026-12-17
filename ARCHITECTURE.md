@@ -17,6 +17,11 @@ data_class: internal
 
 # Architecture
 
+> Written for the v1 plan. The module sections below still describe what is built, but the scope
+> changed with the lean pivot (decision 251): see [docs/spec/build-spec-v2.md](docs/spec/build-spec-v2.md)
+> for what is being built and [docs/STATUS.md](docs/STATUS.md) for where it stands. "Mock backends"
+> below are for development only; the installed Brain shows no mock data.
+
 Brain is a FastAPI server and a React app. The server owns no rules of its own: it translates
 HTTP into calls on four backend interfaces and streams their events to the browser. The rules
 (who may do what, what needs a passkey, what can never happen) live behind those interfaces, in

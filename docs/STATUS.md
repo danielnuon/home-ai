@@ -1,0 +1,110 @@
+---
+id: REPORT-0002
+title: "Build status"
+type: report
+status: approved
+owner_role: KNW-1
+approver: owner
+created: 2026-12-17
+last_reviewed: 2026-12-17
+review_cadence_days: 7
+risk_class: R1
+work_item: null
+supersedes: []
+covers: [src/**, scripts/**, config/**, personas/**, launchd/**]
+data_class: public
+---
+
+# Build status
+
+Snapshot as of 2026-12-17 (after PR 185); git history shows when each line last changed.
+
+The current state of the build: what is built and installed, what is queued, what is blocked and
+what comes next. Every pull request that changes code, config, scripts or personas updates this
+file in the same PR (see [How this file stays current](#how-this-file-stays-current)). Git history
+is the change log; this file is the snapshot.
+
+Normative scope: [spec/build-spec-v2.md](spec/build-spec-v2.md) (the lean pivot, decision 251).
+Order of work: [spec/pivot-plan.md](spec/pivot-plan.md). New here? Start with
+[AGENTS.md](../AGENTS.md).
+
+## Where the build is
+
+The platform runs on one Mac mini (M5 Pro, 64 GB). Phases 0 to 5 and 8 of the original (v1) plan
+are installed and passing there. On 2026-12-17 the project pivoted to a leaner design
+(decision 251): keep the security glue that is built, drop the simulated "company" of pipelines and
+gates (old Phases 11 to 15, now frozen), store life and project data as a Markdown vault split by
+data class, and slim Brain to a command center. The pivot runs in four phases: 0 measure,
+1 glue, 2 vault and Brain, 3 tune and remove frozen code.
+
+| Pivot phase | State | Notes |
+| --- | --- | --- |
+| Step 1: freeze Phases 11 to 15 | Done | Their queue tasks were cancelled; no new specs. Code stays until Phase 3 removes it |
+| 0. Measure | Partly done | 64k context measured in Phase 0a (25.4 GB peak, about 35 s to first token), so coding, reasoning and review run at 64k (PR 166). Still open: the OpenCode vs. mini-swe-agent bake-off and Colima CI wall time (`docs/work/phase-0b/` not written yet) |
+| 1. Glue | In progress | Scrubber, burst adapter (off, not wired) and persona loader merged (PR 166); 55 persona files (PR 171). Open: CLI config generation and hash check, scrubber wired into the router, job kinds beyond code |
+| 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183). Navigation trimmed to the v2 page set (PR 167). Open: the `aivault` service user and socket, Brain vault pages, the migration run |
+| 3. Tune and remove | Not started | Needs `queue/metrics.jsonl` data from Phases 1 and 2 |
+
+## Installed and running on the Mac
+
+- Core services: secrets broker, tamper-evident audit log, watchdog, task store (v1 Phase 1).
+- Inference: MLX worker LaunchAgent with Qwen3.6-35B-A3B 4-bit resident; model router; Brain chat
+  runs on the local model (v1 Phase 2, decisions 220 and 224).
+- Isolation: Colima, no-network containers, tool server and policy engine, egress and Docker API
+  proxies (v1 Phase 3).
+- Approval gate with passkey step-up, settings with history, passkey-approved updates from Brain
+  (v1 Phase 4, decision 225).
+- Front door: Brain chat through the pipeline engine. The Discord adapter is deferred.
+- Operations: scheduler (as root), monitor, heartbeat, pruning, daily brief at 06:15, monthly
+  finance close on the 1st (v1 Phase 8, decision 223; PR 179).
+- Restricted finance (v1 Phase 10): restricted store, CSV/OFX import from Brain (decision 255),
+  figures, holdings; Finance page is read-only behind the passkey (decision 252, PR 175).
+- Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
+  two workers and pushes `local/<id>` branches for review.
+
+Every merge is checked in the running Brain after install: the installed version matches `main`,
+the feature shows and works, and unbuilt parts are flagged as not built.
+
+## Local queue (as of 2026-12-17 21:17 UTC)
+
+Totals: 135 done, 5 in review, 2 running, 21 cancelled, 42 superseded by splits.
+
+| State | Tasks |
+| --- | --- |
+| Running | `vm2-render` (migration render), `vs1-scan-class` (vault scanner) |
+| Waiting for review | `vn3r-parse-note`, `vr1t-area-items-tests`, `vr2-rollup`, `mj1-monthly-job-edges`, `mr1-monthly-render-props` |
+| Contracts written, queued after their PR merges | Note templates (`tp1`), memory export (`me1`, `me2`), CLI config tests (`cc1t`), draft-job runner (`dj1` to `dj3`), Brain vault API tests (`wv1`), Brain vault pages (`wa1` to `wa6`) |
+
+Task specs live in `scripts/local-coder/tasks/`.
+
+## Blocked or waiting
+
+- **`aivault` service user, `vault-*` groups and the socket API** (v2 §7.1): Claude-only work with
+  an adversarial review; installing it is a step at the Mac. The Brain vault pages and the rollup
+  job wait on it.
+- **Migration of `personal.db` tables to vault notes**: dry run and count check first, then one
+  Owner tap for the real run.
+- **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
+  The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
+
+## Next
+
+1. Review the five branches waiting for review, then queue the contracts above.
+2. CLI config generation and hash check; the OpenCode bake-off (Phase 0).
+3. The `aivault` service and socket, then the indexer and rollup job.
+4. Brain Areas, Capture and Jobs pages on the vault API; Today becomes the cross-area rollup.
+
+## Open items
+
+From spec v2 §13: P-1 burst endpoint and budget, P-2 contacts store, P-3 memory export format,
+P-4 messaging front end (deferred), P-5 local capability envelope (R-60 to R-63).
+
+## How this file stays current
+
+- A pull request that changes `src/`, `scripts/`, `config/`, `personas/` or `launchd/` must also
+  change this file. CI's `status doc` job fails the PR otherwise.
+- When a PR really changes nothing here (a refactor, a test fix), add a line
+  `Status-Unchanged: <reason>` to the message of any commit in the PR, and the check passes.
+- Edit only the lines your change affects, so parallel PRs rarely conflict. Don't add a merge
+  log or a date line: git history already has both.
+- When the private spec changes, the public copy in `docs/spec/` is updated in the same session.
