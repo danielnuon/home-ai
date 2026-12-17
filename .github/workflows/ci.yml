@@ -141,9 +141,28 @@ jobs:
         working-directory: src/control_center/web
         run: pnpm audit
 
+  status-doc:
+    name: status doc
+    # A pull request that changes what is built must say so in docs/STATUS.md, so the public docs
+    # stay current for anyone (or any assistant) picking up the build. A commit trailer
+    # "Status-Unchanged: <reason>" in the pull request opts out.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: docs/STATUS.md updated with the change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check_status_doc.sh "$BASE" "$HEAD"
+
   ci:
     if: always()
-    needs: [changes, lint, test, generated, a11y, motion]
+    needs: [changes, lint, test, generated, a11y, motion, status-doc]
     runs-on: ubuntu-latest
     steps:
       - name: Every check that ran passed
