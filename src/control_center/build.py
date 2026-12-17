@@ -125,6 +125,7 @@ AREAS: tuple[Area, ...] = (
         "Statements, accounts and figures for each principal.",
         ("/finance",),
         private=True,
+        cleared=True,  # reads need the passkey through the gate (decision 252)
     ),
     Area(
         "/contacts",

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from aiplatform.ipc import call
-from control_center.backends.errors import ConflictError
+from control_center.backends.errors import ConflictError, StepUpRequiredError
 
 DEFAULT_SOCKET = Path("/var/aiplatform/run/ops.sock")
 
@@ -33,12 +33,15 @@ class OpsClient:
         Raises:
             OpsUnavailableError: The daemon is not running or did not answer.
             ConflictError: The daemon refused, with its reason.
+            StepUpRequiredError: The daemon needs the Owner's passkey first.
         """
         try:
             answer = call(self.path, {"op": op, **fields}, timeout=5.0)
         except OSError as exc:
             msg = "The scheduler isn't answering. It restarts by itself; try again in a minute."
             raise OpsUnavailableError(msg) from exc
+        if not answer.get("ok") and answer.get("error") == "step_up_required":
+            raise StepUpRequiredError(str(answer.get("message") or "Confirm with your passkey."))
         if not answer.get("ok"):
             raise ConflictError(str(answer.get("message") or "The scheduler refused that."))
         return answer.get("result")

@@ -59,9 +59,18 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, body.error ?? "error", reason);
 }
 
-/** GETs a JSON resource. */
-export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, { credentials: "same-origin" });
+/**
+ * GETs a JSON resource.
+ *
+ * @param path - Path under the API base.
+ * @param stepUp - A passkey proof, for a restricted view that asks for one (decision 252).
+ * @returns The parsed JSON answer.
+ */
+export async function getJson<T>(path: string, stepUp?: string): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    credentials: "same-origin",
+    headers: stepUp ? { [STEP_UP_HEADER]: stepUp } : undefined,
+  });
   if (!response.ok) {
     throw await toApiError(response);
   }

@@ -36,7 +36,7 @@ EXPECTED = {
     "/work": "partial",
     "/chat": "built",
     "/personal": "partial",
-    "/finance": "not_built",
+    "/finance": "partial",
     "/contacts": "not_built",
     "/directory": "not_built",
     "/system": "partial",
@@ -97,7 +97,7 @@ def test_private_pages_never_open_until_cleared(
     for area in build.AREAS:
         if area.private and not area.cleared:
             assert states.statuses[area.path][0] == "not_built", area.path
-    assert states.statuses["/finance"][0] == "not_built"
+    assert states.statuses["/finance"][0] == "built"  # cleared by decision 252
     assert states.statuses["/updates"][0] == "built"
 
 
