@@ -40,6 +40,7 @@ from control_center.routes import (
     shell,
     status,
     updates,
+    vault,
     work,
 )
 from control_center.security import (
@@ -159,6 +160,7 @@ def create_app(config: Config) -> FastAPI:
         updates,
         local_queue,
         build_progress,
+        vault,
     ):
         api.include_router(module.router)
     api.add_api_route(

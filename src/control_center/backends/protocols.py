@@ -134,6 +134,15 @@ from control_center.contract.today import (
     SearchResults,
     Tile,
 )
+from control_center.contract.vault import (
+    AreaDetail,
+    AreasOverview,
+    CaptureRequest,
+    CaptureResult,
+    NoteView,
+    VaultClass,
+    VaultToday,
+)
 from control_center.contract.work import (
     Directory,
     Idea,
@@ -883,6 +892,34 @@ class LocalQueue(Protocol):
         ...
 
 
+class Vault(Protocol):
+    """The Markdown vault through the ``aivault`` service (spec v2 7.1): rollups, notes, Capture."""
+
+    def areas(self) -> AreasOverview:
+        """Every area with notes, sorted by name, with its rollup counts."""
+        ...
+
+    def area(self, slug: str) -> AreaDetail:
+        """One area's rollup lists; `NotFoundError` for an area with no notes."""
+        ...
+
+    def note(self, cls: VaultClass, rel: str) -> NoteView:
+        """One note, read-only; `NotFoundError` if missing, `StepUpRequiredError` for restricted."""
+        ...
+
+    def today(self) -> VaultToday:
+        """Overdue, due-soon and waiting items across the areas Brain may show."""
+        ...
+
+    def capture(self, request: CaptureRequest) -> CaptureResult:
+        """Write a new note under ``<cls>/captures/``; `RefusedError` for an unknown area."""
+        ...
+
+    def fingerprint(self) -> str:
+        """Changes whenever `areas` would; Brain polls it to publish `changed: vault`."""
+        ...
+
+
 @dataclass(frozen=True)
 class Backends:
     """The services every route can reach, plus the event bus they publish to."""
@@ -895,3 +932,4 @@ class Backends:
     releases: Releases
     bus: EventBus
     local_queue: LocalQueue
+    vault: Vault

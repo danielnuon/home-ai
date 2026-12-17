@@ -22,6 +22,7 @@ from control_center.backends.mock.local_queue import MockLocalQueue
 from control_center.backends.mock.memory import MockMemory
 from control_center.backends.mock.releases import MockReleases
 from control_center.backends.mock.status import MockStatusAggregator
+from control_center.backends.mock.vault import MockVault
 from control_center.backends.mock.world import MockWorld, build_world
 from control_center.backends.ops.client import OpsClient
 from control_center.backends.ops.engine import OpsEngine
@@ -114,5 +115,6 @@ def build_mock_backends(
         releases=releases,
         bus=bus,
         local_queue=FileLocalQueue() if live else MockLocalQueue(),
+        vault=MockVault(),  # aivault client replaces this on live (spec v2 7.1); not built
     )
     return backends, world

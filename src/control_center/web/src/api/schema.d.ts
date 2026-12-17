@@ -3251,6 +3251,106 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/areas": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Areas
+     * @description Every area with its rollup counts.
+     */
+    get: operations["areas_api_v1_areas_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/areas/{slug}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Area
+     * @description One area's projects, due and overdue items, waiting items and obligations.
+     */
+    get: operations["area_api_v1_areas__slug__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/notes/{cls}/{rel}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Note
+     * @description One note, read-only.
+     */
+    get: operations["note_api_v1_notes__cls___rel__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/vault-today": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Vault Today
+     * @description The vault section of Today.
+     */
+    get: operations["vault_today_api_v1_vault_today_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/capture": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Capture
+     * @description File a quick note under the class's ``captures/`` folder.
+     */
+    post: operations["capture_api_v1_capture_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/build": {
     parameters: {
       query?: never;
@@ -3408,6 +3508,58 @@ export interface components {
       reason?: string | null;
     };
     /**
+     * AreaCard
+     * @description One card on the Areas page: counts from the area's rollup.
+     */
+    AreaCard: {
+      /** Slug */
+      slug: string;
+      /** Name */
+      name: string;
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal" | "restricted";
+      /** Open Projects */
+      open_projects: number;
+      /** Overdue */
+      overdue: number;
+      /** Due Soon */
+      due_soon: number;
+      /** Waiting */
+      waiting: number;
+      /** Obligations */
+      obligations: number;
+      /** Last Activity */
+      last_activity: string | null;
+    };
+    /**
+     * AreaDetail
+     * @description One area opened: its rollup lists.
+     */
+    AreaDetail: {
+      /** Slug */
+      slug: string;
+      /** Name */
+      name: string;
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal" | "restricted";
+      /** Open Projects */
+      open_projects: components["schemas"]["VaultItem"][];
+      /** Overdue */
+      overdue: components["schemas"]["VaultItem"][];
+      /** Due Soon */
+      due_soon: components["schemas"]["VaultItem"][];
+      /** Waiting */
+      waiting: components["schemas"]["VaultItem"][];
+      /** Obligations */
+      obligations: components["schemas"]["VaultItem"][];
+    };
+    /**
      * AreaStatus
      * @description One page's build status, for the front end's panel and navigation.
      */
@@ -3425,6 +3577,18 @@ export interface components {
       phase: string;
       /** Note */
       note: string;
+    };
+    /**
+     * AreasOverview
+     * @description Every area the vault has notes for, by name, and how many notes failed to parse.
+     */
+    AreasOverview: {
+      /** Areas */
+      areas: components["schemas"]["AreaCard"][];
+      /** Problems */
+      problems: number;
+      /** Updated */
+      updated: string | null;
     };
     /**
      * ArkDriveRequest
@@ -3696,6 +3860,40 @@ export interface components {
       name: string;
       /** Passed */
       passed: boolean;
+    };
+    /**
+     * CaptureRequest
+     * @description A quick note from the phone, filed later by a triage job.
+     */
+    CaptureRequest: {
+      /** Area */
+      area: string;
+      /**
+       * Cls
+       * @default internal
+       * @enum {string}
+       */
+      cls: "public" | "internal";
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+      /** Text */
+      text: string;
+    };
+    /**
+     * CaptureResult
+     * @description Where the capture was written.
+     */
+    CaptureResult: {
+      /** Rel */
+      rel: string;
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal";
     };
     /**
      * Case
@@ -5653,6 +5851,29 @@ export interface components {
       risk_acknowledged: boolean;
     };
     /**
+     * NoteView
+     * @description One note, read-only: Brain renders ``body`` with the safe Markdown renderer (PR 154).
+     */
+    NoteView: {
+      /** Rel */
+      rel: string;
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal" | "restricted";
+      /** Title */
+      title: string;
+      /** Front */
+      front: {
+        [key: string]: string;
+      };
+      /** Body */
+      body: string;
+      /** Editor Url */
+      editor_url: string | null;
+    };
+    /**
      * Obligation
      * @description A recurring rule that creates a case when due (spec 20.3).
      *
@@ -7471,6 +7692,39 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /**
+     * VaultItem
+     * @description One line of a rollup: a note (or one checklist task in it, ``rel`` ending ``#L<n>``).
+     */
+    VaultItem: {
+      /** Rel */
+      rel: string;
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal" | "restricted";
+      /** Title */
+      title: string;
+      /** Due */
+      due: string | null;
+      /** Detail */
+      detail: string;
+      /** Area */
+      area: string;
+    };
+    /**
+     * VaultToday
+     * @description The vault section of Today: across every area Brain may show, at most 20 per list.
+     */
+    VaultToday: {
+      /** Overdue */
+      overdue: components["schemas"]["VaultItem"][];
+      /** Due Soon */
+      due_soon: components["schemas"]["VaultItem"][];
+      /** Waiting */
+      waiting: components["schemas"]["VaultItem"][];
     };
     /**
      * VetoRequest
@@ -13877,6 +14131,185 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BuildProgress"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  areas_api_v1_areas_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AreasOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  area_api_v1_areas__slug__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        slug: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AreaDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  note_api_v1_notes__cls___rel__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        cls: "public" | "internal" | "restricted";
+        rel: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NoteView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  vault_today_api_v1_vault_today_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VaultToday"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  capture_api_v1_capture_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CaptureRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaptureResult"];
         };
       };
       /** @description Validation Error */

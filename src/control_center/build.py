@@ -119,6 +119,24 @@ AREAS: tuple[Area, ...] = (
         cleared=True,
     ),
     Area(
+        "/areas",
+        "Areas",
+        "Pivot phase 2 (spec v2 8.1)",
+        "One card per area from the vault's rollups: projects, due and overdue tasks, waiting "
+        "items and obligations, and each note read-only.",
+        ("/areas", "/notes", "/vault-today"),
+        private=True,  # opens once the aivault client and its class checks are reviewed
+    ),
+    Area(
+        "/capture",
+        "Capture",
+        "Pivot phase 2 (spec v2 8.1)",
+        "A quick note from the phone into the vault's captures folder, filed later by a triage "
+        "job.",
+        ("/capture",),
+        private=True,
+    ),
+    Area(
         "/finance",
         "Finance",
         "Phase 10",

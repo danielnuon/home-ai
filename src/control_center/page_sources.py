@@ -40,6 +40,7 @@ ROUTE_MODULES = (
     "shell",
     "status",
     "updates",
+    "vault",
     "work",
 )
 """Modules under `control_center.routes` that define API routes."""
@@ -236,6 +237,11 @@ SOURCE_LABELS: dict[str, str] = {
     "gate.veto": "vetoing",
     "gate.write_ark_drive": "writing the ark drive",
     "local_queue.overview": "the local queue overview",
+    "vault.areas": "the vault's area rollups",
+    "vault.area": "one area's rollup",
+    "vault.note": "a vault note",
+    "vault.today": "the vault section of Today",
+    "vault.capture": "capturing into the vault",
     "memory.add": "adding to memory",
     "memory.confirm": "confirming memory",
     "memory.dismiss": "dismissing memory",
