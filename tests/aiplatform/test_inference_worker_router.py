@@ -292,17 +292,67 @@ def test_context_cap_per_family() -> None:
         Worker(arbiter).run(Call(Family.EXTRACT, "triage", 20_000))
 
 
-def test_one_request_above_32k_at_a_time() -> None:
-    """A second concurrent stream above 32k is refused (8.5)."""
+def _long_worker() -> Worker:
     arbiter, _, _ = make_arbiter(make_engine(0.002, conv=_model("conv", answer_tokens=200)))
     conv = arbiter.lock.assignments[Family.CONVERSE]
     arbiter.lock.assignments[Family.CONVERSE] = dataclasses.replace(conv, context_target=131_072)
-    worker = Worker(arbiter)
+    return Worker(arbiter)
+
+
+def test_second_request_above_32k_waits_for_the_first() -> None:
+    """One stream above 32k at a time; a second waits for it instead of failing (8.5, decision 251).
+
+    Batch priority, as the local queue uses: only the long slot's release wakes the waiter.
+    """
+    worker = _long_worker()
+    worker.long_wait_s = 5.0  # a lost wake-up fails in seconds, not 15 minutes
+    spans: list[tuple[int, float, float]] = []
+    real_run = worker._run
+
+    def timed_run(call: Call) -> list[CallRecord]:
+        start = time.perf_counter()
+        try:
+            return real_run(call)
+        finally:
+            spans.append((call.prompt_tokens, start, time.perf_counter()))
+
+    worker._run = timed_run  # type: ignore[method-assign]
+    t = threading.Thread(
+        target=worker.run, args=(Call(Family.CONVERSE, "Atlas", 60_000, priority=Priority.BATCH),)
+    )
+    t.start()
+    time.sleep(0.05)
+    assert worker.long_active == 1
+    short: list[CallRecord] = []
+    s = threading.Thread(
+        target=lambda: short.extend(worker.run(Call(Family.CONVERSE, "Atlas", 30_000)))
+    )
+    s.start()  # short calls never wait for the long slot
+    [second] = worker.run(
+        Call(Family.CONVERSE, "Atlas", 50_000, priority=Priority.BATCH)
+    )  # the first is still running
+    t.join()
+    s.join()
+    assert [r.stop_reason for r in short] == ["finished"]
+    assert second.stop_reason == "finished"
+    long_spans = sorted((s, e) for n, s, e in spans if n > 32_768)
+    assert len(long_spans) == 2
+    assert long_spans[0][1] <= long_spans[1][0]  # the long streams never overlapped
+    assert long_spans[1][0] - long_spans[0][1] < 1.0  # and the waiter woke when the slot freed
+    assert any(
+        n == 30_000 and s < long_spans[0][1] for n, s, _ in spans
+    )  # the short one did not wait
+    assert worker.long_active == 0
+
+
+def test_second_request_above_32k_refused_after_waiting() -> None:
+    """A long request that waits past long_wait_s is refused, and the slot is not leaked."""
+    worker = _long_worker()
+    worker.long_wait_s = 0.01
     t = threading.Thread(target=worker.run, args=(Call(Family.CONVERSE, "Atlas", 60_000),))
     t.start()
     time.sleep(0.05)
     with pytest.raises(ContextTooLong, match="only one"):
         worker.run(Call(Family.CONVERSE, "Atlas", 50_000))
-    [ok] = worker.run(Call(Family.CONVERSE, "Atlas", 30_000))
     t.join()
-    assert ok.stop_reason == "finished"
+    assert worker.long_active == 0
