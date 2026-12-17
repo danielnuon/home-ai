@@ -1,4 +1,4 @@
-"""The Finance page from the scheduler daemon's figures (spec 7.2; decision 237).
+"""The Finance page from the scheduler daemon's figures (spec 7.2; decision 240).
 
 The daemon answers in integer cents (``aiplatform.operations.finance_ops``). Brain's contract is
 whole dollars, so every amount is rounded here, half away from zero, and nowhere else. A total

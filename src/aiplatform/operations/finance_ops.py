@@ -1,4 +1,4 @@
-"""The Finance page's figures for Brain, read by the scheduler daemon (7.2, 23.5; decision 237).
+"""The Finance page's figures for Brain, read by the scheduler daemon (7.2, 23.5; decision 240).
 
 Brain (``aiportal``) cannot open ``personal-restricted.db``: it is mode 600 and owned by the tool
 server's user. The scheduler daemon runs as root, so it reads the file for Brain, read-only,

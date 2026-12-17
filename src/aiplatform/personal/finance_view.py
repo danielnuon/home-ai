@@ -458,7 +458,7 @@ def _resolve_cash(
                     principal=fv.principal,
                     cents=in_fig.cents - out_fig.cents,
                     formula="money in minus money out",
-                    sources=in_fig.sources + out_fig.sources,
+                    sources=tuple(sorted(in_fig.sources + out_fig.sources)),
                 ),
                 f"Cash flow {month}",
                 "money in minus money out",
