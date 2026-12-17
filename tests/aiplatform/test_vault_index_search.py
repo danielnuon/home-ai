@@ -159,3 +159,20 @@ def test_search_never_raises(query: str) -> None:
     idx = _make_index()
     _index_three_notes(idx)
     idx.search(query)
+
+
+def test_search_keeps_only_first_terms() -> None:
+    """Terms past MAX_QUERY_TERMS are dropped, so a ninth non-matching term is ignored."""
+    idx = _make_index()
+    _index_three_notes(idx)
+    query = " ".join(["roof"] * 8 + ["nomatchword"])
+    assert [h.rel for h in idx.search(query)] == ["projects/roof.md"]
+
+
+def test_search_limit_is_clamped() -> None:
+    """Limit 0 still returns one hit; a huge limit returns at most MAX_RESULTS."""
+    idx = _make_index()
+    for i in range(60):
+        idx.upsert(_make_note(rel=f"projects/n{i}.md", title=f"Shared {i}"), body="x", mtime=1.0)
+    assert len(idx.search("shared", limit=0)) == 1
+    assert len(idx.search("shared", limit=1000)) == 50

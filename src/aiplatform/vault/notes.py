@@ -35,6 +35,7 @@ MAX_LEAD_DAYS = 366
 PRIORITIES = (1, 2, 3)
 _KEY_LINE = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(.*)")
 _REFUSED_START = tuple("[{&*!|>")
+_TASK = re.compile(r"[ \t]*[-*+] \[([ xX])\] (.+)")
 
 
 class NoteError(ValueError):
@@ -168,7 +169,6 @@ def checklist(body: str, first_line: int) -> tuple[Task, ...]:
     Returns:
         The tasks found.
     """
-    _TASK = re.compile(r"^[ ]*[-*+][ ]\[[ xX]\][ ]+(.+)$")
     tasks: list[Task] = []
     in_fence = False
     for i, line in enumerate(body.splitlines()):
@@ -178,13 +178,9 @@ def checklist(body: str, first_line: int) -> tuple[Task, ...]:
             continue
         if in_fence:
             continue
-        m = _TASK.match(line)
-        if m:
-            text = m.group(1).strip()
-            if text:
-                bracket = m.group(0)[m.group(0).find("[") : m.group(0).find("]") + 1]
-                done = bracket[1] in ("x", "X")
-                tasks.append(Task(text, done, first_line + i))
+        m = _TASK.fullmatch(line)
+        if m and m.group(2).strip():
+            tasks.append(Task(m.group(2).strip(), m.group(1) != " ", first_line + i))
     return tuple(tasks)
 
 

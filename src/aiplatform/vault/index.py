@@ -78,7 +78,7 @@ class Index:
             note: The parsed note.
             body: The note's body text (front matter removed), for full-text search.
             mtime: The file's modification time.
-        """
+        """  # noqa: DOC501 DOC503 re-raises after ROLLBACK
         self.conn.execute("BEGIN IMMEDIATE")
         try:
             self.conn.execute("DELETE FROM notes_fts WHERE rel = ?", (note.rel,))
@@ -125,7 +125,7 @@ class Index:
 
         Args:
             rel: The note's path relative to its class folder.
-        """
+        """  # noqa: DOC501 DOC503 re-raises after ROLLBACK
         self.conn.execute("BEGIN IMMEDIATE")
         try:
             self.conn.execute("DELETE FROM notes_fts WHERE rel = ?", (rel,))

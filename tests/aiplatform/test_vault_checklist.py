@@ -80,3 +80,8 @@ def test_hypothesis_never_raises_and_validates(body):
         assert "\n" not in task.text, "task text must not contain newline"
         assert task.line > prev_line, "lines must be increasing"
         prev_line = task.line
+
+
+def test_tab_indented_task_counts() -> None:
+    """Optional indentation includes tabs (review fix)."""
+    assert checklist("\t- [x] sub\n", 3) == (Task("sub", True, 3),)
