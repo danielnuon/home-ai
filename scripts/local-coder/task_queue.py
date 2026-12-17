@@ -80,6 +80,9 @@ EXPORT_TEXT_CAP = 300
 EXPORT_REVIEW_CAP = 16_000
 """Longest review list exported, in characters; at most ``EXPORT_REVIEWS`` of them."""
 EXPORT_REVIEWS = 8
+JOBS = ("code", "draft", "triage", "summarize")
+"""Job kinds (spec v2 section 9); a spec names one in ``job:``, default ``code``."""
+DATA_CLASSES = ("public", "internal", "restricted")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 Task = dict[str, Any]
 Outcome = dict[str, Any]
@@ -333,9 +336,43 @@ class Queue:
         self.save(task, "claimed", f"attempt {task['attempts']}")
         return task
 
+    def _write_metrics(self, task: Task, outcome: Outcome) -> None:
+        """Append one line for this attempt to ``metrics.jsonl`` (spec v2 section 9).
+
+        Metrics never stop the queue: a write error is dropped, and a missing or bad
+        ``started`` time gives ``wall_s`` None.
+        """
+        stamp = datetime.datetime.now(datetime.UTC)
+        try:
+            wall_s: float | None = round(
+                (stamp - datetime.datetime.fromisoformat(task["started"])).total_seconds(), 1
+            )
+        except (KeyError, TypeError, ValueError):
+            wall_s = None
+        result = "review" if outcome.get("ok") else "infra" if outcome.get("infra") else "failed"
+        line = {
+            "time": stamp.replace(microsecond=0).isoformat(),
+            "id": task["id"],
+            "attempt": task.get("attempts"),
+            "job": task.get("job", "code"),
+            "persona": task.get("persona", ""),
+            "data_class": task.get("data_class", "public"),
+            "result": result,
+            "wall_s": wall_s,
+            "steps": outcome.get("steps"),
+            "minutes": outcome.get("minutes"),
+            "exit_status": outcome.get("exit_status"),
+        }
+        try:
+            with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
+                out.write(json.dumps(line) + "\n")
+        except OSError:
+            pass
+
     def finish(self, task: Task, outcome: Outcome) -> None:
         """Record an attempt's outcome: review on success, else retry or block."""
         task["pid"] = None
+        self._write_metrics(task, outcome)
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
@@ -433,6 +470,11 @@ def replaced_closure(task_id: str, by_id: dict[str, Task]) -> set[str]:
     return seen
 
 
+def known(value: Any, allowed: tuple[str, ...]) -> str:
+    """``value`` if it is one of ``allowed``, else ``"unknown"`` (never a silent default)."""
+    return value if isinstance(value, str) and value in allowed else "unknown"
+
+
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
     """A task's initial state from its spec's front matter."""
     deps = meta.get("depends_on") or []
@@ -446,6 +488,9 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
         "steps": int(meta.get("steps", 60)),
         "minutes": int(meta.get("minutes", 30)),
         "class": str(meta.get("class", "test")),
+        "job": known(meta.get("job", "code"), JOBS),
+        "persona": str(meta.get("persona", "")),
+        "data_class": known(meta.get("data_class", "public"), DATA_CLASSES),
         "attempts": 0,
         "interrupts": 0,
         "pid": None,
@@ -527,6 +572,9 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
         "id": clean(task["id"], 64),
         "title": clean(task.get("title") or task["id"]),
         "state": clean(task["state"], 16),
+        "job": known(task.get("job", "code"), JOBS),
+        "persona": clean(task.get("persona"), 64) or None,
+        "data_class": known(task.get("data_class", "public"), DATA_CLASSES),
         "waiting": clean(waiting) if waiting else None,
         "depends_on": [clean(d, 64) for d in task.get("depends_on", [])][:20],
         "priority": int(task.get("priority", 50)),
