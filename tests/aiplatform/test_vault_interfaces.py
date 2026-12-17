@@ -1,0 +1,76 @@
+"""Pins the vault interfaces that queued local-agent tasks fill in (spec v2 section 7).
+
+Queue tasks write function bodies in ``vault/notes.py`` only. The docstrings there are the
+contract, and ``vault/layout.py`` is security code Claude wrote: both are pinned so a task
+that rewrites them fails in the queue. Changing them on purpose is Claude's job: update the
+pins in the same change (run ``ruff format`` first; the layout pin is its exact source).
+"""
+
+import dataclasses
+import hashlib
+import inspect
+import re
+
+import pytest
+
+from aiplatform.vault import layout, notes
+
+DOCSTRINGS = {
+    "split_front_matter": "e3cb398aa00cfe7d",
+    "checklist": "7292d151b8473546",
+    "parse_note": "538eac63664e4159",
+    "Note": "0cd2dfbb8ffa9f95",
+    "Task": "9ad7f67aba8a83fc",
+    "NoteError": "427015b9af94b40e",
+}
+CONSTANTS = {
+    "TYPES": "1c65009df19a0467",
+    "STATUSES": "1c6d7675614848cc",
+    "FIELDS": "98087299a35d0b01",
+    "MAX_NOTE_BYTES": "6cce36d9f8a9e151",
+    "MAX_VALUE_CHARS": "0604cd3138feed20",
+    "MAX_LEAD_DAYS": "600b4cdf20cc06a7",
+    "PRIORITIES": "dfd5726d86ed2c8b",
+}
+LAYOUT_SOURCE = "d7bd279919d500db"
+
+
+def _digest(value: object) -> str:
+    """The pin digest of a value."""
+    return hashlib.sha256(str(value).encode()).hexdigest()[:16]
+
+
+@pytest.mark.parametrize("name", sorted(DOCSTRINGS))
+def test_notes_docstrings_are_unchanged(name: str) -> None:
+    """A task writes bodies only; the contract in each docstring stays Claude's."""
+    assert _digest(inspect.getdoc(getattr(notes, name)) or "") == DOCSTRINGS[name]
+
+
+@pytest.mark.parametrize("name", sorted(CONSTANTS))
+def test_notes_constants_are_unchanged(name: str) -> None:
+    """The front matter vocabulary and limits stay as spec v2 7.2 set them."""
+    assert _digest(repr(getattr(notes, name))) == CONSTANTS[name]
+
+
+def test_note_shapes_are_unchanged() -> None:
+    """The indexer relies on these fields, in this order."""
+    assert [f.name for f in dataclasses.fields(notes.Task)] == ["text", "done", "line"]
+    assert [f.name for f in dataclasses.fields(notes.Note)] == [
+        "rel", "cls", "type", "title", "area", "status", "due", "next_action", "repeat",
+        "lead_days", "asset", "priority", "updated", "tasks",
+    ]  # fmt: skip
+    assert issubclass(notes.NoteError, ValueError)
+
+
+def test_layout_source_is_unchanged() -> None:
+    """The safe-path code is Claude's; a queue task must not edit it."""
+    assert _digest(inspect.getsource(layout)) == LAYOUT_SOURCE
+
+
+def test_notes_is_still_a_closed_parser() -> None:
+    """The note parser imports no YAML library and runs nothing it reads."""
+    source = inspect.getsource(notes)
+    assert not re.search(r"\bimport\s+yaml|\byaml\.|ruamel", source)
+    for banned in (r"(?<![\w.])eval\(", r"(?<![\w.])exec\(", r"(?<![\w.])compile\(",
+                   "importlib", "__import__", "subprocess", "pickle"):  # fmt: skip
+        assert not re.search(banned, source), banned
