@@ -62,7 +62,8 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
   two workers and pushes `local/<id>` branches for review.
 - Job timelines (decision 257, PR 189): the runner writes one line per agent step (reason,
-  commands, exit status, output excerpt, files changed; never prompts). The queue copies a scrubbed
+  commands, exit status, output excerpt, files changed; never prompts). When the model answers
+  with only a tool call, the reason is the end of its thinking. The queue copies a scrubbed
   copy into Brain's export every 10 s and keeps 90 days. Brain's Jobs page has a live "Now running"
   section and a timeline sheet per job. Restricted jobs keep no excerpts and stay out of the export;
   viewing them with a passkey through the root daemon is not built yet.

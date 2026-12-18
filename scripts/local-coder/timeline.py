@@ -44,6 +44,23 @@ def excerpt(text: Any, limit: int = EXCERPT_CAP) -> str:
     return value[:head] + GAP + value[len(value) - (keep - head) :]
 
 
+def stated_reason(message: dict[str, Any]) -> str:
+    """The agent's words for a step: its reply text, else the end of its thinking.
+
+    Qwen on the MLX server often answers with a tool call and no text; its reasoning then arrives
+    as ``reasoning_content``. The end of the reasoning is where it settles on what to do, so that
+    part is kept when it runs past :data:`REASON_CAP`.
+    """
+    content = message.get("content")
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    thinking = message.get("reasoning_content")
+    if not isinstance(thinking, str) or not thinking.strip():
+        return ""
+    thinking = thinking.strip()
+    return thinking if len(thinking) <= REASON_CAP else "…" + thinking[-(REASON_CAP - 1) :]
+
+
 def step_line(
     step: int,
     reason: Any,

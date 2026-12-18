@@ -44,7 +44,7 @@ from minisweagent.environments.docker import DockerEnvironment
 from minisweagent.models.litellm_model import LitellmModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from timeline import Timeline
+from timeline import Timeline, stated_reason
 
 litellm.suppress_debug_info = True  # its cost-lookup notices for an unpriced local model
 
@@ -276,7 +276,7 @@ class TimelineAgent(DefaultAgent):
             for action in actions:
                 outputs.append(self.env.execute(action))
         finally:  # a command that times out or fails to run is still on the timeline
-            self.timeline.step(self.n_calls, message.get("content"), actions, outputs)
+            self.timeline.step(self.n_calls, stated_reason(message), actions, outputs)
         return self.add_messages(
             *self.model.format_observation_messages(message, outputs, self.get_template_vars())
         )
