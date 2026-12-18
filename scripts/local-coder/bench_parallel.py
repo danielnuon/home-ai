@@ -136,8 +136,23 @@ def choose_streams(by_count: Mapping[int, Mapping[str, Any]]) -> int:
     Raises:
         ValueError: ``by_count`` is empty.
     """
-    _ = by_count
-    _not_written("bp2")
+    if not by_count:
+        raise ValueError("by_count is empty")
+
+    sorted_counts = sorted(by_count)
+    base = by_count[sorted_counts[0]]["passed"]
+    current = sorted_counts[0]
+
+    for n in sorted_counts[1:]:
+        if (
+            by_count[n]["aggregate_tps"] >= GAIN * by_count[current]["aggregate_tps"]
+            and by_count[n]["passed"] >= base - 1
+        ):
+            current = n
+        else:
+            break
+
+    return current
 
 
 def run_set(
