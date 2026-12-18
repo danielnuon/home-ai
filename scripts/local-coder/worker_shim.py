@@ -75,6 +75,9 @@ def to_call(body: dict[str, Any]) -> Call:
     messages = []
     for message in raw:
         message = dict(message)
+        # Earlier thinking is for the timeline only (decision 257): sending it back would grow
+        # every prompt and change what the prompt cache holds.
+        message.pop("reasoning_content", None)
         if message.get("tool_calls"):
             message["tool_calls"] = [_decoded(c) for c in message["tool_calls"]]
         if message.get("content") is None:
@@ -107,10 +110,16 @@ def _decoded(call: dict[str, Any]) -> dict[str, Any]:
     return {"type": "function", "function": function}
 
 
-def to_completion(text: str, records: list[Any], model: str) -> dict[str, Any]:
-    """The chat completion for the model's answer ``text`` (thinking already left out)."""
+def to_completion(text: str, records: list[Any], model: str, thinking: str = "") -> dict[str, Any]:
+    """The chat completion for the model's answer ``text``; ``thinking`` rides along apart.
+
+    The thinking is returned as ``reasoning_content`` so the runner's timeline can show why the
+    agent took a step when its answer is only a tool call; it is never part of the content.
+    """
     reply = parse_reply(text)
     message: dict[str, Any] = {"role": "assistant", "content": None}
+    if thinking.strip():
+        message["reasoning_content"] = thinking.strip()
     if reply.tool is not None:
         message["content"] = visible(text).strip() or None
         message["tool_calls"] = [
@@ -164,14 +173,15 @@ class Shim:
         """Run one chat-completions request on the worker."""
         call = to_call(body)
         words: list[str] = []
+        thoughts: list[str] = []
         attempts: list[int] = []
 
         def sink(token: Token, attempt: int) -> None:
             if attempts and attempt != attempts[-1]:
                 words.clear()  # the loop guard's retry starts the answer again
+                thoughts.clear()
             attempts.append(attempt)
-            if not token.reasoning:
-                words.append(token.text)
+            (thoughts if token.reasoning else words).append(token.text)
 
         call.on_token = sink
         records = self.worker.run(call)
@@ -180,7 +190,7 @@ class Shim:
             # Thinking used the whole budget and left no answer (c7a: three such replies in a
             # row ended the run). Ask once more without thinking so the agent gets an answer.
             words.clear()
-            attempts.clear()
+            attempts.clear()  # the capped thinking stays: it is why the agent took this step
             retry = dataclasses.replace(call, think=False, reasoning_budget=None)
             retry.on_token = sink
             records = [*records, *self.worker.run(retry)]
@@ -193,7 +203,7 @@ class Shim:
                 f" answer {r.answer_tokens} in {r.decode_ms:.0f} ms, streams {r.streams},"
                 f" stop {r.stop_reason}\n"
             )
-        completion = to_completion(text, records, str(body.get("model", "")))
+        completion = to_completion(text, records, str(body.get("model", "")), "".join(thoughts))
         message = completion["choices"][0]["message"]
         calls = message.get("tool_calls") or []
         if not calls or "command" not in json.loads(calls[0]["function"]["arguments"]):

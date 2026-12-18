@@ -186,6 +186,32 @@ def test_shim_complete_no_reasoning():
     assert completion["choices"][0]["message"]["content"] == "All done."
 
 
+def test_shim_returns_thinking_apart_for_the_timeline():
+    """The thinking comes back as reasoning_content, never in the content (decision 257)."""
+    shim = ws.Shim(FakeWorker([("check the stub", True, 0), ("All done.", False, 0)]), "k" * 40)
+    message = shim.complete({"messages": [{"role": "user", "content": "hi"}]})["choices"][0][
+        "message"
+    ]
+    assert message["content"] == "All done."
+    assert message["reasoning_content"] == "check the stub"
+    plain = ws.Shim(FakeWorker([("All done.", False, 0)]), "k" * 40)
+    reply = plain.complete({"messages": [{"role": "user", "content": "hi"}]})
+    assert "reasoning_content" not in reply["choices"][0]["message"]
+
+
+def test_earlier_thinking_is_not_sent_back_to_the_model():
+    """An assistant turn's reasoning_content is dropped before the worker sees the prompt."""
+    call = ws.to_call(
+        {
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "content": "ok", "reasoning_content": "long thoughts"},
+            ]
+        }
+    )
+    assert all("reasoning_content" not in m for m in call.messages)
+
+
 def test_shim_complete_last_attempt():
     """Shim.complete keeps only the last attempt's words."""
     key = "k" * 40
