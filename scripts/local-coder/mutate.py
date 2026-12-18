@@ -1,0 +1,205 @@
+"""Changed-line mutation testing for the dev factory's verify step (spec v2 9.3.1 step 7, 9.3.3).
+
+The factory runs without Claude (decision 259), so the tests a local agent writes must show they
+can fail. This module makes small, deterministic mutants of the lines a branch changed and runs
+the slice's tests against each one. A mutant the tests still pass on "survived"; the gate needs at
+least :data:`DEFAULT_MIN_SCORE` of mutants killed. Pure stdlib: ``ast`` makes the mutants, so a
+mutated file is the whole module re-printed by ``ast.unparse`` (comments are lost; behaviour is
+what counts). Runs inside the no-network sandbox. Queue tasks mu1-mu4 write the bodies; this
+file's docstrings and constants are the contract (pinned in ``test_factory_contracts.py``).
+"""
+
+import dataclasses
+from collections.abc import Sequence
+from pathlib import Path
+from typing import NoReturn
+
+KINDS = ("compare", "bool", "arith", "const", "return")
+"""Mutant kinds, in the order :func:`mutants` emits them for one node position."""
+COMPARE_SWAPS = {
+    "Eq": "NotEq",
+    "NotEq": "Eq",
+    "Lt": "GtE",
+    "LtE": "Gt",
+    "Gt": "LtE",
+    "GtE": "Lt",
+    "Is": "IsNot",
+    "IsNot": "Is",
+    "In": "NotIn",
+    "NotIn": "In",
+}
+"""``ast`` comparison operator class name -> the class it becomes."""
+ARITH_SWAPS = {"Add": "Sub", "Sub": "Add", "Mult": "Div", "Div": "Mult", "FloorDiv": "Mult"}
+"""``ast`` binary operator class name -> the class it becomes. Others are not mutated."""
+BOOL_SWAPS = {"And": "Or", "Or": "And"}
+"""``ast`` boolean operator class name -> the class it becomes."""
+DEFAULT_MIN_SCORE = 0.8
+"""Killed share the gate needs (spec v2 9.3.1 step 7)."""
+MAX_MUTANTS = 200
+"""At most this many mutants per run, the first ones in (path, line, col, kind) order."""
+MUTANT_TIMEOUT_S = 120
+"""Seconds one mutant's test run may take; a timeout counts as killed and is reported."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Mutant:
+    """One mutant: where, what kind, the operator or value before and after, and the new source.
+
+    ``path`` is repo-relative with ``/`` separators; ``line`` and ``col`` are the mutated node's
+    ``lineno`` and ``col_offset``; ``before`` and ``after`` are short readable forms (``"Lt"`` and
+    ``"GtE"``, ``"3"`` and ``"4"``, ``"return x"`` and ``"return None"``); ``source`` is the
+    whole mutated module as ``ast.unparse`` prints it.
+    """
+
+    path: str
+    line: int
+    col: int
+    kind: str
+    before: str
+    after: str
+    source: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Report:
+    """The result of one run: counts, the survivors, and the score.
+
+    ``total`` is the number of mutants run, ``killed`` includes ``timed_out``, and
+    ``survived`` lists the mutants the tests passed on, in run order.
+    """
+
+    total: int
+    killed: int
+    timed_out: int
+    survived: tuple[Mutant, ...]
+
+
+def _not_written(task: str) -> NoReturn:
+    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+
+    Args:
+        task: The queue task id.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError(f"written by queue task {task}")
+
+
+def changed_lines(diff: str) -> dict[str, set[int]]:
+    r"""The new-file line numbers each ``.py`` file gained in a unified diff (``git diff`` output).
+
+    Only files whose new path ends in ``.py`` and does not start with ``tests/`` count. The path
+    comes from the ``+++ b/<path>`` header; a file whose new side is ``/dev/null`` (deleted) is
+    left out. Line numbers come from each ``@@ -a,b +c,d @@`` hunk header: the counter starts at
+    ``c``; a ``+`` line is recorded and advances it, a context line (leading space) advances it,
+    a ``-`` line does not, and ``\ No newline at end of file`` is ignored. A file with no added
+    lines is left out. Text before the first ``diff --git`` is ignored.
+
+    Args:
+        diff: The unified diff text.
+
+    Returns:
+        Path -> set of added line numbers.
+    """
+    _ = diff
+    _not_written("mu1-changed-lines")
+
+
+def score(killed: int, total: int) -> float:
+    """Killed share rounded to 3 places; 1.0 when ``total`` is 0 (nothing to mutate).
+
+    Args:
+        killed: Mutants killed, timeouts included.
+        total: Mutants run.
+
+    Returns:
+        The score in [0.0, 1.0].
+
+    Raises:
+        ValueError: If either count is negative or ``killed > total``.
+    """
+    _ = (killed, total)
+    _not_written("mu1-changed-lines")
+
+
+def mutants(path: str, source: str, lines: set[int]) -> list[Mutant]:
+    """Every mutant of ``source`` on the given lines, sorted by (line, col, kind order), capped.
+
+    Walk the parsed module. For each node whose ``lineno`` is in ``lines``:
+
+    - ``ast.Compare``: one mutant per operator found in :data:`COMPARE_SWAPS` (kind
+      ``compare``), replacing only that operator.
+    - ``ast.BoolOp`` with ``And`` or ``Or``: one mutant swapping it (kind ``bool``).
+    - ``ast.BinOp`` whose operator is in :data:`ARITH_SWAPS`: one mutant (kind ``arith``).
+    - ``ast.Constant`` (kind ``const``): ``True`` <-> ``False``; an ``int`` (not ``bool``) ``n``
+      -> ``n + 1``; a non-empty ``str`` -> ``""``; an empty ``str`` -> ``"x"``. Other constants
+      and docstrings (a string that is the first statement of a module, class or function body)
+      are not mutated.
+    - ``ast.Return`` with a value that is not the constant ``None``: ``return None`` (kind
+      ``return``; ``before`` is ``"return " + ast.unparse(value)``, ``after`` ``"return None"``).
+
+    Each mutant is made on a fresh parse of ``source`` (never on a shared tree) and printed with
+    ``ast.unparse``. Source that does not parse gives ``[]``. At most :data:`MAX_MUTANTS` are
+    returned, the first in sort order.
+
+    Args:
+        path: The file's repo-relative path, copied into each mutant.
+        source: The file's current text.
+        lines: Line numbers to mutate (from :func:`changed_lines`).
+
+    Returns:
+        The mutants.
+    """
+    _ = (path, source, lines)
+    _not_written("mu2-mutants")
+
+
+def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: int) -> Report:
+    """Run ``test_cmd`` once per mutant with the mutant written in place; always restore files.
+
+    For each mutant in order: remember the file's original bytes, write ``mutant.source``, run
+    ``test_cmd`` with ``cwd=repo``, ``env`` = the current environment plus
+    ``PYTHONDONTWRITEBYTECODE=1``, output captured, and ``timeout=timeout_s``. A non-zero exit
+    kills the mutant; ``subprocess.TimeoutExpired`` kills it and counts in ``timed_out``; exit 0
+    means it survived. The original bytes are written back in a ``finally`` block, so an
+    exception leaves the repository as it was. A mutant whose file does not exist raises.
+
+    Args:
+        repo: The repository root.
+        todo: The mutants to run.
+        test_cmd: The test command as an argument list (never a shell string).
+        timeout_s: Seconds per mutant.
+
+    Returns:
+        The report.
+
+    Raises:
+        FileNotFoundError: If a mutant's file is missing.
+    """
+    _ = (repo, todo, test_cmd, timeout_s)
+    _not_written("mu3-run")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Command line: mutate the lines a diff added, run the tests, write a JSON report.
+
+    ``mutate.py --repo DIR --diff FILE --tests "pytest -q -x tests/x.py" [--min 0.8]
+    [--timeout 120] --out FILE``. ``--tests`` is split with ``shlex.split``. Mutants come from
+    :func:`changed_lines` of the diff and :func:`mutants` of each file's current text under
+    ``--repo``, in sorted path order, capped at :data:`MAX_MUTANTS` overall. The report written
+    to ``--out`` is ``{"total", "killed", "timed_out", "score", "min", "passed", "survived":
+    [{"path", "line", "kind", "before", "after"}]}`` (``json.dumps(..., indent=2)``).
+
+    Args:
+        argv: Arguments without the program name; ``None`` reads ``sys.argv[1:]``.
+
+    Returns:
+        0 when ``score >= min``, else 1.
+    """
+    _ = argv
+    _not_written("mu4-main")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

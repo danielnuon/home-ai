@@ -1,0 +1,59 @@
+"""Pins the dev factory's guard contracts that queued local-agent tasks fill in (decision 259).
+
+Queue tasks mu1-mu4, dc1-dc4, vd1-vd2 and mp1-mp3 write function bodies only. The docstrings,
+signatures and constants in ``scripts/local-coder/{mutate,diffcheck,verdict,merge_policy}.py``
+are the contract: they decide what the factory may merge without Claude, so a task that rewrites
+them must fail in the queue. Changing them on purpose is a reviewed change: run ``ruff format``
+first, then update the pins here in the same change.
+"""
+
+import hashlib
+import importlib.util
+import inspect
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
+CONTRACTS = {
+    "mutate": "c3ed88da489d5270",
+    "diffcheck": "52601a65536b9f33",
+    "verdict": "2f8e2e41a0359304",
+    "merge_policy": "edbc3e1a327bbf08",
+}
+
+
+def _load(name: str) -> ModuleType:
+    """Load ``scripts/local-coder/<name>.py`` by path (the folder is not a package)."""
+    spec = importlib.util.spec_from_file_location(f"factory_{name}", LOCAL_CODER / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses resolve their module by name
+    spec.loader.exec_module(module)
+    return module
+
+
+def _contract(module: ModuleType) -> str:
+    """The module's public contract as one digest (parameter names only, not annotations)."""
+    parts = []
+    for name, obj in sorted(vars(module).items()):
+        if name.startswith("_"):
+            continue
+        own = getattr(obj, "__module__", None) == module.__name__
+        if own and (inspect.isfunction(obj) or inspect.isclass(obj)):
+            parts.append(name + ":" + (inspect.getdoc(obj) or ""))
+            if inspect.isfunction(obj):
+                parts.append(",".join(inspect.signature(obj).parameters))
+            elif hasattr(obj, "__dataclass_fields__"):
+                parts.append(",".join(obj.__dataclass_fields__))
+        elif name.isupper():
+            parts.append(name + "=" + repr(obj))
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+
+@pytest.mark.parametrize("name", sorted(CONTRACTS))
+def test_factory_contracts_are_unchanged(name: str) -> None:
+    """Queue tasks write bodies only; contracts, shapes and constants stay as reviewed."""
+    assert _contract(_load(name)) == CONTRACTS[name]
