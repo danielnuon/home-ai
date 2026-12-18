@@ -8,7 +8,7 @@ import { useLocalQueueRun } from "../../api/queries";
 import type { LocalQueueOverview, Metric, QueueHour, QueueTask } from "../../api/types";
 import { MetricTiles } from "../../components/Rows";
 import { StatusText } from "../../design/status";
-import { latestCommands, routeLine, SHOWN, stepLine } from "./Timeline";
+import { commandLine, latestCommands, routeLine, SHOWN, stepLine } from "./Timeline";
 
 type State = QueueTask["state"];
 
@@ -134,7 +134,7 @@ function RunSteps({ task }: { task: QueueTask }) {
         <ul className="run-commands muted small" aria-label="Latest commands">
           {commands.map((command, index) => (
             <li key={index}>
-              <code>{command.command}</code>
+              <code>{commandLine(command.command)}</code>
             </li>
           ))}
         </ul>

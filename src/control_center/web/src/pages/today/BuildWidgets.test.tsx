@@ -151,7 +151,7 @@ test("on a phone both widgets take their short form", async () => {
   expect(await screen.findByText("1 of 3 phases")).toBeInTheDocument();
   expect(screen.getByRole("list", { name: "Build phases" })).toBeInTheDocument();
   expect(screen.queryByText("11.4 no code before G4")).toBeNull();
-  const agents = (await screen.findByRole("link", { name: /Local agents/ })).closest(
+  const agents = (await screen.findByRole("link", { name: /Jobs/ })).closest(
     "section",
   ) as HTMLElement;
   expect(within(agents).getByText("Review")).toBeInTheDocument();

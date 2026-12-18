@@ -58,7 +58,7 @@ export const WIDGETS: Record<WidgetId, WidgetInfo> = {
     temporary: true,
   },
   agents: {
-    name: "Local agents",
+    name: "Jobs",
     description: "What the local coding agents are working on",
     sizes: ["m", "l"],
     defaultSize: "l",
