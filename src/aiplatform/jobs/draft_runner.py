@@ -130,8 +130,38 @@ def build_messages(job: DraftJob) -> list[dict[str, str]]:
     Returns:
         The two messages.
     """
-    _ = job
-    _not_written("dj1-build-messages")
+    system_prompt = job.persona.prompt.strip() + "\n\n" + KIND_INSTRUCTIONS[job.kind]
+
+    user_parts: list[str] = [job.instructions.strip(), DATA_NOTE]
+
+    for n, inp in enumerate(job.inputs, start=1):
+        # Escape any "<<<" in the input so it cannot close its fence
+        safe_inp = inp.replace("<<<", "<< <")
+        fence = FENCE.format(n=n)
+        fence_end = FENCE_END.format(n=n)
+        block = f"{fence}\n{safe_inp}\n{fence_end}"
+        # Check if adding this block would exceed MAX_INPUT_CHARS
+        candidate = "\n\n".join(user_parts) + "\n\n" + block
+        if len(candidate) > MAX_INPUT_CHARS:
+            # Try to cut the input to fit
+            prefix = "\n\n".join(user_parts)
+            overhead = len(f"\n\n{fence}\n\n{fence_end}")
+            max_input_len = MAX_INPUT_CHARS - len(prefix) - overhead
+            if max_input_len < 0:
+                # Even the fence lines don't fit; drop this input and all remaining
+                break
+            truncated = safe_inp[:max_input_len]
+            block = f"{fence}\n{truncated}\n{fence_end}"
+            user_parts.append(block)
+            break
+        user_parts.append(block)
+
+    user_content = "\n\n".join(user_parts)
+
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_content},
+    ]
 
 
 def draft_name(job: DraftJob, today: date) -> str:
