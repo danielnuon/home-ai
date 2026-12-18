@@ -11,7 +11,7 @@ from control_center.contract.vault import (
     VaultClass,
     VaultToday,
 )
-from control_center.routes import BackendsDep
+from control_center.routes import BackendsDep, StepUp
 
 router = APIRouter()
 
@@ -23,15 +23,15 @@ def areas(backends: BackendsDep) -> AreasOverview:
 
 
 @router.get("/areas/{slug}")
-def area(slug: str, backends: BackendsDep) -> AreaDetail:
+def area(slug: str, backends: BackendsDep, step_up: StepUp = None) -> AreaDetail:
     """One area's projects, due and overdue items, waiting items and obligations."""
-    return backends.vault.area(slug)
+    return backends.vault.area(slug, step_up)
 
 
 @router.get("/notes/{cls}/{rel:path}")
-def note(cls: VaultClass, rel: str, backends: BackendsDep) -> NoteView:
-    """One note, read-only."""
-    return backends.vault.note(cls, rel)
+def note(cls: VaultClass, rel: str, backends: BackendsDep, step_up: StepUp = None) -> NoteView:
+    """One note, read-only; a restricted one needs the Owner's passkey proof once."""
+    return backends.vault.note(cls, rel, step_up)
 
 
 @router.get("/vault-today")

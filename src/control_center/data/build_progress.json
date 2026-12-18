@@ -1,188 +1,62 @@
 {
-  "updated": "2026-12-17",
+  "updated": "2026-12-18",
   "focus": {
-    "phase": "10",
-    "slice": "10.4",
-    "title": "Lean pivot (decision 251): finance rollup while the vault and slim Brain are designed",
-    "note": "Phases 11 to 15 are frozen by the lean pivot (decision 251): nothing new is built there, and their code is removed once the Markdown vault and the slimmed Brain work. Next: 64k context for coding, the scrubber and the external-model adapter, then the vault."
+    "phase": "2",
+    "slice": "2.1",
+    "title": "Vault and Brain: restricted notes after a passkey, and vault tools for jobs",
+    "note": "The vault service is installed and Areas and Capture are live (PR 194). Part 2 is being built on the Mac mini's queue from Claude's specs, then reviewed: restricted notes open with the passkey, and jobs read and draft notes through the tool server."
   },
   "next": [
-    "Coding, reasoning and review at 64k context (decision 251)",
-    "Secrets and personal-data scrubber, then the external free-model adapter (off by default)",
-    "Persona files with enforced tool grants",
-    "Markdown vault and the Areas page in Brain"
+    "Restricted vault notes in Brain after a passkey step-up",
+    "Vault read and draft tools for jobs, through the tool server",
+    "Moving the personal records into vault notes (one tap to run)",
+    "OpenCode vs. mini-swe-agent bake-off, then tuning from the queue's numbers"
   ],
   "phases": [
     {
-      "id": "0",
-      "name": "Foundation",
-      "about": "Setting up the Mac itself: the accounts, disk encryption, macOS settings and remote access, so everything after it has a safe base.",
+      "id": "v1",
+      "name": "Platform base",
+      "about": "What the lean build keeps from the first plan: the Mac setup, core services, local models, containers and their tool server, the approval gate with passkeys, Brain, scheduled operations and restricted finance.",
       "state": "done",
       "slices_done": null,
       "slices_total": null,
-      "note": "Done with deferrals (decision 209)."
+      "note": "Installed and passing on the Mac. The old company-style pipelines (v1 Phases 11 to 15) are frozen and get removed in pivot phase 3."
     },
     {
-      "id": "0a",
-      "name": "Hardware acceptance",
-      "about": "Testing the Mac before any platform code goes on it: memory, speed and how well the local models run.",
-      "state": "done",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Passed 2026-12-04 (decision 220)."
+      "id": "0",
+      "name": "Measure",
+      "about": "Measuring before building: how much context the local model can hold, which coding agent works best, and how long CI takes.",
+      "state": "building",
+      "slices_done": 1,
+      "slices_total": 3,
+      "note": "64k context measured and in use. The OpenCode bake-off and the CI timing are still open."
     },
     {
       "id": "1",
-      "name": "Core services",
-      "about": "The core services everything relies on: the secrets broker, the tamper-evident audit log, the watchdog and the task store.",
-      "state": "done",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Installed and passing on the Mac."
+      "name": "Glue",
+      "about": "The small pieces that join the parts safely: the personal-data scrubber, the optional free-model adapter, persona files with enforced tool grants, coding-agent config and job kinds.",
+      "state": "building",
+      "slices_done": 5,
+      "slices_total": 8,
+      "note": "Scrubber, adapter (off), personas and their grants, and CLI config are merged. Still open: the config check in the runner, the scrubber in the router, and job kinds with metrics."
     },
     {
       "id": "2",
-      "name": "Inference",
-      "about": "Running AI models on the Mac: the model worker, the router that picks a model for each kind of task, and the benchmarks behind those choices.",
-      "state": "done",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Chat runs on the local model."
+      "name": "Vault and Brain",
+      "about": "Your notes and projects as Markdown files split by data class, reached only through a locked-down vault service, and Brain slimmed to a command center over them.",
+      "state": "building",
+      "slices_done": 6,
+      "slices_total": 9,
+      "note": "Vault layout, parser, index and rollups, the vault service (installed), Areas, Capture, Jobs, Personas and Decisions are done. Still open: vault part 2, the move of personal records into notes, and the final check in Brain."
     },
     {
       "id": "3",
-      "name": "Isolation",
-      "about": "Keeping the team contained: containers with restricted folders, the tool server and its policy rules, and the proxy that controls internet access.",
-      "state": "done",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Installed and passing on the Mac."
-    },
-    {
-      "id": "4",
-      "name": "Gate, settings and front ends",
-      "about": "How you stay in charge: approvals, passkeys, the kill switch, settings with history, and Brain itself.",
-      "state": "done",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Passkey enrolled; updates install from Brain."
-    },
-    {
-      "id": "5",
-      "name": "Front door",
-      "about": "Talking to the team: chat through Brain, with each lead only able to use platform tools. Discord comes later.",
-      "state": "done",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Discord adapter deferred."
-    },
-    {
-      "id": "6",
-      "name": "Optional cloud and spend",
-      "about": "Cloud AI providers and a spend ledger. Built only if you turn it on; off by default with $0 caps.",
-      "state": "optional",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Off by default; not scheduled."
-    },
-    {
-      "id": "7",
-      "name": "Optional voice",
-      "about": "Phone calls and voice profiles. Built only if you turn it on; off by default.",
-      "state": "optional",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Off by default; not scheduled."
-    },
-    {
-      "id": "8",
-      "name": "Operations",
-      "about": "Running day to day: the scheduler, monitoring, away mode, quiet hours, pruning old data and installing updates.",
-      "state": "done",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Installed and passing on the Mac."
-    },
-    {
-      "id": "9",
-      "name": "Personal Operations core",
-      "about": "Your personal assistant core: calendar, reminders, contacts, reading mail, the daily brief and weekly review, and memory and search across your chats.",
-      "state": "building",
-      "slices_done": 7,
-      "slices_total": 7,
-      "note": "All slices merged; still owed: weekly review job, learning from chats, recall in prompts, search by meaning."
-    },
-    {
-      "id": "10",
-      "name": "Restricted domains",
-      "about": "Private areas such as finances kept in a separate store with stricter rules: bank imports, budgets, bills and emergency sheets, with less detail shown on Discord.",
-      "state": "building",
-      "slices_done": 3,
-      "slices_total": 5,
-      "note": "Store, guards, imports and the Finance read path merged; Finance page, monthly job and restricted memory next."
-    },
-    {
-      "id": "11",
-      "name": "Development pipeline",
-      "about": "The team that builds software for you: work items move through stages and approval gates, with no code written before the design is approved.",
-      "state": "waiting",
-      "slices_done": 2,
-      "slices_total": 11,
-      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
-    },
-    {
-      "id": "12",
-      "name": "Ideation pipeline",
-      "about": "Where ideas start: the team scores ideas, kills weak ones and hands sound ones to development with a signed handoff.",
-      "state": "waiting",
-      "slices_done": 1,
-      "slices_total": 5,
-      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
-    },
-    {
-      "id": "13",
-      "name": "Quality depth",
-      "about": "Deeper quality checks: more reviewer and security roles, measured defect-catch rates, and then riskier (R2) work allowed.",
+      "name": "Tune and remove",
+      "about": "Setting limits from real queue numbers, then deleting the frozen v1 code in one reviewed change.",
       "state": "waiting",
       "slices_done": 0,
-      "slices_total": 7,
-      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
-    },
-    {
-      "id": "14",
-      "name": "Maintenance pipeline",
-      "about": "Looking after what was built: scanning products for bugs and outdated dependencies, fixing them, and auditing the docs.",
-      "state": "waiting",
-      "slices_done": 1,
-      "slices_total": 6,
-      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
-    },
-    {
-      "id": "15",
-      "name": "Remaining roles and engines",
-      "about": "The last team roles plus image generation and an optional browser relay.",
-      "state": "waiting",
-      "slices_done": 2,
-      "slices_total": 4,
-      "note": "Frozen by the lean pivot (decision 251); removed once the vault and slim Brain work."
-    },
-    {
-      "id": "16",
-      "name": "Outbound",
-      "about": "Sending things out for you: mail, calendar invites and messages, each behind approval tiers and a recipient allowlist.",
-      "state": "building",
-      "slices_done": 4,
-      "slices_total": 5,
-      "note": "Tiers, mail.send, calendar invites and texts on the send path, and batch approvals in Brain merged; the Mac senders are still owed, and sending stays off."
-    },
-    {
-      "id": "17",
-      "name": "Optional offline library",
-      "about": "An offline reference library for when the internet is down. Built only if you turn it on; off by default.",
-      "state": "optional",
-      "slices_done": null,
-      "slices_total": null,
-      "note": "Off by default; not scheduled."
+      "slices_total": 2,
+      "note": "Starts once phases 1 and 2 have run for a while and produced queue numbers."
     }
   ]
 }

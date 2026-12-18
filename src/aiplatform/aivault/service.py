@@ -20,12 +20,13 @@ import secrets
 import sqlite3
 import stat
 import threading
+import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from aiplatform.ipc import Json
 from aiplatform.tool_server.identity import DataClass
@@ -65,6 +66,9 @@ TODAY_LIMIT = 20
 TITLE_MAX = 120
 CAPTURE_MAX = 10_000
 CAPTURES_PER_DAY = 200
+VIEW_GRANT_S = 300.0
+"""How long one spent proof opens restricted notes to Brain (5 minutes, as for Finance)."""
+VIEW_PURPOSE = "restricted_view:vault"
 DRAFT_MAX = 200_000
 DRAFT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}\.md")
 LIST_MAX = 2_000
@@ -150,24 +154,51 @@ def _add(
         into["_last"].append({"t": float(last)})
 
 
+def _not_written(task: str) -> NoReturn:
+    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+
+    Args:
+        task: The queue task id.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError(f"written by queue task {task}")
+
+
 def _clean(text: str) -> str:
     """Text with control characters other than newline removed."""
     return _CONTROL.sub("", text.replace("\r\n", "\n"))
 
 
-AUDITED = frozenset({"job.read", "job.list", "job.search", "job.draft", "brain.capture"})
+AUDITED = ("job.read", "job.list", "job.search", "job.draft", "brain.capture")
 """Ops that leave an audit line (design R8); Brain reads are not logged."""
 
 
 @dataclass
 class VaultService:
-    """The handler and the indexer state for one vault root."""
+    """The handler and the indexer state for one vault root.
+
+    Restricted notes reach Brain only after a passkey step-up (spec v2 7.1, decision 252's
+    pattern). Brain forwards the Owner's proof as ``proof`` on ``brain.area`` or
+    ``brain.note``; :meth:`stepped_up` spends it at the gate (purpose
+    ``restricted_view:vault``) and opens a grant of :data:`VIEW_GRANT_S` seconds, held in
+    memory only. The gate's kill switch ends the grant. Queue task vs2a writes
+    :meth:`stepped_up`; vs2b makes ``brain.area``, ``brain.note`` and ``brain.areas`` use it.
+    """
 
     root: Path
     brain_uid: int
     tools_uid: int
     today: Callable[[], date] = field(default=lambda: datetime.now(UTC).date())
     audit: Callable[[Json], object] = field(default=lambda _event: None)
+    redeem_view_proof: Callable[[str], bool] | None = None
+    """Spends a proof at the gate; None (tests, no gate) means no proof is ever good."""
+    killed: Callable[[], bool] = field(default=lambda: False)
+    """True while the gate's kill switch is on."""
+    clock: Callable[[], float] = field(default=time.monotonic)
+    _grant_until: float | None = field(default=None, init=False)
+    _grant_lock: threading.Lock = field(default_factory=threading.Lock, init=False)
     _indexes: dict[DataClass, Index] = field(default_factory=dict, init=False)
     _locks: dict[DataClass, threading.Lock] = field(default_factory=dict, init=False)
     _stamps: dict[DataClass, Stamp] = field(default_factory=dict, init=False)
@@ -225,6 +256,31 @@ class VaultService:
             row = index.conn.execute("SELECT count(*) FROM problems").fetchone()
         return int(row[0])
 
+    # --- step-up -------------------------------------------------------------------------
+
+    def stepped_up(self, proof: object) -> bool:
+        """Whether a restricted Brain read may go ahead now.
+
+        Under ``self._grant_lock``, in order:
+
+        1. ``self.killed()`` is true -> clear the grant (``_grant_until = None``), return False.
+        2. A live grant (``_grant_until`` is not None and ``self.clock() < _grant_until``) ->
+           True, without spending ``proof``.
+        3. Clear any expired grant. ``proof`` that is not a non-empty ``str``, or
+           ``redeem_view_proof`` is None -> False.
+        4. ``self.redeem_view_proof(proof)`` false -> False. Any exception it raises counts as
+           false (catch ``Exception``) and is not re-raised.
+        5. Otherwise set ``_grant_until = self.clock() + VIEW_GRANT_S`` and return True.
+
+        Args:
+            proof: The ``proof`` field Brain sent, if any.
+
+        Returns:
+            True when restricted notes may be served to Brain for this request.
+        """
+        _ = proof
+        _not_written("vs2a-vault-step-up")
+
     # --- dispatch ------------------------------------------------------------------------
 
     def handle(self, uid: int, request: Json) -> Json:
@@ -258,7 +314,9 @@ class VaultService:
 
     def _audit(self, uid: int, op: str, request: Json, answer: Json) -> None:
         """One audit line per job op and capture: class and path, never content or queries."""
-        path = request.get("path", request.get("name"))
+        path = next(
+            (v for k in ("rel", "name", "folder") if isinstance(v := request.get(k), str)), ""
+        )
         self.audit(
             {
                 "event": "aivault.op",
@@ -267,7 +325,7 @@ class VaultService:
                 "tool": op,
                 "target": str(request.get("cls", "")),
                 "result": "ok" if answer.get("ok") else str(answer.get("error")),
-                "detail": {"path": path if isinstance(path, str) else ""},
+                "detail": {"path": path},
             }
         )
 

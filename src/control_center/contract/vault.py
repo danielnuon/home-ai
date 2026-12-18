@@ -45,6 +45,8 @@ class AreaCard(ContractModel):
     waiting: int
     obligations: int
     last_activity: datetime | None
+    locked: bool = False
+    """A restricted area shown by name only: its counts are 0 until the passkey opens it."""
 
 
 class AreasOverview(ContractModel):

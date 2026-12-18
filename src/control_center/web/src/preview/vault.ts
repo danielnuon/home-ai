@@ -100,6 +100,7 @@ export function areasOverview(): S["AreasOverview"] {
       waiting: l.waiting.length,
       obligations: l.obligations.length,
       last_activity: "2026-12-17T08:00:00Z",
+      locked: false,
     };
   });
   return { areas, problems: 0, updated: "2026-12-17T08:00:00Z" };

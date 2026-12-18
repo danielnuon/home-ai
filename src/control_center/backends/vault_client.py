@@ -61,13 +61,15 @@ class AivaultVault:
         """Every area Brain may see, with its rollup counts."""
         return AreasOverview.model_validate(self._ask("brain.areas"))
 
-    def area(self, slug: str) -> AreaDetail:
-        """One area's lists."""
-        return AreaDetail.model_validate(self._ask("brain.area", slug=slug))
+    def area(self, slug: str, proof: str | None = None) -> AreaDetail:
+        """One area's lists; the proof, if any, goes to the service to open restricted ones."""
+        extra = {} if proof is None else {"proof": proof}
+        return AreaDetail.model_validate(self._ask("brain.area", slug=slug, **extra))
 
-    def note(self, cls: VaultClass, rel: str) -> NoteView:
-        """One public or internal note."""
-        return NoteView.model_validate(self._ask("brain.note", cls=cls, rel=rel))
+    def note(self, cls: VaultClass, rel: str, proof: str | None = None) -> NoteView:
+        """One note; a restricted one only with a proof or an open view grant."""
+        extra = {} if proof is None else {"proof": proof}
+        return NoteView.model_validate(self._ask("brain.note", cls=cls, rel=rel, **extra))
 
     def today(self) -> VaultToday:
         """Overdue, due-soon and waiting items across Brain's areas."""

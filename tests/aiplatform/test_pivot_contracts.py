@@ -25,6 +25,9 @@ MODULE_CONTRACTS = {
     "aiplatform.vault.memory_export": "4833c46fc76ea50c",
     "aiplatform.jobs.draft_runner": "17015a7a19fd2cea",
     "aiplatform.vault.watch": "24c67f2d047b85fe",
+    "aiplatform.aivault.client": "13cdff0ac43b2a94",
+    "aiplatform.tool_server.vault_tools": "f7a3f8adef67c8ea",
+    "aiplatform.aivault.service": "279907cf6800a1d0",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""

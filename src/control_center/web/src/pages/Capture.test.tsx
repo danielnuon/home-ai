@@ -19,6 +19,7 @@ const card = (slug: string, name: string): AreaCard => ({
   waiting: 0,
   obligations: 0,
   last_activity: null,
+  locked: false,
 });
 
 const overview: AreasOverview = {
