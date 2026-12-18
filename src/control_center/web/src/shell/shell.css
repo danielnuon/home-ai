@@ -579,7 +579,8 @@
   flex-wrap: wrap;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border-radius: var(--radius-control);
+  /* Concentric with its button: the button's radius plus the 8px inset and the 1px border. */
+  border-radius: calc(var(--radius-control) + var(--space-2) + 1px);
   border: 1px solid var(--line);
   background: var(--surface);
 }
