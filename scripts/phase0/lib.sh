@@ -29,7 +29,7 @@ VAULT_GROUPS=(
   "vault-internal:482:owner aivault"
   "vault-restricted:483:owner aivault"
   "vault-inbox:484:owner aivault"
-  "aivault-clients:485:aiportal aitools"
+  "aivault-clients:485:aiportal aitools owner"
 )
 
 # restic, pinned (24.3 step 7). Checked 2026-11-16: 0.19.1 (2026-07-05) is the latest release.
