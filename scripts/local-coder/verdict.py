@@ -8,7 +8,8 @@ This file is itself a protected path.
 """
 
 import dataclasses
-from typing import NoReturn
+import json
+import re
 
 VERDICTS = ("approve", "changes")
 SEVERITIES = ("blocking", "minor")
@@ -56,16 +57,171 @@ class Verdict:
     probes: tuple[Probe, ...]
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _extract_json(text: str) -> str:
+    """Extract JSON from the last fenced block, or the whole stripped text."""
+    lines = text.splitlines()
+    last_block: list[str] | None = None
+    in_block = False
+    block_lines: list[str] = []
+    for line in lines:
+        if not in_block:
+            if line == "```json":
+                in_block = True
+                block_lines = []
+        elif line == "```":
+            last_block = block_lines
+            in_block = False
+        else:
+            block_lines.append(line)
+    return "\n".join(last_block) if last_block is not None else text.strip()
 
-    Args:
-        task: The queue task id.
 
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+def _check_file(data: dict, index: int) -> str:
+    """Validate the file field of a finding."""
+    file_val = data["file"]
+    if not isinstance(file_val, str) or not file_val:
+        raise VerdictError(f"finding {index}: file must be a non-empty string")
+    if file_val.startswith("/"):
+        raise VerdictError(f"finding {index}: file must not start with /")
+    if ".." in file_val.split("/"):
+        raise VerdictError(f"finding {index}: file must not contain .. part")
+    if "\\" in file_val:
+        raise VerdictError(f"finding {index}: file must not contain backslash")
+    return file_val
+
+
+def _check_line(data: dict, index: int) -> int:
+    """Validate the line field of a finding."""
+    line_val = data["line"]
+    if isinstance(line_val, bool) or not isinstance(line_val, int):
+        raise VerdictError(f"finding {index}: line must be an int, not bool")
+    if line_val < 1:
+        raise VerdictError(f"finding {index}: line must be >= 1")
+    return line_val
+
+
+def _check_severity(data: dict, index: int) -> str:
+    """Validate the severity field of a finding."""
+    severity = data["severity"]
+    if severity not in SEVERITIES:
+        raise VerdictError(f"finding {index}: invalid severity: {severity!r}")
+    return severity
+
+
+def _check_why(data: dict, index: int) -> str:
+    """Validate the why field of a finding."""
+    why = data["why"]
+    if not isinstance(why, str) or not why:
+        raise VerdictError(f"finding {index}: why must be a non-empty string")
+    if len(why) > MAX_WHY:
+        raise VerdictError(f"finding {index}: why exceeds {MAX_WHY} characters")
+    return why
+
+
+def _validate_finding(data: dict, index: int) -> Finding:
+    """Validate a single finding dict and return a Finding."""
+    if set(data.keys()) != {"file", "line", "severity", "why"}:
+        raise VerdictError(f"finding {index} has wrong keys")
+    file_val = _check_file(data, index)
+    line_val = _check_line(data, index)
+    severity = _check_severity(data, index)
+    why = _check_why(data, index)
+    return Finding(file=file_val, line=line_val, severity=severity, why=why)
+
+
+def _check_probe_name(data: dict, index: int, seen: set[str]) -> str:
+    """Validate the name field of a probe."""
+    name = data["name"]
+    if not isinstance(name, str):
+        raise VerdictError(f"probe {index}: name must be a string")
+    if not re.match(PROBE_NAME, name):
+        raise VerdictError(f"probe {index}: invalid name: {name!r}")
+    if name in seen:
+        raise VerdictError(f"probe {index}: duplicate name: {name!r}")
+    seen.add(name)
+    return name
+
+
+def _check_probe_code(data: dict, index: int, name: str) -> str:
+    """Validate the code field of a probe."""
+    code = data["code"]
+    if not isinstance(code, str):
+        raise VerdictError(f"probe {index}: code must be a string")
+    if len(code) > MAX_PROBE_CODE:
+        raise VerdictError(f"probe {index}: code exceeds {MAX_PROBE_CODE} characters")
+    if f"def {name}(" not in code:
+        raise VerdictError(f"probe {index}: code must contain def {name}(")
+    return code
+
+
+def _validate_probe(data: dict, index: int, seen: set[str]) -> Probe:
+    """Validate a single probe dict and return a Probe."""
+    if set(data.keys()) != {"name", "code"}:
+        raise VerdictError(f"probe {index} has wrong keys")
+    name = _check_probe_name(data, index, seen)
+    code = _check_probe_code(data, index, name)
+    return Probe(name=name, code=code)
+
+
+def _validate_keys(data: dict) -> None:
+    """Validate that data has exactly the expected keys."""
+    expected_keys = {"verdict", "findings", "probes"}
+    if set(data.keys()) != expected_keys:
+        extra = set(data.keys()) - expected_keys
+        missing = expected_keys - set(data.keys())
+        parts = []
+        if extra:
+            parts.append(f"extra keys: {extra}")
+        if missing:
+            parts.append(f"missing keys: {missing}")
+        raise VerdictError("; ".join(parts))
+
+
+def _validate_verdict(data: dict) -> str:
+    """Validate and return the verdict string."""
+    verdict = data["verdict"]
+    if verdict not in VERDICTS:
+        raise VerdictError(f"invalid verdict: {verdict!r}")
+    return verdict
+
+
+def _validate_findings(data: dict) -> list[Finding]:
+    """Validate and return the list of findings."""
+    findings_data = data["findings"]
+    if not isinstance(findings_data, list):
+        raise VerdictError("findings is not a list")
+    if len(findings_data) > MAX_FINDINGS:
+        raise VerdictError(f"too many findings: {len(findings_data)}")
+    findings = []
+    for i, f in enumerate(findings_data):
+        if not isinstance(f, dict):
+            raise VerdictError(f"finding {i} is not an object")
+        findings.append(_validate_finding(f, i))
+    return findings
+
+
+def _validate_probes(data: dict) -> list[Probe]:
+    """Validate and return the list of probes."""
+    probes_data = data["probes"]
+    if not isinstance(probes_data, list):
+        raise VerdictError("probes is not a list")
+    if len(probes_data) > MAX_PROBES:
+        raise VerdictError(f"too many probes: {len(probes_data)}")
+    probes = []
+    seen_names: set[str] = set()
+    for i, p in enumerate(probes_data):
+        if not isinstance(p, dict):
+            raise VerdictError(f"probe {i} is not an object")
+        probes.append(_validate_probe(p, i, seen_names))
+    return probes
+
+
+def _check_approve_consistency(verdict: str, findings: list[Finding]) -> None:
+    """Raise if approve has any blocking finding."""
+    if verdict == "approve":
+        for f in findings:
+            if f.severity == "blocking":
+                raise VerdictError("approve with blocking finding is inconsistent")
 
 
 def parse_verdict(text: str) -> Verdict:
@@ -93,8 +249,26 @@ def parse_verdict(text: str) -> Verdict:
     Raises:
         VerdictError: Naming the first problem found.
     """
-    _ = text
-    _not_written("vd1-parse-verdict")
+    if len(text) > MAX_TEXT:
+        raise VerdictError(f"reply exceeds {MAX_TEXT} characters")
+
+    json_text = _extract_json(text)
+
+    try:
+        data = json.loads(json_text)
+    except json.JSONDecodeError as exc:
+        raise VerdictError(f"invalid JSON: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise VerdictError("JSON is not an object")
+
+    _validate_keys(data)
+    verdict = _validate_verdict(data)
+    findings = _validate_findings(data)
+    probes = _validate_probes(data)
+    _check_approve_consistency(verdict, findings)
+
+    return Verdict(verdict=verdict, findings=tuple(findings), probes=tuple(probes))
 
 
 def probe_module(probes: tuple[Probe, ...]) -> str:
@@ -110,8 +284,10 @@ def probe_module(probes: tuple[Probe, ...]) -> str:
     Returns:
         The module text.
     """
-    _ = probes
-    _not_written("vd2-probe-module")
+    stripped = [p.code.strip("\n").rstrip() for p in probes]
+    if not stripped:
+        return PROBE_HEADER + "\n"
+    return PROBE_HEADER + "\n\n" + "\n\n\n".join(stripped) + "\n"
 
 
 def blocks(verdict: Verdict, probe_failures: int) -> bool:
@@ -126,5 +302,8 @@ def blocks(verdict: Verdict, probe_failures: int) -> bool:
     Returns:
         Whether it blocks.
     """
-    _ = (verdict, probe_failures)
-    _not_written("vd2-probe-module")
+    if verdict.verdict == "changes":
+        return True
+    if any(f.severity == "blocking" for f in verdict.findings):
+        return True
+    return probe_failures > 0

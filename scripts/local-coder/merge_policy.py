@@ -53,15 +53,8 @@ class Decision:
 
 
 def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+    """Stand in for a body that local queue task ``task`` writes; that task deletes it."""
+    raise NotImplementedError(f"Task {task} not yet written")
 
 
 def brake(history: Sequence[MergeRecord], seeded: Sequence[bool]) -> tuple[bool, str]:
@@ -87,8 +80,35 @@ def brake(history: Sequence[MergeRecord], seeded: Sequence[bool]) -> tuple[bool,
     Returns:
         (braked, reason).
     """
-    _ = (history, seeded)
-    _not_written("mp1-brake")
+    # 1. Fewer than SEEDED_MIN_SAMPLES seeded results
+    if len(seeded) < SEEDED_MIN_SAMPLES:
+        return (True, "reviewer not yet measured")
+
+    # 2. The share of True in the last SEEDED_WINDOW seeded results is below SEEDED_MIN_RATE
+    last_seeded = seeded[-SEEDED_WINDOW:]
+    n = len(last_seeded)
+    k = sum(1 for s in last_seeded if s)
+    if k / n < SEEDED_MIN_RATE:
+        return (True, f"reviewer caught {k} of {n} seeded defects")
+
+    # 3. Among the last BRAKE_WINDOW R1 records, check for reverted or escape
+    r1_records = [r for r in history if r.risk == "R1"]
+    last_r1 = r1_records[-BRAKE_WINDOW:]
+
+    bad = [i for i, r in enumerate(r1_records) if r.reverted or r.escape]
+    recent = len(r1_records) - len(last_r1)
+    if bad and bad[-1] >= recent:
+        latest = r1_records[bad[-1]]
+        what = "was reverted" if latest.reverted else "let a bug through"
+        clean = sum(
+            1
+            for r in r1_records[bad[-1] + 1 :]
+            if r.owner_tapped and not r.reverted and not r.escape
+        )
+        if clean < CLEAN_TO_REARM:
+            return (True, f"R1 {latest.sha[:7]} {what}")
+
+    return (False, "")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -129,8 +149,20 @@ def decide(item: Item, braked: bool, merges_today: int, allow_r1: bool) -> Decis
     Raises:
         ValueError: On an unknown risk class.
     """
-    _ = (item, braked, merges_today, allow_r1)
-    _not_written("mp2-decide")
+    if item.risk not in RISKS:
+        raise ValueError(f"Unknown risk: {item.risk!r}")
+    if item.risk == "R2" or item.protected:
+        return Decision(action="park", reason="protected path: needs an independent review")
+    if not item.gates_passed or not item.ci_green:
+        if not item.gates_passed:
+            return Decision(action="hold", reason="local gates not passed")
+        return Decision(action="hold", reason="waiting for ci")
+    if item.risk == "R1" and (not allow_r1 or braked):
+        reason = "R1 auto-merge is off" if not allow_r1 else "quality brake is on"
+        return Decision(action="wait_owner", reason=reason)
+    if merges_today >= DAILY_CAP:
+        return Decision(action="hold", reason="daily merge cap reached")
+    return Decision(action="merge", reason="all checks passed")
 
 
 def revert_plan(since_green: Sequence[str], factory: set[str]) -> tuple[list[str], bool]:
