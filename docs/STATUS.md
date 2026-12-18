@@ -76,7 +76,7 @@ the feature shows and works, and unbuilt parts are flagged as not built.
 | --- | --- |
 | Reviewed in PR 191 | `vn3r`, `vm2`, `vr1t`, `vr2`, `vs1`, `cc1t`, `me1`, `dj1` to `dj3`, `wv1`, `wa1` to `wa6` |
 | Waiting for review | `mj1-monthly-job-edges`, `mr1-monthly-render-props` (Finance) |
-| Being respecified | Note templates (`tp1`, allowed paths fix), memory export part 2 (`me2`, overflowed: split) |
+| Retry after PR 191 | Note templates (`tp1`, needed `parse_note` from this batch); memory export part 2: Claude wrote `export_items`, tests queued as `me2t` |
 
 Task specs live in `scripts/local-coder/tasks/`.
 

@@ -4,11 +4,10 @@ Pure functions only: item rows in, ``(rel, text)`` out, for ``internal/notes/mem
 the files goes through the vault service (Claude's). Memory stays in SQLite; the export is a
 read-only copy the Owner can browse and search with the rest of the vault. Every note produced
 must read back through :func:`aiplatform.vault.notes.parse_note` (tests check it). Queue tasks
-me1-me2 write the bodies.
+me1 wrote ``memory_note``.
 """
 
 from collections.abc import Iterable, Mapping
-from typing import NoReturn
 
 from aiplatform.personal import memory as _memory
 
@@ -25,18 +24,6 @@ Item = Mapping[str, object]
 
 class MemoryExportError(ValueError):
     """An item that must not be exported (restricted domain) or is missing a required field."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def memory_note(item: Item) -> tuple[str, str]:
@@ -120,6 +107,13 @@ def export_items(items: Iterable[Item]) -> list[tuple[str, str]]:
 
     Raises:
         MemoryExportError: An item is missing a required field.
-    """  # noqa: DOC502 raised by the body the queue task writes
-    _ = items
-    _not_written("me2-export-items")
+    """  # noqa: DOC502 raised by memory_note
+    notes = []
+    for item in items:
+        if item.get("status") not in EXPORTED_STATUSES:
+            continue
+        domain = item.get("domain")
+        if isinstance(domain, str) and domain in _memory.RESTRICTED_DOMAINS:
+            continue
+        notes.append(memory_note(item))
+    return sorted(notes)
