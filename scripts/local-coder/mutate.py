@@ -10,6 +10,7 @@ file's docstrings and constants are the contract (pinned in ``test_factory_contr
 """
 
 import dataclasses
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
@@ -86,6 +87,22 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _process_hunk_line(
+    line: str, current_path: str, result: dict[str, set[int]], current_start: int
+) -> int:
+    """Process a single hunk line and return the updated line counter."""
+    if line.startswith(r"\ No newline at end of file"):
+        return current_start
+    if line.startswith("+"):
+        result[current_path].add(current_start)
+        return current_start + 1
+    if line.startswith("-"):
+        return current_start
+    if line.startswith(" "):
+        return current_start + 1
+    return current_start
+
+
 def changed_lines(diff: str) -> dict[str, set[int]]:
     r"""The new-file line numbers each ``.py`` file gained in a unified diff (``git diff`` output).
 
@@ -102,8 +119,32 @@ def changed_lines(diff: str) -> dict[str, set[int]]:
     Returns:
         Path -> set of added line numbers.
     """
-    _ = diff
-    _not_written("mu1-changed-lines")
+    result: dict[str, set[int]] = {}
+    current_path: str | None = None
+    current_start: int = 0
+
+    for line in diff.splitlines():
+        m = re.match(r"^\+\+\+ (b/)?(.+)$", line)
+        if m:
+            path = m.group(2)
+            if path == "/dev/null":
+                current_path = None
+            elif path.endswith(".py") and not path.startswith("tests/"):
+                current_path = path
+                result[current_path] = set()
+            else:
+                current_path = None
+            continue
+
+        m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+        if m and current_path is not None:
+            current_start = int(m.group(1))
+            continue
+
+        if current_path is not None:
+            current_start = _process_hunk_line(line, current_path, result, current_start)
+
+    return {p: lines for p, lines in result.items() if lines}
 
 
 def score(killed: int, total: int) -> float:
@@ -119,8 +160,13 @@ def score(killed: int, total: int) -> float:
     Raises:
         ValueError: If either count is negative or ``killed > total``.
     """
-    _ = (killed, total)
-    _not_written("mu1-changed-lines")
+    if killed < 0 or total < 0:
+        raise ValueError("killed and total must be non-negative")
+    if killed > total:
+        raise ValueError("killed must not exceed total")
+    if total == 0:
+        return 1.0
+    return round(killed / total, 3)
 
 
 def mutants(path: str, source: str, lines: set[int]) -> list[Mutant]:
