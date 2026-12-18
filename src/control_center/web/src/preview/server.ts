@@ -16,6 +16,7 @@ import * as ops from "./ops";
 import * as shell from "./shell";
 import * as status from "./status";
 import { buildToday } from "./today";
+import * as personas from "./personas";
 import * as vault from "./vault";
 import * as work from "./work";
 import type { MockWorld } from "./world";
@@ -76,6 +77,9 @@ const GET: Record<string, Handler> = {
     activity: [],
     reviews: [],
   }),
+  "/local-queue/decisions": () => ({ decisions: [], jobs_read: 0 }),
+  "/personas": () => personas.personasOverview(),
+  "/personas/:id": (_w, c) => personas.persona(p(c, "id")),
   // The build's progress ships with each release; the preview shows a short sample (decision 249).
   "/build-progress": () => ({
     updated: "2026-12-11",
