@@ -9,7 +9,7 @@ Claude wires the supervisor after review.
 """
 
 from collections.abc import Iterable, Mapping
-from typing import Any, NoReturn
+from typing import Any
 
 MIN_ELIGIBLE = 3
 """Runnable eligible jobs that count a minute toward the gate."""
@@ -17,18 +17,6 @@ GATE_SHARE = 0.20
 """Share of active minutes that must reach :data:`MIN_ELIGIBLE` for the gate to pass."""
 SAMPLE_EVERY_S = 60
 """The supervisor samples at most this often."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def eligible(task: Mapping[str, Any]) -> bool:
@@ -74,6 +62,11 @@ def sample(time: str, running: int, ready: Iterable[Mapping[str, Any]]) -> dict[
     }
 
 
+def _is_int(v: Any) -> bool:
+    """Return True if *v* is an int but not a bool."""
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def gate_report(lines: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """The gate over a set of sample lines.
 
@@ -89,5 +82,25 @@ def gate_report(lines: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     Returns:
         The report.
     """
-    _ = lines
-    _not_written("oc2-occupancy-gate")
+    active = 0
+    busy = 0
+    skipped = 0
+
+    for line in lines:
+        running = line.get("running")
+        ready = line.get("ready")
+        eligible_val = line.get("eligible")
+
+        if not (_is_int(running) and _is_int(ready) and _is_int(eligible_val)):
+            skipped += 1
+            continue
+
+        if running + ready > 0:
+            active += 1
+            if eligible_val >= MIN_ELIGIBLE:
+                busy += 1
+
+    share = round(busy / active, 3) if active > 0 else 0.0
+    passes = share >= GATE_SHARE and active > 0
+
+    return {"active": active, "busy": busy, "share": share, "passes": passes, "skipped": skipped}
