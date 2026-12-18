@@ -66,6 +66,19 @@ def test_restricted_runs_keep_no_excerpt_and_missing_outputs_are_empty() -> None
     assert "secret" not in json.dumps(line)
 
 
+def test_stated_reason_falls_back_to_the_end_of_the_thinking() -> None:
+    """A tool call with no text still gets a reason: the last part of the model's reasoning."""
+    assert tl.stated_reason({"content": " Run the tests. "}) == "Run the tests."
+    assert tl.stated_reason({"content": "", "reasoning_content": "check the stub"}) == (
+        "check the stub"
+    )
+    long = "a" * 3000 + " so I will run pytest"
+    reason = tl.stated_reason({"content": None, "reasoning_content": long})
+    assert len(reason) == tl.REASON_CAP and reason.endswith("so I will run pytest")
+    assert reason.startswith("…")
+    assert tl.stated_reason({"content": None}) == ""
+
+
 def test_numstat_gives_line_counts_and_binary_files() -> None:
     """Files changed come from git diff --numstat; binary files have no counts."""
     files = tl.numstat_files("3\t1\tsrc/a.py\n-\t-\timg.png\nnot a line\n")
