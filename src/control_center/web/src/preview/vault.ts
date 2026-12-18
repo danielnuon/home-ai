@@ -1,140 +1,157 @@
-/** @file Sample data for the vault preview endpoints. */
+/**
+ * @file The preview's vault: two areas and a few notes, so Areas, a note, Today's "Due and
+ * waiting" and Capture can be tried without the Mac. Dates are fixed; the preview never reads a
+ * real vault. Captures are kept in memory until the page reloads.
+ */
+import type { components } from "../api/schema";
+import { notFound, refused, stepUpRequired } from "./errors";
 
-import { MockError } from "./errors";
-import type {
-  AreasOverview,
-  AreaCard,
-  AreaDetail,
-  VaultItem,
-  NoteView,
-  VaultToday,
-  CaptureRequest,
-  CaptureResult,
-} from "../api/types";
-import type { MockWorld } from "./world";
+type S = components["schemas"];
+type Cls = S["VaultItem"]["cls"];
 
-const areaCards: Record<string, AreaCard> = {
-  "home-yard": {
-    slug: "home-yard",
-    name: "Home yard",
+interface SampleNote {
+  cls: Cls;
+  rel: string;
+  area: string;
+  title: string;
+  front: Record<string, string>;
+  body: string;
+}
+
+const AREAS: { slug: string; name: string; cls: Cls }[] = [
+  { slug: "home-yard", name: "Home and yard", cls: "internal" },
+  { slug: "side-projects", name: "Side projects", cls: "public" },
+];
+
+const NOTES: SampleNote[] = [
+  {
     cls: "internal",
-    open_projects: 2,
-    overdue: 1,
-    due_soon: 1,
-    waiting: 0,
-    obligations: 0,
+    rel: "projects/roof-repair.md",
+    area: "home-yard",
+    title: "Roof repair",
+    front: { type: "project", status: "active", due: "2026-12-10", next_action: "Call the roofer" },
+    body: "# Roof repair\n\nThe north side leaks in heavy rain.\n\n- [ ] Get two quotes\n",
   },
-  "side-projects": {
-    slug: "side-projects",
-    name: "Side projects",
-    cls: "public",
-    open_projects: 3,
-    overdue: 0,
-    due_soon: 2,
-    waiting: 1,
-    obligations: 0,
-  },
-};
-
-const notes: Record<string, NoteView> = {
-  "internal/capital/garden": {
-    rel: "capital/garden",
+  {
     cls: "internal",
-    title: "Garden capital improvements",
-    front: { area: "home-yard", priority: "high" },
-    body: "Plan the new flower beds.",
-    updated: "2026-12-20",
+    rel: "projects/gutters.md",
+    area: "home-yard",
+    title: "Clean the gutters",
+    front: { type: "project", status: "waiting", next_action: "Waiting on the city" },
+    body: "# Clean the gutters\n",
   },
-  "restricted/capital/car-registration": {
-    rel: "capital/car-registration",
-    cls: "restricted",
-    title: "Car registration renewal",
-    front: { area: "home-yard", priority: "medium" },
-    body: "Renew before January.",
-    updated: "2026-12-20",
-  },
-  "public/projects/cli-tool": {
-    rel: "projects/cli-tool",
+  {
     cls: "public",
-    title: "CLI tool prototype",
-    front: { area: "side-projects", priority: "low" },
-    body: "Build a small CLI.",
-    updated: "2026-12-20",
+    rel: "projects/garden-planner.md",
+    area: "side-projects",
+    title: "Garden planner app",
+    front: { type: "project", status: "active", due: "2026-12-20" },
+    body: "# Garden planner app\n\nA small app to plan the beds.\n",
   },
-};
+];
 
-const store: { notes: Record<string, NoteView> } = { notes };
+const captured: SampleNote[] = [];
 
-function areaCard(slug: string): AreaCard {
-  const a = areaCards[slug];
-  if (!a) throw new MockError(404, "not_found", `area ${slug} not found`);
-  return a;
-}
+const TODAY = "2026-12-17";
+const SOON = "2026-12-24";
 
-function noteView(cls: string, rel: string): NoteView {
-  const key = `${cls}/${rel}`;
-  const n = store.notes[key];
-  if (!n) throw new MockError(404, "not_found", `note ${key} not found`);
-  if (n.cls === "restricted")
-    throw new MockError(403, "step_up_required", `note ${key} is restricted`);
-  return n;
-}
-
-export function areasOverview(_w: MockWorld): AreasOverview {
+function item(note: SampleNote, detail = ""): S["VaultItem"] {
   return {
-    areas: Object.values(areaCards),
-    problems: 0,
-    updated: "2026-12-20",
+    rel: note.rel,
+    cls: note.cls,
+    title: note.title,
+    due: note.front.due ?? null,
+    detail,
+    area: note.area,
   };
 }
 
-export function areaDetail(_w: MockWorld, slug: string): AreaDetail {
-  const a = areaCards[slug];
-  if (!a) throw new MockError(404, "not_found", `area ${slug} not found`);
-  const items: VaultItem[] = Object.values(store.notes).filter(
-    (n) => n.front.area === slug,
-  );
+function lists(slug: string | null) {
+  const notes = [...NOTES, ...captured].filter((n) => slug === null || n.area === slug);
+  const open = (n: SampleNote) => n.front.status === "active" || n.front.status === "waiting";
+  const due = (n: SampleNote) => n.front.due ?? "";
+  const isProject = (n: SampleNote) => n.front.type === "project";
   return {
-    slug: a.slug,
-    name: a.name,
-    cls: a.cls,
-    open_projects: items,
-    overdue: items,
-    due_soon: items,
-    waiting: items,
-    obligations: items,
+    open_projects: notes
+      .filter((n) => isProject(n) && open(n))
+      .map((n) => item(n, n.front.next_action ?? "")),
+    overdue: notes
+      .filter((n) => isProject(n) && open(n) && due(n) !== "" && due(n) < TODAY)
+      .map((n) => item(n)),
+    due_soon: notes
+      .filter((n) => isProject(n) && open(n) && due(n) >= TODAY && due(n) <= SOON)
+      .map((n) => item(n)),
+    waiting: notes
+      .filter((n) => n.front.status === "waiting")
+      .map((n) => item(n, n.front.next_action ?? "")),
+    obligations: [] as S["VaultItem"][],
   };
 }
 
-export function noteViewHandler(_w: MockWorld, cls: string, rel: string): NoteView {
-  return noteView(cls, rel);
+/** GET /areas. */
+export function areasOverview(): S["AreasOverview"] {
+  const areas = AREAS.map((a) => {
+    const l = lists(a.slug);
+    return {
+      ...a,
+      open_projects: l.open_projects.length,
+      overdue: l.overdue.length,
+      due_soon: l.due_soon.length,
+      waiting: l.waiting.length,
+      obligations: l.obligations.length,
+      last_activity: "2026-12-17T08:00:00Z",
+    };
+  });
+  return { areas, problems: 0, updated: "2026-12-17T08:00:00Z" };
 }
 
-export function vaultToday(_w: MockWorld): VaultToday {
+/** GET /areas/:slug. */
+export function areaDetail(slug: string): S["AreaDetail"] {
+  const area = AREAS.find((a) => a.slug === slug);
+  if (!area) throw notFound("No such area.");
+  return { ...area, ...lists(slug) };
+}
+
+/** GET /notes/:cls/*. */
+export function noteView(cls: string, rel: string): S["NoteView"] {
+  if (cls === "restricted") throw stepUpRequired("Restricted notes need your passkey.");
+  const note = [...NOTES, ...captured].find((n) => n.cls === cls && n.rel === rel);
+  if (!note) throw notFound("That note doesn't exist.");
   return {
-    overdue: [],
-    due_soon: [],
-    waiting: [],
-  };
-}
-
-export function capture(_w: MockWorld, body: Record<string, unknown>): CaptureResult {
-  const area = body.area as string;
-  const cls = body.cls as "public" | "internal";
-  const title = body.title as string;
-  const text = body.text as string | undefined;
-  if (!(area in areaCards)) {
-    throw new MockError(409, "refused", `area ${area} not found`);
-  }
-  const rel = title.toLowerCase().replace(/\s+/g, "-");
-  const note: NoteView = {
     rel,
-    cls,
-    title,
-    front: { area },
-    body: text ?? "",
-    updated: "2026-12-20",
+    cls: note.cls,
+    title: note.title,
+    front: note.front,
+    body: note.body,
+    editor_url: null,
   };
-  store.notes[`${cls}/${rel}`] = note;
+}
+
+/** GET /vault-today. */
+export function vaultToday(): S["VaultToday"] {
+  const l = lists(null);
+  return { overdue: l.overdue, due_soon: l.due_soon, waiting: l.waiting };
+}
+
+/** POST /capture. */
+export function capture(body: Record<string, unknown>): S["CaptureResult"] {
+  const area = typeof body.area === "string" ? body.area : "";
+  const text = typeof body.text === "string" ? body.text : "";
+  const cls = body.cls === "public" ? "public" : "internal";
+  if (!AREAS.some((a) => a.slug === area)) throw refused("No such area.");
+  if (!text.trim()) throw refused("Write the note first.");
+  const title =
+    (typeof body.title === "string" && body.title) ||
+    text.split("\n")[0]?.slice(0, 60) ||
+    "Capture";
+  const rel = `captures/preview-${captured.length + 1}.md`;
+  captured.push({
+    cls,
+    rel,
+    area,
+    title,
+    front: { type: "note", area },
+    body: `# ${title}\n\n${text}\n`,
+  });
   return { rel, cls };
 }

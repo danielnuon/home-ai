@@ -1,56 +1,77 @@
 /**
- * @file NoteView: one note opened read-only, rendered with the safe Markdown renderer.
+ * @file NoteView: one vault note opened read-only, rendered with the safe Markdown renderer.
  *
- * Read-only by design. The vault is read-only in Brain except Capture.
+ * Read-only by design: the vault is read-only in Brain except Capture. The body goes through the
+ * same renderer as chat replies (PR 154), which never builds HTML from the text.
  */
+import { useParams } from "react-router-dom";
 import { useNote } from "../api/queries";
-import type { NoteView } from "../api/types";
+import type { NoteView as Note } from "../api/types";
+import { Markdown } from "../components/Markdown";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
-import { Markdown } from "../components/Markdown";
-import { useParams } from "react-router-dom";
 
-/** Format a front-matter key as a display label: "next_action" -> "Next action". */
-function frontLabel(key: string): string {
-  return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+const CLASS_WORD: Record<Note["cls"], string> = {
+  public: "Public",
+  internal: "Internal",
+  restricted: "Restricted",
+};
+
+/** Editors the "Open in editor" link may hand the note to; anything else shows no link. */
+const EDITOR_SCHEMES = ["obsidian:", "vscode:", "txmt:", "bbedit:", "file:"];
+
+/** A front matter key as words: "next_action" becomes "Next action". */
+export function frontLabel(key: string): string {
+  const words = key.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The NoteView page. */
+/** The editor link, or null when it is missing or not one of the known editor schemes. */
+export function editorHref(url: string | null): string | null {
+  if (!url) return null;
+  const lower = url.trim().toLowerCase();
+  return EDITOR_SCHEMES.some((scheme) => lower.startsWith(scheme)) ? url.trim() : null;
+}
+
+function NoteBody({ note }: { note: Note }) {
+  const fields = Object.entries(note.front).filter(([key]) => key !== "type");
+  const editor = editorHref(note.editor_url);
+  return (
+    <Page
+      title={note.title}
+      subtitle={`${CLASS_WORD[note.cls]} · ${note.rel} · read-only`}
+      actions={
+        editor ? (
+          <a className="button" href={editor} rel="noreferrer">
+            Open in editor
+          </a>
+        ) : undefined
+      }
+    >
+      {fields.length > 0 && (
+        <Section title="Details">
+          <dl className="card stack">
+            {fields.map(([key, value]) => (
+              <div key={key} className="row">
+                <dt className="muted">{frontLabel(key)}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+      )}
+      <Section title="Note">
+        <div className="card">
+          <Markdown text={note.body} />
+        </div>
+      </Section>
+    </Page>
+  );
+}
+
+/** The note page: `/notes/<class>/<path>`. */
 export default function NoteView() {
   const { cls = "", "*": rel = "" } = useParams();
   const query = useNote(cls, rel);
-
-  return (
-    <QueryState<NoteView> query={query}>
-      {(data) => (
-        <Page title={data.title}>
-          <Section>
-            <dl>
-              {Object.entries(data.front)
-                .filter(([key]) => key !== "type")
-                .map(([key, value]) => (
-                  <div key={key} className="row">
-                    <dt>{frontLabel(key)}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-            </dl>
-          </Section>
-          <Section>
-            <Markdown text={data.body} />
-          </Section>
-          {data.editor_url && (
-            <Section>
-              <a href={data.editor_url} rel="noreferrer">
-                Open in editor
-              </a>
-            </Section>
-          )}
-          <Section>
-            <span className={`chip ${data.cls}`}>{data.cls}</span>
-          </Section>
-        </Page>
-      )}
-    </QueryState>
-  );
+  return <QueryState query={query}>{(note) => <NoteBody note={note} />}</QueryState>;
 }

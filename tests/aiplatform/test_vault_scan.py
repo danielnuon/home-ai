@@ -124,6 +124,8 @@ class TestScanClassBasic:
         report = scan_class(root, DataClass.PUBLIC, index)
         assert report.removed == 1
         assert report.unchanged == 1
+        rels = {r[0] for r in index.conn.execute("SELECT rel FROM notes").fetchall()}
+        assert rels == {"notes/b.md"}
 
     def test_bad_front_matter_in_problems(self, tmp_path: Path) -> None:
         """A note with bad front matter (type: bogus) is recorded in problems."""
@@ -217,3 +219,26 @@ class TestScanClassBasic:
         report = scan_class(root, DataClass.PUBLIC, index)
         assert report.indexed == 0
         assert report.unchanged == 0
+
+
+def test_note_cap_skips_rest_and_keeps_them_indexed(tmp_path: Path, monkeypatch) -> None:
+    """Past MAX_NOTES the rest are skipped, not read, and not removed from the index."""
+    import aiplatform.vault.scan as scan_mod
+
+    root = _make_vault(
+        tmp_path,
+        DataClass.PUBLIC,
+        {f"n{i}.md": _note_content(f"Note {i}") for i in range(3)},
+    )
+    index = _make_index(root, DataClass.PUBLIC)
+    assert scan_class(root, DataClass.PUBLIC, index).indexed == 3
+    monkeypatch.setattr(scan_mod, "MAX_NOTES", 2)
+    for i in range(3):
+        (root / "public" / "notes" / f"n{i}.md").write_text(_note_content(f"New {i}"))
+    report = scan_class(
+        root, DataClass.PUBLIC, index, stat=lambda fd: os.stat_result((0,) * 8 + (99.0, 99.0))
+    )
+    assert report.indexed == 2
+    assert report.skipped == 1
+    assert report.removed == 0
+    assert index.conn.execute("SELECT count(*) FROM notes").fetchone()[0] == 3

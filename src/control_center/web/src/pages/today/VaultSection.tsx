@@ -1,53 +1,36 @@
 /**
- * @file VaultSection: today's vault showing overdue, due soon, and waiting items.
+ * @file VaultSection: Today's "Due and waiting" from the vault, across the areas Brain may show.
  *
- * Read-only by design. The vault is read-only in Brain except Capture.
+ * Quiet by design: while loading, on any error (an installed Brain answers 404 `not_built` until
+ * the vault service exists) or with nothing due, it renders nothing, so Today never shows an
+ * error panel for it.
  */
 import { useVaultToday } from "../../api/queries";
+import type { VaultItem } from "../../api/types";
 import { Section } from "../../components/Page";
 import { RowList } from "../../components/Rows";
 import { itemRow } from "../AreaDetail";
 
-/** The VaultSection component. */
-export function VaultSection() {
-  const query = useVaultToday();
-
-  if (query.isLoading || query.isError) {
-    return null;
-  }
-
-  const data = query.data;
-  if (!data) {
-    return null;
-  }
-
-  if (
-    data.overdue.length === 0 &&
-    data.due_soon.length === 0 &&
-    data.waiting.length === 0
-  ) {
-    return null;
-  }
-
+function Group({ title, items }: { title: string; items: VaultItem[] }) {
+  if (items.length === 0) return null;
   return (
-    <Section
-      title="Due and waiting"
-      to={{ path: "/areas", label: "All areas" }}
-    >
-      {data.overdue.length > 0 && (
-        <RowList rows={data.overdue.map(itemRow)} empty="Nothing overdue." />
-      )}
-      {data.due_soon.length > 0 && (
-        <RowList rows={data.due_soon.map(itemRow)} empty="Nothing due soon." />
-      )}
-      {data.waiting.length > 0 && (
-        <RowList
-          rows={data.waiting.map(itemRow)}
-          empty="Nothing waiting on others."
-        />
-      )}
-    </Section>
+    <div className="stack" role="group" aria-label={title}>
+      <h3 className="small muted">{title}</h3>
+      <RowList rows={items.map(itemRow)} />
+    </div>
   );
 }
 
-export default VaultSection;
+/** Overdue, due soon and waiting items, or nothing at all. */
+export function VaultSection() {
+  const { data } = useVaultToday();
+  if (!data) return null;
+  if (data.overdue.length + data.due_soon.length + data.waiting.length === 0) return null;
+  return (
+    <Section title="Due and waiting" to={{ path: "/areas", label: "All areas" }}>
+      <Group title="Overdue" items={data.overdue} />
+      <Group title="Due soon" items={data.due_soon} />
+      <Group title="Waiting on others" items={data.waiting} />
+    </Section>
+  );
+}

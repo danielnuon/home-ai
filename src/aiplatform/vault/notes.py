@@ -266,7 +266,7 @@ def parse_note(text: str, *, rel: str, cls: DataClass) -> Note:
     values, body, first = split_front_matter(text)
     tasks = checklist(body, first)
 
-    # type: default to "note"
+    # The note type defaults to "note".
     note_type = _choice(values.get("type", "note"), "type", TYPES)
 
     # status

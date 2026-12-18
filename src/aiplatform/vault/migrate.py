@@ -217,8 +217,9 @@ def _fm_obligations(row: Row, asset_slugs: Mapping[str, str]) -> dict[str, str |
     fm: dict[str, str | int | None] = {}
     if "rule" in row:
         fm["repeat"] = str(row["rule"])
-    if "lead_days" in row:
-        fm["lead_days"] = int(row["lead_days"])
+    lead = row.get("lead_days")
+    if isinstance(lead, int) and not isinstance(lead, bool):
+        fm["lead_days"] = lead
     if "asset_id" in row:
         aid = str(row["asset_id"])
         if aid and aid in asset_slugs:

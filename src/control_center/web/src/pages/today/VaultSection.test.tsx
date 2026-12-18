@@ -1,85 +1,65 @@
 /**
- * @file VaultSection: renders three groups from data, nothing on 404, nothing when empty.
+ * @file VaultSection: the three groups from data, and nothing at all on a not_built answer or
+ * when every list is empty.
  */
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { VaultToday } from "../../api/types";
+import type { VaultItem, VaultToday } from "../../api/types";
 import { fakeServer, renderPage } from "../../test/render";
 import { VaultSection } from "./VaultSection";
 
-const vaultToday = (overrides: Partial<VaultToday> = {}): VaultToday => ({
+const item = (rel: string, title: string): VaultItem => ({
+  rel,
+  cls: "internal",
+  title,
+  due: "2026-12-20",
+  detail: "",
+  area: "home-yard",
+});
+
+const today = (overrides: Partial<VaultToday> = {}): VaultToday => ({
   overdue: [],
   due_soon: [],
   waiting: [],
   ...overrides,
 });
 
-test("renders the three groups from data", () => {
+test("renders the three groups from data", async () => {
   fakeServer({
     "GET /api/v1/vault-today": () =>
-      vaultToday({
-        overdue: [
-          {
-            rel: "todo.md",
-            cls: "public",
-            title: "Fix leak",
-            due: "2025-01-01T00:00:00Z",
-            detail: "Plumbing",
-            area: "Personal",
-          },
-        ],
-        due_soon: [
-          {
-            rel: "todo.md",
-            cls: "public",
-            title: "Buy milk",
-            due: "2025-12-25T00:00:00Z",
-            detail: "Groceries",
-            area: "Personal",
-          },
-        ],
-        waiting: [
-          {
-            rel: "todo.md",
-            cls: "public",
-            title: "Waiting for reply",
-            due: null,
-            detail: "Email",
-            area: "Personal",
-          },
-        ],
+      today({
+        overdue: [item("projects/roof.md", "Roof repair")],
+        due_soon: [item("notes/crv.md#L3", "Renew registration")],
+        waiting: [item("projects/gutters.md", "Gutters")],
       }),
   });
   renderPage(<VaultSection />);
-
-  expect(
-    screen.getByRole("heading", { name: "Due and waiting" }),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Overdue" })).toBeInTheDocument();
-  expect(
-    screen.getByRole("heading", { name: "Due soon" }),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByRole("heading", { name: "Waiting on others" }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Due and waiting" })).toBeInTheDocument();
+  for (const name of ["Overdue", "Due soon", "Waiting on others"]) {
+    expect(screen.getByRole("group", { name })).toBeInTheDocument();
+  }
+  expect(screen.getByRole("link", { name: /Renew registration/ })).toHaveAttribute(
+    "href",
+    "/notes/internal/notes/crv.md",
+  );
 });
 
-test("renders nothing on a 404 not_built answer", () => {
-  fakeServer({
-    "GET /api/v1/vault-today": () =>
-      ({
-        status: 404,
-        body: { error: "not_built", reason: "vault service not built" },
-      }),
+test("renders nothing on a 404 not_built answer", async () => {
+  const sent = fakeServer({
+    "GET /api/v1/vault-today": () => ({ status: 404, body: { error: "not_built" } }),
   });
-  const { container } = renderPage(<VaultSection />);
-
-  expect(container).toBeEmptyDOMElement();
+  renderPage(<VaultSection />);
+  await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/vault-today")).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole("heading", { name: "Due and waiting" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-test("renders nothing when every list is empty", () => {
-  fakeServer({ "GET /api/v1/vault-today": () => vaultToday() });
-  const { container } = renderPage(<VaultSection />);
-
-  expect(container).toBeEmptyDOMElement();
+test("renders nothing when every list is empty", async () => {
+  const sent = fakeServer({ "GET /api/v1/vault-today": () => today() });
+  renderPage(<VaultSection />);
+  await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/vault-today")).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole("heading", { name: "Due and waiting" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

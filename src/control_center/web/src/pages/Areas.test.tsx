@@ -7,9 +7,7 @@ import type { AreaCard, AreasOverview } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
 import Areas, { areaLine } from "./Areas";
 
-const NOW = new Date().toISOString();
-
-const area = (overrides: Partial<AreaCard>): AreaCard => ({
+const area = (overrides: Partial<AreaCard> = {}): AreaCard => ({
   slug: "a1",
   name: "Personal",
   cls: "public",
@@ -17,21 +15,23 @@ const area = (overrides: Partial<AreaCard>): AreaCard => ({
   overdue: 1,
   due_soon: 1,
   waiting: 1,
+  obligations: 0,
+  last_activity: null,
   ...overrides,
 });
 
 const overview = (overrides: Partial<AreasOverview> = {}): AreasOverview => ({
   areas: [area()],
   problems: 0,
-  updated: NOW,
+  updated: null,
   ...overrides,
 });
 
-test("renders each area's name and link", () => {
+test("renders each area's name and link", async () => {
   fakeServer({ "GET /api/v1/areas": () => overview() });
   renderPage(<Areas />);
-  expect(screen.getByRole("heading", { name: "Areas" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Personal" })).toHaveAttribute("href", "/areas/a1");
+  expect(await screen.findByRole("heading", { name: "Areas", level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Personal/ })).toHaveAttribute("href", "/areas/a1");
 });
 
 test("areaLine for zero counts", () => {
@@ -49,25 +49,23 @@ test("areaLine omits zero counts", () => {
   expect(areaLine(card)).toBe("3 open");
 });
 
-test("problems line shows only when problems > 0", () => {
+test("problems line shows only when problems > 0", async () => {
   fakeServer({ "GET /api/v1/areas": () => overview({ problems: 3 }) });
   renderPage(<Areas />);
-  expect(
-    screen.getByRole("status", { name: /3 notes have front matter Brain can't read/ }),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/3 notes have front matter Brain can't read/)).toBeInTheDocument();
 });
 
-test("no problems line when problems is 0", () => {
+test("no problems line when problems is 0", async () => {
   fakeServer({ "GET /api/v1/areas": () => overview({ problems: 0 }) });
   renderPage(<Areas />);
-  expect(
-    screen.queryByRole("status", { name: /notes have front matter/ }),
-  ).not.toBeInTheDocument();
+  await screen.findByRole("link", { name: /Personal/ });
+  expect(screen.queryByText(/notes have front matter/)).not.toBeInTheDocument();
 });
 
-test("no button on the page (read-only)", () => {
+test("no button on the page (read-only)", async () => {
   fakeServer({ "GET /api/v1/areas": () => overview() });
   renderPage(<Areas />);
+  await screen.findByRole("link", { name: /Personal/ });
   const buttons = screen.queryAllByRole("button");
   expect(buttons).toHaveLength(0);
 });

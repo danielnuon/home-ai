@@ -1,92 +1,110 @@
 /**
  * @file Capture: a quick text note from the phone into the vault's captures folder, with the
- * area picked. The vault is read-only in Brain except Capture.
+ * area picked. The only write Brain makes to the vault; restricted notes can't be captured here.
  */
-import { NotebookPen } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useAction } from "../api/actions";
 import { send } from "../api/client";
 import { useAreas } from "../api/queries";
-import type { CaptureRequest, CaptureResult } from "../api/schema";
-import { Page, Section } from "../components/Page";
+import type { AreaCard, CaptureRequest, CaptureResult } from "../api/types";
+import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 
-/** The Capture page: pick an area, choose a class, add a title and text, then save. */
-export default function Capture() {
-  const areas = useAreas();
-  const [area, setArea] = useState("");
-  const [cls, setCls] = useState<"internal" | "public">("internal");
+type CaptureClass = CaptureRequest["cls"];
+
+interface PickerProps {
+  areas: AreaCard[];
+  area: string;
+  setArea: (area: string) => void;
+  cls: CaptureClass;
+  setCls: (cls: CaptureClass) => void;
+}
+
+function AreaAndClass({ areas, area, setArea, cls, setCls }: PickerProps) {
+  return (
+    <>
+      <select
+        className="field select"
+        aria-label="Area"
+        value={area}
+        onChange={(event) => setArea(event.target.value)}
+      >
+        {areas.map((a) => (
+          <option key={a.slug} value={a.slug}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+      <select
+        className="field select"
+        aria-label="Class"
+        value={cls}
+        onChange={(event) => setCls(event.target.value === "public" ? "public" : "internal")}
+      >
+        <option value="internal">Internal</option>
+        <option value="public">Public</option>
+      </select>
+    </>
+  );
+}
+
+function CaptureForm({ areas }: { areas: AreaCard[] }) {
+  const [area, setArea] = useState(areas[0]?.slug ?? "");
+  const [cls, setCls] = useState<CaptureClass>("internal");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
-
   const save = useAction<CaptureResult>({
     done: (result) => `Saved to ${result.cls}/${result.rel}`,
   });
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     const body: CaptureRequest = { area, cls, title, text };
-    void save.run((proof) => send("POST", "/capture", body, proof));
+    const saved = await save.run((proof) => send("POST", "/capture", body, proof));
+    if (saved) {
+      setTitle("");
+      setText("");
+    }
   };
 
+  if (areas.length === 0) return <p className="list empty">The vault has no areas yet.</p>;
   return (
-    <Page title="Capture" icon={NotebookPen}>
-      <Section title="Capture">
-        <p className="small muted">
-          Saved as a new note in the vault's captures folder. A triage job can suggest where to
-          file it.
-        </p>
-        <QueryState query={areas} />
-        <form className="card stack" onSubmit={submit}>
-          <select
-            className="field select"
-            aria-label="Area"
-            value={area}
-            onChange={(event) => setArea(event.target.value)}
-          >
-            <option value="">Pick an area</option>
-            {areas.data?.areas.map((a) => (
-              <option key={a.slug} value={a.slug}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          <select
-            className="field select"
-            aria-label="Class"
-            value={cls}
-            onChange={(event) => setCls(event.target.value as "internal" | "public")}
-          >
-            <option value="internal">Internal</option>
-            <option value="public">Public</option>
-          </select>
-          <input
-            className="field"
-            aria-label="Title"
-            placeholder="Title (optional)"
-            maxLength={120}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-          <textarea
-            className="field"
-            rows={5}
-            aria-label="Text"
-            placeholder="Text"
-            maxLength={10000}
-            required
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <button
-            type="submit"
-            className="btn primary"
-            disabled={save.busy || !text.trim()}
-          >
-            Save capture
-          </button>
-        </form>
-      </Section>
+    <form className="card stack" onSubmit={(event) => void submit(event)}>
+      <AreaAndClass areas={areas} area={area} setArea={setArea} cls={cls} setCls={setCls} />
+      <input
+        className="field"
+        aria-label="Title"
+        placeholder="Title (optional)"
+        maxLength={120}
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+      />
+      <textarea
+        className="field"
+        rows={5}
+        aria-label="Text"
+        placeholder="What do you want to remember?"
+        maxLength={10000}
+        required
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button type="submit" className="btn primary" disabled={save.busy || !text.trim() || !area}>
+        Save capture
+      </button>
+    </form>
+  );
+}
+
+/** The Capture page. */
+export default function Capture() {
+  const areas = useAreas();
+  return (
+    <Page
+      title="Capture"
+      subtitle="Saved as a new note in the vault's captures folder. A triage job can suggest where to file it."
+    >
+      <QueryState query={areas}>{(overview) => <CaptureForm areas={overview.areas} />}</QueryState>
     </Page>
   );
 }

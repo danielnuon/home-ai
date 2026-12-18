@@ -1,92 +1,78 @@
 /**
- * @file Capture: renders the form, disables the button with empty text, sends the correct JSON,
- * clears on success, and has no Restricted option.
+ * @file Capture: the button waits for text, the exact JSON is sent, the form clears after a save,
+ * and Restricted is never offered.
  */
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import type { AreasOverview } from "../api/types";
+import type { AreaCard, AreasOverview } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
 import Capture from "./Capture";
 
-const NOW = new Date().toISOString();
+const card = (slug: string, name: string): AreaCard => ({
+  slug,
+  name,
+  cls: "internal",
+  open_projects: 0,
+  overdue: 0,
+  due_soon: 0,
+  waiting: 0,
+  obligations: 0,
+  last_activity: null,
+});
 
-const overview = (overrides: Partial<AreasOverview> = {}): AreasOverview => ({
-  areas: [{ slug: "a1", name: "Personal", cls: "public", open_projects: 0, overdue: 0, due_soon: 0, waiting: 0 }],
+const overview: AreasOverview = {
+  areas: [card("home-yard", "Home and yard"), card("vehicles", "Vehicles")],
   problems: 0,
-  updated: NOW,
-  ...overrides,
-});
+  updated: null,
+};
 
-test("button is disabled with empty text", () => {
-  const sent = fakeServer({
-    "GET /api/v1/session": () => ({ csrf_token: "test-csrf" }),
-    "GET /api/v1/areas": () => overview(),
-  });
+const saved = { rel: "captures/oil.md", cls: "internal" };
+
+test("the button is disabled until there is text", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview });
   renderPage(<Capture />);
-  const button = screen.getByRole("button", { name: /save capture/i });
+  const button = await screen.findByRole("button", { name: "Save capture" });
   expect(button).toBeDisabled();
-  expect(sent.length).toBe(2);
+  await userEvent.type(screen.getByLabelText("Text"), "x");
+  expect(button).toBeEnabled();
 });
 
-test("submitting sends the exact JSON body", () => {
+test("submitting sends the exact JSON body", async () => {
   const sent = fakeServer({
-    "GET /api/v1/session": () => ({ csrf_token: "test-csrf" }),
-    "GET /api/v1/areas": () => overview(),
-    "POST /api/v1/capture": (req) => ({ rel: "cap-1", cls: "internal" }),
+    "GET /api/v1/areas": () => overview,
+    "POST /api/v1/capture": () => saved,
   });
   renderPage(<Capture />);
-  const areaSelect = screen.getByLabelText("Area");
-  const textArea = screen.getByLabelText("Text");
-  const titleInput = screen.getByLabelText("Title");
-  const button = screen.getByRole("button", { name: /save capture/i });
-
-  // Select area
-  areaSelect.dispatchEvent(new Event("change", { target: { value: "a1" } }));
-  // Set title
-  titleInput.dispatchEvent(new Event("change", { target: { value: "My note" } }));
-  // Set text
-  textArea.dispatchEvent(new Event("change", { target: { value: "Hello world" } }));
-
-  expect(button).not.toBeDisabled();
-  button.click();
-
-  expect(sent.length).toBe(4);
-  const captureReq = sent[3];
-  expect(captureReq.method).toBe("POST");
-  expect(captureReq.path).toBe("/api/v1/capture");
-  expect(captureReq.body).toEqual({ area: "a1", cls: "internal", title: "My note", text: "Hello world" });
+  await userEvent.selectOptions(await screen.findByLabelText("Area"), "vehicles");
+  await userEvent.selectOptions(screen.getByLabelText("Class"), "public");
+  await userEvent.type(screen.getByLabelText("Title"), "Oil");
+  await userEvent.type(screen.getByLabelText("Text"), "Oil change soon");
+  await userEvent.click(screen.getByRole("button", { name: "Save capture" }));
+  await waitFor(() => expect(sent.some((r) => r.method === "POST")).toBe(true));
+  const post = sent.find((r) => r.method === "POST");
+  expect(post?.path).toBe("/api/v1/capture");
+  expect(post?.body).toEqual({
+    area: "vehicles",
+    cls: "public",
+    title: "Oil",
+    text: "Oil change soon",
+  });
 });
 
-test("success clears the text", () => {
-  const sent = fakeServer({
-    "GET /api/v1/session": () => ({ csrf_token: "test-csrf" }),
-    "GET /api/v1/areas": () => overview(),
-    "POST /api/v1/capture": (req) => ({ rel: "cap-1", cls: "internal" }),
-  });
+test("a save clears the title and text", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview, "POST /api/v1/capture": () => saved });
   renderPage(<Capture />);
-  const textArea = screen.getByLabelText("Text");
-  const titleInput = screen.getByLabelText("Title");
-  const button = screen.getByRole("button", { name: /save capture/i });
-
-  textArea.dispatchEvent(new Event("change", { target: { value: "Hello world" } }));
-  titleInput.dispatchEvent(new Event("change", { target: { value: "My note" } }));
-  button.click();
-
-  // After success, text and title should be cleared
-  expect(textArea).toHaveValue("");
-  expect(titleInput).toHaveValue("");
+  await userEvent.type(await screen.findByLabelText("Title"), "Oil");
+  await userEvent.type(screen.getByLabelText("Text"), "Oil change soon");
+  await userEvent.click(screen.getByRole("button", { name: "Save capture" }));
+  await waitFor(() => expect(screen.getByLabelText("Text")).toHaveValue(""));
+  expect(screen.getByLabelText("Title")).toHaveValue("");
 });
 
-test("there is no Restricted option", () => {
-  const sent = fakeServer({
-    "GET /api/v1/session": () => ({ csrf_token: "test-csrf" }),
-    "GET /api/v1/areas": () => overview(),
-  });
+test("Restricted is never offered", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview });
   renderPage(<Capture />);
-  const classSelect = screen.getByLabelText("Class");
-  const options = classSelect.querySelectorAll("option");
-  const values = Array.from(options).map((o) => o.value);
-  expect(values).not.toContain("restricted");
-  expect(values).toContain("internal");
-  expect(values).toContain("public");
+  const options = Array.from((await screen.findByLabelText("Class")).querySelectorAll("option"));
+  expect(options.map((o) => o.value)).toEqual(["internal", "public"]);
 });

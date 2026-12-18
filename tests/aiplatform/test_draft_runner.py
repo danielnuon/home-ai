@@ -91,7 +91,7 @@ def test_long_input_is_cut() -> None:
     job = _job(inputs=(long_input,))
     messages = build_messages(job)
     user_content = messages[1]["content"]
-    assert len(user_content) <= MAX_INPUT_CHARS
+    assert len(user_content) == MAX_INPUT_CHARS
     assert user_content.endswith("<<<END INPUT 1>>>")
 
 
@@ -390,3 +390,15 @@ def test_writer_error_propagates() -> None:
 
     with pytest.raises(FileExistsError, match="already exists"):
         run(job, model, writer, today)
+
+
+def test_input_one_char_over_is_cut_by_one() -> None:
+    """An input one character too long loses exactly one character; one that fits is kept."""
+    base = len(build_messages(_job(inputs=()))[1]["content"])
+    fit = MAX_INPUT_CHARS - base - len("\n\n<<<INPUT 1>>>\n\n<<<END INPUT 1>>>")
+    kept = build_messages(_job(inputs=("x" * fit,)))[1]["content"]
+    assert len(kept) == MAX_INPUT_CHARS
+    assert "x" * fit in kept
+    cut = build_messages(_job(inputs=("x" * (fit + 1),)))[1]["content"]
+    assert len(cut) == MAX_INPUT_CHARS
+    assert "x" * (fit + 1) not in cut

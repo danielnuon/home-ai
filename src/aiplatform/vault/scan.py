@@ -80,15 +80,17 @@ class _Scanner:
         for dirpath, dirnames, filenames in os.walk(class_path, followlinks=False):
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
             for fname in filenames:
-                if self._notes_read >= MAX_NOTES:
-                    self._skipped += 1
-                    continue
                 if not fname.endswith(".md"):
                     self._skipped += 1
                     continue
                 rel = os.path.relpath(os.path.join(dirpath, fname), class_path)
                 rel = rel.replace(os.sep, "/")
+                # Seen even past the cap, so a note we did not read stays in the index.
                 self._seen.add(rel)
+                if self._notes_read >= MAX_NOTES:
+                    self._skipped += 1
+                    continue
+                self._notes_read += 1
                 try:
                     fd = open_note(root, self.cls, rel)
                 except (VaultPathError, OSError):
