@@ -98,6 +98,7 @@ Task specs live in `scripts/local-coder/tasks/`.
 2. CLI config generation and hash check; the OpenCode bake-off (Phase 0).
 3. The `aivault` service and socket, then the indexer and rollup job.
 4. Brain Areas, Capture and Jobs pages on the vault API; Today becomes the cross-area rollup.
+5. The dev factory without Claude (decision 259, spec v2 §9.3): stage F1 (local reviewer, mutation gate, red check, R0 integrator), then F2 and F3. Restored items (decisions 260, 261, spec v2 §5.1 and §14): ideation, maintenance, selector, image and video, voice with Atlas, browser relay (off), Wayfinder. Discord is dropped.
 
 ## Open items
 

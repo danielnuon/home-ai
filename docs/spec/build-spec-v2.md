@@ -6,7 +6,7 @@ status: approved
 owner_role: KNW-1
 approver: owner
 created: 2026-12-17
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-18
 review_cadence_days: 90
 risk_class: R1
 work_item: null
@@ -17,9 +17,9 @@ data_class: public
 
 # Home AI Platform: Build Specification v2 (lean pivot)
 
-> Public copy, synced from the project's private spec folder on 2026-12-17. Personal details are left out. Where this text and the code disagree, the code and `docs/STATUS.md` say what is built; this document says what is intended.
+> Public copy, synced from the project's private spec folder on 2026-12-18. Personal details are left out. Where this text and the code disagree, the code and `docs/STATUS.md` say what is built; this document says what is intended.
 
-Status: approved by the Owner 2026-12-17. Decision 251. Supersedes the scope and architecture of `build-spec.md` (v1). v1 stays in `spec/` as the **reference archive** for the components v2 keeps: where this document says "as v1 §X", that section is still normative for that component. Sections of v1 listed in §11 as superseded are not built further.
+Status: approved by the Owner 2026-12-17. Decision 251. Revised 2026-12-18 (decisions 259–261): the dev factory runs without Claude (§9.3), image and video restored (§5.1), pivot cuts reviewed and Discord dropped (§14). Supersedes the scope and architecture of `build-spec.md` (v1). v1 stays in `spec/` as the **reference archive** for the components v2 keeps: where this document says "as v1 §X", that section is still normative for that component. Sections of v1 listed in §11 as superseded are not built further.
 
 Evidence for the choices is the adversarial review in Appendix A (2026-12-16), folded in here under the project rule that reviews live in the spec.
 
@@ -40,7 +40,7 @@ Non-goals: a simulated company with leads, employees and stage gates; parity acr
 | At most 2 active jobs, run in sequence by the queue | No multi-lead engine, no concurrency arbiter beyond the existing pool modes |
 | About 55 personas, loaded on demand | Personas are files: no daemons, no per-persona state beyond memory notes |
 | One Owner, one trust boundary for people | Compartments exist for **data**, not users |
-| Claude is a paid desk tool used during the build, not a runtime dependency | Everything in §3 runs with Claude unavailable |
+| Claude is an optional paid extra, never a dependency of the running system or of its own development | Everything in §3 **and the dev factory (§9.3)** runs with Claude unavailable; Claude adds specs, audits and rescue when it's there (decision 259) |
 | $0 recurring by default | External models: free tier, public data only, off until enabled (§4.4) |
 
 ## 3. Architecture
@@ -194,7 +194,18 @@ Secrets broker (v1 §10.9), audit log (v1 §10.10), egress proxy (v1 §10.5, §1
 - **Memory budget:** v1 §8.3 table stands (42 GB pool, 8 GB Colima, 3 GB headroom).
 - **Context (measured):** Phase 0a already measured the resident model at 64k: 25.4 GB peak, 55.6 tok/s decode, about 35 s to first token (`docs/work/phase-0a`). So CODE, REASON and REVIEW run at **64k** (PR 166), and a second request above 32k waits for the one long slot. Quality at 64k is checked by re-running the queue tasks that overflowed 32k. The original rule stays for any future model: raise the cap only if Phase 0 measures peak pool memory ≤ 42 GB with Colima running, time to first token ≤ 90 s at 64k [DEFAULT], and the long-context score within 10% of 16k (v1 §8.2 rule). Otherwise stay at 32k. Arithmetic: about 20 KB of KV per token → about 1.3 GB at 64k, so the risk is prefill latency, not memory.
 - **One large model at long context at a time.** Two ~20 GB models at 32k measured 43.5 to 48.5 GB (decision 220).
-- The selector, difficulty router, video, image and voice families from v1 §8 are **frozen** (not built further). Image jobs (decision 242) stay as built but off.
+- The selector and difficulty router (local tiers) come back, and image, video and voice are restored (decision 261, §5.1, §14).
+
+### 5.1 Local image and video generation (restored, decision 260)
+
+The Owner restored both on 2026-12-18 ("restore both"). Both run **locally only** and **$0**; the v1 cloud video engine (v1 §8.7) stays off and is not built.
+
+- **One media mode.** Image and video jobs run only in a media mode that the pool arbiter grants, as image mode already does (decision 242): jobs queued, pool in mode L, no stop reason (quiet hours for video, Owner chat waiting, critical memory pressure, media drive at its floor, an end-mode record). The resident language model is unloaded for the session; Owner chat answers on the fallback model; the pool always returns to L. A refused switch leaves jobs queued. Media jobs never preempt a coding job: they wait for the queue to have no running code job, so the dev factory (§9.3) keeps priority.
+- **Image** (v1 C7, decision 242, as built in `inference/image_jobs.py` with a mock engine): unfrozen. Still to do: the real mflux engine (FLUX.1-schnell 4-bit, about 10 GB), MLX worker wiring, a `media` persona grant for `image.generate`, and a Brain **Media** page (queue, results, delete). Outputs go to `vault/<class>/media/images/` with a note per image (prompt, seed, model, time). Data classes `public` and `internal` only, as decision 242.
+- **Video** (v1 §8.7 local engine; never built): `video.generate` with prompt, optional reference image, duration ≤ 5 s, 480p or 720p, seed. Candidates are MLX ports of open video models, such as mlx-video (LTX-2 and Wan 2.x families) and ltx-2-mlx [REPORTED; CHECK on this Mac]. A published M1 Max test took 82 minutes for a 2-second Wan 2.2 clip [REPORTED], so video is an **overnight batch** job (02:00–05:00 by default), at most 1 running, at most 5 queued [DEFAULT].
+- **Qualifying video (Phase M0, measured, not assumed):** a candidate qualifies when it renders a 5-second 720p clip inside the overnight window with memory pressure never past warning and the pool returning to L; if none qualifies, 480p and 3 s are tried, and if that also fails, `video.generate` answers "video isn't fast enough on this Mac yet" and the component watch re-tests new releases monthly. Weights live on the media drive; the downloader checks free space first.
+- **Safety:** prompts and reference images never leave the Mac; reference images must be `public` or `internal`; any photo of a real person needs the Owner's approval of that image (T3, as v1 §8.7). Generated files keep the model's metadata. The image and video engines run as their own processes with no network (egress proxy has no entry for them).
+- **Who builds it:** the dev factory (§9.3), as R1 work items, except the media-mode arbiter change and the tool-server grant, which touch protected paths (R2).
 
 ## 6. Personas
 
@@ -276,7 +287,7 @@ Checklists (`- [ ] item`) in a body are tasks. The indexer reads them with their
 | **Personas** (restored read-only, decision 258) | One card per persona file (`personas/<id>.md`, §6): name, profile, highest class, model family, burst and grants; open one to read its prompt. Read-only: a persona changes only by editing its file at the desk. Brain reads the installed release's copy (`/opt/aiplatform/current/src/personas`); a file that fails the loader's checks is listed as unreadable, never shown half-parsed |
 | **Decisions** (rebuilt, decision 258) | The agents' stated reasons from job timelines (decision 257), newest first, filterable by job, route and text; each opens its step in the job's timeline. Same export and classes as timelines (`public` and `internal`; `restricted` waits for the step-up path). It replaces the v1 critical-decision log page, which is not restored |
 
-**Removed from navigation (code removed in the cleanup step):** Work, WorkItem, the v1 critical-decision log (the Decisions name now belongs to the view above), Directory, Live (its live view moves into Jobs, decision 257), Maintenance, OfflinePack, Voice, Spend (until burst is on), Library, Docs and DocReader (the vault replaces them), Contacts (until contacts move to the vault), Schedule (folded into System), Setup (folded into System).
+**Removed from navigation (code removed in the cleanup step):** Work, WorkItem, the v1 critical-decision log (the Decisions name now belongs to the view above), Directory, Live (its live view moves into Jobs, decision 257), OfflinePack, Spend (until burst is on), Library, Docs and DocReader (the vault replaces them), Contacts (until contacts move to the vault), Schedule (folded into System), Setup (folded into System). Maintenance, Models and Voice stay (decision 261, §14).
 
 ### 8.2 Rules kept
 
@@ -288,7 +299,7 @@ The local queue (decision 230) is the orchestrator: specs in `queue/inbox`, `dep
 
 - **Job kinds beyond code:** `kind: code | draft | triage | summarize`, each with a persona and a class. Non-code jobs write to `vault/<class>/drafts/` and post a Brain item.
 - **Metrics** written per job to `queue/metrics.jsonl`: persona, class, model or endpoint, tokens in and out, wall time, attempts, result, review fixes needed. These feed Phase 3.
-- Claude stays a reviewer and spec writer at the desk (standing rule, 2026-12-04). Nothing waits on Claude to keep running.
+- The factory in §9.3 plans, tests, builds, reviews, merges and validates without Claude. Claude is an optional lane (§9.3.4).
 
 ### 9.1 Burst runtime knobs (`policy.yaml`, decision 256)
 
@@ -311,6 +322,91 @@ The local queue (decision 230) is the orchestrator: specs in `queue/inbox`, `dep
 
 Added to `queue/metrics.jsonl` and shown on the Jobs page: `lane` (`local` or `burst`), endpoint, reported model id, requests used, 429 count, breaker opens, scrubber blocks pre-flight and mid-run (by kind), fallbacks and the time they lost, Colima gate pass rate per lane and endpoint, review fixes per lane, Claude review minutes per branch, merged branches per day per lane, minutes with ≥ 3 runnable eligible jobs (the build gate), and local worker idle time. Phase 3 tunes the knobs from these.
 
+### 9.3 The development factory runs without Claude (decision 259)
+
+**Rule.** The factory takes an Owner's request to a merged, installed and validated change with **no Claude session anywhere in the loop**. Claude (or any other frontier model) is an optional extra: when one is available it can write specs, take parked items and audit merged work, and the factory uses what it adds. When none is available, nothing waits. This restores the v1 design principle (v1 §1.2, §17.20: the platform's agents, not the desk builder, run the development life cycle) that the pivot kept only as one line in §2 and then did not build. Until this section's stages pass, the build still runs the way it does today (Claude writes specs and reviews), and that is recorded as a known gap, not as the design.
+
+**Why a life cycle and not one big step.** The build record (v1 §8.9.6) shows the resident model succeeds on small, well-specified slices and fails on combined "implement and test" tasks, and that its tests share its misreadings (the recurrence that passed its own 24 tests with a 28-day December). So the factory keeps v1's cheapest quality steps, each a separate small job on the local model, and puts the heavy lifting on deterministic checks that don't share the model's blind spots. It drops v1's ceremony (leads, employees, 8 gates, forge, conformance records).
+
+#### 9.3.1 The loop
+
+A **work item** is a folder `queue/work/<wi>/` holding `request.md`, `requirements.md`, `plan.md`, the specs it generated, each job's verdict, and `log.jsonl`. Every step below is an ordinary queue job (§9), so it gets the queue's retries, `depends_on`, gates (PR 199), timelines and metrics.
+
+| # | Step | Who | Output | Passes when |
+| --- | --- | --- | --- | --- |
+| 1 | **Request** | Owner, in Brain (Jobs → New work or an idea promoted, §14), or a confirmed maintenance finding (§14) | `request.md` | Only Brain, with the Owner's session, or the findings register can create one. Notes from mail or document intake can never become requests |
+| 2 | **Requirements** | `planner` persona (REASON, resident model) | `requirements.md`: problem in the Owner's words, Given/When/Then criteria, data class, risk class (below) | Linted (all fields, ≥ 1 testable criterion); **Owner taps Approve** in Brain (batchable; the only Owner step before install). A maintenance R0 item skips this tap: its failing test is the requirement (v1 §18.3) |
+| 3 | **Plan and interface** | `planner` | `plan.md` (slices, each ≤ 150 changed lines or ≤ 10 tests, with `depends_on`), one interface spec, one test spec and one code spec per slice, written from `TASK_TEMPLATE.md` | `spec_lint` passes every spec (9.3.3); a fresh `reviewer` session checks the plan against the requirements and returns `approve` or a list of findings (2 rework rounds, then park) |
+| 4 | **Interface** | `coder` | Stubs, contracts and interface pins (the `_not_written()` + `test_*_interfaces.py` pattern) | Gate checks (§4.5); integrated before any test or code spec of the item runs |
+| 5 | **Tests first** | `test-author` persona, fresh session, reads requirements + interface only (never `src/` bodies) | Tests for one slice | Gate checks; **red check**: the tests collect and fail on the stub; the spec's edge-case and property sections are present (v1 §8.9.6 rule 2) |
+| 6 | **Code** | `coder` (mini-swe-agent, as built), may not touch test paths | Function bodies for one slice | Gate checks + the slice's tests + full suite + pins |
+| 7 | **Verify** | Deterministic | Mutation report, slop report | **Mutation gate**: ≥ 80% of mutants on changed lines killed [DEFAULT] (for a tests-only R0 item: mutants in the functions under test, and the kill rate must rise over the base); slop check has no unruled finding |
+| 8 | **Review** | `reviewer` persona, fresh session, sees only the diff, the spec, the requirements and the check results | `verdict.json`: `approve` / `changes` with file-and-line findings, plus probe tests for catalog edges the tests left out | `approve`, and every probe test passes. A failing probe is a blocking finding and its input joins `docs/quality/edge-cases/` |
+| 9 | **Integrate** | `integrator` (host, deterministic, not an agent) | GitHub PR from the item's branches, merged | Merge policy (9.3.2) |
+| 10 | **Release** | Owner, passkey Install in Brain (decision 225), unchanged | New version | — |
+| 11 | **Validate** | `validator` job on the host after install | `validation.json` | Installed commit = main; each page the item touched renders with no console error and the page states match `build.py`; on failure a revert PR is opened and the Owner is alerted |
+
+A `changes` verdict sends the slice back to step 6 with the findings (at most 2 rounds), then into the failure ladder.
+
+**Failure ladder** (v1 §8.9.6 rule 3, kept): retry once with the failure summary → the `planner` splits the slice in two (`replaces:`), each half retried once → the strongest local CODE model that passed its gates, in the next batch window → the burst lane if the item is `public` and the lane is on (§4.4.1) → **parked**. A parked item shows in Brain with the stuck report and four choices: wait for a better model, narrow the scope, send it to the Claude lane, or cancel. Parking never blocks other items.
+
+**Risk class** (set at step 2, checked by `spec_lint` against the paths each spec touches; the higher of the two wins):
+
+| Class | Meaning | Merge |
+| --- | --- | --- |
+| R0 | Tests, docs, comments; no behavior change | Automatic (9.3.2) |
+| R1 | Behavior change outside protected paths | Automatic, with the quality brake (9.3.2) |
+| R2 | Touches a protected path (9.3.3) | Never automatic: parked for the Owner and an independent review |
+
+R2 is v1's rule kept unchanged (v1 §1.2 rule 5): security-critical components are never changed on the platform's own say-so, before or after the pivot. The factory still drafts R2 changes, so the work isn't lost; they wait for the Owner plus an independent reviewer from another model family (Claude, or another vendor at the desk), exactly as in v1. Nothing else waits for them.
+
+#### 9.3.2 Integration and the quality brake
+
+- The `integrator` runs on the host as the Owner's LaunchAgent beside the queue. It opens one PR per finished item (or per slice for R0), waits for GitHub's required `ci` check, re-runs `spec_lint`'s protected-path check on the PR diff **using `main`'s copy of the list**, and merges by squash through the GitHub API with a fine-grained token scoped to this repository (contents and pull requests only), held by the secrets broker and never visible to a sandbox.
+- `main` gets branch protection requiring the `ci` check and a PR (a desk step for the Owner), so no job, including the integrator, can push to `main` directly.
+- **Post-merge watch:** if `main`'s CI fails after a factory merge, or the validator fails after an install, the integrator opens a revert PR at once, merges it when its CI passes, and parks the item.
+- **Quality brake:** R1 auto-merge turns itself off (R1 then waits for an Owner tap in Brain) when any of these holds over the last 20 R1 merges [DEFAULT]: a revert; an escape found later (a bug traced to the merge by a later fix, a post-merge CI failure, or a Claude-lane audit finding marked `blocking`); or the reviewer's daily seeded-defect check (below) under 70% [DEFAULT]. It turns back on after 10 clean merges with Owner taps. The brake is per repository and shown on the Jobs page with its reason.
+- **Seeded-defect check:** once a day, the `reviewer` reviews 3 diffs from `docs/quality/seeded-defects/` (real past bugs, seeded back into merged code) in a fresh session. Its catch rate is the reviewer's measured strength; it is recorded in `metrics.jsonl`.
+- **Seeded-defect rate** is taken over the last 30 seeded diffs, not one day's 3, so one bad day doesn't trip the brake and a slow decline does.
+- **Escapes are traced deterministically.** When a later fix (from maintenance, the factory or a desk session) lands with a regression test, the integrator runs that test on the factory merge that last touched the fixed lines (`git blame`, within 30 days): fails there and passed nothing new since → an escape against that merge.
+- **Revert scope:** the integrator reverts only factory merges made since `main` was last green. If a non-factory merge broke `main`, it alerts and pauses auto-merge instead of reverting someone else's work.
+- **Install card honesty:** Brain's Install card lists every factory-merged item in the release with its risk class and says plainly "merged by the local factory; reviewed by the local reviewer only" for items no Claude-lane audit has seen.
+- **Public repository:** PR titles and bodies are built from the item's slice titles and criteria passed through the scrubber (§4.3). An `internal` request never puts its requirements text in a PR; the PR links only the item id.
+- Rate limit: at most 10 automatic merges a day [DEFAULT]; more wait for the next day.
+
+#### 9.3.3 Deterministic guards (the factory can't grade its own homework)
+
+- **Protected paths** (`config/factory/protected_paths.txt`, itself protected): the R3 list of v1 §15.4 as it applies to v2 (approval gate, tool server and policy engine, secrets broker, audit logger, egress proxy, Docker API proxy, mount wrapper, isolation, `aivault`, scrubber, burst adapter, persona grants, release applier, Control Center auth), plus the factory itself: `scripts/local-coder/`, the integrator and validator, `.github/`, `Makefile`, `policy.yaml`, `personas/`, the interface pin tests, `docs/quality/seeded-defects/`, and this list.
+- **`spec_lint`** (deterministic, runs before any planner-written spec enters the queue): front matter parses; `allowed_paths` is non-empty and contains no protected path (unless the item is R2, which then only parks); `checks` include the gate's mandatory set (ruff, full suite for `src/` changes, pins) and are not weakened from the template; test specs may write only test paths and code specs may not write any; file reads are given as line ranges; the estimated prompt stays under 60% of the context cap (from a token count of the spec plus the files it names).
+- **Red check:** a test spec's tests must be collected and fail on the base branch (stub) and must not error at import. A test that passes on a stub tests nothing.
+- **No weakening of existing tests:** the diff check refuses, outside R2, any removed or renamed test function, any new `skip`, `xfail` or `pragma: no cover`, and any loosened assertion in a file the spec didn't create (a removed `assert` line counts).
+- **Mutation gate:** `scripts/local-coder/mutate.py` (deterministic: comparison, boolean, arithmetic, constant and return-value mutants on changed lines only, each run with a timeout and `python -B`) in the sandbox.
+- **Repo map:** `scripts/local-coder/repo_map.py` builds a signature-and-docstring index of the repository (no bodies), capped at 6k tokens per query, so the planner sees structure without reading files. Planner context is the request, the requirements, the repo map slice for the touched packages, the template and `docs/quality/lessons.md`.
+- Inputs: work items come from the Owner only (Brain or the vault). The factory never reads GitHub issues, PR comments or web pages as instructions (the repository is public).
+
+#### 9.3.4 Claude as an optional lane
+
+- `queue/claude/` holds what a Claude session, when one runs, may pick up: parked items the Owner sent there, R2 items waiting for the independent review, and an **audit sample** of 1 in 5 automatically merged items [DEFAULT].
+- An audit writes `audit.json` (findings with severity). Findings go into the lessons file, the edge-case catalog, the slop catalog and the seeded-defect set, so the local gates get stronger from every Claude session. A `blocking` finding counts as an escape for the brake and becomes a new work item.
+- Claude may also write specs or requests directly; they enter the queue at step 3 and pass the same `spec_lint`, red check, mutation gate and review. A Claude-written spec gets no exemption.
+- Nothing in the loop reads `queue/claude/` to decide whether to proceed.
+
+#### 9.3.5 Cost on this hardware
+
+Reviews run in batches (at least 3 slices, or the nightly window) so the specialist swap happens about once a batch, not per slice. Per slice, the life cycle adds a test job and a review job to today's code job, so model time per slice is about 2.5× today's [ESTIMATE], at 2 workers. The queue is idle much of the time Claude isn't reviewing, so the measured question is merged-and-not-reverted slices per day, not model time per slice. `metrics.jsonl` gains: `work_item`, `step`, `risk_class`, red-check result, mutation score, reviewer verdict and findings count, probe failures, auto-merge or brake, revert, escape, and Claude-lane audit findings.
+
+#### 9.3.6 Stages and exit criteria
+
+| Stage | Adds | Exit |
+| --- | --- | --- |
+| F1. Local back end | `reviewer` persona and verdict; `mutate.py`; red check; slop check in the gate; `integrator` for R0 only; post-merge revert; seeded-defect set (≥ 15 from the build's real bugs) | 10 R0 items merged by the integrator with no Claude session; a deliberately broken R0 branch is refused; a forced post-merge CI failure produces a merged revert |
+| F2. Tests first and R1 | `test-author` persona; test/code spec split enforced by `spec_lint`; R1 auto-merge with the quality brake; validator after install | The A/B comparison below finishes; brake trips in a test; validator catches a deliberately broken page and opens the revert |
+| F3. Local planner | `planner` persona; requirements and plan steps; `repo_map.py`; Brain "New work" and Approve; parking and its Brain card | **Planner replay:** the planner re-plans 10 past items whose Claude-written specs and merged code are known; its specs must pass `spec_lint` and reach the gate at no worse than 80% of the Claude specs' first-pass rate [DEFAULT] (decision 227 doubted local planning; this measures it). Then **72 hours with no Claude session** in which ≥ 5 Owner requests go from request to merged and installed with the validator passing, and the item log shows every step |
+| F4. Claude lane | `queue/claude/`, audit sampling, feedback into the catalogs | One Claude session's audit findings land in the catalogs and change a later gate result |
+
+**A/B comparison (Owner's question: does the life cycle give better code on this hardware?).** In F2, 20 slices from the backlog are split at random: 10 through the lean path (spec → code → gate) and 10 through the life cycle (tests first → code → mutation → review). A Claude session audits all 20 without being told which path each took, and counts blocking findings, review fixes needed and mutants surviving; `metrics.jsonl` adds model time and wall time. The life cycle stays the default unless it finds no fewer defects than the lean path at more than twice the model time; either way the result is written into this section. If no Claude session is available, the comparison uses the seeded-defect catch rate and 30 days of traced escapes instead, and takes longer.
+
+
 ## 10. Build phases
 
 | Phase | Scope | Exit criteria |
@@ -318,6 +414,7 @@ Added to `queue/metrics.jsonl` and shown on the Jobs page: `lane` (`local` or `b
 | **0. Measure** | Resident model at 8k, 32k and 64k with Colima at its 8 GB: decode, prefill, time to first token, peak pool memory. mini-swe-agent vs. OpenCode in the sandbox on 5 build-replay tasks. Colima CI wall time for the full suite. Freeze the Phase 11 to 15 queue (pivot plan step 1). | Numbers recorded in `docs/work/phase-0b/README.md`; context cap chosen by the §5 rule; coding CLI chosen (switch only if OpenCode accepts ≥ 1 more task with ≤ equal review fixes) |
 | **1. Glue** | Scrubber (§4.3); burst adapter (§4.4) wired to router rule 5, off by default; CLI config generation and hash check (§4.6); persona loader and the persona files (§6); job kinds and metrics (§9); one week of queue measurement for the parallel-lane build gate, then the lane (§4.4.1) only if the gate passes | Scrubber corpus passes 100% and its Hypothesis tests pass; burst refuses `restricted` and `internal`-without-zdr in tests; a job with a tampered CLI config refuses to start; a persona can't call a tool outside its grant (tool-server test); one public job runs on burst and falls back locally when the endpoint is blocked; build-gate number recorded; if the lane is built: a denylisted or pre-flight-dirty task is never admitted, a 429 run opens the breaker and the job returns to its local queue position, and a model-id mismatch ends the attempt (tests) |
 | **2. Vault and Brain** | Vault layout and templates; indexer and rollups (§7.3); migration of `personal.db` internal tables to notes (dry run, count check, then real); Brain Today, Areas, Capture, Jobs; navigation trimmed | Migration counts match row for row; a note edited in any editor shows in Brain within 10 s; restricted notes are not searchable from an internal job (test); pages validated in the running Brain |
+| **F, I, MT, S, M, V, B, W** | The dev factory stages (§9.3.6) and the restored items (§14), in the order §14 gives. F1 starts now, beside Phase 2 | As §9.3.6 and §14 |
 | **3. Tune** | From `metrics.jsonl` and the watchdog: context caps per persona, residency and specialist use, burst rules, lane knobs (§9.1) and canary thresholds, queue size; memory export to the vault; removal of frozen code (pivot plan step 6) | A written tuning record with before and after numbers; frozen code removed on a branch with green CI and an in-Brain check |
 
 ## 11. v1 sections: kept, trimmed, superseded
@@ -327,36 +424,64 @@ Added to `queue/metrics.jsonl` and shown on the Jobs page: `lane` (`local` or `b
 | 1–2 (how to use, glossary) | Replaced by this document |
 | 3 (system at a glance) | Superseded by §1–3 |
 | 4 (hardware, accounts) | Kept |
-| 5 (host layout) | Kept, trimmed: `aiagent` (Discord) and `aiconnect` stay unused until needed; new user `aivault` and groups `vault-*` (§7.1) |
+| 5 (host layout) | Kept, trimmed: `aiagent` is not created (Discord dropped, decision 261); `aiconnect` stays unused until needed; new user `aivault` and groups `vault-*` (§7.1) |
 | 6 (components, interfaces, MCP catalog) | Kept for built components; catalog trimmed to granted tools |
-| 7 (Brain and Discord) | 7.1–7.4, 7.9, 7.12, 7.17 kept; the rest superseded by §8; Discord deferred |
-| 8 (models) | 8.1–8.5 kept; 8.6–8.11 frozen except 8.9.6 rules 1, 4, 5 (slicing, harness, replay suite) and 8.11.2 lanes |
+| 7 (Brain and Discord) | 7.1–7.4, 7.9, 7.12, 7.17 kept; the rest superseded by §8; Discord **dropped** (decision 261) |
+| 8 (models) | 8.1–8.5 kept; 8.6 selector and 8.10 router (local tiers) restored; 8.7 local video engine restored (cloud engine not built); 8.9.6 rules 1–6 and 8.11.2 lanes kept; 8.8, 8.9.1–8.9.5, 8.11.1 frozen |
 | 9 (data classes, routing) | Kept, extended by §4 |
-| 10 (security) | Kept; 10.8 Discord deferred |
-| 11 (approval gate) | Kept; 11.5 voice frozen |
+| 10 (security) | Kept; 10.8 Discord dropped |
+| 11 (approval gate) | Kept; 11.5 Twilio voice approval stays off; 11.5.1 local voice used for Atlas (§14) |
 | 12–13 (reliability, backups) | Kept; 12.8 offline library dropped |
-| 14 (organization, roster, skills) | Superseded by §6 |
-| 15–19 (pipelines A–D, contracts, gates) | **Superseded.** Code frozen, then removed (pivot plan) |
+| 14 (organization, roster, skills) | Superseded by §6, except 14.8 Wayfinder, restored as a persona (§14) |
+| 15–19 (pipelines A–D, contracts, gates) | Replaced by the lean factory (§9.3): 16 ideation and 18 maintenance restored in lean form (§14); 17.6 rules 1–3 and 7, 17.10 ladder, 17.13 same-family controls and 17.20 life cycle kept; work items, forge, conformance, the gate log and G1–G8 stay dropped |
 | 20 (personal operations) | Domains become vault areas; reader, intake, brief, recurrence, send path kept; cases and obligations move to the vault |
 | 21–23 (stacks, config, data model) | Kept where they describe built components; 23.5 internal tables replaced by §7 |
 | 24–25 (build plan, suites) | Replaced by §10; suites kept for built components |
 | 26–27 (decisions, sources) | Kept; decisions 251 and 256 added |
-| 28 (out of scope) | Plus: OpenClaw core, marketplace skills, multi-front-end parity |
+| 28 (out of scope) | Plus: OpenClaw core, marketplace skills, Discord, multi-front-end parity |
 
-## 12. Decisions 251, 256, 257 and 258 (also in v1 §26)
+## 12. Decisions 251, 256–261 (also in v1 §26)
 
 | 251 | Lean pivot, 2026-12-16/17 (the Owner delegated the call). After an adversarial review (OpenClaw record: 211 advisories by 2026-11, gateway RCE CVE-2026-25593, one trust boundary per gateway, ClawHub infostealers per Unit 42; OpenCode CVE-2026-22812 showing that thin CLIs need containment too), the platform keeps its built security glue and runs on mlx-lm, mini-swe-agent in Colima, a class-split Markdown vault and a slimmed Brain. OpenClaw is not adopted (quarantined messaging lane only on request). Pipelines A–D, the roster and gates G1–G7 are superseded: frozen now, removed in Phase 3. External free models see `public` data only by default; `internal` needs zero-retention enforcement and the scrubber; `restricted` never. | Fits 1–2 sequential jobs and one Owner; keeps everything built for security; stops review cost on unused process | v2 §1–12 |
 | 256 | Parallel burst lane, 2026-12-17 (the Owner's 2026-12-12 request; approved on the decision card "Write it as proposed"). Adds up to 2 free-model cloud slots beside the 2 local workers for `public` code jobs only, opted in per spec, behind a path denylist, pre-flight scrub, review-backlog cap, per-endpoint daily budget and breaker, one attempt then local, model-id and diff checks. `internal` stays off for the lane. Built only if a week of queue data shows ≥ 3 runnable eligible jobs ≥ 20% of active time. | Adds capacity where the local model is saturated without sending anything private out; daily caps and Claude review, not the model, limit it | v2 §4.4.1, §9.1, §9.2, Appendix A.8 |
-| 257 | Live view of agent work lives in Jobs, 2026-12-17 (the Owner asked to bring Live back, asked whether it belongs in Jobs, and wants to see what the agents are doing and have done in real time). Live stays off the navigation and is deleted in Phase 3. Jobs gains **Now running** and a per-job **timeline**. **What is recorded per step** (by the runner, in `queue/runs/<id>/<attempt>/timeline.jsonl`, appended after each step; today `trajectory.json` is written only at the end): step number, time, the agent's stated reason (the text it writes before its command, at most 1,000 characters), the command or tool call (at most 500), exit status, a result excerpt (head and tail, at most 2,000), and on the job's last step the files changed (from the branch diff, names and line counts). Gate approvals the job asked for are added with their outcome. Prompts (system, task spec and model input) are never recorded. **Export:** the queue copies timelines into its allowlisted Brain export at most every 10 s while a job runs, each field passed through the scrubber, and Brain streams new steps to an open timeline. `public` and `internal` jobs show in full. A `restricted` job's timeline stays out of the export: Brain reads it through the root daemon after a passkey step-up (as Finance, decision 252), and its result excerpts are never kept. Timelines are kept 90 days (Phase 8 pruning). Read-only: Brain cannot steer or stop a job. | The Owner wants to see what agents do and decide, as they do it, without a second page to keep in step; the runner is the only writer, nothing Brain reads can act, and restricted data needs the passkey | v2 §8.1, §9 |
 | 258 | Personas page and Decisions view restored, 2026-12-18 (the Owner: "go with your recommendation on the view restores"). Personas comes back as a read-only page built from the persona files; Decisions comes back as a filterable list of agents' stated reasons from job timelines, not the v1 gate decision log. Work items, Maintenance, Voice and the offline pack stay dropped. | Shows who each persona is and what it may touch, and why agents did what they did, with no new state: both read files that already exist | v2 §8.1 |
+| 257 | Live view of agent work lives in Jobs, 2026-12-17 (the Owner asked to bring Live back, asked whether it belongs in Jobs, and wants to see what the agents are doing and have done in real time). Live stays off the navigation and is deleted in Phase 3. Jobs gains **Now running** and a per-job **timeline**. **What is recorded per step** (by the runner, in `queue/runs/<id>/<attempt>/timeline.jsonl`, appended after each step; today `trajectory.json` is written only at the end): step number, time, the agent's stated reason (the text it writes before its command, at most 1,000 characters), the command or tool call (at most 500), exit status, a result excerpt (head and tail, at most 2,000), and on the job's last step the files changed (from the branch diff, names and line counts). Gate approvals the job asked for are added with their outcome. Prompts (system, task spec and model input) are never recorded. **Export:** the queue copies timelines into its allowlisted Brain export at most every 10 s while a job runs, each field passed through the scrubber, and Brain streams new steps to an open timeline. `public` and `internal` jobs show in full. A `restricted` job's timeline stays out of the export: Brain reads it through the root daemon after a passkey step-up (as Finance, decision 252), and its result excerpts are never kept. Timelines are kept 90 days (Phase 8 pruning). Read-only: Brain cannot steer or stop a job. | The Owner wants to see what agents do and decide, as they do it, without a second page to keep in step; the runner is the only writer, nothing Brain reads can act, and restricted data needs the passkey | v2 §8.1, §9 |
+| 259 | The dev factory runs without Claude, 2026-12-18 (the Owner: "one major design of the old one is to be independent from claude… the new design is heavily gated to start and end with claude which i like to have as an option but not as core design"). A lean life cycle inside the queue: requirements and plan by a local planner, Owner approval of requirements, interface first, tests first with a red check, code, mutation and slop gates, a fresh-session local reviewer on a different model family where one qualifies, and a deterministic integrator that merges R0 and R1 after GitHub CI with a quality brake, reverts on breakage, and a validator after install. R2 (protected paths) never merges automatically. Claude is an optional lane for parked items, R2 review and audits. Built in stages F1–F4; an A/B comparison measures whether the life cycle beats the lean path on this hardware | Restores v1's independence principle that the pivot stated but did not build; keeps quality on deterministic checks that don't share the model's blind spots | v2 §2, §9.3, Appendix A.9 |
+| 260 | Local image and video generation restored, 2026-12-18 (the Owner: "restore both"). Local only, $0, in a media mode that never preempts coding; image unfrozen on decision 242's queue with the real mflux engine still to wire; video as an overnight batch that must first qualify on this Mac | Owner request; local-only keeps the $0 default and keeps media prompts on the Mac | v2 §5.1 |
+| 261 | Pivot cuts reviewed against decision 259, 2026-12-18 (the Owner: "bring back those items you mentioned", "fully drop discord", "bring it back" for Wayfinder). Restored in lean form: ideation, maintenance, the selector, the difficulty router (local tiers), a different-family local reviewer, the lean life cycle, voice with Atlas, the browser relay (off), Wayfinder. Discord is dropped entirely; Brain is the only front end | Each restored item supports running without Claude or was asked for by name; Discord duplicated Brain | v2 §14, §11 |
 
 ## 13. Open items
 
 - P-1: Choose the first burst endpoint and record its terms and limits (Phase 1), and the daily-budget source for the parallel lane: free-only (about 1 job a day at 50 rpd) or a one-time ≥ $10 OpenRouter credit (about 1,000 rpd). The credit is a payment, so it is the Owner's call. None is enabled until then.
 - P-2: Contacts: SQLite or vault? Decide in Phase 2 after the area pages land.
 - P-3: Memory export format to the vault (Phase 3).
-- P-4: Discord or messaging front end stays deferred. Revisit with the OpenClaw quarantine conditions if asked.
+- P-4: Discord is dropped (decision 261). A phone-messaging front end other than Brain is out of scope unless the Owner asks again; then the OpenClaw quarantine conditions apply.
+- P-6: Desk steps for the integrator (§9.3.2): branch protection on `main` requiring `ci`, and a fine-grained token for this repository (contents and pull requests) stored in the secrets broker. The Owner does both.
+- P-7: Which different-family REVIEW model qualifies on this Mac (S1). Until one does, the reviewer runs on a Qwen 27B under the same-family controls.
+- P-8: Whether any local video model qualifies (M0).
 - P-5: R-60 to R-63 (local capability envelope) carry over unchanged.
+
+## 14. Restored from v1 (decision 261)
+
+On 2026-12-18 the Owner reviewed what the pivot cut against the rule in §9.3 (the system runs without Claude) and restored the items below ("bring back those items you mentioned"; "restore both" for image and video). Each comes back in a lean form that runs through the dev factory and the queue, not as v1's standing organization. The v1 section named is normative for behavior unless the lean form says otherwise. Built code that was frozen is unfrozen, not rewritten.
+
+| Item | v1 | Lean form in v2 | Built today | Phase |
+| --- | --- | --- | --- | --- |
+| **Development life cycle** (pipelines and roster, lean) | §15–17, §14 | The dev factory (§9.3): planner, test author, coder, reviewer and validator personas as queue jobs, with deterministic gates. No leads, employee roster, gate log or forge | Queue, gates, timelines, slop check | F1–F4 |
+| **Ideation** | §16, Phase 12, decision 237 | An idea is a vault note `type: idea`. The `planner` persona frames it on request (problem, assumptions, a test for each, a recommendation); the Owner promotes an idea to a factory request with one tap. `ideation/ideas.py` keeps its state rules (CAPTURED → FRAMED → EXPLORED need an Owner confirmation) | `ideation/ideas.py` slice 1, frozen | I1 |
+| **Maintenance** | §18, Phase 14, decisions 237, 239 | Nightly deterministic scans (§18.4 list, in the `development` lane) write findings to the register; weekly triage by the `reviewer` persona; a confirmed bug becomes an R0 or R1 factory request with its failing test as the requirement (§18.3 M3). Automatic fixes follow §18.5 and the factory's merge policy; R2 paths are excluded (§18.1). The Maintenance page comes back on the register | `maintenance/findings.py`, Maintenance page backend, frozen | MT1 |
+| **Model selector** | §8.6 | Runs the build replay suite and the family gates on new local candidates, at most 10% of night GPU time; writes `models.lock`. Its first job: choose the REVIEW model (below) | `inference/selector/` interfaces, frozen | S1 |
+| **Difficulty router** | §8.10 | Local tiers only (no cloud): the deterministic rules pick resident vs. a swapped specialist per request. The fitted score model stays deferred until there is data to fit it | Tier columns only | S2 |
+| **Local second-opinion reviewer** | §8.9.6, §17.13 | The factory's `reviewer` runs on a swapped specialist, batched, not on the coder's model. The selector prefers a **different model family** from the coder (for example Gemma or GLM, if one passes the REVIEW gates) because a same-family 27B shares the coder's blind spots (decision 227); a Qwen 27B is the fallback under §17.13's same-family controls | Specialist swap exists (mode S) | F1, S1 |
+| **Image generation** | C7, decision 242 | §5.1 | Image job queue, mock engine | M1 |
+| **Video generation** | §8.7 (local engine only) | §5.1 | Nothing | M0, M2 |
+| **Voice with Atlas** | §11.5.1, §20 voice notes | Push-to-talk in Brain chat: speech-to-text on the Mac (Apple SpeechAnalyzer through the Mac bridge, CPU fallback in a `media` container), replies read aloud by Kokoro-82M on CPU. Nothing leaves the Mac. Twilio voice approval calls stay off (they cost money) | Nothing | V1 |
+| **Browser relay** | decision 243, §15.4 | Kept off by default with its guard as built; turning it on is a passkey step-up. The relay's guard is a protected path (R2) | Guard, off | B1 |
+| **Wayfinder** (platform guide) | §14.8 | Restored (the Owner, 2026-12-18: "bring it back"). A read-only persona over this spec, `docs/STATUS.md`, `INFRASTRUCTURE.md`, the settings reference and live status, in Brain's chat panel, that answers "how does this work / where do I ask for X" and drafts settings changes as approval cards (never applies them). It is the local replacement for asking Claude how the system works | Brain panel UI exists (decision 244 era) | W1 |
+
+**Dropped for good:** Discord (the Owner, 2026-12-18: "fully drop discord"). Brain, on the phone and the desk, is the only front end. The `aiagent` service user, `#channels`, Discord approval paths (v1 §10.8, decision 246(a)) and every "and in Discord" in v1 are not built; approvals happen in Brain only. The offline pack stays dropped.
+
+**Order.** F1 → F2 → F3 come first, because every other item is then built by the factory itself with Claude as an optional reviewer. S1 (choosing the REVIEW model) runs alongside F1 because F1's reviewer needs it. Then MT1 and I1 (they feed the factory its work), M0 (video measurement, overnight, no code), M1, V1, W1, S2, M2, B1. Protected-path parts of each item (tool-server grants, arbiter modes, the relay guard) are R2 and wait for an independent review; the rest does not wait.
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 
@@ -442,7 +567,7 @@ Thin doesn't mean safe. OpenCode, a "lean" alternative, had CVE-2026-22812: an u
 | Phase 11 development pipeline (work items, G1 to G7, forge, conformance, docs checks, slop check) | **Drop most.** Keep the Colima CI gate and slop check as queue checks. Work items become vault project notes. | Heavy process for a team of one |
 | Phase 12 ideation, 14 maintenance findings, 15 image and browser relay | **Freeze**. Ideas become vault notes. Findings become a vault folder. | Low use |
 | Phase 16 outbound send tiers and allowlist | **Keep** (approval gate) | Write/external gating |
-| 5 pipelines, roster of employees and instruments, Wayfinder, Discord parity, voice, video, offline pack | **Drop from the spec** (personas stay as on-demand prompt profiles) | Scope |
+| 5 pipelines, roster of employees and instruments, Wayfinder, Discord parity, voice, video, offline pack | **Drop from the spec** (personas stay as on-demand prompt profiles) | Scope. *Partly reversed 2026-12-18 by decisions 259–261: a lean life cycle, Wayfinder, voice and video came back; Discord is dropped entirely (§14).* |
 | Brain web (~44k lines TS) | **Refactor**: keep the shell, design, Approvals, Chat, Updates, Today, Finance and LocalAgents. Remove or hide pipeline, Directory, Decisions, Live, Maintenance and OfflinePack pages. | Right-size |
 
 **Do now, whichever option you pick:** stop queueing new Phase 11 to 15 tasks, and let the running ones finish without review, so the mini doesn't keep making work that's about to be dropped.
@@ -486,3 +611,26 @@ Sources checked 2026-12-17: [OpenCode Zen docs](https://opencode.ai/docs/en/zen/
 | 14 | Glue grows | Fits components 3 and 5 of §3.2; no new component |
 | 15 | Provider terms forbid automated use | Recorded per endpoint at P-1; no multi-account quota stretching |
 | 16 | Owner comes to rely on vanishing capacity | Lane is optional; queue runs unchanged with it off; Jobs page shows lane per job |
+
+## Appendix A.9. Adversarial review of the Claude-independent factory and the restorations, 2026-12-18 (decisions 259–261)
+
+Reviewed by the AI builder before queueing (standing rule, 2026-12-10). Each finding and what changed:
+
+| # | Finding | Change |
+| --- | --- | --- |
+| 1 | Decision 227 found planning was not the local model's gap only while a frontier model wrote the plans; nothing shows the local model can write specs | F3 adds a planner replay on 10 past items with a pass bar before the 72-hour run (§9.3.6) |
+| 2 | A same-family reviewer approves its own family's mistakes; 3 seeded diffs a day is too noisy to brake on | Reviewer runs on a different family where one qualifies (§14, S1); seeded rate over the last 30 diffs (§9.3.2) |
+| 3 | Without Claude, escapes would only be noticed by luck | Deterministic escape tracing by regression test and blame (§9.3.2) |
+| 4 | The test author could delete or skip existing tests to make room, and the coder's gate would still pass | Diff check refuses removed tests, new skips and removed asserts outside R2 (§9.3.3) |
+| 5 | The factory could edit its own gates, since the queue runs from `main` | `scripts/local-coder/`, integrator, validator, CI, pins, seeded set and the protected list itself are protected paths (R2) |
+| 6 | Mail or document intake could plant a "request" note and get code written from untrusted text | Requests only from Brain with the Owner's session or the findings register; G1 tap (§9.3.1) |
+| 7 | The repository is public; requirements could leak private context into PR bodies | PR text scrubbed; `internal` requirements never go into a PR (§9.3.2) |
+| 8 | An automatic revert could undo someone else's merge or flap | Reverts only factory merges since last green; otherwise alert and pause (§9.3.2) |
+| 9 | The Owner taps Install without knowing nobody but the local model reviewed the code | Install card states it per item (§9.3.2) |
+| 10 | A tests-only item has no changed source lines to mutate, so the mutation gate passes vacuously | Mutants in the functions under test, kill rate must rise (§9.3.1 step 7) |
+| 11 | The A/B comparison depends on a Claude audit, contradicting the rule it measures | Fallback to seeded-defect rate and traced escapes (§9.3.6) |
+| 12 | Per-slice review would swap models constantly and stall chat | Reviews batched (§9.3.5) |
+| 13 | Video on this Mac may simply be too slow (82 min for 2 s on an M1 Max) | M0 measures first; fixed qualifying bar and a "not fast enough yet" answer (§5.1) |
+| 14 | Restoring v1 items wholesale would undo the pivot's scope cut | Each comes back in a lean form through the factory; v1 roster, gate log and forge stay dropped (§14) |
+
+Accepted risks: R1 code can reach `main` with only local review (controlled by the brake, the validator, reverts and the passkey install); the quality of the local planner is unknown until F3 measures it; protected-path (R2) work still needs an independent reviewer, as v1 always required, so security changes wait for a desk session while nothing else does.
