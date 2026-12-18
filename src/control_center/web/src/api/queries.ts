@@ -159,3 +159,16 @@ export const useServiceLog = (serviceId: string) =>
 /** The metric catalog with 7- and 30-day trends for one page (spec 7.18). */
 export const useMetrics = (page: "system" | "models" | "settings") =>
   useResource<T.MetricCatalog>(["metrics", page], `/metrics?page=${page}`);
+/** Every area with its rollup counts. */
+export const useAreas = () => useResource<T.AreasOverview>(["areas"], "/areas");
+/** One area's detail with its rollup lists. */
+export const useArea = (slug: string) =>
+  useResource<T.AreaDetail>(["areas", slug], `/areas/${encodeURIComponent(slug)}`);
+/** One note, read-only. */
+export const useNote = (cls: string, rel: string) =>
+  useResource<T.NoteView>(
+    ["notes", cls, rel],
+    `/notes/${cls}/${rel.split("/").map(encodeURIComponent).join("/")}`,
+  );
+/** The vault section of Today: across every area, at most 20 per list. */
+export const useVaultToday = () => useResource<T.VaultToday>(["vault-today"], "/vault-today");
