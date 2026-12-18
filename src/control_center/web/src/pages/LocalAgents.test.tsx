@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import type { LocalQueueOverview, QueueRun, QueueTask } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
+import { commandLine, routeLine } from "./agents/Timeline";
 import { clock } from "./agents/Visuals";
 import LocalAgents, { ago, countLine, taskMeta, taskStatus } from "./LocalAgents";
 
@@ -270,4 +271,12 @@ test("an attempt without a timeline says so", async () => {
   renderPage(<LocalAgents />, "/agents?job=i1");
   const sheet = await screen.findByRole("dialog");
   expect(await within(sheet).findByText(/No timeline for this attempt/)).toBeInTheDocument();
+});
+
+test("a multi-line command shows its first line and a count; the model drops its publisher", () => {
+  expect(commandLine("cat <<'EOF' > a.py\nx = 1\nEOF")).toBe("cat <<'EOF' > a.py … (2 more lines)");
+  expect(commandLine("pytest -q")).toBe("pytest -q");
+  expect(routeLine({ route: "local", model: "mlx-community/Qwen3-4bit" } as QueueRun)).toBe(
+    "Local · Qwen3-4bit",
+  );
 });

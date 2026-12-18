@@ -197,7 +197,7 @@ function AgentsWidget({ compact }: { compact: boolean }) {
       {(overview) => {
         if (!overview.available) {
           return (
-            <CompactCard title="Local agents" to="/agents" cue="Open">
+            <CompactCard title="Jobs" to="/agents" cue="Open">
               <StatusText
                 value={{ status: "neutral", label: overview.problem ?? "No report yet" }}
               />
@@ -206,13 +206,13 @@ function AgentsWidget({ compact }: { compact: boolean }) {
         }
         if (compact) {
           return (
-            <CompactCard title="Local agents" to="/agents" cue={<QueueLive overview={overview} />}>
+            <CompactCard title="Jobs" to="/agents" cue={<QueueLive overview={overview} />}>
               <QueueCounts overview={overview} />
             </CompactCard>
           );
         }
         return (
-          <Section title="Local agents" to={{ path: "/agents", label: "All tasks" }}>
+          <Section title="Jobs" to={{ path: "/agents", label: "All tasks" }}>
             <div className="card stack">
               <QueueLive overview={overview} />
               <QueueCounts overview={overview} />

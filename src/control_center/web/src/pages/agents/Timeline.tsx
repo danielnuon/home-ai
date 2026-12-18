@@ -14,10 +14,18 @@ import { clockTime } from "../../design/time";
 /** Only these classes have timelines in the export. */
 export const SHOWN = new Set<QueueTask["data_class"]>(["public", "internal"]);
 
-/** "Local · Qwen3.6-35B" or "Burst · <model>". */
+/** "Local · Qwen3.6-35B-A3B-OptiQ-4bit" or "Burst · <model>": the model without its publisher. */
 export function routeLine(run: QueueRun): string {
   const where = run.route === "burst" ? "Burst" : "Local";
-  return run.model ? `${where} · ${run.model}` : where;
+  const model = run.model?.split("/").pop();
+  return model ? `${where} · ${model}` : where;
+}
+
+/** A command's first line, with how many more it has (a heredoc writes a whole file). */
+export function commandLine(command: string): string {
+  const lines = command.split("\n");
+  if (lines.length === 1) return command;
+  return `${lines[0]} … (${lines.length - 1} more lines)`;
 }
 
 /** The last numbered step the agent took, or 0 before its first. */
@@ -75,7 +83,7 @@ function Step({ step }: { step: QueueRunStep }) {
       {step.commands.map((command, index) => (
         <details key={index} className="timeline-command">
           <summary>
-            <code>{command.command || "(empty command)"}</code>{" "}
+            <code>{commandLine(command.command) || "(empty command)"}</code>{" "}
             <span className={`small ${command.exit === 0 ? "muted" : "status-attention"}`}>
               {exitWord(command.exit)}
             </span>
