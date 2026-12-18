@@ -54,8 +54,22 @@ def parse_shim_line(line: str) -> dict[str, Any] | None:
     Returns:
         dict[str, Any] | None: The fields, or None.
     """
-    _ = line
-    _not_written("bp1")
+    stripped = re.sub(r"^\d{2}:\d{2}:\d{2} ", "", line)
+    m = SHIM_LINE.search(stripped)
+    if m is None:
+        return None
+    return {
+        "run": m.group("run"),
+        "prompt": int(m.group("prompt")),
+        "cached": int(m.group("cached")),
+        "prefill": int(m.group("prefill")),
+        "prefill_ms": int(m.group("prefill_ms")),
+        "think": int(m.group("think")),
+        "answer": int(m.group("answer")),
+        "decode_ms": int(m.group("decode_ms")),
+        "streams": int(m.group("streams")),
+        "stop": m.group("stop"),
+    }
 
 
 def summarize(
@@ -81,8 +95,29 @@ def summarize(
     Raises:
         ValueError: ``wall_s`` is not over 0.
     """
-    _ = (results, calls, wall_s, peak_rss_bytes)
-    _not_written("bp1")
+    if wall_s <= 0:
+        raise ValueError("wall_s must be over 0")
+    results = list(results)
+    calls = list(calls)
+    runs = len(results)
+    passed = sum(
+        1
+        for r in results
+        if r.get("exit_status") == "Submitted" and r.get("outside_allowed_paths", []) == []
+    )
+    generated = sum(c["think"] + c["answer"] for c in calls)
+    aggregate_tps = round(generated / wall_s, 1)
+    prefill_tokens = sum(c["prefill"] for c in calls)
+    peak_rss_gb = round(peak_rss_bytes / 1e9, 1)
+    return {
+        "runs": runs,
+        "passed": passed,
+        "generated": generated,
+        "aggregate_tps": aggregate_tps,
+        "prefill_tokens": prefill_tokens,
+        "peak_rss_gb": peak_rss_gb,
+        "wall_s": wall_s,
+    }
 
 
 def choose_streams(by_count: Mapping[int, Mapping[str, Any]]) -> int:
