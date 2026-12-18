@@ -225,3 +225,64 @@ def test_context_overflow_and_bad_front_matter_are_final(tmp_path: Path, monkeyp
         assert outcome["ok"] is False
         assert outcome["final"] is final, output
         assert outcome["infra"] is infra, output
+
+
+def test_named_gate_holds_until_its_file_exists(tmp_path: Path) -> None:
+    """A task gated on a name waits until gates/<name> is written, then runs."""
+    q = make(tmp_path, a="gates: [phase2-validated]\n")
+    by_id = {t["id"]: t for t in q.tasks()}
+    assert q.waiting_reason(q.load("a"), by_id) == "gated on phase2-validated"
+    assert q.eligible() == []
+    (q.root / "gates" / "phase2-validated").write_text("")
+    assert [t["id"] for t in q.eligible()] == ["a"]
+
+
+def test_gate_symlink_does_not_open(tmp_path: Path) -> None:
+    """A symlink in gates/ is not an open gate."""
+    q = make(tmp_path, a="gates: [g]\n")
+    target = tmp_path / "elsewhere"
+    target.write_text("")
+    (q.root / "gates" / "g").symlink_to(target)
+    assert q.eligible() == []
+
+
+def test_done_gate_waits_for_merge_not_review(tmp_path: Path) -> None:
+    """done:<id> stays shut while the task is in review and opens once it is done."""
+    q = make(tmp_path, a="priority: 10\n", b="gates: [done:a]\n")
+    set_state(q, "a", "review", branch="local/a")
+    assert "b" not in [t["id"] for t in q.eligible()]
+    set_state(q, "a", "done")
+    assert "b" in [t["id"] for t in q.eligible()]
+
+
+def test_done_gate_on_unknown_task_stays_shut(tmp_path: Path) -> None:
+    """done:<id> for a task the queue does not know never opens."""
+    q = make(tmp_path, a="gates: [done:ghost]\n")
+    assert q.eligible() == []
+
+
+def test_malformed_gate_never_opens(tmp_path: Path) -> None:
+    """A gate name outside GATE_RE (path parts) never opens, even if a matching file exists."""
+    q = make(tmp_path, a="gates: [../inbox]\n")
+    assert q.eligible() == []
+    assert q.gate_open("../inbox", {}) is False
+    assert q.gate_open("Upper", {}) is False
+
+
+def test_every_gate_must_open(tmp_path: Path) -> None:
+    """With two gates, one open file is not enough."""
+    q = make(tmp_path, a="gates: [one, two]\n")
+    (q.root / "gates" / "one").write_text("")
+    by_id = {t["id"]: t for t in q.tasks()}
+    assert q.waiting_reason(q.load("a"), by_id) == "gated on two"
+    (q.root / "gates" / "two").write_text("")
+    assert [t["id"] for t in q.eligible()] == ["a"]
+
+
+def test_spec_without_gates_is_not_gated(tmp_path: Path) -> None:
+    """A spec with no gates field (and an old task file without one) is ready."""
+    q = make(tmp_path, a="")
+    task = q.load("a")
+    task.pop("gates", None)
+    q.save(task, "test")
+    assert [t["id"] for t in q.eligible()] == ["a"]

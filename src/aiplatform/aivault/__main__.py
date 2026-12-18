@@ -44,12 +44,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--audit-socket", type=Path, default=AUDIT_SOCKET)
     parser.add_argument("--brain-user", default="aiportal")
     parser.add_argument("--tools-user", default="aitools")
+    parser.add_argument("--jobs-user", default="owner", help="the queue's job runner; '' for none")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     service = VaultService(
         args.root,
         brain_uid=pwd.getpwnam(args.brain_user).pw_uid,
         tools_uid=pwd.getpwnam(args.tools_user).pw_uid,
+        jobs_uid=pwd.getpwnam(args.jobs_user).pw_uid if args.jobs_user else None,
         audit=AuditClient(args.audit_socket).emit,
     )
     stop = threading.Event()

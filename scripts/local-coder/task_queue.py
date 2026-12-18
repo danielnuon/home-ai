@@ -11,7 +11,11 @@ Folder (``~/home-ai/queue`` unless ``--root``):
 
 - ``inbox/<id>.md``: new or replaced specs. Front matter as in ``TASK_TEMPLATE.md``, plus the
   optional queue fields ``depends_on`` (task ids), ``priority`` (lower runs first, default 50),
-  ``max_attempts`` (default 2), ``steps``, ``minutes`` and ``class``.
+  ``max_attempts`` (default 2), ``steps``, ``minutes``, ``class`` and ``gates``.
+- ``gates/<name>``: an empty file opens the gate ``<name>``. A spec with ``gates: [names]`` waits
+  until every gate is open: ``done:<id>`` opens when task ``<id>`` is ``done`` (reviewed and
+  merged), and any other name opens when Claude or the Owner writes ``gates/<name>`` after
+  checking its condition. A name that is not well formed never opens (fail closed).
 - ``control/<id>.<verb>``: an empty file asks for ``done`` (reviewed and merged), ``retry``
   (reset attempts), ``block`` or ``cancel``. ``control/<id>.split`` lists, in the file, the ids
   of the tasks that replace ``<id>`` (for a split made before ``replaces`` existed).
@@ -91,6 +95,8 @@ JOBS = ("code", "draft", "triage", "summarize")
 """Job kinds (spec v2 section 9); a spec names one in ``job:``, default ``code``."""
 DATA_CLASSES = ("public", "internal", "restricted")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+GATE_RE = re.compile(r"^(done:)?[a-z0-9][a-z0-9-]{0,63}$")
+"""A gate name: a plain name opened by a file in ``gates/``, or ``done:<task id>``."""
 Task = dict[str, Any]
 Outcome = dict[str, Any]
 
@@ -165,7 +171,7 @@ class Queue:
         """Use (and create) the queue folder at ``root``; export Brain's view to ``export_dir``."""
         self.root = root
         self.export_dir = export_dir
-        for sub in ("inbox", "control", "tasks", "logs"):
+        for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
         self._mutex = threading.Lock()
 
@@ -311,6 +317,9 @@ class Queue:
                 return f"unknown dependency {dep}"
             if other["state"] not in READY_DEPS:
                 return f"waits for {dep} ({other['state']})"
+        for gate in task.get("gates", []):
+            if not self.gate_open(gate, by_id):
+                return f"gated on {gate}"
         in_review = [d for d in deps if by_id[d]["state"] == "review"]
         if len(in_review) > 1:
             return "more than one dependency awaits review; merge one first"
@@ -318,6 +327,16 @@ class Queue:
         if not_before and not_before > now():
             return f"backing off until {not_before}"
         return None
+
+    def gate_open(self, gate: str, by_id: dict[str, Task]) -> bool:
+        """True when ``gate`` is open: its task is done, or its file is in ``gates/``."""
+        if not isinstance(gate, str) or not GATE_RE.match(gate):
+            return False
+        if gate.startswith("done:"):
+            other = by_id.get(gate.removeprefix("done:"))
+            return other is not None and other["state"] == "done"
+        path = self.root / "gates" / gate
+        return path.is_file() and not path.is_symlink()
 
     def eligible(self) -> list[Task]:
         """Pending tasks that can start now, lowest priority number first, then oldest."""
@@ -485,11 +504,13 @@ def known(value: Any, allowed: tuple[str, ...]) -> str:
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
     """A task's initial state from its spec's front matter."""
     deps = meta.get("depends_on") or []
+    gates = meta.get("gates") or []
     return {
         "id": task_id,
         "title": "",
         "state": "pending",
         "depends_on": [str(d) for d in (deps if isinstance(deps, list) else [deps])],
+        "gates": [str(g) for g in (gates if isinstance(gates, list) else [gates])],
         "priority": int(meta.get("priority", 50)),
         "max_attempts": int(meta.get("max_attempts", 2)),
         "steps": int(meta.get("steps", 60)),

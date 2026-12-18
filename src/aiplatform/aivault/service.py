@@ -171,6 +171,9 @@ def _clean(text: str) -> str:
     return _CONTROL.sub("", text.replace("\r\n", "\n"))
 
 
+JOBS_CLASSES = (DataClass.PUBLIC, DataClass.INTERNAL)
+"""Classes the queue's non-code job runner may read and draft in; restricted jobs are refused."""
+JOB_OPS = ("job.read", "job.list", "job.search", "job.draft")
 AUDITED = ("job.read", "job.list", "job.search", "job.draft", "brain.capture")
 """Ops that leave an audit line (design R8); Brain reads are not logged."""
 
@@ -190,6 +193,10 @@ class VaultService:
     root: Path
     brain_uid: int
     tools_uid: int
+    jobs_uid: int | None = None
+    """The local queue's non-code job runner (the Owner's account); None turns it off. It gets
+    the tool server's job ops, but only for :data:`JOBS_CLASSES`, and never if it shares a user
+    ID with Brain or the tool server."""
     today: Callable[[], date] = field(default=lambda: datetime.now(UTC).date())
     audit: Callable[[Json], object] = field(default=lambda _event: None)
     redeem_view_proof: Callable[[str], bool] | None = None
@@ -301,6 +308,8 @@ class VaultService:
                 "job.draft": self.job_draft,
             },
         }
+        if self.jobs_uid is not None and self.jobs_uid not in table:
+            table[self.jobs_uid] = {op: self._jobs_op for op in JOB_OPS}
         ops = table.get(uid, {})
         if not isinstance(op, str) or op not in ops:
             return {"ok": False, "error": "forbidden", "message": "Not an operation for you."}
@@ -321,7 +330,7 @@ class VaultService:
             {
                 "event": "aivault.op",
                 "component": "aivault",
-                "actor": "brain" if uid == self.brain_uid else "tools",
+                "actor": {self.brain_uid: "brain", self.tools_uid: "tools"}.get(uid, "jobs"),
                 "tool": op,
                 "target": str(request.get("cls", "")),
                 "result": "ok" if answer.get("ok") else str(answer.get("error")),
@@ -460,6 +469,18 @@ class VaultService:
         return sum(1 for name in names if name.startswith(day))
 
     # --- jobs ----------------------------------------------------------------------------
+
+    def _jobs_op(self, request: Json) -> Json:
+        """A job op for the queue's runner: refused above internal, then as the tool server's."""
+        if _cls(request, tuple(DataClass)) not in JOBS_CLASSES:
+            raise Refusal("forbidden", "The job runner never reads or drafts restricted notes.")
+        op = {
+            "job.read": self.job_read,
+            "job.list": self.job_list,
+            "job.search": self.job_search,
+            "job.draft": self.job_draft,
+        }[request["op"]]
+        return op(request)
 
     def job_read(self, request: Json) -> Json:
         """One note's text in the requested class."""
