@@ -10,7 +10,6 @@ This file is itself a protected path.
 import dataclasses
 import json
 import re
-from typing import NoReturn
 
 VERDICTS = ("approve", "changes")
 SEVERITIES = ("blocking", "minor")
@@ -56,18 +55,6 @@ class Verdict:
     verdict: str
     findings: tuple[Finding, ...]
     probes: tuple[Probe, ...]
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _extract_json(text: str) -> str:
@@ -297,8 +284,10 @@ def probe_module(probes: tuple[Probe, ...]) -> str:
     Returns:
         The module text.
     """
-    _ = probes
-    _not_written("vd2-probe-module")
+    stripped = [p.code.strip() for p in probes]
+    if not stripped:
+        return PROBE_HEADER + "\n"
+    return PROBE_HEADER + "\n\n" + "\n\n".join(stripped) + "\n"
 
 
 def blocks(verdict: Verdict, probe_failures: int) -> bool:
@@ -313,5 +302,8 @@ def blocks(verdict: Verdict, probe_failures: int) -> bool:
     Returns:
         Whether it blocks.
     """
-    _ = (verdict, probe_failures)
-    _not_written("vd2-probe-module")
+    if verdict.verdict == "changes":
+        return True
+    if any(f.severity == "blocking" for f in verdict.findings):
+        return True
+    return probe_failures > 0
