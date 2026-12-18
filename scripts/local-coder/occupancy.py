@@ -43,8 +43,11 @@ def eligible(task: Mapping[str, Any]) -> bool:
     Returns:
         Whether it is eligible.
     """
-    _ = task
-    _not_written("oc1-occupancy-sample")
+    return (
+        task.get("job", "code") == "code"
+        and task.get("data_class", "public") == "public"
+        and task.get("burst") == "allowed"
+    )
 
 
 def sample(time: str, running: int, ready: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
@@ -62,8 +65,13 @@ def sample(time: str, running: int, ready: Iterable[Mapping[str, Any]]) -> dict[
     Returns:
         The line as a dict, ready for ``json.dumps``.
     """
-    _ = (time, running, ready)
-    _not_written("oc1-occupancy-sample")
+    items = list(ready)
+    return {
+        "time": time,
+        "running": running,
+        "ready": len(items),
+        "eligible": sum(1 for t in items if eligible(t)),
+    }
 
 
 def gate_report(lines: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
