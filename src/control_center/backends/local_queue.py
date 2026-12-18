@@ -10,6 +10,7 @@ capped again here, so a bad or hostile export shows as a problem, not as page co
 import json
 import math
 import os
+import re
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -127,12 +128,25 @@ def _attempt(last: dict[str, Any]) -> QueueAttempt:
 
 
 DataClass = Literal["public", "internal", "restricted", "unknown"]
+JobKind = Literal["code", "draft", "triage", "summarize"]
+PERSONA_ID = re.compile(r"[a-z][a-z0-9-]{1,63}")
 
 
 def _data_class(value: Any) -> DataClass:
     if value in ("public", "internal", "restricted"):
         return cast(DataClass, value)
     return "unknown"
+
+
+def _job(value: Any) -> JobKind:
+    if value in get_args(JobKind):
+        return cast(JobKind, value)
+    return "code"
+
+
+def _persona(value: Any) -> str | None:
+    text = _text(value, 64)
+    return text if PERSONA_ID.fullmatch(text) else None
 
 
 def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
@@ -147,6 +161,8 @@ def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
         title=_text(raw.get("title")),
         state=cast(QueueState, state),
         data_class=_data_class(raw.get("data_class", "public")),
+        job=_job(raw.get("job")),
+        persona=_persona(raw.get("persona")),
         waiting=_text(raw.get("waiting")) or None,
         depends_on=[_text(d, 64) for d in _list(raw.get("depends_on"))][:20],
         priority=_int(raw.get("priority")),

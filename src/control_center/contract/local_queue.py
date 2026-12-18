@@ -32,6 +32,10 @@ class QueueTask(ContractModel):
     state: QueueState
     data_class: Literal["public", "internal", "restricted", "unknown"] = "public"
     """Only public and internal jobs have timelines in the export (decision 257)."""
+    job: Literal["code", "draft", "triage", "summarize"] = "code"
+    """The job kind (spec v2 section 9); anything the page does not know reads as code."""
+    persona: str | None = None
+    """The persona file the job runs as (spec v2 section 6), when the spec names one."""
     waiting: str | None
     """For a pending task, why it cannot start yet; None when it is next in line."""
     depends_on: list[str]

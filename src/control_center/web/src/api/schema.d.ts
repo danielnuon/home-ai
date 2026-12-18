@@ -6644,6 +6644,14 @@ export interface components {
        * @enum {string}
        */
       data_class: "public" | "internal" | "restricted" | "unknown";
+      /**
+       * Job
+       * @default code
+       * @enum {string}
+       */
+      job: "code" | "draft" | "triage" | "summarize";
+      /** Persona */
+      persona: string | null;
       /** Waiting */
       waiting: string | null;
       /** Depends On */
