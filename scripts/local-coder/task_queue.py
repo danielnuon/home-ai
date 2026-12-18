@@ -31,6 +31,13 @@ allowlisted, size-capped copy of the task states, the latest events and the revi
 nothing else: no pids, paths, logs or specs. Brain (aiportal) reads that one file and never the
 Owner's queue folder, and nothing flows back (decision in ``export_status``).
 
+Self-help before a person is needed: a spec arriving in the inbox is checked first
+(``spec_check``: valid YAML, paths that exist or are said to be new) and blocked at once with the
+reasons if it can't work. A failed attempt that edited files outside ``allowed_paths`` or changed
+nothing is retried with that advice added to the spec's body (never its front matter), and a task
+that keeps hitting the step limit gets one extra attempt with higher limits. Each such retry is
+logged as an ``auto_retry`` event.
+
 States: ``pending`` -> ``running`` -> ``review`` (branch pushed, waiting for Claude) -> ``done``.
 A spec with ``replaces: [ids]`` (a split or a rewrite) marks each replaced task ``superseded``,
 linked to its replacements; a task that depends on a superseded one waits for the replacements.
@@ -65,6 +72,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_export
+import spec_check
 
 HERE = Path(__file__).resolve().parent
 HOME_AI = Path.home() / "home-ai"
@@ -175,6 +183,21 @@ class Queue:
             (root / sub).mkdir(parents=True, exist_ok=True)
         self._mutex = threading.Lock()
 
+    def path_exists(self, path: str) -> bool:
+        """Whether ``path`` is on ``origin/main`` in the queue's clone; True when it can't tell."""
+        if not (REPO / ".git").exists():
+            return True  # no clone (tests, first start): never block a spec on a guess
+        probe = ["git", "-C", str(REPO), "cat-file", "-e", f"origin/main:{path.rstrip('/')}"]
+        return subprocess.run(probe, capture_output=True, timeout=30).returncode == 0
+
+    def line_count(self, path: str) -> int | None:
+        """Lines in ``path`` on ``origin/main`` in the queue's clone, or None."""
+        if not (REPO / ".git").exists():
+            return None
+        show = ["git", "-C", str(REPO), "show", f"origin/main:{path}"]
+        done = subprocess.run(show, capture_output=True, timeout=30)
+        return done.stdout.count(b"\n") if done.returncode == 0 else None
+
     def log(self, message: str) -> None:
         """Append one line to the supervisor log."""
         with (self.root / "logs" / "supervisor.log").open("a") as out:
@@ -221,7 +244,16 @@ class Queue:
             task = new_task(task_id, meta, old)
             heading = re.search(r"^# (.+)$", text, re.MULTILINE)
             task["title"] = heading.group(1).strip()[:120] if heading else task_id
-            self.save(task, "queued", "replaced" if old else "")
+            # A task based on a dependency's branch may name files that branch creates.
+            exists = self.path_exists if not task["depends_on"] else (lambda _path: True)
+            found = spec_check.problems(text, exists)
+            for warning in spec_check.warnings(text, self.line_count):
+                self.log(f"spec warning for {task_id}: {warning}")
+            if found:
+                task.update(state="blocked", note=("spec check: " + "; ".join(found))[:300])
+                self.save(task, "spec_refused", task["note"])
+            else:
+                self.save(task, "queued", "replaced" if old else "")
             for old_id in id_list(meta.get("replaces")):
                 if self.supersede(old_id, [task_id]) == "running":
                     # Applied once that run ends, through the control folder.
@@ -416,6 +448,17 @@ class Queue:
         if outcome.get("final"):  # retrying the same spec would fail the same way
             task["attempts"] = task["max_attempts"]
         out_of_tries = task["attempts"] >= task["max_attempts"]
+        if (
+            out_of_tries
+            and outcome.get("exit_status") == "LimitsExceeded"
+            and not task.get("bonus_attempt")
+        ):
+            # The agent was on its way but ran out of steps: one more try with higher limits.
+            task.update(max_attempts=task["max_attempts"] + 1, bonus_attempt=True)
+            out_of_tries = False
+            self.save(task, "auto_retry", "step limit: one more attempt with higher limits")
+        elif not out_of_tries and outcome.get("feedback"):
+            self.save(task, "auto_retry", str(outcome.get("note", ""))[:200])
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
         self.save(task, "blocked" if out_of_tries else "failed", task["note"])
@@ -784,13 +827,34 @@ def attempt_limits(task: Task) -> tuple[int, int]:
     one gets :data:`RETRY_STEP_FACTOR` times the limits, capped.
     """
     steps, minutes = int(task["steps"]), int(task["minutes"])
-    last = (task.get("history") or [{}])[-1]
-    if last.get("exit_status") != "LimitsExceeded":
+    runs = 0  # step-limit failures in a row, newest first: each one raises the limits again
+    for entry in reversed(task.get("history") or []):
+        if entry.get("exit_status") != "LimitsExceeded":
+            break
+        runs += 1
+    if not runs:
         return steps, minutes
+    factor = RETRY_STEP_FACTOR**runs
     return (
-        min(max(steps, round(steps * RETRY_STEP_FACTOR)), MAX_RETRY_STEPS),
-        min(max(minutes, round(minutes * RETRY_STEP_FACTOR)), MAX_RETRY_MINUTES),
+        min(max(steps, round(steps * factor)), MAX_RETRY_STEPS),
+        min(max(minutes, round(minutes * factor)), MAX_RETRY_MINUTES),
     )
+
+
+def attempt_spec(task: Task, q: Queue) -> Path:
+    """The spec this attempt runs: the task's own, plus what went wrong last time, if known.
+
+    The checks come from the front matter, which is never changed, so feedback can only add
+    guidance for the agent, never loosen what the queue re-runs.
+    """
+    spec = q.root / "tasks" / f"{task['id']}.md"
+    feedback = str((task.get("history") or [{}])[-1].get("feedback") or "")
+    if not feedback:
+        return spec
+    retry = q.root / "tasks" / f"{task['id']}.retry.md"
+    text = spec.read_text().rstrip("\n")
+    retry.write_text(f"{text}\n\n## Your previous attempt failed\n{feedback}\n")
+    return retry
 
 
 def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any] | None, str]:
@@ -798,7 +862,7 @@ def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any
 
     While it runs, its timeline is copied into Brain's export at most every 10 seconds.
     """
-    spec = q.root / "tasks" / f"{task['id']}.md"
+    spec = attempt_spec(task, q)
     steps, minutes = attempt_limits(task)
     trail = q.root / "runs" / task["id"] / str(task["attempts"]) / "timeline.jsonl"
     cmd = [str(PYTHON), str(HERE / "run.py"), "--repo", str(REPO), "--base", base,
@@ -919,12 +983,15 @@ class AttemptFailed(Exception):
     same way (the spec itself must change), so the task blocks at once instead of retrying.
     """
 
-    def __init__(self, note: str, infra: bool = False, final: bool = False) -> None:
-        """Keep the note, whether the failure was the infrastructure's and whether it is final."""
+    def __init__(
+        self, note: str, infra: bool = False, final: bool = False, feedback: str = ""
+    ) -> None:
+        """Keep the note, whose fault it was, whether it is final, and advice for the retry."""
         super().__init__(note)
         self.note = note
         self.infra = infra
         self.final = final
+        self.feedback = feedback
 
 
 def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
@@ -945,8 +1012,18 @@ def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -
     brief.update({k: result.get(k) for k in ("exit_status", "steps", "minutes", "task_dir")})
     if result.get("exit_status") != "Submitted":
         raise AttemptFailed(f"agent ended {result.get('exit_status')}")
-    if result.get("outside_allowed_paths") or not result.get("files_touched"):
-        raise AttemptFailed("no change, or files outside allowed_paths")
+    outside = [str(p) for p in result.get("outside_allowed_paths") or []]
+    if outside:
+        raise AttemptFailed(
+            "edited files outside allowed_paths: " + ", ".join(outside)[:200],
+            feedback=(
+                "You changed files you may not change: " + ", ".join(outside) + ". Change only "
+                "the files listed in allowed_paths. If a pin or contract test fails, undo your "
+                "change to that docstring, signature or constant instead of editing the test."
+            ),
+        )
+    if not result.get("files_touched"):
+        raise AttemptFailed("no change", feedback="You submitted without changing any file.")
     passed, note = verify(task, result, log)
     if not passed:
         raise AttemptFailed(note)
@@ -963,7 +1040,8 @@ def execute(task: Task, base: str, q: Queue) -> Outcome:
     try:
         return brief | attempt(task, base, q, log, brief)
     except AttemptFailed as err:
-        return brief | {"ok": False, "infra": err.infra, "final": err.final, "note": err.note}
+        failed = {"ok": False, "infra": err.infra, "final": err.final, "note": err.note}
+        return brief | failed | ({"feedback": err.feedback} if err.feedback else {})
     except Exception as err:  # noqa: BLE001 (one task's crash must not stop the queue)
         return brief | {"ok": False, "infra": True, "note": f"supervisor error: {err!r}"[:300]}
 

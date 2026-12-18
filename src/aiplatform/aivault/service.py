@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.ipc import Json
 from aiplatform.tool_server.identity import DataClass
@@ -154,18 +154,6 @@ def _add(
         into["_last"].append({"t": float(last)})
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def _clean(text: str) -> str:
     """Text with control characters other than newline removed."""
     return _CONTROL.sub("", text.replace("\r\n", "\n"))
@@ -186,8 +174,8 @@ class VaultService:
     pattern). Brain forwards the Owner's proof as ``proof`` on ``brain.area`` or
     ``brain.note``; :meth:`stepped_up` spends it at the gate (purpose
     ``restricted_view:vault``) and opens a grant of :data:`VIEW_GRANT_S` seconds, held in
-    memory only. The gate's kill switch ends the grant. Queue task vs2a writes
-    :meth:`stepped_up`; vs2b makes ``brain.area``, ``brain.note`` and ``brain.areas`` use it.
+    memory only. The gate's kill switch ends the grant. Queue task vs2b makes
+    ``brain.area``, ``brain.note`` and ``brain.areas`` use :meth:`stepped_up`.
     """
 
     root: Path
@@ -285,8 +273,23 @@ class VaultService:
         Returns:
             True when restricted notes may be served to Brain for this request.
         """
-        _ = proof
-        _not_written("vs2a-vault-step-up")
+        with self._grant_lock:
+            if self.killed():
+                self._grant_until = None
+                return False
+            if self._grant_until is not None and self.clock() < self._grant_until:
+                return True
+            self._grant_until = None
+            if not isinstance(proof, str) or not proof or self.redeem_view_proof is None:
+                return False
+            try:
+                good = self.redeem_view_proof(proof)
+            except Exception:  # noqa: BLE001 (a gate failure is a refusal, never a grant)
+                return False
+            if not good:
+                return False
+            self._grant_until = self.clock() + VIEW_GRANT_S
+            return True
 
     # --- dispatch ------------------------------------------------------------------------
 

@@ -13,7 +13,7 @@ allowed_paths:
 checks:
   - python -m pytest -q tests/aiplatform/test_local_queue_draft_jobs.py tests/aiplatform/test_local_queue.py tests/aiplatform/test_local_queue_scheduling.py
   - ruff check scripts/local-coder tests/aiplatform/test_local_queue_draft_jobs.py
-  - "! grep -n '^import litellm\|^from minisweagent' scripts/local-coder/shim.py"
+  - '! grep -nE "^(import litellm|from minisweagent)" scripts/local-coder/shim.py'
 ---
 # Queue: run draft, triage and summarize jobs with the job entry
 

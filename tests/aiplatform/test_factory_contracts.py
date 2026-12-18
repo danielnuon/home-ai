@@ -22,6 +22,7 @@ CONTRACTS = {
     "diffcheck": "52601a65536b9f33",
     "verdict": "2f8e2e41a0359304",
     "merge_policy": "edbc3e1a327bbf08",
+    "spec_check": "cc4b94310b1148fd",
 }
 
 

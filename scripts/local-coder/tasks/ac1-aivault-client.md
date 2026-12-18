@@ -2,8 +2,8 @@
 id: ac1-aivault-client
 kind: feature
 priority: 30
-steps: 80
-minutes: 35
+steps: 140
+minutes: 60
 data_class: public
 allowed_paths:
   - src/aiplatform/aivault/client.py
