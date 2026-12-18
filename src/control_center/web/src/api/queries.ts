@@ -100,6 +100,14 @@ export const useLocalQueueRun = (taskId: string | null, attempt: number) =>
     `/local-queue/runs/${encodeURIComponent(taskId ?? "")}/${attempt}`,
     taskId !== null && attempt > 0,
   );
+/** The agents' stated reasons from recent job timelines, newest first (decision 258). */
+export const useQueueDecisions = () =>
+  useResource<T.QueueDecisions>(["local-queue", "decisions"], "/local-queue/decisions");
+/** Every persona file, read-only (decision 258). */
+export const usePersonas = () => useResource<T.PersonasOverview>(["personas"], "/personas");
+/** One persona with its prompt. */
+export const usePersona = (id: string) =>
+  useResource<T.PersonaDetail>(["personas", id], `/personas/${encodeURIComponent(id)}`);
 /** Where the system build stands, for Today's temporary System build widget (decision 249). */
 export const useBuildProgress = () =>
   useResource<T.BuildProgress>(["build-progress"], "/build-progress");

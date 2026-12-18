@@ -17,6 +17,8 @@ const task = (overrides: Partial<QueueTask>): QueueTask => ({
   title: "A task",
   state: "pending",
   data_class: "public",
+  job: "code",
+  persona: null,
   waiting: null,
   depends_on: [],
   priority: 50,

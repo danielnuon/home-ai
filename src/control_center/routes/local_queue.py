@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException
 
-from control_center.contract.local_queue import LocalQueueOverview, QueueRun
+from control_center.contract.local_queue import LocalQueueOverview, QueueDecisions, QueueRun
 from control_center.routes import BackendsDep
 
 router = APIRouter()
@@ -21,3 +21,9 @@ def local_queue_run(task_id: str, attempt: int, backends: BackendsDep) -> QueueR
     if run is None:
         raise HTTPException(status_code=404, detail="No timeline for this attempt.")
     return run
+
+
+@router.get("/local-queue/decisions")
+def local_queue_decisions(backends: BackendsDep) -> QueueDecisions:
+    """The agents' stated reasons from recent job timelines, newest first (decision 258)."""
+    return backends.local_queue.decisions()

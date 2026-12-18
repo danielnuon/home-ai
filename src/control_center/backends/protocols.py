@@ -58,7 +58,7 @@ from control_center.contract.gate import (
     StepUpChallenge,
     StepUpProof,
 )
-from control_center.contract.local_queue import LocalQueueOverview, QueueRun
+from control_center.contract.local_queue import LocalQueueOverview, QueueDecisions, QueueRun
 from control_center.contract.memory import MemoryKind, MemoryOverview
 from control_center.contract.people import (
     Contact,
@@ -82,6 +82,7 @@ from control_center.contract.personal import (
     SetupAction,
     SetupStep,
 )
+from control_center.contract.personas import PersonaDetail, PersonasOverview
 from control_center.contract.records import (
     CaseCreate,
     ChecklistItem,
@@ -895,6 +896,22 @@ class LocalQueue(Protocol):
         """One attempt's step timeline (decision 257), or None when it is not exported."""
         ...
 
+    def decisions(self) -> QueueDecisions:
+        """The newest stated reasons across recent jobs' timelines (decision 258)."""
+        ...
+
+
+class Personas(Protocol):
+    """The persona files, read-only (spec v2 section 6, decision 258)."""
+
+    def overview(self) -> PersonasOverview:
+        """Every persona, and every file the loader refused."""
+        ...
+
+    def get(self, persona_id: str) -> PersonaDetail:
+        """One persona with its prompt; `NotFoundError` when there is none or it is refused."""
+        ...
+
 
 class Vault(Protocol):
     """The Markdown vault through the ``aivault`` service (spec v2 7.1): rollups, notes, Capture."""
@@ -936,4 +953,5 @@ class Backends:
     releases: Releases
     bus: EventBus
     local_queue: LocalQueue
+    personas: Personas
     vault: Vault

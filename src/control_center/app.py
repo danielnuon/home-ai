@@ -35,6 +35,7 @@ from control_center.routes import (
     ops,
     people,
     personal,
+    personas,
     records,
     session,
     shell,
@@ -161,6 +162,7 @@ def create_app(config: Config) -> FastAPI:
         local_queue,
         build_progress,
         vault,
+        personas,
     ):
         api.include_router(module.router)
     api.add_api_route(

@@ -3251,6 +3251,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/local-queue/decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Local Queue Decisions
+     * @description The agents' stated reasons from recent job timelines, newest first (decision 258).
+     */
+    get: operations["local_queue_decisions_api_v1_local_queue_decisions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/build-progress": {
     parameters: {
       query?: never;
@@ -3365,6 +3385,46 @@ export interface paths {
      * @description File a quick note under the class's ``captures/`` folder.
      */
     post: operations["capture_api_v1_capture_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/personas": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Personas
+     * @description Every persona file, sorted by id, and any the loader refused.
+     */
+    get: operations["personas_api_v1_personas_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/personas/{persona_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Persona
+     * @description One persona with its prompt; 404 when there is none or its file is refused.
+     */
+    get: operations["persona_api_v1_personas__persona_id__get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6057,6 +6117,58 @@ export interface components {
       paused: boolean;
     };
     /**
+     * PersonaCard
+     * @description One persona as the loader checked it.
+     */
+    PersonaCard: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Profile */
+      profile: string;
+      /**
+       * Class Max
+       * @enum {string}
+       */
+      class_max: "public" | "internal" | "restricted";
+      /** Model Family */
+      model_family: string;
+      /** Burst */
+      burst: boolean;
+      /** Context Cap */
+      context_cap: number | null;
+      /** Grants */
+      grants: string[];
+    };
+    /**
+     * PersonaDetail
+     * @description One persona with its prompt (plain text; the page shows it as Markdown).
+     */
+    PersonaDetail: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Profile */
+      profile: string;
+      /**
+       * Class Max
+       * @enum {string}
+       */
+      class_max: "public" | "internal" | "restricted";
+      /** Model Family */
+      model_family: string;
+      /** Burst */
+      burst: boolean;
+      /** Context Cap */
+      context_cap: number | null;
+      /** Grants */
+      grants: string[];
+      /** Prompt */
+      prompt: string;
+    };
+    /**
      * PersonalOverview
      * @description The Personal page (spec 7.2).
      *
@@ -6082,6 +6194,16 @@ export interface components {
       recent_changes: components["schemas"]["AutomaticChange"][];
       /** Assignees */
       assignees: string[];
+    };
+    /**
+     * PersonasOverview
+     * @description Every persona file, sorted by id.
+     */
+    PersonasOverview: {
+      /** Personas */
+      personas: components["schemas"]["PersonaCard"][];
+      /** Unreadable */
+      unreadable: components["schemas"]["UnreadablePersona"][];
     };
     /**
      * PlatformState
@@ -6346,6 +6468,39 @@ export interface components {
       time: string | null;
     };
     /**
+     * QueueDecision
+     * @description One stated reason from a job's timeline (decision 258): why the agent took a step.
+     */
+    QueueDecision: {
+      /** Id */
+      id: string;
+      /** Attempt */
+      attempt: number;
+      /** Step */
+      step: number;
+      /** Time */
+      time: string | null;
+      /** Reason */
+      reason: string;
+      /**
+       * Route
+       * @enum {string}
+       */
+      route: "local" | "burst";
+      /** Model */
+      model: string | null;
+    };
+    /**
+     * QueueDecisions
+     * @description The newest stated reasons across the latest attempt of each recent job, newest first.
+     */
+    QueueDecisions: {
+      /** Decisions */
+      decisions: components["schemas"]["QueueDecision"][];
+      /** Jobs Read */
+      jobs_read: number;
+    };
+    /**
      * QueueEvent
      * @description One transition, newest first.
      */
@@ -6489,6 +6644,14 @@ export interface components {
        * @enum {string}
        */
       data_class: "public" | "internal" | "restricted" | "unknown";
+      /**
+       * Job
+       * @default code
+       * @enum {string}
+       */
+      job: "code" | "draft" | "triage" | "summarize";
+      /** Persona */
+      persona: string | null;
       /** Waiting */
       waiting: string | null;
       /** Depends On */
@@ -7720,6 +7883,16 @@ export interface components {
        * @enum {string}
        */
       trust: "allowlisted" | "known" | "unknown" | "blocked";
+    };
+    /**
+     * UnreadablePersona
+     * @description A persona file the loader refused.
+     */
+    UnreadablePersona: {
+      /** File */
+      file: string;
+      /** Reason */
+      reason: string;
     };
     /**
      * UpdateChallenge
@@ -14256,6 +14429,40 @@ export interface operations {
       };
     };
   };
+  local_queue_decisions_api_v1_local_queue_decisions_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QueueDecisions"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   build_progress_api_v1_build_progress_get: {
     parameters: {
       query?: never;
@@ -14456,6 +14663,76 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CaptureResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  personas_api_v1_personas_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonasOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  persona_api_v1_personas__persona_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        persona_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonaDetail"];
         };
       };
       /** @description Validation Error */

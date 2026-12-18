@@ -89,6 +89,8 @@ Undo: `control/<id>.retry`.
 | Migration `personal.db` → notes: dry-run report, count check, then write | Claude writes the mapping; local agent writes the exporter and count tests; the Owner taps once to run it for real |
 | Brain vault backend (`backends/vault/`), Areas, Capture, Jobs pages, Today rollup | Local agent for components and tests from Claude-written contracts (`contract/` models first) |
 | Navigation trim behind a setting (pages hidden, not deleted) | Local agent |
+| Personas page and Decisions view (decision 258): contracts, routes and file backends | Claude (reads persona files and timeline exports; class filter) |
+| Personas and Decisions page components and tests | Local agent from the contracts |
 | In-Brain validation after install | Claude (standing rule) |
 
 ### Step 5: Phase 3 tune

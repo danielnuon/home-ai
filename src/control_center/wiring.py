@@ -27,6 +27,7 @@ from control_center.backends.mock.world import MockWorld, build_world
 from control_center.backends.ops.client import OpsClient
 from control_center.backends.ops.engine import OpsEngine
 from control_center.backends.ops.status import OpsStatus
+from control_center.backends.personas import FilePersonas
 from control_center.backends.protocols import (
     Backends,
     ChatMemory,
@@ -115,6 +116,7 @@ def build_mock_backends(
         releases=releases,
         bus=bus,
         local_queue=FileJobs() if live else MockLocalQueue(),
+        personas=FilePersonas(),
         vault=MockVault(),  # aivault client replaces this on live (spec v2 7.1); not built
     )
     return backends, world
