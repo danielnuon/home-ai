@@ -120,16 +120,34 @@ _ADDRESS = re.compile(
 
 _INVISIBLE_CATEGORIES = frozenset({"Cf", "Cc"})
 _KEEP_CONTROL = frozenset({"\n", "\r", "\t"})
+_ASCII_HIDDEN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _visible(ch: str) -> bool:
+    """Whether a character survives normalization (kept controls, or not format/control)."""
+    return ch in _KEEP_CONTROL or unicodedata.category(ch) not in _INVISIBLE_CATEGORIES
 
 
 def _normalized(text: str) -> str:
     """NFKC, then drop format and control characters (zero-width joiners, soft hyphens)."""
-    folded = unicodedata.normalize("NFKC", text)
-    return "".join(
-        ch
-        for ch in folded
-        if ch in _KEEP_CONTROL or unicodedata.category(ch) not in _INVISIBLE_CATEGORIES
-    )
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text) if _visible(ch))
+
+
+def _mapped(text: str) -> tuple[str, list[int]]:
+    """Each character NFKC-normalized on its own with invisibles dropped, plus origins.
+
+    The list gives each output character's index in ``text``, so findings point back at it.
+    """
+    if text.isascii() and not _ASCII_HIDDEN.search(text):
+        return text, list(range(len(text)))  # nothing to fold or drop
+    out: list[str] = []
+    origin: list[int] = []
+    for i, ch in enumerate(text):
+        for piece in unicodedata.normalize("NFKC", ch):
+            if _visible(piece):
+                out.append(piece)
+                origin.append(i)
+    return "".join(out), origin
 
 
 def _luhn(digits: str) -> bool:
@@ -268,8 +286,9 @@ def scan(
         allowed_email_domains: Email domains that identify no one.
 
     Returns:
-        The findings. Positions refer to ``text`` when found as written and to its normalized
-        form otherwise; kinds are the same either way.
+        The findings. Positions always refer to ``text`` as given: a hit found only after
+        normalization covers every original character it came from, including invisible ones
+        inside it, so redacting ``text[start:end]`` removes all of it.
     """
     if len(text) > MAX_CHARS:
         return ScrubResult((Finding("too_large", 0, len(text)),))
@@ -277,9 +296,24 @@ def scan(
     homes = frozenset(h.lower() for h in allowed_homes)
     domains = frozenset(d.lower() for d in allowed_email_domains)
     found = _scan_one(text, names, homes, domains)
+    mapped, origin = _mapped(text)
+    if mapped != text:
+        # Every hit counts, not only new kinds: a key split by an invisible character can
+        # match as written in part and after normalization in full.
+        spans = set(found)
+        for f in _scan_one(mapped, names, homes, domains):
+            hit = Finding(f.kind, origin[f.start], origin[f.end - 1] + 1)
+            if hit not in spans:
+                spans.add(hit)
+                found.append(hit)
+    seen = {f.kind for f in found}
     normalized = _normalized(text)
-    if normalized != text:
-        seen = {f.kind for f in found}
-        found.extend(f for f in _scan_one(normalized, names, homes, domains) if f.kind not in seen)
+    if normalized not in (text, mapped):
+        # Whole-text NFKC can compose across characters; a hit only it sees has no exact
+        # position in ``text``, so it covers the whole text (fail closed for redaction too).
+        for f in _scan_one(normalized, names, homes, domains):
+            if f.kind not in seen:
+                seen.add(f.kind)
+                found.append(Finding(f.kind, 0, len(text)))
     found.sort(key=lambda f: (f.start, f.kind))
     return ScrubResult(tuple(found))
