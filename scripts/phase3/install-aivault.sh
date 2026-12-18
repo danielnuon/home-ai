@@ -29,7 +29,8 @@ group() {  # name gid members...
   fi
   for member in "$@"; do
     if dseditgroup -o checkmember -m "$member" "$name" >/dev/null 2>&1; then ok "$member in $name"
-    else dseditgroup -o edit -a "$member" -t user "$name"; did "$member added to $name"; fi
+    elif dseditgroup -o edit -a "$member" -t user "$name"; then did "$member added to $name"
+    else warn "could not add $member to $name here; run install.sh --phases 3 at the desk"; fi
   done
 }
 
@@ -44,10 +45,16 @@ if ! dscl . -read /Users/aivault >/dev/null 2>&1; then
   dscl . -create /Users/aivault RealName "AI platform aivault"
   did "user aivault"
 else ok "user aivault"; fi
-dscl . -create /Users/aivault UserShell /usr/bin/false
-dscl . -create /Users/aivault NFSHomeDirectory /var/empty
-dscl . -create /Users/aivault Password '*'
-dscl . -create /Users/aivault IsHidden 1
+# Write a setting only when it differs: macOS refuses some account writes from the background
+# installer that Brain's Install button runs, even as root and even when nothing would change.
+user_attr() {  # key value
+  if [[ "$(dscl . -read /Users/aivault "$1" 2>/dev/null)" == "$1: $2" ]]; then ok "aivault $1"
+  else dscl . -create /Users/aivault "$1" "$2"; did "aivault $1 set"; fi
+}
+user_attr UserShell /usr/bin/false
+user_attr NFSHomeDirectory /var/empty
+user_attr Password '*'
+user_attr IsHidden 1
 dseditgroup -o checkmember -m aivault admin >/dev/null 2>&1 && die "aivault is an administrator"
 
 step "Vault groups"
