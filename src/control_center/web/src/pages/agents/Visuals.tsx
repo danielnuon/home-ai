@@ -4,9 +4,11 @@
  * finished and failed tasks (decision 230). Every picture has its numbers in words beside it.
  */
 import { useEffect, useState } from "react";
+import { useLocalQueueRun } from "../../api/queries";
 import type { LocalQueueOverview, Metric, QueueHour, QueueTask } from "../../api/types";
 import { MetricTiles } from "../../components/Rows";
 import { StatusText } from "../../design/status";
+import { latestCommands, routeLine, SHOWN, stepLine } from "./Timeline";
 
 type State = QueueTask["state"];
 
@@ -116,6 +118,31 @@ export function QueueBar({
   );
 }
 
+/** The step it is on, where it runs, and its latest commands, from its timeline (decision 257). */
+function RunSteps({ task }: { task: QueueTask }) {
+  const shown = SHOWN.has(task.data_class);
+  const { data: run } = useLocalQueueRun(shown ? task.id : null, task.attempts);
+  if (!shown) return <span className="muted small">Restricted job: steps stay on the Mac.</span>;
+  if (!run) return null;
+  const commands = latestCommands(run);
+  return (
+    <>
+      <span className="small">
+        {stepLine(run)} · {routeLine(run)}
+      </span>
+      {commands.length > 0 && (
+        <ul className="run-commands muted small" aria-label="Latest commands">
+          {commands.map((command, index) => (
+            <li key={index}>
+              <code>{command.command}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 /** A running agent: a ticking clock, and how far into its time limit it is. */
 function RunCard({ task, now }: { task: QueueTask; now: number }) {
   const limitMs = (task.minutes + 20) * 60_000;
@@ -143,6 +170,7 @@ function RunCard({ task, now }: { task: QueueTask; now: number }) {
       <span className="muted small">
         Limit {task.minutes + 20} min, with the queue's 20-minute margin
       </span>
+      <RunSteps task={task} />
       {over && (
         <StatusText value={{ status: "attention", label: "Running long" }} className="small" />
       )}
@@ -150,16 +178,34 @@ function RunCard({ task, now }: { task: QueueTask; now: number }) {
   );
 }
 
-/** One live card per running agent. */
-export function LiveRuns({ tasks }: { tasks: QueueTask[] }) {
+/** One live card per running agent; with `onOpen`, tapping one opens its timeline. */
+export function LiveRuns({
+  tasks,
+  onOpen,
+}: {
+  tasks: QueueTask[];
+  onOpen?: (task: QueueTask) => void;
+}) {
   const now = useNow();
   const running = tasks.filter((task) => task.state === "running");
   if (running.length === 0) return <p className="list empty">No agent is running.</p>;
   return (
     <div className="grid-tiles run-grid">
-      {running.map((task) => (
-        <RunCard key={task.id} task={task} now={now} />
-      ))}
+      {running.map((task) =>
+        onOpen ? (
+          <button
+            key={task.id}
+            type="button"
+            className="run-card-button"
+            onClick={() => onOpen(task)}
+            aria-label={`${task.title}: open its timeline`}
+          >
+            <RunCard task={task} now={now} />
+          </button>
+        ) : (
+          <RunCard key={task.id} task={task} now={now} />
+        ),
+      )}
     </div>
   );
 }

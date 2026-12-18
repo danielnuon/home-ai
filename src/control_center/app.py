@@ -20,7 +20,7 @@ from control_center.backends.errors import (
     RefusedError,
     StepUpRequiredError,
 )
-from control_center.backends.local_queue import FileLocalQueue
+from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.activity import simulate_activity
 from control_center.backends.protocols import Backends
 from control_center.build import BuildStatus, PageStates, build_status, derive
@@ -113,7 +113,7 @@ def create_app(config: Config) -> FastAPI:
         engine_dir=config.engine_dir,
     )
     if live:  # Local agents reads the queue's export where the config says (decision 230)
-        backends = replace(backends, local_queue=FileLocalQueue(config.queue_export))
+        backends = replace(backends, local_queue=FileJobs(config.queue_export))
     # Page states follow the backends this Brain actually runs on (decision 250).
     states = derive(backends)
     started_at = datetime.now(UTC)
