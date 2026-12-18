@@ -30,7 +30,7 @@ NOWHERE = Path("/nonexistent")
 
 EXPECTED = {
     "/": "partial",
-    "/approvals": "partial",
+    "/approvals": "built",
     "/decisions": "built",
     "/personas": "built",
     "/decision-log": "not_built",
@@ -43,26 +43,26 @@ EXPECTED = {
     "/finance": "built",
     "/contacts": "not_built",
     "/directory": "not_built",
-    "/system": "partial",
+    "/system": "built",
     "/models": "not_built",
     "/spend": "not_built",
-    "/services": "partial",
+    "/services": "built",
     "/connections": "not_built",
     "/schedule": "built",
-    "/backups": "partial",
+    "/backups": "built",
     "/maintenance": "partial",
-    "/security": "partial",
+    "/security": "built",
     "/docs": "not_built",
     "/library": "not_built",
     "/setup": "not_built",
-    "/settings": "partial",
+    "/settings": "built",
     "/updates": "built",
     "/agents": "built",
     "/voice": "not_built",
     "/search": "partial",
     "/trash": "not_built",
     "/offline": "not_built",
-    "/memory": "partial",
+    "/memory": "built",
 }
 """What the installed Brain shows on the mini's composition (gate, ops daemon, engine). A PR that
 wires a page changes this table, so the flip shows in review; Brain flips the page by itself."""
@@ -84,12 +84,40 @@ def test_the_mini_shows_the_expected_page_states(installed: Backends) -> None:
 
 
 def test_a_partly_built_page_names_what_is_not_built(installed: Backends) -> None:
-    """The note lists the sample sources and the work with no route yet."""
-    status, note = build.derive(installed).statuses["/memory"]
+    """The note lists the planned sample sources and the work with no route yet."""
+    status, note = build.derive(installed).statuses["/maintenance"]
     assert status == "partial"
-    assert "Learning from chats" in note
+    assert "stage MT1" in note
     _, today = build.derive(installed).statuses["/"]
     assert "Not built yet:" in today
+    assert "the alerts" not in today  # no_phase sources are not named
+
+
+def test_gaps_no_phase_builds_stay_held_but_do_not_flag_the_page(installed: Backends) -> None:
+    """A no_phase source keeps its route refused, with a reason that says no phase builds it."""
+    states = build.derive(installed)
+    assert states.statuses["/approvals"][0] == "built"
+    reason = states.refusal("POST", "/approvals/a1/allow-recipient")
+    assert reason == "This part of Approvals is not built, and no phase of the plan builds it yet."
+    assert states.refusal("GET", "/approvals") is None
+    planned = states.refusal("POST", "/maintenance/fixes/f1/revert")
+    assert planned is not None and "stage MT1" in planned
+    assert states.refusal("GET", "/voice") == (
+        "Voice is not built yet. Arrives with stage V1, voice with Atlas (spec v2 14)."
+    )
+
+
+def test_no_phase_names_only_real_sources() -> None:
+    """Every no_phase entry is a source one of the page's routes calls, so typos can't hide."""
+    sources = route_sources()
+    for area in build.AREAS:
+        mine = {
+            s
+            for key, srcs in sources.items()
+            if build.area_for(key.split(" ", 1)[1]) is area
+            for s in srcs
+        }
+        assert set(area.no_phase) <= mine, (area.path, set(area.no_phase) - mine)
 
 
 def test_private_pages_never_open_until_cleared(

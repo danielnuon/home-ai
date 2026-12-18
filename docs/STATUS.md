@@ -103,6 +103,28 @@ Task specs live in `scripts/local-coder/tasks/`.
 5. The dev factory without Claude (decision 259, spec v2 §9.3) and self-healing checks (decision 262, §9.3.7): stage F1 (local reviewer, mutation gate, red check, R0 integrator), then F2 and F3. Restored items (decisions 260, 261, spec v2 §5.1 and §14): ideation, maintenance, selector, image and video, voice with Atlas, browser relay (off), Wayfinder. Discord is dropped.
    F1 contracts are on main (`scripts/local-coder/mutate.py`, `diffcheck.py`, `verdict.py`, `merge_policy.py`, pinned by `tests/aiplatform/test_factory_contracts.py`); queue tasks mu1-mu4, dc1-dc4, vd1-vd2 and mp1-mp3 write the bodies.
 
+## Brain gaps no phase builds yet
+
+Brain flags a page "Partly built" only when a v2 phase or stage still owes it something (Today and
+Personal: pivot phase 2; Maintenance: MT1; Search's Guide: W1; Work: dropped, ideas return in I1).
+The gaps below are on pages that otherwise work. Neither spec v2 nor the pivot plan schedules
+them, so they don't flag their page (`no_phase` in `src/control_center/build.py`); each control
+answers "not built, and no phase of the plan builds it yet". Scheduling one moves it out of
+`no_phase`.
+
+- Approvals: allowing a recipient from a card; showing a card's stored message.
+- System: running a health check, ending pool mode; memory zones, lanes, CPU shares and the
+  model-time floor are not measured.
+- Services: the service log viewer (v1 R-53).
+- Backups: pruning and restore requests from Brain (v1 R-53).
+- Security: audit export, signing out a device.
+- Settings: setting impact and outcome views, data export.
+- Memory: learning from chats, Used memory under a reply.
+- Personal (until Areas replaces it): editing or deleting routing rules, the checklist, undo,
+  adding, removing or mapping principals.
+- Today: alerts (not in the v2 Today rollup).
+- Not built and unscheduled: Connections, Recently deleted.
+
 ## Open items
 
 From spec v2 §13: P-1 burst endpoint and budget, P-2 contacts store, P-3 memory export format,

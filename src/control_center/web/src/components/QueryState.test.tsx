@@ -20,7 +20,7 @@ test("a not_built answer reads as not built yet, with nothing to retry", () => {
   const error = new ApiError(
     404,
     "not_built",
-    "Settings is not built yet. It arrives with Phase 4.",
+    "This part of Settings is not built, and no phase of the plan builds it yet.",
   );
   render(<QueryState query={failed(error)}>{(data) => data}</QueryState>);
   expect(screen.getByRole("status").textContent).toContain("Not built yet.");

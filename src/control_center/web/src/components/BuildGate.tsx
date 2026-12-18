@@ -2,7 +2,7 @@
  * @file What the installed Brain shows for a page that is not built yet (decision 222).
  *
  * The installed Brain carries no mock data. A page whose backend is not built shows this panel,
- * naming the phase that brings it and what works today; a partly built page opens with a note
+ * saying when it arrives (or that spec v2 dropped it) and what works today; a partly built page opens with a note
  * on what is still a stand-in. With mock data (development and the preview) every page is built.
  */
 import { Construction } from "lucide-react";
@@ -54,7 +54,7 @@ function NotBuilt({ area }: { area: AreaStatus }) {
       <div className="card stack not-built" role="status">
         <p className="row">
           <Construction size={18} aria-hidden="true" />
-          <strong>Arrives with {area.phase}</strong>
+          <strong>{area.phase}</strong>
         </p>
         <p className="muted">{area.note}</p>
       </div>
@@ -69,7 +69,7 @@ function PartlyBuilt({ area }: { area: AreaStatus }) {
     <div className="card not-built partial" role="note">
       <p className="row">
         <Construction size={16} aria-hidden="true" />
-        <strong>Partly built · the rest arrives with {area.phase}</strong>
+        <strong>Partly built. {area.phase}</strong>
       </p>
       <p className="muted small">{area.note}</p>
     </div>
