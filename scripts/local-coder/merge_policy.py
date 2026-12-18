@@ -10,7 +10,6 @@ protected path.
 
 import dataclasses
 from collections.abc import Sequence
-from typing import NoReturn
 
 RISKS = ("R0", "R1", "R2")
 ACTIONS = ("merge", "wait_owner", "hold", "park")
@@ -50,11 +49,6 @@ class Decision:
 
     action: str
     reason: str
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes it."""
-    raise NotImplementedError(f"Task {task} not yet written")
 
 
 def brake(history: Sequence[MergeRecord], seeded: Sequence[bool]) -> tuple[bool, str]:
@@ -180,5 +174,8 @@ def revert_plan(since_green: Sequence[str], factory: set[str]) -> tuple[list[str
     Returns:
         (shas to revert newest first, alert).
     """
-    _ = (since_green, factory)
-    _not_written("mp3-revert-plan")
+    if not since_green:
+        return ([], True)
+    if all(sha in factory for sha in since_green):
+        return (list(reversed(since_green)), False)
+    return ([], True)
