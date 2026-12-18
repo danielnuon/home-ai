@@ -25,6 +25,7 @@ VAULT_TARGET = "/vault"
 VAULT_DRAFTS_TARGET = "/vault-drafts"
 JOB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
+
 def vault_mounts(root: Path, cls: DataClass, job: str) -> list[Mount]:
     """The read-only class folder and the job's own drafts folder for a container job.
 
