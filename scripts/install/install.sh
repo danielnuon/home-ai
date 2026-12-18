@@ -414,6 +414,7 @@ phase2_check() {
 # --- Phase 3: isolation layer (R-30, R-31, R-33) ----------------------------------------------
 P3_LABELS=(com.aiplatform.egress-proxy com.aiplatform.tool-server com.aiplatform.aivault)
 P3_AGENTS=(com.aiplatform.colima com.aiplatform.docker-api-proxy)
+COLIMA_CHANGED=/var/aiplatform/release/colima-config-changed
 phase3_install() {
   run env OWNER="$OWNER" "$CURRENT/src/scripts/phase3/install-isolation.sh"
   # The vault service (spec v2 7.1): its user, groups, Vault folder modes, pf rule and daemon.
@@ -425,15 +426,34 @@ phase3_install() {
     running "$label" && { run launchctl kickstart -k "system/$label"; did "restarted $label"; }
   done
   for label in "${P3_AGENTS[@]}"; do
+    # Colima runs no release code, and a restart kills running agent containers and, past
+    # launchd's exit timeout, orphans the VM (the 2026.12.99 rollback). Restart it only when the
+    # rendered config changed; the install-isolation step reports that by touching this file.
+    if [[ "$label" == com.aiplatform.colima && ! -e "$COLIMA_CHANGED" ]]; then continue; fi
     may_restart "$label" || continue
     running "$label" "gui/$uid" && { run launchctl kickstart -k "gui/$uid/$label"; did "restarted $label"; }
   done
+  run rm -f "$COLIMA_CHANGED"
   return 0
+}
+# The Colima VM is up: launchd holds it, or it runs on its own (a VM orphaned by an older
+# install). The second case warns instead of rolling the release back; the containment suite
+# still proves Docker works.
+colima_up() {  # uid
+  if running com.aiplatform.colima "gui/$1"; then ok "com.aiplatform.colima running"; return 0; fi
+  if ((DRY_RUN)); then return 0; fi
+  if sudo -u "$OWNER" -H env PATH="/opt/homebrew/bin:/usr/bin:/bin" colima status >/dev/null 2>&1; then
+    warn "the Colima VM runs outside launchd (com.aiplatform.colima keeps restarting); run colima stop once when no agent container is busy"
+    return 0
+  fi
+  fail "com.aiplatform.colima not running and the VM is down (see /Users/$OWNER/Library/Logs/aiplatform/colima/stderr.log)"
+  return 1
 }
 phase3_check() {
   local rc=0 label uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
   for label in "${P3_LABELS[@]}"; do check_running "$label" || rc=1; done
-  for label in "${P3_AGENTS[@]}"; do check_running "$label" "gui/$uid" || rc=1; done
+  colima_up "$uid" || rc=1
+  check_running com.aiplatform.docker-api-proxy "gui/$uid" || rc=1
   if ((DRY_RUN)); then printf '  would   check the aivault socket and pf rule\n'
   else
     if [[ -S /var/aiplatform/aivault/aivault.sock ]]; then ok "aivault.sock"

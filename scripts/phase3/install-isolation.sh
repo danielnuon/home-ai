@@ -39,6 +39,11 @@ install -d -o "$OWNER" -g staff -m 700 "$colima_dir"
 "$PY" -I -m aiplatform.isolation render --data-root "$DATA_ROOT" > "$colima_dir/colima.yaml"
 chown "$OWNER":staff "$colima_dir/colima.yaml"
 "$PY" -I -m aiplatform.isolation check "$colima_dir/colima.yaml" --data-root "$DATA_ROOT"
+# install.sh restarts Colima only when its config changed (a restart kills agent containers).
+if ! cmp -s "$colima_dir/colima.yaml" /etc/aiplatform/colima.yaml; then
+  install -d -o root -g wheel -m 755 /var/aiplatform/release
+  touch /var/aiplatform/release/colima-config-changed
+fi
 install -o root -g wheel -m 644 "$colima_dir/colima.yaml" /etc/aiplatform/colima.yaml
 
 # A loaded job keeps its old definition until it is booted out, so a changed property list is
@@ -50,6 +55,11 @@ load_job() {  # domain source-plist installed-plist owner group
     return
   fi
   install -o "$4" -g "$5" -m 644 "$2" "$3"
+  # Stop the VM cleanly first: bootout kills Colima after the OLD definition's exit timeout,
+  # which can be shorter than a stop and leave the VM running outside launchd.
+  if [[ "$label" == com.aiplatform.colima ]]; then
+    sudo -u "$OWNER" -H env PATH="/opt/homebrew/bin:/usr/bin:/bin" colima stop >/dev/null 2>&1 || true
+  fi
   launchctl bootout "$1/$label" 2>/dev/null || true
   # bootout returns before the job is gone; bootstrapping too soon fails with error 5.
   for _ in $(seq 20); do launchctl print "$1/$label" >/dev/null 2>&1 || break; sleep 0.5; done
