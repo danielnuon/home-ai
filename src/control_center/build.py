@@ -17,9 +17,16 @@ backends Brain actually runs (`page_sources.is_real`):
   not built when none does;
 - a page that shows private or restricted data (`private=True`) never opens on its own: it stays
   not built until a reviewed change sets `cleared=True` (a real read path can land before the
-  page's step-up does); `to_come` names work with no route yet and keeps a page partly built.
+  page's step-up does); `to_come` names work with no route yet and keeps a page partly built;
+- a sample source listed in `no_phase` (a gap that neither spec v2 nor the pivot plan schedules,
+  or a v1 feature v2 dropped) stays held, answering `not_built`, but does not keep the page partly
+  built: a page that does its job is not flagged for extras no phase will build. Those gaps are
+  listed in `docs/STATUS.md`.
 
-What a person writes here per page is only its name, phase, description and those three fields.
+`phase` says when the missing part arrives, in words that stand on their own ("Arrives with pivot
+phase 2 …", "Dropped in spec v2 …"), using the v2 phases and stages (spec v2 §10 and §14).
+
+What a person writes here per page is only its name, phase, description and those four fields.
 """
 
 import re
@@ -48,7 +55,9 @@ class Area:
     cleared: bool = False
     """A reviewed change has checked the page's guards, so a private page may open."""
     to_come: str = ""
-    """Work with no route yet (such as learning from chats); keeps the page partly built."""
+    """Planned work with no route yet; keeps the page partly built."""
+    no_phase: tuple[str, ...] = ()
+    """Sample sources no v2 phase builds: held, but they don't keep the page partly built."""
 
     def owns(self, api_path: str) -> bool:
         """Whether `api_path` (after the API prefix) belongs to this page."""
@@ -59,19 +68,25 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/",
         "Today",
-        "Phases 8 to 11",
-        "Today gathers your approvals, threads, alerts, the agenda, the team and the systems "
-        "tiles.",
+        "The rest arrives with pivot phase 2, the Today rollup (spec v2 8.1)",
+        "Today gathers your approvals, threads, the agenda, running jobs, the vault's due and "
+        "waiting items and the systems tiles.",
         ("/today", "/alerts"),
+        no_phase=(
+            "gate.alerts",  # alerts are not in the v2 Today rollup
+            "gate.alert_action",
+            "gate.list_decisions",  # the v1 gate log, not restored (spec v2 8.1)
+            "engine.setup_steps",  # Setup folds into System (spec v2 8.1)
+            "status.spend",  # Spend stays off until burst is on (spec v2 8.1)
+        ),
     ),
     Area(
         "/approvals",
         "Approvals",
-        "Phase 16.5",
+        "Built (decision 247)",
         "Approval cards from the gate, decided with your passkey where the gate asks for it.",
         ("/approvals",),
-        to_come="A card doesn't show its stored message yet, and a contact can't be allowed "
-        "from it yet.",
+        no_phase=("gate.allow_recipient",),
     ),
     Area(
         "/decisions",
@@ -84,8 +99,8 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/decision-log",
         "Decision log (v1)",
-        "Frozen (decision 251)",
-        "The v1 critical-decision log behind the gate. Not restored; removed in pivot phase 3.",
+        "Not restored in spec v2 (8.1); its code leaves in pivot phase 3",
+        "The v1 critical-decision log behind the gate. The Decisions page replaces it.",
         ("/decisions",),
     ),
     Area(
@@ -95,13 +110,21 @@ AREAS: tuple[Area, ...] = (
         "Who each persona is and what it may touch, from the persona files. Read-only.",
         ("/personas",),
     ),
-    Area("/live", "Live", "Phase 9", "Running work and its transcripts.", ("/live",)),
+    Area(
+        "/live",
+        "Live",
+        "Folded into Jobs (decision 257); its code leaves in pivot phase 3",
+        "Running work and its transcripts now show under Now running on Jobs.",
+        ("/live",),
+    ),
     Area(
         "/work",
         "Work",
-        "Phases 9 and 11",
+        "Dropped in spec v2 (8.1); ideas return as vault notes with stage I1 (spec v2 14)",
         "Threads, ideas, work items and products.",
         ("/work", "/work-items", "/ideas", "/products", "/threads", "/proposals"),
+        to_come="Work items, products and proposals were dropped in v2 and leave in pivot "
+        "phase 3. Ideas come back as vault notes with stage I1.",
     ),
     Area(
         "/chat",
@@ -116,7 +139,8 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/personal",
         "Personal",
-        "Phase 9",
+        "The rest arrives with pivot phase 2, where cases, obligations and records move into the "
+        "vault and Areas replaces this page (spec v2 8.1)",
         "The daily brief (06:15) and weekly review (Sunday 18:00), cases, obligations, domain "
         "records and rules.",
         (
@@ -132,6 +156,16 @@ AREAS: tuple[Area, ...] = (
         ),
         private=True,
         cleared=True,
+        no_phase=(
+            "engine.edit_rule",
+            "engine.delete_rule",
+            "engine.set_checklist",
+            "engine.undo_change",
+            "gate.add_principal",
+            "gate.remove_principal",
+            "gate.undo_remove_principal",
+            "gate.map_principal",
+        ),
     ),
     Area(
         "/areas",
@@ -165,7 +199,7 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/contacts",
         "Contacts",
-        "Phase 9",
+        "Waits on spec v2 P-2 (contacts in SQLite or the vault), decided in pivot phase 2",
         "Contacts and household from the Mac bridge.",
         ("/contacts",),
         private=True,
@@ -173,7 +207,7 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/directory",
         "Directory",
-        "Phase 11",
+        "Dropped in spec v2 (8.1): personas replace the team; its code leaves in pivot phase 3",
         "The AI team, their roles and proposals.",
         ("/directory",),
     ),
@@ -183,28 +217,34 @@ AREAS: tuple[Area, ...] = (
         "Phase 8",
         "Health, memory pressure, the thermal ladder, drives, degraded modes and the model pool.",
         ("/system",),
-        to_come="Memory zones, lanes, CPU shares and the model-time floor are not measured yet.",
+        no_phase=("engine.run_health_check", "engine.end_pool_mode"),
     ),
     Area(
         "/models",
         "Models",
-        "Model selection (spec 8.8)",
+        "Arrives with stage S1, the model selector (spec v2 14)",
         "Model assignments, the token panel, candidates and selection runs.",
         ("/models",),
     ),
-    Area("/spend", "Spend", "Phase 6", "Paid features and the spend ledger.", ("/spend",)),
+    Area(
+        "/spend",
+        "Spend",
+        "Returns when the burst lane is on (spec v2 8.1 and 4.4)",
+        "Paid features and the spend ledger.",
+        ("/spend",),
+    ),
     Area(
         "/services",
         "Services",
         "Phase 8",
-        "Service health and restarts from the watchdog, and their logs.",
+        "Service health and restarts from the watchdog.",
         ("/services",),
-        to_come="Logs arrive with the log viewer (R-53).",
+        no_phase=("engine.service_log",),
     ),
     Area(
         "/connections",
         "Connections",
-        "Phases 6 and 9",
+        "No phase in spec v2 or the pivot plan yet",
         "Accounts and connectors.",
         ("/connections",),
     ),
@@ -222,15 +262,15 @@ AREAS: tuple[Area, ...] = (
         "Phase 8",
         "The nightly backup, restore drills, retention and prune plans.",
         ("/backups",),
-        to_come="Restore points and pruning by hand from Brain come next (R-53).",
+        no_phase=("gate.run_prune", "gate.request_restore"),
     ),
     Area(
         "/maintenance",
         "Maintenance",
-        "Phase 14",
+        "The rest arrives with stage MT1, lean maintenance (spec v2 14)",
         "Maintenance findings and fixes.",
         ("/maintenance",),
-        to_come="Scans, fix batches, product levels and trends arrive with later Phase 14 slices.",
+        to_come="Nightly scans and the weekly triage arrive with stage MT1.",
     ),
     Area(
         "/security",
@@ -239,22 +279,37 @@ AREAS: tuple[Area, ...] = (
         "Passkeys, the kill switch, workspaces, recovery codes, devices, denied calls and the "
         "audit view.",
         ("/security",),
+        no_phase=("gate.export_audit", "gate.sign_out_device"),
     ),
-    Area("/docs", "Docs", "Phase 9", "The document reader.", ("/docs",), private=True),
+    Area(
+        "/docs",
+        "Docs",
+        "Dropped in spec v2 (8.1): vault notes replace it",
+        "The document reader.",
+        ("/docs",),
+        private=True,
+    ),
     Area(
         "/library",
         "Library",
-        "Phase 17",
+        "Dropped in spec v2 (11, v1 12.8)",
         "The offline library.",
         ("/library", "/offline-pack"),
     ),
-    Area("/setup", "Setup", "Phase 9", "Profile interview and setup steps.", ("/setup",)),
+    Area(
+        "/setup",
+        "Setup",
+        "Folds into System with pivot phase 2's navigation trim (spec v2 8.1)",
+        "Profile interview and setup steps.",
+        ("/setup",),
+    ),
     Area(
         "/settings",
         "Settings",
         "Phase 4",
-        "Settings are read from and changed at the approval gate, and your data can be exported.",
+        "Settings are read from and changed at the approval gate.",
         ("/settings", "/exports"),
+        no_phase=("engine.setting_impact", "engine.setting_outcomes", "gate.export_data"),
     ),
     Area(
         "/updates",
@@ -270,19 +325,33 @@ AREAS: tuple[Area, ...] = (
         "What the local coding agents are working on, as the queue last reported. Read-only.",
         ("/local-queue", "/build-progress"),
     ),
-    Area("/voice", "Voice", "Phase 7", "Voice profiles.", ("/voice",)),
+    Area(
+        "/voice",
+        "Voice",
+        "Arrives with stage V1, voice with Atlas (spec v2 14)",
+        "Voice profiles.",
+        ("/voice",),
+    ),
     Area(
         "/search",
         "Search",
-        "Phase 9",
-        "Search across your past chats, cases, documents and contacts, and the Guide.",
+        "The Guide arrives with stage W1, Wayfinder (spec v2 14)",
+        "Search across your past chats, and the Guide.",
         ("/search", "/guide"),
         private=True,
         cleared=True,
-        to_come="Cases, documents and contacts join the results later in Phase 9.",
     ),
-    Area("/trash", "Recently deleted", "Phase 9", "The 30-day trash.", ("/trash",), private=True),
-    Area("/offline", "Offline pack", "Phase 17", "The phone's offline pack.", ()),
+    Area(
+        "/trash",
+        "Recently deleted",
+        "No phase in spec v2 or the pivot plan yet",
+        "The 30-day trash.",
+        ("/trash",),
+        private=True,
+    ),
+    Area(
+        "/offline", "Offline pack", "Dropped for good (spec v2 14)", "The phone's offline pack.", ()
+    ),
     Area(
         "/memory",
         "Memory",
@@ -291,7 +360,6 @@ AREAS: tuple[Area, ...] = (
         ("/memory",),
         private=True,
         cleared=True,
-        to_come="Learning from chats and Used memory under a reply arrive later in Phase 9.",
     ),
 )
 
@@ -355,10 +423,32 @@ class PageStates:
         for area in self.closed:
             if area.owns(api_path):
                 return area
+        if self.held_route(method, api_path):
+            return area_for(api_path) or SHELL
+        return None
+
+    def held_route(self, method: str, api_path: str) -> Route | None:
+        """The held route `method api_path` matches, if any."""
         for route in self.held:
             if route.method == method and route.pattern.fullmatch(api_path):
-                return area_for(api_path) or SHELL
+                return route
         return None
+
+    def refusal(self, method: str, api_path: str) -> str | None:
+        """Why `method api_path` answers `not_built`, in words for the Owner, or None if it opens.
+
+        A closed page names when it arrives. A held part of an open page says it isn't built,
+        and either when it arrives or that no phase builds it yet (`Area.no_phase`).
+        """
+        area = self.blocked(method, api_path)
+        if area is None:
+            return None
+        route = None if area in self.closed else self.held_route(method, api_path)
+        if route is None:
+            return f"{area.name} is not built yet. {area.phase}."
+        if all(s in area.no_phase for s in route.sample):
+            return f"This part of {area.name} is not built, and no phase of the plan builds it yet."
+        return f"This part of {area.name} is not built yet. {area.phase}."
 
 
 def area_for(api_path: str) -> Area | None:
@@ -405,7 +495,7 @@ def _derive(area: Area, routes: list[Route]) -> tuple[Status, str]:
     opened = [r for r in routes if r.open]
     if not opened:
         return "not_built", area.note
-    sample = [s for r in routes for s in r.sample]
+    sample = [s for r in routes for s in r.sample if s not in area.no_phase]
     if not sample and not area.to_come:
         return "built", area.note
     note = area.note

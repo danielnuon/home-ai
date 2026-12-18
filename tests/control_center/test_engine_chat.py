@@ -227,7 +227,7 @@ def test_installed_brain_opens_memory_and_search_on_the_engine() -> None:
     with TestClient(create_app(config), headers=owner) as live:
         live.headers["X-CSRF-Token"] = live.get("/api/v1/session").json()["csrf_token"]
         areas = {a["path"]: a for a in live.get("/api/v1/build").json()["areas"]}
-        assert (areas["/memory"]["status"], areas["/search"]["status"]) == ("partial", "partial")
+        assert (areas["/memory"]["status"], areas["/search"]["status"]) == ("built", "partial")
         assert live.get("/api/v1/memory").json()["items"] == []
 
         sent = live.post("/api/v1/chat/atlas", json={"text": "I like oolong tea"}).json()

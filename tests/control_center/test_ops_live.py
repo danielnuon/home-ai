@@ -114,12 +114,15 @@ def live(ops_dir: Path) -> Iterator[TestClient]:
         yield client
 
 
-def test_phase_8_pages_are_flagged_built_or_partial(live: TestClient) -> None:
-    """Schedule is built; System, Services and Backups say what is still to come."""
+def test_phase_8_pages_are_built(live: TestClient) -> None:
+    """On ops alone, Schedule, System and Backups do their jobs; unplanned extras stay held."""
     areas = {a["path"]: a for a in live.get(f"{API}/build").json()["areas"]}
-    assert areas["/schedule"]["status"] == "built"
-    for path in ("/system", "/services", "/backups"):
-        assert areas[path]["status"] == "partial", path
+    for path in ("/schedule", "/system", "/backups"):
+        assert areas[path]["status"] == "built", path
+    assert areas["/services"]["status"] == "partial"  # restarts come from the engine
+    held = live.get(f"{API}/services/brain/logs").json()
+    assert held["error"] == "not_built"
+    assert "no phase of the plan builds it yet" in held["reason"]
     assert areas["/"]["status"] == "not_built"  # no engine: no real threads
 
 

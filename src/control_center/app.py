@@ -241,19 +241,19 @@ class NotBuiltMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Refuse a request for an unbuilt page or held route; pass everything else on."""
         path = scope.get("path", "") if scope["type"] == "http" else ""
-        area = (
-            self.states.blocked(scope.get("method", "GET"), path.removeprefix(API_PREFIX))
+        reason = (
+            self.states.refusal(scope.get("method", "GET"), path.removeprefix(API_PREFIX))
             if path.startswith(API_PREFIX)
             else None
         )
-        if area is None:
+        if reason is None:
             await self.app(scope, receive, send)
             return
         response = JSONResponse(
             status_code=404,
             content={
                 "error": "not_built",
-                "reason": f"{area.name} is not built yet. It arrives with {area.phase}.",
+                "reason": reason,
             },
         )
         await response(scope, receive, send)
