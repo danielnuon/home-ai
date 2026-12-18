@@ -76,6 +76,7 @@ const queue: LocalQueueOverview = {
       id: "wd1",
       title: "Work item page",
       state: "running",
+      data_class: "public",
       waiting: null,
       depends_on: [],
       priority: 50,

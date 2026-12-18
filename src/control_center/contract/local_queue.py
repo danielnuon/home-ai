@@ -30,6 +30,8 @@ class QueueTask(ContractModel):
     id: str
     title: str
     state: QueueState
+    data_class: Literal["public", "internal", "restricted", "unknown"] = "public"
+    """Only public and internal jobs have timelines in the export (decision 257)."""
     waiting: str | None
     """For a pending task, why it cannot start yet; None when it is next in line."""
     depends_on: list[str]
@@ -90,3 +92,58 @@ class LocalQueueOverview(ContractModel):
     activity: list[QueueHour]
     """The last 24 hours, oldest first; empty from a queue too old to report it."""
     reviews: list[QueueReviewList]
+
+
+class QueueRunCommand(ContractModel):
+    """One command an agent ran in a step, with its exit status and an excerpt of its result."""
+
+    command: str
+    exit: int | None
+    excerpt: str | None
+    """Head and tail of the output, scrubbed; None for a job whose output is never kept."""
+
+
+class QueueRunFile(ContractModel):
+    """A file the job's branch changed."""
+
+    path: str
+    added: int | None
+    removed: int | None
+    """Lines added and removed; None for a binary file."""
+
+
+class QueueRunApproval(ContractModel):
+    """A gate approval a step asked for, and how it ended."""
+
+    action: str
+    outcome: str
+
+
+class QueueRunStep(ContractModel):
+    """One step of a job's timeline (decision 257). Prompts are never recorded."""
+
+    step: int
+    time: datetime | None
+    final: bool
+    """The closing line: how the run ended and the files its branch changed."""
+    reason: str
+    """What the agent wrote before its commands, scrubbed."""
+    commands: list[QueueRunCommand]
+    approvals: list[QueueRunApproval]
+    exit_status: str | None
+    files: list[QueueRunFile]
+
+
+class QueueRun(ContractModel):
+    """One attempt of a job: where it runs, how far it is, and its timeline so far."""
+
+    id: str
+    attempt: int
+    running: bool
+    updated: datetime | None
+    started: datetime | None
+    step_limit: int | None
+    route: Literal["local", "burst"]
+    """A local worker, or a burst endpoint (spec v2 §4.3)."""
+    model: str | None
+    steps: list[QueueRunStep]

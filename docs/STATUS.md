@@ -61,6 +61,11 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
   figures, holdings; Finance page is read-only behind the passkey (decision 252, PR 175).
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
   two workers and pushes `local/<id>` branches for review.
+- Job timelines (decision 257, PR pending): the runner writes one line per agent step (reason,
+  commands, exit status, output excerpt, files changed; never prompts). The queue copies a scrubbed
+  copy into Brain's export every 10 s and keeps 90 days. Brain's Jobs page has a live "Now running"
+  section and a timeline sheet per job. Restricted jobs keep no excerpts and stay out of the export;
+  viewing them with a passkey through the root daemon is not built yet.
 
 Every merge is checked in the running Brain after install: the installed version matches `main`,
 the feature shows and works, and unbuilt parts are flagged as not built.

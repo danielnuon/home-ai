@@ -13,7 +13,7 @@ import os
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast, get_args
+from typing import Any, Literal, cast, get_args
 
 from pydantic import ValidationError
 
@@ -126,6 +126,15 @@ def _attempt(last: dict[str, Any]) -> QueueAttempt:
     )
 
 
+DataClass = Literal["public", "internal", "restricted", "unknown"]
+
+
+def _data_class(value: Any) -> DataClass:
+    if value in ("public", "internal", "restricted"):
+        return cast(DataClass, value)
+    return "unknown"
+
+
 def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
     last = raw.get("last_attempt")
     started = _when(raw.get("started"))
@@ -137,6 +146,7 @@ def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
         id=_text(raw.get("id"), 64),
         title=_text(raw.get("title")),
         state=cast(QueueState, state),
+        data_class=_data_class(raw.get("data_class", "public")),
         waiting=_text(raw.get("waiting")) or None,
         depends_on=[_text(d, 64) for d in _list(raw.get("depends_on"))][:20],
         priority=_int(raw.get("priority")),
