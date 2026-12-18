@@ -93,6 +93,13 @@ export const useBackups = () => useResource<T.BackupsOverview>(["backups"], "/ba
 /** Local agents: the local coding agents' task queue, read-only (decision 230). */
 export const useLocalQueue = () =>
   useResource<T.LocalQueueOverview>(["local-queue"], "/local-queue");
+/** One job attempt's step timeline (decision 257); refetched with the queue while it runs. */
+export const useLocalQueueRun = (taskId: string | null, attempt: number) =>
+  useResource<T.QueueRun>(
+    ["local-queue", "run", taskId, attempt],
+    `/local-queue/runs/${encodeURIComponent(taskId ?? "")}/${attempt}`,
+    taskId !== null && attempt > 0,
+  );
 /** Where the system build stands, for Today's temporary System build widget (decision 249). */
 export const useBuildProgress = () =>
   useResource<T.BuildProgress>(["build-progress"], "/build-progress");

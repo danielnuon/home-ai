@@ -3,8 +3,9 @@
  * lists, a stale report flagged, and no control that changes the queue (decision 230).
  */
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import type { LocalQueueOverview, QueueTask } from "../api/types";
+import type { LocalQueueOverview, QueueRun, QueueTask } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
 import { clock } from "./agents/Visuals";
 import LocalAgents, { ago, countLine, taskMeta, taskStatus } from "./LocalAgents";
@@ -15,6 +16,7 @@ const task = (overrides: Partial<QueueTask>): QueueTask => ({
   id: "t1",
   title: "A task",
   state: "pending",
+  data_class: "public",
   waiting: null,
   depends_on: [],
   priority: 50,
@@ -74,14 +76,51 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
   ...overrides,
 });
 
+const run = (overrides: Partial<QueueRun> = {}): QueueRun => ({
+  id: "i1",
+  attempt: 1,
+  running: true,
+  updated: NOW,
+  started: NOW,
+  step_limit: 60,
+  route: "local",
+  model: "Qwen3.6-35B (local)",
+  steps: [
+    {
+      step: 1,
+      time: NOW,
+      final: false,
+      reason: "Look at the stub.",
+      commands: [{ command: "sed -n 1,40p store.py", exit: 0, excerpt: "def create" }],
+      approvals: [],
+      exit_status: null,
+      files: [],
+    },
+    {
+      step: 2,
+      time: NOW,
+      final: false,
+      reason: "Run the checks.",
+      commands: [{ command: "pytest -q", exit: 1, excerpt: "KEY=[redacted aws_key]\n1 failed" }],
+      approvals: [],
+      exit_status: null,
+      files: [],
+    },
+  ],
+  ...overrides,
+});
+
 const section = (name: string) =>
   screen.getByRole("heading", { name }).closest("section") as HTMLElement;
 
 test("each task shows under its state, with what it waits on and how it failed", async () => {
-  const sent = fakeServer({ "GET /api/v1/local-queue": () => overview() });
+  const sent = fakeServer({
+    "GET /api/v1/local-queue": () => overview(),
+    "GET /api/v1/local-queue/runs/i1/1": () => run(),
+  });
   renderPage(<LocalAgents />, "/agents");
   expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
-  const working = section("Working now");
+  const working = section("Now running");
   expect(within(working).getByText("Create an idea")).toBeInTheDocument();
   expect(within(working).getByRole("timer")).toHaveTextContent(/^\d\d:\d\d$/);
   // Tiles, the state bar's legend and the 24-hour chart carry their numbers in words.
@@ -101,8 +140,10 @@ test("each task shows under its state, with what it waits on and how it failed",
   expect(
     within(section("Split into smaller tasks")).getByText(/split into p1a, p1b/),
   ).toBeInTheDocument();
-  // Read-only: no button changes the queue, and nothing but the one GET was sent.
-  expect(screen.queryAllByRole("button")).toHaveLength(0);
+  // Read-only: the only buttons open a running job's timeline, and nothing but GETs were sent.
+  const buttons = screen.getAllByRole("button");
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]).toHaveAccessibleName(/Create an idea.*Open its timeline/);
   expect(sent.every((r) => r.method === "GET")).toBe(true);
 });
 
@@ -120,7 +161,7 @@ test("with no report, the page says why instead of showing tasks", async () => {
   });
   renderPage(<LocalAgents />, "/agents");
   expect(await screen.findByText("The queue has not reported yet.")).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Working now" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Now running" })).not.toBeInTheDocument();
 });
 
 test("the run clock counts minutes and hours", () => {
@@ -143,4 +184,88 @@ test("words for times, counts and states", () => {
   expect(taskMeta(task({ attempts: 1, waiting: null }))).toBe(
     "t1 · next in line · attempt 1 of 2 failed",
   );
+});
+
+test("a running job shows its step, route and latest commands, and opens its timeline", async () => {
+  const sent = fakeServer({
+    "GET /api/v1/local-queue": () => overview(),
+    "GET /api/v1/local-queue/runs/i1/1": () => run(),
+  });
+  renderPage(<LocalAgents />, "/agents");
+  await screen.findByRole("heading", { name: "Now running" });
+  const now = section("Now running");
+  expect(
+    await within(now).findByText("Step 2 of 60 · Local · Qwen3.6-35B (local)"),
+  ).toBeInTheDocument();
+  expect(within(now).getByText("pytest -q")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /Create an idea.*Open its timeline/ }));
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByText("Run the checks.")).toBeInTheDocument();
+  expect(within(sheet).getByText("exit 1")).toBeInTheDocument();
+  expect(within(sheet).getByText(/\[redacted aws_key\]/)).toBeInTheDocument();
+  expect(sent.every((r) => r.method === "GET")).toBe(true);
+});
+
+test("a finished job's timeline lists the files it changed", async () => {
+  const done = run({
+    running: false,
+    steps: [
+      ...run().steps,
+      {
+        step: 3,
+        time: NOW,
+        final: true,
+        reason: "",
+        commands: [],
+        approvals: [],
+        exit_status: "Submitted",
+        files: [{ path: "src/store.py", added: 18, removed: 2 }],
+      },
+    ],
+  });
+  fakeServer({
+    "GET /api/v1/local-queue": () =>
+      overview({
+        tasks: [task({ id: "i1", title: "Create an idea", state: "review", attempts: 1 })],
+      }),
+    "GET /api/v1/local-queue/runs/i1/1": () => done,
+  });
+  renderPage(<LocalAgents />, "/agents?job=i1");
+  const sheet = await screen.findByRole("dialog");
+  expect(await within(sheet).findByText("src/store.py")).toBeInTheDocument();
+  expect(within(sheet).getByText("+18 −2")).toBeInTheDocument();
+  expect(within(sheet).getByText(/Finished · Submitted/)).toBeInTheDocument();
+});
+
+test("a restricted job's timeline is not fetched and says it is not built", async () => {
+  const sent = fakeServer({
+    "GET /api/v1/local-queue": () =>
+      overview({
+        tasks: [
+          task({
+            id: "f1",
+            title: "Close the month",
+            state: "review",
+            attempts: 1,
+            data_class: "restricted",
+          }),
+        ],
+      }),
+  });
+  renderPage(<LocalAgents />, "/agents?job=f1");
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByText(/restricted job.*not built yet/s)).toBeInTheDocument();
+  expect(sent.some((r) => r.path.includes("/runs/"))).toBe(false);
+});
+
+test("an attempt without a timeline says so", async () => {
+  fakeServer({
+    "GET /api/v1/local-queue": () =>
+      overview({
+        tasks: [task({ id: "i1", title: "Create an idea", state: "blocked", attempts: 2 })],
+      }),
+  });
+  renderPage(<LocalAgents />, "/agents?job=i1");
+  const sheet = await screen.findByRole("dialog");
+  expect(await within(sheet).findByText(/No timeline for this attempt/)).toBeInTheDocument();
 });

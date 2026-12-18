@@ -14,7 +14,7 @@ from control_center.backends.engine.status import EngineStatus
 from control_center.backends.engine.work import EngineWork
 from control_center.backends.gate.bridge import GateBridge
 from control_center.backends.gate.releases import FileReleases
-from control_center.backends.local_queue import FileLocalQueue
+from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.chat import MockLeadChat
 from control_center.backends.mock.engine import MockPipelineEngine
 from control_center.backends.mock.gate import MockApprovalGate
@@ -114,7 +114,7 @@ def build_mock_backends(
         memory=memory,
         releases=releases,
         bus=bus,
-        local_queue=FileLocalQueue() if live else MockLocalQueue(),
+        local_queue=FileJobs() if live else MockLocalQueue(),
         vault=MockVault(),  # aivault client replaces this on live (spec v2 7.1); not built
     )
     return backends, world

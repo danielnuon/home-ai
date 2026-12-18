@@ -3231,6 +3231,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/local-queue/runs/{task_id}/{attempt}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Local Queue Run
+     * @description One attempt's step timeline (decision 257); 404 when it was never exported or is gone.
+     */
+    get: operations["local_queue_run_api_v1_local_queue_runs__task_id___attempt__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/build-progress": {
     parameters: {
       query?: never;
@@ -6367,6 +6387,89 @@ export interface components {
       text: string;
     };
     /**
+     * QueueRun
+     * @description One attempt of a job: where it runs, how far it is, and its timeline so far.
+     */
+    QueueRun: {
+      /** Id */
+      id: string;
+      /** Attempt */
+      attempt: number;
+      /** Running */
+      running: boolean;
+      /** Updated */
+      updated: string | null;
+      /** Started */
+      started: string | null;
+      /** Step Limit */
+      step_limit: number | null;
+      /**
+       * Route
+       * @enum {string}
+       */
+      route: "local" | "burst";
+      /** Model */
+      model: string | null;
+      /** Steps */
+      steps: components["schemas"]["QueueRunStep"][];
+    };
+    /**
+     * QueueRunApproval
+     * @description A gate approval a step asked for, and how it ended.
+     */
+    QueueRunApproval: {
+      /** Action */
+      action: string;
+      /** Outcome */
+      outcome: string;
+    };
+    /**
+     * QueueRunCommand
+     * @description One command an agent ran in a step, with its exit status and an excerpt of its result.
+     */
+    QueueRunCommand: {
+      /** Command */
+      command: string;
+      /** Exit */
+      exit: number | null;
+      /** Excerpt */
+      excerpt: string | null;
+    };
+    /**
+     * QueueRunFile
+     * @description A file the job's branch changed.
+     */
+    QueueRunFile: {
+      /** Path */
+      path: string;
+      /** Added */
+      added: number | null;
+      /** Removed */
+      removed: number | null;
+    };
+    /**
+     * QueueRunStep
+     * @description One step of a job's timeline (decision 257). Prompts are never recorded.
+     */
+    QueueRunStep: {
+      /** Step */
+      step: number;
+      /** Time */
+      time: string | null;
+      /** Final */
+      final: boolean;
+      /** Reason */
+      reason: string;
+      /** Commands */
+      commands: components["schemas"]["QueueRunCommand"][];
+      /** Approvals */
+      approvals: components["schemas"]["QueueRunApproval"][];
+      /** Exit Status */
+      exit_status: string | null;
+      /** Files */
+      files: components["schemas"]["QueueRunFile"][];
+    };
+    /**
      * QueueTask
      * @description One task in the queue.
      */
@@ -6380,6 +6483,12 @@ export interface components {
        * @enum {string}
        */
       state: "running" | "pending" | "review" | "done" | "blocked" | "cancelled" | "superseded";
+      /**
+       * Data Class
+       * @default public
+       * @enum {string}
+       */
+      data_class: "public" | "internal" | "restricted" | "unknown";
       /** Waiting */
       waiting: string | null;
       /** Depends On */
@@ -14097,6 +14206,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["LocalQueueOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  local_queue_run_api_v1_local_queue_runs__task_id___attempt__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        task_id: string;
+        attempt: number;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QueueRun"];
         };
       };
       /** @description Validation Error */

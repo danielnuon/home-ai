@@ -58,7 +58,7 @@ from control_center.contract.gate import (
     StepUpChallenge,
     StepUpProof,
 )
-from control_center.contract.local_queue import LocalQueueOverview
+from control_center.contract.local_queue import LocalQueueOverview, QueueRun
 from control_center.contract.memory import MemoryKind, MemoryOverview
 from control_center.contract.people import (
     Contact,
@@ -888,7 +888,11 @@ class LocalQueue(Protocol):
         ...
 
     def fingerprint(self) -> str:
-        """Changes whenever `overview` would; Brain polls it to publish `changed: local-queue`."""
+        """Changes whenever `overview` or a `run` would; Brain polls it to publish the change."""
+        ...
+
+    def run(self, task_id: str, attempt: int) -> QueueRun | None:
+        """One attempt's step timeline (decision 257), or None when it is not exported."""
         ...
 
 

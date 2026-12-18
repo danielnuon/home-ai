@@ -201,3 +201,33 @@ def test_single_digit_groups_are_not_card_groups() -> None:
     assert scan(" ".join("4111111111111111")).kinds == ("card_number",)
     assert scan("1 2 " + " ".join("4111111111111111")).clear
     assert scan(" ".join(["1"] * 200_000)).clear
+
+
+def test_positions_after_normalization_point_into_the_original() -> None:
+    """A key found only after normalization is located in the text as given."""
+    text = "before ghp_aBcDeFgHiJ\u200bkLmNoPqRsTuVwXyZ0123456789 after"
+    hit = next(f for f in scan(text).findings if f.kind == "github_token")
+    assert text[hit.start : hit.end] == "ghp_aBcDeFgHiJ\u200bkLmNoPqRsTuVwXyZ0123456789"
+    fullwidth = "key ＡＫＩＡＩＯＳＦＯＤＮＮ７ＥＸＡＭＰＬＱ."
+    hit = next(f for f in scan(fullwidth).findings if f.kind == "aws_key")
+    assert fullwidth[hit.start : hit.end] == "ＡＫＩＡＩＯＳＦＯＤＮＮ７ＥＸＡＭＰＬＱ"
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    prefix=st.text(alphabet="abc .,\n", max_size=30),
+    suffix=st.text(alphabet="abc .,\n", max_size=30),
+    cut=st.integers(min_value=5, max_value=38),
+    invisible=st.sampled_from(["\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad"]),
+)
+def test_redacting_by_position_removes_a_split_key(
+    prefix: str, suffix: str, cut: int, invisible: str
+) -> None:
+    """Cutting every finding's span out of the original leaves no part of a planted key."""
+    key = "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"
+    text = f"{prefix} {key[:cut]}{invisible}{key[cut:]} {suffix}"
+    spans = [(f.start, f.end) for f in scan(text).findings]
+    assert spans
+    kept = "".join(ch for i, ch in enumerate(text) if not any(s <= i < e for s, e in spans))
+    assert "ghp_" not in kept
+    assert not any(key[i : i + 6] in kept for i in range(len(key) - 5))

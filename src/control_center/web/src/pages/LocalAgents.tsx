@@ -5,12 +5,14 @@
  * page shows that copy and has no control that starts, stops or edits a task. Reviews and retries
  * stay with Claude threads and the queue's own control folder.
  */
+import { useSearchParams } from "react-router-dom";
 import { useLocalQueue } from "../api/queries";
 import type { LocalQueueOverview, QueueTask, Row, StatusLabel } from "../api/types";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { RowList } from "../components/Rows";
 import { clockTime } from "../design/time";
+import { TimelineSheet } from "./agents/Timeline";
 import { ActivityChart, LiveRuns, QueueBar, QueueTiles } from "./agents/Visuals";
 
 /** "just now", "12 min ago", "3 h ago" or "2 d ago". */
@@ -62,12 +64,13 @@ export function taskMeta(task: QueueTask): string {
   return META[task.state](task, `attempt ${task.attempts} of ${task.max_attempts}`);
 }
 
+/** A task that has run opens its latest attempt's timeline (decision 257). */
 const toRow = (task: QueueTask): Row => ({
   id: task.id,
   title: task.title,
   meta: taskMeta(task),
   status: taskStatus(task),
-  href: null,
+  href: task.attempts > 0 ? `?job=${encodeURIComponent(task.id)}` : null,
 });
 
 /** The tasks in one state, lowest priority number first, as rows. */
@@ -141,8 +144,12 @@ function ReviewLists({ overview }: { overview: LocalQueueOverview }) {
   );
 }
 
-/** The queue as last reported. */
+/** The queue as last reported, with the timeline sheet of the job named in `?job=`. */
 function Queue({ overview }: { overview: LocalQueueOverview }) {
+  const [params, setParams] = useSearchParams();
+  const jobId = params.get("job");
+  const job = overview.tasks.find((task) => task.id === jobId) ?? null;
+  const close = () => setParams({}, { replace: true });
   const events: Row[] = overview.events.map((event, index) => ({
     id: `${index}`,
     title: `${event.task} ${event.event}`,
@@ -158,11 +165,11 @@ function Queue({ overview }: { overview: LocalQueueOverview }) {
           starts it, every 15 minutes, so it may not be running.
         </p>
       )}
+      <Section title="Now running">
+        <LiveRuns tasks={overview.tasks} onOpen={(task) => setParams({ job: task.id })} />
+      </Section>
       <QueueTiles overview={overview} />
       <QueueBar counts={overview.counts} />
-      <Section title="Working now">
-        <LiveRuns tasks={overview.tasks} />
-      </Section>
       <Section title="Ready for Claude's review">
         <RowList rows={rowsIn(overview, "review")} empty="Nothing waiting for review." />
       </Section>
@@ -181,6 +188,7 @@ function Queue({ overview }: { overview: LocalQueueOverview }) {
       </Section>
       <Split overview={overview} />
       <Finished overview={overview} />
+      <TimelineSheet task={job} onClose={close} />
     </>
   );
 }
