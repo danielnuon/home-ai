@@ -198,9 +198,9 @@ export function LiveRuns({
             type="button"
             className="run-card-button"
             onClick={() => onOpen(task)}
-            aria-label={`${task.title}: open its timeline`}
           >
             <RunCard task={task} now={now} />
+            <span className="visually-hidden">Open its timeline</span>
           </button>
         ) : (
           <RunCard key={task.id} task={task} now={now} />

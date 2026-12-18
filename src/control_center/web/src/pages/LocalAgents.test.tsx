@@ -141,9 +141,9 @@ test("each task shows under its state, with what it waits on and how it failed",
     within(section("Split into smaller tasks")).getByText(/split into p1a, p1b/),
   ).toBeInTheDocument();
   // Read-only: the only buttons open a running job's timeline, and nothing but GETs were sent.
-  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
-    "Create an idea: open its timeline",
-  ]);
+  const buttons = screen.getAllByRole("button");
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]).toHaveAccessibleName(/Create an idea.*Open its timeline/);
   expect(sent.every((r) => r.method === "GET")).toBe(true);
 });
 
@@ -198,7 +198,7 @@ test("a running job shows its step, route and latest commands, and opens its tim
     await within(now).findByText("Step 2 of 60 · Local · Qwen3.6-35B (local)"),
   ).toBeInTheDocument();
   expect(within(now).getByText("pytest -q")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Create an idea: open its timeline" }));
+  await userEvent.click(screen.getByRole("button", { name: /Create an idea.*Open its timeline/ }));
   const sheet = await screen.findByRole("dialog");
   expect(within(sheet).getByText("Run the checks.")).toBeInTheDocument();
   expect(within(sheet).getByText("exit 1")).toBeInTheDocument();
