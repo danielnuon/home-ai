@@ -26,7 +26,9 @@ def _fig_strategy() -> st.SearchStrategy[Figure]:
 
 
 # Strategies
-_category_name = st.text(min_size=1, max_size=20)
+_category_name = st.text(min_size=1, max_size=20) | st.sampled_from(
+    ["a|b", "|", "x\n|y", "Rent | Utilities"]
+)
 _budget_lines = st.lists(
     st.builds(
         BudgetLine,
@@ -84,13 +86,13 @@ def _one_line(text: str) -> str:
 )
 @settings(max_examples=80, deadline=None)
 def test_render_output_ends_with_one_newline_and_no_triple_newline(  # noqa: PLR0913,PLR0917
-    budget,
-    missing_statements,
-    rent,
-    uncategorized,
-    principal_name,
-    month,
-):
+    budget: tuple[BudgetLine, ...],
+    missing_statements: tuple[MissingStatement, ...],
+    rent: tuple[RentStatement, ...],
+    uncategorized: int,
+    principal_name: str,
+    month: str,
+) -> None:
     """The output ends with exactly one newline and never contains triple newline."""
     close = MonthlyClose(
         principal="me",
@@ -116,13 +118,13 @@ def test_render_output_ends_with_one_newline_and_no_triple_newline(  # noqa: PLR
 )
 @settings(max_examples=80, deadline=None)
 def test_render_headings_order_and_first_line(  # noqa: PLR0913,PLR0917
-    budget,
-    missing_statements,
-    rent,
-    uncategorized,
-    principal_name,
-    month,
-):
+    budget: tuple[BudgetLine, ...],
+    missing_statements: tuple[MissingStatement, ...],
+    rent: tuple[RentStatement, ...],
+    uncategorized: int,
+    principal_name: str,
+    month: str,
+) -> None:
     """The five ## headings appear once each in order, first line starts with # Monthly close, ."""
     close = MonthlyClose(
         principal="me",
@@ -160,13 +162,13 @@ def test_render_headings_order_and_first_line(  # noqa: PLR0913,PLR0917
 )
 @settings(max_examples=80, deadline=None)
 def test_render_budget_table_structure(  # noqa: PLR0913, PLR0917, C901, PLR0912
-    budget,
-    missing_statements,
-    rent,
-    uncategorized,
-    principal_name,
-    month,
-):
+    budget: tuple[BudgetLine, ...],
+    missing_statements: tuple[MissingStatement, ...],
+    rent: tuple[RentStatement, ...],
+    uncategorized: int,
+    principal_name: str,
+    month: str,
+) -> None:
     """With at least one budget line: table has len(budget) data rows, each with 5 unescaped |."""
     close = MonthlyClose(
         principal="me",
@@ -239,13 +241,13 @@ def test_render_budget_table_structure(  # noqa: PLR0913, PLR0917, C901, PLR0912
 )
 @settings(max_examples=80, deadline=None)
 def test_render_uncategorized_sentences(  # noqa: PLR0913,PLR0917
-    budget,
-    missing_statements,
-    rent,
-    uncategorized,
-    principal_name,
-    month,
-):
+    budget: tuple[BudgetLine, ...],
+    missing_statements: tuple[MissingStatement, ...],
+    rent: tuple[RentStatement, ...],
+    uncategorized: int,
+    principal_name: str,
+    month: str,
+) -> None:
     """Uncategorized 0, 1 and n>1 give the three sentences from the docstring."""
     close = MonthlyClose(
         principal="me",
@@ -293,13 +295,13 @@ def test_render_uncategorized_sentences(  # noqa: PLR0913,PLR0917
 )
 @settings(max_examples=80, deadline=None)
 def test_render_no_category_heading_lines(  # noqa: PLR0913,PLR0917
-    budget,
-    missing_statements,
-    rent,
-    uncategorized,
-    principal_name,
-    month,
-):
+    budget: tuple[BudgetLine, ...],
+    missing_statements: tuple[MissingStatement, ...],
+    rent: tuple[RentStatement, ...],
+    uncategorized: int,
+    principal_name: str,
+    month: str,
+) -> None:
     """No line starting with # other than the six headings."""
     close = MonthlyClose(
         principal="me",
