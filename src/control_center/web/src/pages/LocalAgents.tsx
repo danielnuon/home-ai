@@ -59,9 +59,16 @@ const META: Record<QueueTask["state"], (task: QueueTask, tries: string) => strin
   superseded: (task) => join(task.id, `split into ${task.replaced_by.join(", ") || "other tasks"}`),
 };
 
+/** "Draft · as arc-1-blueprint" for a non-code job or one with a persona; "" for a plain code job. */
+export function jobLabel(task: QueueTask): string {
+  const kind = task.job === "code" ? null : task.job.charAt(0).toUpperCase() + task.job.slice(1);
+  return join(kind, task.persona && `as ${task.persona}`);
+}
+
 /** The muted line under a task. */
 export function taskMeta(task: QueueTask): string {
-  return META[task.state](task, `attempt ${task.attempts} of ${task.max_attempts}`);
+  const line = META[task.state](task, `attempt ${task.attempts} of ${task.max_attempts}`);
+  return join(jobLabel(task), line);
 }
 
 /** A task that has run opens its latest attempt's timeline (decision 257). */

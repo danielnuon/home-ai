@@ -8,7 +8,7 @@ import { expect, test } from "vitest";
 import type { LocalQueueOverview, QueueRun, QueueTask } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
 import { clock } from "./agents/Visuals";
-import LocalAgents, { ago, countLine, taskMeta, taskStatus } from "./LocalAgents";
+import LocalAgents, { ago, countLine, jobLabel, taskMeta, taskStatus } from "./LocalAgents";
 
 const NOW = new Date().toISOString();
 
@@ -185,6 +185,17 @@ test("words for times, counts and states", () => {
   expect(taskStatus(task({ state: "running", overdue: true })).label).toBe("Running long");
   expect(taskMeta(task({ attempts: 1, waiting: null }))).toBe(
     "t1 · next in line · attempt 1 of 2 failed",
+  );
+
+  // jobLabel tests
+  expect(jobLabel(task({ job: "code", persona: null }))).toBe("");
+  expect(taskMeta(task({ job: "code", persona: null, attempts: 1, waiting: null }))).toBe(
+    "t1 · next in line · attempt 1 of 2 failed",
+  );
+  expect(jobLabel(task({ job: "draft", persona: null }))).toBe("Draft");
+  expect(jobLabel(task({ job: "code", persona: "eng-1-bolt" }))).toBe("as eng-1-bolt");
+  expect(taskMeta(task({ job: "triage", persona: "x", attempts: 1, waiting: null }))).toBe(
+    "Triage · as x · t1 · next in line · attempt 1 of 2 failed",
   );
 });
 
