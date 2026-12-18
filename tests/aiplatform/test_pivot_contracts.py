@@ -29,9 +29,12 @@ MODULE_CONTRACTS = {
     "aiplatform.tool_server.vault_tools": "f7a3f8adef67c8ea",
     "aiplatform.aivault.service": "3d411319bf0850a0",
     "aiplatform.jobs.__main__": "547af982ee2ef605",
+    "aiplatform.inference.mlx_batch": "0b220a5d59062478",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""
+BENCH = "a4b01e6f752b3aa3"
+"""``scripts/local-coder/bench_parallel.py`` (R-64; queue tasks bp1-bp3 write its bodies)."""
 SOURCES = {
     "cli_config": "bba642b33489bbec",
     "check_job": "d7f96e0d21e2f2da",
@@ -59,14 +62,24 @@ def _contract(module: object) -> str:
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
 
 
-def test_occupancy_contract_is_unchanged() -> None:
-    """Queue tasks oc1-oc2 write bodies only; the gate's numbers and docstrings stay Claude's."""
-    path = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "occupancy.py"
-    spec = importlib.util.spec_from_file_location("occupancy", path)
+def _script(name: str) -> object:
+    """A ``scripts/local-coder`` module loaded by path."""
+    path = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert _contract(module) == OCCUPANCY
+    return module
+
+
+def test_occupancy_contract_is_unchanged() -> None:
+    """Queue tasks oc1-oc2 write bodies only; the gate's numbers and docstrings stay Claude's."""
+    assert _contract(_script("occupancy")) == OCCUPANCY
+
+
+def test_bench_contract_is_unchanged() -> None:
+    """Queue tasks bp1-bp3 write bodies only; the stream-count rule stays Claude's (R-64)."""
+    assert _contract(_script("bench_parallel")) == BENCH
 
 
 @pytest.mark.parametrize("name", sorted(MODULE_CONTRACTS))
