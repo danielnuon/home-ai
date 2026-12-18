@@ -158,8 +158,20 @@ def decide(item: Item, braked: bool, merges_today: int, allow_r1: bool) -> Decis
     Raises:
         ValueError: On an unknown risk class.
     """
-    _ = (item, braked, merges_today, allow_r1)
-    _not_written("mp2-decide")
+    if item.risk not in RISKS:
+        raise ValueError(f"Unknown risk: {item.risk!r}")
+    if item.risk == "R2" or item.protected:
+        return Decision(action="park", reason="protected path: needs an independent review")
+    if not item.gates_passed or not item.ci_green:
+        if not item.gates_passed:
+            return Decision(action="hold", reason="local gates not passed")
+        return Decision(action="hold", reason="waiting for ci")
+    if item.risk == "R1" and (not allow_r1 or braked):
+        reason = "R1 auto-merge is off" if not allow_r1 else "quality brake is on"
+        return Decision(action="wait_owner", reason=reason)
+    if merges_today >= DAILY_CAP:
+        return Decision(action="hold", reason="daily merge cap reached")
+    return Decision(action="merge", reason="all checks passed")
 
 
 def revert_plan(since_green: Sequence[str], factory: set[str]) -> tuple[list[str], bool]:
