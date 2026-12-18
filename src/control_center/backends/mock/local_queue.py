@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from control_center.backends.local_queue import parse_export
-from control_center.backends.local_queue_runs import parse_run
-from control_center.contract.local_queue import LocalQueueOverview, QueueRun
+from control_center.backends.local_queue_runs import decisions_from, parse_run
+from control_center.contract.local_queue import LocalQueueOverview, QueueDecisions, QueueRun
 
 SPLIT = "prompt outgrew the CODE context; split the spec (R-67)"
 TASKS: list[tuple[str, str, str, dict[str, Any]]] = [
@@ -126,6 +126,11 @@ class MockLocalQueue:
             return None
         now = datetime.now(UTC)
         return parse_run(run_fixture(task_id, attempt, now), task_id, attempt)
+
+    def decisions(self) -> QueueDecisions:
+        """The fixture timelines' stated reasons, built the way the installed Brain builds them."""
+        runs = [self.run(task_id, attempt) for task_id, attempt in RUNS]
+        return decisions_from([run for run in runs if run is not None], len(RUNS))
 
 
 RUNS = {("i1-idea-create", 1): True, ("wi2-work-item-list", 1): False}

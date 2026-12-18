@@ -42,7 +42,7 @@ test("More shows the groups, badges and Settings, with Stop all at the top", asy
 });
 
 test("pages spec v2 drops are off the navigation but keep their addresses", () => {
-  const dropped = ["/decisions", "/live", "/work", "/contacts", "/directory", "/spend"];
+  const dropped = ["/live", "/work", "/contacts", "/directory", "/spend"];
   const more = ["/maintenance", "/docs", "/library", "/voice"];
   for (const path of [...dropped, ...more]) {
     const page = ROUTES.find((route) => route.path === path);

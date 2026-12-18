@@ -76,9 +76,24 @@ AREAS: tuple[Area, ...] = (
     Area(
         "/decisions",
         "Decisions",
-        "Phase 8",
-        "The critical decision records load from the decision log.",
+        "Pivot phase 2 (decision 258)",
+        "Why the agents did what they did: each job step's stated reason from its timeline, "
+        "newest first. Read-only.",
+        ("/local-queue/decisions",),
+    ),
+    Area(
+        "/decision-log",
+        "Decision log (v1)",
+        "Frozen (decision 251)",
+        "The v1 critical-decision log behind the gate. Not restored; removed in pivot phase 3.",
         ("/decisions",),
+    ),
+    Area(
+        "/personas",
+        "Personas",
+        "Pivot phase 2 (decision 258)",
+        "Who each persona is and what it may touch, from the persona files. Read-only.",
+        ("/personas",),
     ),
     Area("/live", "Live", "Phase 9", "Running work and its transcripts.", ("/live",)),
     Area(

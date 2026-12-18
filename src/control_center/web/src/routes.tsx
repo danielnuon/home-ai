@@ -10,6 +10,7 @@
  */
 import {
   Bot,
+  Contact,
   Hammer,
   Activity,
   BookOpen,
@@ -77,10 +78,7 @@ export const ROUTES: PageRoute[] = [
   route("/approvals", "Approvals", Inbox, () => import("./pages/Approvals"), {
     badge: "approvals",
   }),
-  route("/decisions", "Decisions", Scale, () => import("./pages/Decisions"), {
-    inNav: false,
-    badge: "decisions",
-  }),
+  route("/decisions", "Decisions", Scale, () => import("./pages/Decisions")),
   route("/live", "Live", Activity, () => import("./pages/Live"), { inNav: false, badge: "live" }),
   route("/work", "Work", Briefcase, () => import("./pages/Work"), { inNav: false }),
   route("/chat", "Chat", MessageCircle, () => import("./pages/Chat")),
@@ -99,6 +97,10 @@ export const ROUTES: PageRoute[] = [
     inNav: false,
   }),
   route("/agents", "Jobs", Bot, () => import("./pages/LocalAgents")),
+  route("/personas", "Personas", Contact, () => import("./pages/Personas")),
+  route("/personas/:id", "Persona", Contact, () => import("./pages/PersonaDetail"), {
+    inNav: false,
+  }),
   // Temporary while the system is built (decision 249): opened from Today's System build widget.
   route("/build-progress", "System build", Hammer, () => import("./pages/SystemBuild"), {
     inNav: false,

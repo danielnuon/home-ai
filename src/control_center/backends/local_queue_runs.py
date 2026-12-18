@@ -23,6 +23,8 @@ from control_center.backends.local_queue import (
     read_export,
 )
 from control_center.contract.local_queue import (
+    QueueDecision,
+    QueueDecisions,
     QueueRun,
     QueueRunApproval,
     QueueRunCommand,
@@ -38,6 +40,9 @@ MAX_FILES = 200
 REASON_CAP = 1000
 COMMAND_CAP = 500
 EXCERPT_CAP = 2000
+MAX_JOBS = 200
+"""Decisions read the latest attempt of at most this many most recently changed jobs."""
+MAX_DECISIONS = 500
 
 
 def run_path(folder: Path, task_id: str, attempt: int) -> Path | None:
@@ -142,6 +147,72 @@ def runs_fingerprint(folder: Path) -> str:
     return "|".join(stamps[-200:])
 
 
+def _latest_attempt(job_dir: Path) -> int | None:
+    """The highest plain attempt number exported for a job, or None."""
+    attempts = [
+        int(entry.name[:-5])
+        for entry in job_dir.iterdir()
+        if entry.name.endswith(".json") and entry.name[:-5].isdigit()
+    ]
+    found = [a for a in attempts if 1 <= a <= MAX_ATTEMPT]
+    return max(found) if found else None
+
+
+def _recent_jobs(folder: Path) -> list[tuple[str, int]]:
+    """(id, latest attempt) for the most recently changed jobs, at most `MAX_JOBS`."""
+    runs = folder / "runs"
+    try:
+        if runs.is_symlink():
+            return []
+        dirs = [
+            (entry.lstat().st_mtime_ns, entry)
+            for entry in runs.iterdir()
+            if ID_RE.fullmatch(entry.name) and not entry.is_symlink() and entry.is_dir()
+        ]
+    except OSError:
+        return []
+    jobs: list[tuple[str, int]] = []
+    for _, entry in sorted(dirs, key=lambda d: d[0], reverse=True)[:MAX_JOBS]:
+        try:
+            attempt = _latest_attempt(entry)
+        except OSError:
+            continue
+        if attempt is not None:
+            jobs.append((entry.name, attempt))
+    return jobs
+
+
+def decisions_from(runs: list[QueueRun], jobs_read: int) -> QueueDecisions:
+    """The runs' stated reasons, newest first, at most `MAX_DECISIONS`.
+
+    The closing line of a run (``final``) is not a decision and steps with no reason are left
+    out. Steps with no time sort last.
+    """
+    found = [
+        QueueDecision(
+            id=run.id,
+            attempt=run.attempt,
+            step=step.step,
+            time=step.time,
+            reason=step.reason,
+            route=run.route,
+            model=run.model,
+        )
+        for run in runs
+        for step in run.steps
+        if not step.final and step.reason.strip()
+    ]
+    found.sort(key=lambda d: (d.time is not None, d.time.timestamp() if d.time else 0.0, d.step))
+    return QueueDecisions(decisions=found[::-1][:MAX_DECISIONS], jobs_read=jobs_read)
+
+
+def read_decisions(folder: Path) -> QueueDecisions:
+    """Every stated reason in the latest attempt of each recent job (see `decisions_from`)."""
+    jobs = _recent_jobs(folder)
+    runs = (read_run(folder, task_id, attempt) for task_id, attempt in jobs)
+    return decisions_from([run for run in runs if run is not None], len(jobs))
+
+
 class FileJobs(FileLocalQueue):
     """The queue's export plus each attempt's timeline beside it (decision 257)."""
 
@@ -152,3 +223,7 @@ class FileJobs(FileLocalQueue):
     def run(self, task_id: str, attempt: int) -> QueueRun | None:
         """One attempt's timeline as last exported, or None when there is none to show."""
         return read_run(self._path.parent, task_id, attempt)
+
+    def decisions(self) -> QueueDecisions:
+        """The newest stated reasons across recent jobs (decision 258)."""
+        return read_decisions(self._path.parent)
