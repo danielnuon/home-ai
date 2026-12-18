@@ -176,10 +176,13 @@ def test_job_ops_and_captures_leave_audit_lines_without_content(vault: VaultServ
     vault.handle(TOOLS, {"op": "job.draft", "cls": "internal", "name": "a.md", "text": "Body here"})
     vault.handle(BRAIN, {"op": "brain.areas"})
     vault.handle(BRAIN, {"op": "brain.capture", "cls": "restricted", "text": "x"})
+    vault.handle(TOOLS, {"op": "job.read", "cls": "internal", "rel": "projects/roof.md"})
     assert [(e["tool"], e["target"], e["result"]) for e in events] == [
         ("job.search", "internal", "ok"),
         ("job.draft", "internal", "ok"),
         ("brain.capture", "restricted", "step_up_required"),
+        ("job.read", "internal", "ok"),
     ]
+    assert events[3]["detail"] == {"path": "projects/roof.md"}
     assert events[1]["detail"] == {"path": "a.md"}
     assert "Secret" not in json.dumps(events) and "Body here" not in json.dumps(events)

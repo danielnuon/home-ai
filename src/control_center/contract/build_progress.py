@@ -1,6 +1,7 @@
 """Where the system build stands, for Today's temporary System build widget (decision 249).
 
-The build plan's phases (spec 24.1) with each one's state, the slice in focus and what is next.
+The kept v1 platform base, then the lean pivot plan's phases 0 to 3 (decision 251,
+``spec/pivot-plan.md``), with each one's state, the slice in focus and what is next.
 Claude threads keep `control_center/data/build_progress.json` current with each merge that moves
 a phase, so it ships with the release that changes it. Retire it with the widget once the system
 is built.
@@ -19,7 +20,7 @@ class BuildPhase(ContractModel):
     id: str
     name: str
     about: str
-    """What the phase builds, in plain words (from spec 24.1)."""
+    """What the phase builds, in plain words (from the pivot plan)."""
     state: PhaseState
     slices_done: int | None
     """Slices merged, where the phase is planned in slices; None for phases built whole."""

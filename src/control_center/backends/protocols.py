@@ -920,12 +920,16 @@ class Vault(Protocol):
         """Every area with notes, sorted by name, with its rollup counts."""
         ...
 
-    def area(self, slug: str) -> AreaDetail:
-        """One area's rollup lists; `NotFoundError` for an area with no notes."""
+    def area(self, slug: str, proof: str | None = None) -> AreaDetail:
+        """One area's rollup lists; `NotFoundError` for an area with no notes.
+
+        A restricted area answers `StepUpRequiredError` unless `proof` (the Owner's passkey
+        proof from ``X-Step-Up``) opens a few minutes' view grant, or one is already open.
+        """
         ...
 
-    def note(self, cls: VaultClass, rel: str) -> NoteView:
-        """One note, read-only; `NotFoundError` if missing, `StepUpRequiredError` for restricted."""
+    def note(self, cls: VaultClass, rel: str, proof: str | None = None) -> NoteView:
+        """One note, read-only; `NotFoundError` if missing; restricted needs the step-up."""
         ...
 
     def today(self) -> VaultToday:

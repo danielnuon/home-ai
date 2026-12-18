@@ -3340,7 +3340,7 @@ export interface paths {
     };
     /**
      * Note
-     * @description One note, read-only.
+     * @description One note, read-only; a restricted one needs the Owner's passkey proof once.
      */
     get: operations["note_api_v1_notes__cls___rel__get"];
     put?: never;
@@ -3613,6 +3613,11 @@ export interface components {
       obligations: number;
       /** Last Activity */
       last_activity: string | null;
+      /**
+       * Locked
+       * @default false
+       */
+      locked: boolean;
     };
     /**
      * AreaDetail
@@ -14535,6 +14540,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
+        "X-Step-Up"?: string | null;
         "Tailscale-User-Login"?: string | null;
         "X-CSRF-Token"?: string | null;
       };
@@ -14571,6 +14577,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
+        "X-Step-Up"?: string | null;
         "Tailscale-User-Login"?: string | null;
         "X-CSRF-Token"?: string | null;
       };

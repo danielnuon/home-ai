@@ -11,6 +11,7 @@ const area = (overrides: Partial<AreaCard> = {}): AreaCard => ({
   slug: "a1",
   name: "Personal",
   cls: "public",
+  locked: false,
   open_projects: 2,
   overdue: 1,
   due_soon: 1,

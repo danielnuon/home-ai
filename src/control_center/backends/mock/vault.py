@@ -122,27 +122,23 @@ class MockVault:
         cards = []
         for slug, (name, cls) in AREAS.items():
             lists = self._lists(slug)
-            cards.append(
-                AreaCard(
-                    slug=slug,
-                    name=name,
-                    cls=cls,
-                    last_activity=self._updated,
-                    **{k: len(v) for k, v in lists.items()},
-                )
-            )
+            counts = {k: len(v) for k, v in lists.items()}
+            card = {"slug": slug, "name": name, "cls": cls, "last_activity": self._updated}
+            cards.append(AreaCard.model_validate(card | counts))
         cards.sort(key=lambda c: c.name)
         return AreasOverview(areas=cards, problems=0, updated=self._updated)
 
-    def area(self, slug: str) -> AreaDetail:
-        """One area's lists."""
+    def area(self, slug: str, proof: str | None = None) -> AreaDetail:
+        """One area's lists (the mock has no restricted areas, so `proof` is unused)."""
+        _ = proof
         if slug not in AREAS:
             raise NotFoundError(f"No area {slug!r}.")
         name, cls = AREAS[slug]
         return AreaDetail(slug=slug, name=name, cls=cls, **self._lists(slug))
 
-    def note(self, cls: VaultClass, rel: str) -> NoteView:
-        """One note."""
+    def note(self, cls: VaultClass, rel: str, proof: str | None = None) -> NoteView:
+        """One note; restricted always needs the step-up here (the mock grants none)."""
+        _ = proof
         if cls == "restricted":
             raise StepUpRequiredError("Restricted notes need your passkey.")
         note = self._notes.get((cls, rel))

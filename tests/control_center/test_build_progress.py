@@ -6,11 +6,12 @@ from fastapi.testclient import TestClient
 
 from control_center.routes.build_progress import load_build_progress
 
-SPEC_PHASES = ["0", "0a", *(str(n) for n in range(1, 18))]
+SPEC_PHASES = ["v1", "0", "1", "2", "3"]
+"""The kept v1 base, then the pivot plan's phases 0 to 3 (decision 251)."""
 
 
 def test_file_matches_the_contract_and_lists_every_spec_phase_once() -> None:
-    """The file validates and has each spec 24.1 phase once, in order."""
+    """The file validates and has the v1 base and each pivot phase once, in order."""
     progress = load_build_progress()
     ids = [phase.id for phase in progress.phases]
     assert ids == SPEC_PHASES
