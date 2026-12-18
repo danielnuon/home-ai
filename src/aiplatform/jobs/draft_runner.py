@@ -17,6 +17,7 @@ from typing import NoReturn, Protocol
 
 from aiplatform.personas import Persona
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault.migrate import front_matter, slug
 
 JOB_KINDS = ("draft", "triage", "summarize")
 MAX_INPUTS = 20
@@ -174,8 +175,7 @@ def draft_name(job: DraftJob, today: date) -> str:
     Returns:
         The draft's file name.
     """
-    _ = (job, today)
-    _not_written("dj2-draft-note")
+    return f"{today.isoformat()}-{job.kind}-{slug(job.title, job.id)}.md"
 
 
 def render_draft(job: DraftJob, answer: str, today: date) -> str:
@@ -197,8 +197,33 @@ def render_draft(job: DraftJob, answer: str, today: date) -> str:
     Returns:
         The note text.
     """
-    _ = (job, answer, today)
-    _not_written("dj2-draft-note")
+    # Build front matter
+    updated = f"{today.isoformat()}T00:00"
+    fm = front_matter({"type": "note", "status": "active", "updated": updated})
+
+    # Title on one line, stripped
+    title_line = job.title.strip().split("\n")[0]
+
+    # Process answer: strip, replace empty with placeholder, escape --- lines
+    answer_stripped = answer.strip()
+    if not answer_stripped:
+        answer_stripped = "_The model gave no answer._"
+    # Escape lines that are exactly "---"
+    answer_lines = answer_stripped.split("\n")
+    processed_lines = []
+    for line in answer_lines:
+        if line == "---":
+            processed_lines.append("\\---")
+        else:
+            processed_lines.append(line)
+    answer_body = "\n".join(processed_lines)
+
+    # Footer
+    footer = f"Drafted by {job.persona.name} · job {job.id} · {job.kind}"
+
+    # Assemble
+    result = f"{fm}\n# {title_line}\n\n{answer_body}\n\n{footer}\n"
+    return result
 
 
 def run(job: DraftJob, model: Model, writer: DraftWriter, today: date) -> str:
