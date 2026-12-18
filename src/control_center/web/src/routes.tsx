@@ -26,6 +26,7 @@ import {
   Layers,
   ListChecks,
   MessageCircle,
+  NotebookPen,
   Mic,
   Plug,
   Scale,
@@ -68,6 +69,11 @@ const route = (
 /** All pages. The first is the home page. */
 export const ROUTES: PageRoute[] = [
   route("/", "Today", Sun, () => import("./pages/Today")),
+  route("/areas", "Areas", LayoutGrid, () => import("./pages/Areas")),
+  route("/capture", "Capture", NotebookPen, () => import("./pages/Capture")),
+  route("/areas/:slug", "Area", LayoutGrid, () => import("./pages/AreaDetail"), {
+    inNav: false,
+  }),
   route("/approvals", "Approvals", Inbox, () => import("./pages/Approvals"), {
     badge: "approvals",
   }),
@@ -110,6 +116,7 @@ export const ROUTES: PageRoute[] = [
   route("/voice", "Voice", Mic, () => import("./pages/Voice"), { inNav: false }),
   route("/search", "Search", Search, () => import("./pages/Search"), { inNav: false }),
   route("/docs/:id", "Docs", BookOpen, () => import("./pages/DocReader"), { inNav: false }),
+  route("/notes/:cls/*", "Note", BookOpen, () => import("./pages/NoteView"), { inNav: false }),
   route("/work/items/:id", "Work item", Briefcase, () => import("./pages/WorkItem"), {
     inNav: false,
   }),

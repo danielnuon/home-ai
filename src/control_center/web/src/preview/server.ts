@@ -16,6 +16,7 @@ import * as ops from "./ops";
 import * as shell from "./shell";
 import * as status from "./status";
 import { buildToday } from "./today";
+import * as vault from "./vault";
 import * as work from "./work";
 import type { MockWorld } from "./world";
 import type { components } from "../api/schema";
@@ -163,6 +164,11 @@ const GET: Record<string, Handler> = {
   "/library/search": (w, c) => shell.librarySearch(w, c.query.get("q") ?? ""),
   "/services/:id/logs": (w, c) => ops.serviceLog(w, p(c, "id")),
   "/metrics": (w, c) => ops.metrics(w, c.query.get("page") ?? "settings"),
+  // The vault (spec v2 8.1): a fixed sample; the Mac reads the real one through aivault.
+  "/areas": () => vault.areasOverview(),
+  "/areas/:slug": (_w, c) => vault.areaDetail(p(c, "slug")),
+  "/notes/:cls/*": (_w, c) => vault.noteView(p(c, "cls"), p(c, "*")),
+  "/vault-today": () => vault.vaultToday(),
 };
 
 const POST: Record<string, Handler> = {
@@ -313,6 +319,7 @@ const POST: Record<string, Handler> = {
       str(c.body.filter),
     ),
   "/exports": (w, c) => accounts.exportData(w, str(c.body.scope), c.stepUp),
+  "/capture": (_w, c) => vault.capture(c.body),
 };
 
 const priority = (call: Call) => str(call.body.priority) as "normal";
@@ -369,10 +376,15 @@ function match(method: string, path: string): [Handler, Record<string, string>] 
   const parts = path.split("/");
   for (const [pattern, handler] of Object.entries(TABLES[method] ?? {})) {
     const want = pattern.split("/");
-    if (want.length !== parts.length) continue;
+    const rest = want[want.length - 1] === "*";
+    if (rest ? parts.length < want.length : want.length !== parts.length) continue;
     const params: Record<string, string> = {};
     const fits = want.every((piece, i) => {
       const got = decodeURIComponent(parts[i] ?? "");
+      if (piece === "*") {
+        params["*"] = parts.slice(i).map(decodeURIComponent).join("/");
+        return true;
+      }
       if (piece.startsWith(":")) params[piece.slice(1)] = got;
       return piece.startsWith(":") || piece === got;
     });

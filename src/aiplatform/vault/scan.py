@@ -9,10 +9,11 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn
 
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.index import Index
+from aiplatform.vault.layout import VaultPathError, class_dir, open_note
+from aiplatform.vault.notes import NoteError, parse_note, split_front_matter
 
 MAX_NOTES = 50_000
 
@@ -29,16 +30,87 @@ class ScanReport:
     """Files refused by ``open_note`` (symlinks, hard links, hidden or odd names) or not ``.md``."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+class _Scanner:
+    """Stateful scanner for one class."""
 
-    Args:
-        task: The queue task id.
+    def __init__(
+        self,
+        cls: DataClass,
+        index: Index,
+        existing: dict[str, float],
+        stat: Callable[[int], os.stat_result],
+    ) -> None:
+        self.cls = cls
+        self.index = index
+        self.existing = existing
+        self.stat = stat
+        self._indexed = 0
+        self._unchanged = 0
+        self._removed = 0
+        self._problems = 0
+        self._skipped = 0
+        self._seen: set[str] = set()
+        self._notes_read = 0
 
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+    def _process(self, fd: int, rel: str) -> None:
+        """Process one note: read, check mtime, parse, upsert or record problem."""
+        data = os.read(fd, 1_000_000)
+        mtime = self.stat(fd).st_mtime
+        if rel in self.existing and self.existing[rel] == mtime:
+            self._unchanged += 1
+            return
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            self.index.problem(rel, "not UTF-8")
+            self._problems += 1
+            return
+        try:
+            _, body, _ = split_front_matter(text)
+            note = parse_note(text, rel=rel, cls=self.cls)
+            self.index.upsert(note, body, mtime)
+            self._indexed += 1
+        except NoteError as err:
+            self.index.problem(rel, str(err))
+            self._problems += 1
+
+    def walk(self, root: Path) -> ScanReport:
+        """Walk the class directory and index notes."""
+        class_path = class_dir(root, self.cls)
+        for dirpath, dirnames, filenames in os.walk(class_path, followlinks=False):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            for fname in filenames:
+                if not fname.endswith(".md"):
+                    self._skipped += 1
+                    continue
+                rel = os.path.relpath(os.path.join(dirpath, fname), class_path)
+                rel = rel.replace(os.sep, "/")
+                # Seen even past the cap, so a note we did not read stays in the index.
+                self._seen.add(rel)
+                if self._notes_read >= MAX_NOTES:
+                    self._skipped += 1
+                    continue
+                self._notes_read += 1
+                try:
+                    fd = open_note(root, self.cls, rel)
+                except (VaultPathError, OSError):
+                    self._skipped += 1
+                    continue
+                try:
+                    self._process(fd, rel)
+                finally:
+                    os.close(fd)
+        for rel in self.existing:
+            if rel not in self._seen:
+                self.index.remove(rel)
+                self._removed += 1
+        return ScanReport(
+            indexed=self._indexed,
+            unchanged=self._unchanged,
+            removed=self._removed,
+            problems=self._problems,
+            skipped=self._skipped,
+        )
 
 
 def scan_class(
@@ -71,5 +143,7 @@ def scan_class(
     Returns:
         The counts.
     """
-    _ = (root, cls, index, stat)
-    _not_written("vs1-scan-class")
+    existing = {
+        row[0]: row[1] for row in index.conn.execute("SELECT rel, mtime FROM notes").fetchall()
+    }
+    return _Scanner(cls, index, existing, stat).walk(root)

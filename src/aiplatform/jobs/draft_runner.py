@@ -13,10 +13,11 @@ other bodies.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import NoReturn, Protocol
+from typing import Protocol
 
 from aiplatform.personas import Persona
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault.migrate import front_matter, slug
 
 JOB_KINDS = ("draft", "triage", "summarize")
 MAX_INPUTS = 20
@@ -74,18 +75,6 @@ class DraftWriter(Protocol):
         ...
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def check_job(job: DraftJob) -> None:
     """Refuse a job that may not run.
 
@@ -130,8 +119,38 @@ def build_messages(job: DraftJob) -> list[dict[str, str]]:
     Returns:
         The two messages.
     """
-    _ = job
-    _not_written("dj1-build-messages")
+    system_prompt = job.persona.prompt.strip() + "\n\n" + KIND_INSTRUCTIONS[job.kind]
+
+    user_parts: list[str] = [job.instructions.strip(), DATA_NOTE]
+
+    for n, inp in enumerate(job.inputs, start=1):
+        # Escape any "<<<" in the input so it cannot close its fence
+        safe_inp = inp.replace("<<<", "<< <")
+        fence = FENCE.format(n=n)
+        fence_end = FENCE_END.format(n=n)
+        block = f"{fence}\n{safe_inp}\n{fence_end}"
+        # Check if adding this block would exceed MAX_INPUT_CHARS
+        candidate = "\n\n".join(user_parts) + "\n\n" + block
+        if len(candidate) > MAX_INPUT_CHARS:
+            # Try to cut the input to fit
+            prefix = "\n\n".join(user_parts)
+            overhead = len(f"\n\n{fence}\n\n{fence_end}")
+            max_input_len = MAX_INPUT_CHARS - len(prefix) - overhead
+            if max_input_len < 0:
+                # Even the fence lines don't fit; drop this input and all remaining
+                break
+            truncated = safe_inp[:max_input_len]
+            block = f"{fence}\n{truncated}\n{fence_end}"
+            user_parts.append(block)
+            break
+        user_parts.append(block)
+
+    user_content = "\n\n".join(user_parts)
+
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_content},
+    ]
 
 
 def draft_name(job: DraftJob, today: date) -> str:
@@ -144,8 +163,7 @@ def draft_name(job: DraftJob, today: date) -> str:
     Returns:
         The draft's file name.
     """
-    _ = (job, today)
-    _not_written("dj2-draft-note")
+    return f"{today.isoformat()}-{job.kind}-{slug(job.title, job.id)}.md"
 
 
 def render_draft(job: DraftJob, answer: str, today: date) -> str:
@@ -167,8 +185,33 @@ def render_draft(job: DraftJob, answer: str, today: date) -> str:
     Returns:
         The note text.
     """
-    _ = (job, answer, today)
-    _not_written("dj2-draft-note")
+    # Build front matter
+    updated = f"{today.isoformat()}T00:00"
+    fm = front_matter({"type": "note", "status": "active", "updated": updated})
+
+    # Title on one line, stripped
+    title_line = job.title.strip().split("\n")[0]
+
+    # Process answer: strip, replace empty with placeholder, escape --- lines
+    answer_stripped = answer.strip()
+    if not answer_stripped:
+        answer_stripped = "_The model gave no answer._"
+    # Escape lines that are exactly "---"
+    answer_lines = answer_stripped.split("\n")
+    processed_lines = []
+    for line in answer_lines:
+        if line == "---":
+            processed_lines.append("\\---")
+        else:
+            processed_lines.append(line)
+    answer_body = "\n".join(processed_lines)
+
+    # Footer
+    footer = f"Drafted by {job.persona.name} · job {job.id} · {job.kind}"
+
+    # Assemble
+    result = f"{fm}\n# {title_line}\n\n{answer_body}\n\n{footer}\n"
+    return result
 
 
 def run(job: DraftJob, model: Model, writer: DraftWriter, today: date) -> str:
@@ -191,5 +234,6 @@ def run(job: DraftJob, model: Model, writer: DraftWriter, today: date) -> str:
     Raises:
         JobError: From :func:`check_job`.
     """  # noqa: DOC502 raised by the body the queue task writes
-    _ = (job, model, writer, today)
-    _not_written("dj3-run")
+    check_job(job)
+    answer = model.complete(build_messages(job), max_tokens=MAX_ANSWER_TOKENS)
+    return writer.write_draft(job.cls, draft_name(job, today), render_draft(job, answer, today))

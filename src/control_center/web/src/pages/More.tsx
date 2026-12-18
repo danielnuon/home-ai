@@ -21,7 +21,7 @@ import { StopControl } from "../shell/StopControl";
 /** The groups, in order, and the pages each holds, in order. */
 export const MORE_GROUPS: { title: string; paths: string[] }[] = [
   { title: "Needs you", paths: ["/approvals"] },
-  { title: "Your household", paths: ["/personal", "/finance"] },
+  { title: "Your household", paths: ["/areas", "/capture", "/personal", "/finance"] },
   { title: "Work", paths: ["/agents"] },
   {
     title: "System",

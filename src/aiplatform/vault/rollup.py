@@ -7,7 +7,6 @@ tasks vr1-vr2 write the bodies; the shapes are here.
 
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import NoReturn
 
 from aiplatform.vault.index import Index
 
@@ -37,18 +36,6 @@ class AreaRollup:
     waiting: tuple[Item, ...] = ()
     obligations: tuple[Item, ...] = ()
     last_activity: float | None = None
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def area_items(index: Index, area: str, today: date) -> AreaRollup:
@@ -152,6 +139,19 @@ def _obligation(rel: str, title: str, due: date, lead_days: int | None, today: d
     return Item(rel, title, due, detail)
 
 
+def _item_list(items: tuple[Item, ...]) -> list[dict[str, object]]:
+    """Convert a tuple of Items to a list of dicts with JSON-serializable values."""
+    return [
+        {
+            "rel": i.rel,
+            "title": i.title,
+            "due": i.due.isoformat() if i.due else None,
+            "detail": i.detail,
+        }
+        for i in items
+    ]
+
+
 def _sorted(items: list[Item]) -> tuple[Item, ...]:
     """Items by due date (no date last), then ``rel``, cut to :data:`MAX_ITEMS`.
 
@@ -177,8 +177,8 @@ def rollup(index: Index, today: date) -> dict[str, AreaRollup]:
     Returns:
         Rollups by area.
     """
-    _ = (index, today)
-    _not_written("vr2-rollup")
+    areas = {row[0] for row in index.conn.execute("SELECT DISTINCT area FROM notes").fetchall()}
+    return {area: area_items(index, area, today) for area in sorted(areas)}
 
 
 def to_json(rollups: dict[str, AreaRollup]) -> dict[str, object]:
@@ -194,5 +194,16 @@ def to_json(rollups: dict[str, AreaRollup]) -> dict[str, object]:
     Returns:
         A dict ``json.dumps`` can write with ``allow_nan=False``.
     """
-    _ = rollups
-    _not_written("vr2-rollup")
+    return {
+        "areas": {
+            area: {
+                "open_projects": _item_list(ar.open_projects),
+                "overdue": _item_list(ar.overdue),
+                "due_soon": _item_list(ar.due_soon),
+                "waiting": _item_list(ar.waiting),
+                "obligations": _item_list(ar.obligations),
+                "last_activity": ar.last_activity,
+            }
+            for area, ar in rollups.items()
+        }
+    }

@@ -50,6 +50,7 @@ import {
 } from "./today/homeLayout";
 import { WidgetFrame } from "./today/WidgetFrame";
 import { TemporaryWidget } from "./today/BuildWidgets";
+import { VaultSection } from "./today/VaultSection";
 import {
   CompactAgenda,
   CompactHealth,
@@ -513,6 +514,7 @@ export default function Today() {
             )}
           </Reflow>
           <Alerts alerts={today.alerts} />
+          <VaultSection />
           <Widgets today={today} />
         </Page>
       )}

@@ -11,7 +11,7 @@ matter is a plain ``note``. The parser never changes the file; a bad value raise
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import NoReturn
+from pathlib import PurePosixPath
 
 from aiplatform.tool_server.identity import DataClass
 
@@ -36,6 +36,10 @@ PRIORITIES = (1, 2, 3)
 _KEY_LINE = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(.*)")
 _REFUSED_START = tuple("[{&*!|>")
 _TASK = re.compile(r"[ \t]*[-*+] \[([ xX])\] (.+)")
+_DUE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_UPDATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$")
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_DIGITS_RE = re.compile(r"^[0-9]+$")
 
 
 class NoteError(ValueError):
@@ -73,18 +77,6 @@ class Note:
     tasks: tuple[Task, ...] = ()
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def split_front_matter(text: str) -> tuple[dict[str, str], str, int]:
     r"""Split a note into its known front matter values, its body, and the body's first line.
 
@@ -119,18 +111,25 @@ def split_front_matter(text: str) -> tuple[dict[str, str], str, int]:
         return {}, text, 1
     end = next((i for i in range(1, len(lines)) if lines[i] == "---"), None)
     if end is None:
-        raise NoteError("front matter has no closing --- line")
+        raise NoteError("no closing --- for front matter")
     values: dict[str, str] = {}
-    key: str | None = None
-    for number, line in enumerate(lines[1:end], start=2):
+    last_key: str | None = None
+    for i in range(1, end):
+        line = lines[i]
         if not line.strip() or line.startswith("#"):
             continue
-        if line[0] in " \t" or line.startswith("- "):
-            if key in FIELDS:
-                raise NoteError(f"line {number}: a list under {key}")
+        if line.startswith("- "):
             continue
-        key = _front_line(line, number, values)
-    return values, "\n".join(lines[end + 1 :]), end + 2
+        if line.startswith("  "):
+            if last_key is not None and last_key in FIELDS:
+                raise NoteError(f"line {i + 1}: indented line under known key {last_key}")
+            continue
+        key = _front_line(line, i + 1, values)
+        last_key = key
+        if key not in FIELDS:
+            continue
+    body = "\n".join(lines[end + 1 :])
+    return values, body, end + 2
 
 
 def _front_line(line: str, number: int, values: dict[str, str]) -> str:
@@ -184,6 +183,61 @@ def checklist(body: str, first_line: int) -> tuple[Task, ...]:
     return tuple(tasks)
 
 
+def _choice(value: str, key: str, choices: tuple[str, ...]) -> str:
+    """Validate that *value* is one of *choices*, raising NoteError on failure."""
+    if value not in choices:
+        raise NoteError(f"{key}: not one of {choices}")
+    return value
+
+
+def _slug(value: str, key: str) -> str:
+    """Validate that *value* matches the slug pattern, raising NoteError on failure."""
+    if not _SLUG_RE.fullmatch(value):
+        raise NoteError(f"{key}: not a valid slug")
+    return value
+
+
+def _int_in(value: str, key: str, lo: int, hi: int) -> int:
+    """Validate that *value* is digits-only and in [lo, hi], raising NoteError on failure."""
+    if not _DIGITS_RE.fullmatch(value):
+        raise NoteError(f"{key}: not a valid integer")
+    n = int(value)
+    if n < lo or n > hi:
+        raise NoteError(f"{key}: out of range [{lo}, {hi}]")
+    return n
+
+
+def _date(value: str, key: str) -> date:
+    """Validate that *value* is an ISO date (YYYY-MM-DD), raising NoteError on failure."""
+    if not _DUE_RE.fullmatch(value):
+        raise NoteError(f"{key}: not a valid date")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise NoteError(f"{key}: not a valid date") from None
+
+
+def _datetime(value: str, key: str) -> datetime:
+    """Validate that *value* is an ISO datetime without timezone, raising NoteError."""
+    if not _UPDATED_RE.fullmatch(value):
+        raise NoteError(f"{key}: not a valid datetime")
+    return datetime.fromisoformat(value)
+
+
+def _title(body: str, rel: str) -> str:
+    """Extract the title from the body or fall back to the file name."""
+    for line in body.splitlines():
+        if line.startswith("# "):
+            t = line[2:].strip()
+            if t:
+                return t
+    # Fallback: last part of rel without .md
+    name = PurePosixPath(rel).name
+    if name.endswith(".md"):
+        name = name[:-3]
+    return name
+
+
 def parse_note(text: str, *, rel: str, cls: DataClass) -> Note:
     """Parse one note into a :class:`Note`.
 
@@ -205,6 +259,71 @@ def parse_note(text: str, *, rel: str, cls: DataClass) -> Note:
 
     Raises:
         NoteError: The text is over :data:`MAX_NOTE_BYTES` encoded, or a value fails a check.
-    """  # noqa: DOC502 written by queue task vn3-parse-note
-    _ = (text, rel, cls)
-    _not_written("vn3-parse-note")
+    """
+    if len(text.encode()) > MAX_NOTE_BYTES:
+        raise NoteError("text exceeds MAX_NOTE_BYTES")
+
+    values, body, first = split_front_matter(text)
+    tasks = checklist(body, first)
+
+    # The note type defaults to "note".
+    note_type = _choice(values.get("type", "note"), "type", TYPES)
+
+    # status
+    status = values.get("status")
+    if status is not None:
+        status = _choice(status, "status", STATUSES)
+
+    # due
+    due = None
+    if "due" in values:
+        due = _date(values["due"], "due")
+
+    # updated
+    updated = None
+    if "updated" in values:
+        updated = _datetime(values["updated"], "updated")
+
+    # lead_days
+    lead_days = None
+    if "lead_days" in values:
+        lead_days = _int_in(values["lead_days"], "lead_days", 0, MAX_LEAD_DAYS)
+
+    # priority
+    priority = None
+    if "priority" in values:
+        priority = _int_in(values["priority"], "priority", 1, 3)
+
+    # area
+    area = None
+    if "area" in values:
+        area = _slug(values["area"], "area")
+
+    # asset
+    asset = None
+    if "asset" in values:
+        asset = _slug(values["asset"], "asset")
+
+    # next_action and repeat are kept as-is
+    next_action = values.get("next_action")
+    repeat = values.get("repeat")
+
+    # title
+    title = _title(body, rel)
+
+    return Note(
+        rel=rel,
+        cls=cls,
+        type=note_type,
+        title=title,
+        area=area,
+        status=status,
+        due=due,
+        next_action=next_action,
+        repeat=repeat,
+        lead_days=lead_days,
+        asset=asset,
+        priority=priority,
+        updated=updated,
+        tasks=tasks,
+    )
