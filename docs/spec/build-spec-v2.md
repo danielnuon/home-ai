@@ -336,7 +336,7 @@ A **work item** is a folder `queue/work/<wi>/` holding `request.md`, `requiremen
 | --- | --- | --- | --- | --- |
 | 1 | **Request** | Owner, in Brain (Jobs → New work or an idea promoted, §14), or a confirmed maintenance finding (§14) | `request.md` | Only Brain, with the Owner's session, or the findings register can create one. Notes from mail or document intake can never become requests |
 | 2 | **Requirements** | `planner` persona (REASON, resident model) | `requirements.md`: problem in the Owner's words, Given/When/Then criteria, data class, risk class (below) | Linted (all fields, ≥ 1 testable criterion); **Owner taps Approve** in Brain (batchable; the only Owner step before install). A maintenance R0 item skips this tap: its failing test is the requirement (v1 §18.3) |
-| 3 | **Plan and interface** | `planner` | `plan.md` (slices, each ≤ 150 changed lines or ≤ 10 tests, with `depends_on`), one interface spec, one test spec and one code spec per slice, written from `TASK_TEMPLATE.md` | `spec_lint` passes every spec (9.3.3); a fresh `reviewer` session checks the plan against the requirements and returns `approve` or a list of findings (2 rework rounds, then park) |
+| 3 | **Plan and interface** | `planner` | `plan.md` (slices, each ≤ 150 changed lines or ≤ 10 tests, with `depends_on`), one interface spec, one test spec and one code spec per slice, written from `TASK_TEMPLATE.md` | `spec_check` passes every spec (9.3.3); a fresh `reviewer` session checks the plan against the requirements and returns `approve` or a list of findings (2 rework rounds, then park) |
 | 4 | **Interface** | `coder` | Stubs, contracts and interface pins (the `_not_written()` + `test_*_interfaces.py` pattern) | Gate checks (§4.5); integrated before any test or code spec of the item runs |
 | 5 | **Tests first** | `test-author` persona, fresh session, reads requirements + interface only (never `src/` bodies) | Tests for one slice | Gate checks; **red check**: the tests collect and fail on the stub; the spec's edge-case and property sections are present (v1 §8.9.6 rule 2) |
 | 6 | **Code** | `coder` (mini-swe-agent, as built), may not touch test paths | Function bodies for one slice | Gate checks + the slice's tests + full suite + pins |
@@ -350,7 +350,7 @@ A `changes` verdict sends the slice back to step 6 with the findings (at most 2 
 
 **Failure ladder** (v1 §8.9.6 rule 3, kept): retry once with the failure summary → the `planner` splits the slice in two (`replaces:`), each half retried once → the strongest local CODE model that passed its gates, in the next batch window → the burst lane if the item is `public` and the lane is on (§4.4.1) → **parked**. A parked item shows in Brain with the stuck report and four choices: wait for a better model, narrow the scope, send it to the Claude lane, or cancel. Parking never blocks other items.
 
-**Risk class** (set at step 2, checked by `spec_lint` against the paths each spec touches; the higher of the two wins):
+**Risk class** (set at step 2, checked by `spec_check` against the paths each spec touches; the higher of the two wins):
 
 | Class | Meaning | Merge |
 | --- | --- | --- |
@@ -362,7 +362,7 @@ R2 is v1's rule kept unchanged (v1 §1.2 rule 5): security-critical components a
 
 #### 9.3.2 Integration and the quality brake
 
-- The `integrator` runs on the host as the Owner's LaunchAgent beside the queue. It opens one PR per finished item (or per slice for R0), waits for GitHub's required `ci` check, re-runs `spec_lint`'s protected-path check on the PR diff **using `main`'s copy of the list**, and merges by squash through the GitHub API with a fine-grained token scoped to this repository (contents and pull requests only), held by the secrets broker and never visible to a sandbox.
+- The `integrator` runs on the host as the Owner's LaunchAgent beside the queue. It opens one PR per finished item (or per slice for R0), waits for GitHub's required `ci` check, re-runs `spec_check`'s protected-path check on the PR diff **using `main`'s copy of the list**, and merges by squash through the GitHub API with a fine-grained token scoped to this repository (contents and pull requests only), held by the secrets broker and never visible to a sandbox.
 - `main` gets branch protection requiring the `ci` check and a PR (a desk step for the Owner), so no job, including the integrator, can push to `main` directly.
 - **Post-merge watch:** if `main`'s CI fails after a factory merge, or the validator fails after an install, the integrator opens a revert PR at once, merges it when its CI passes, and parks the item.
 - **Quality brake:** R1 auto-merge turns itself off (R1 then waits for an Owner tap in Brain) when any of these holds over the last 20 R1 merges [DEFAULT]: a revert; an escape found later (a bug traced to the merge by a later fix, a post-merge CI failure, or a Claude-lane audit finding marked `blocking`); or the reviewer's daily seeded-defect check (below) under 70% [DEFAULT]. It turns back on after 10 clean merges with Owner taps. The brake is per repository and shown on the Jobs page with its reason.
@@ -377,7 +377,7 @@ R2 is v1's rule kept unchanged (v1 §1.2 rule 5): security-critical components a
 #### 9.3.3 Deterministic guards (the factory can't grade its own homework)
 
 - **Protected paths** (`config/factory/protected_paths.txt`, itself protected): the R3 list of v1 §15.4 as it applies to v2 (approval gate, tool server and policy engine, secrets broker, audit logger, egress proxy, Docker API proxy, mount wrapper, isolation, `aivault`, scrubber, burst adapter, persona grants, release applier, Control Center auth), plus the factory itself: `scripts/local-coder/`, the integrator and validator, `.github/`, `Makefile`, `policy.yaml`, `personas/`, the interface pin tests, `docs/quality/seeded-defects/`, and this list.
-- **`spec_lint`** (deterministic, runs before any planner-written spec enters the queue): front matter parses; `allowed_paths` is non-empty and contains no protected path (unless the item is R2, which then only parks); `checks` include the gate's mandatory set (ruff, full suite for `src/` changes, pins) and are not weakened from the template; test specs may write only test paths and code specs may not write any; file reads are given as line ranges; the estimated prompt stays under 60% of the context cap (from a token count of the spec plus the files it names).
+- **`spec_check`** (`scripts/local-coder/spec_check.py`, deterministic, runs on **every** spec when it arrives in the inbox, whoever wrote it; a failing spec is blocked with its problems and spends no attempt): front matter parses; `allowed_paths` is non-empty and contains no protected path (unless the item is R2, which then only parks); `checks` include the gate's mandatory set (ruff, full suite for `src/` changes, pins) and are not weakened from the template; test specs may write only test paths and code specs may not write any; file reads are given as line ranges; the estimated prompt stays under 60% of the context cap (from a token count of the spec plus the files it names).
 - **Red check:** a test spec's tests must be collected and fail on the base branch (stub) and must not error at import. A test that passes on a stub tests nothing.
 - **No weakening of existing tests:** the diff check refuses, outside R2, any removed or renamed test function, any new `skip`, `xfail` or `pragma: no cover`, and any loosened assertion in a file the spec didn't create (a removed `assert` line counts).
 - **Mutation gate:** `scripts/local-coder/mutate.py` (deterministic: comparison, boolean, arithmetic, constant and return-value mutants on changed lines only, each run with a timeout and `python -B`) in the sandbox.
@@ -388,7 +388,7 @@ R2 is v1's rule kept unchanged (v1 §1.2 rule 5): security-critical components a
 
 - `queue/claude/` holds what a Claude session, when one runs, may pick up: parked items the Owner sent there, R2 items waiting for the independent review, and an **audit sample** of 1 in 5 automatically merged items [DEFAULT].
 - An audit writes `audit.json` (findings with severity). Findings go into the lessons file, the edge-case catalog, the slop catalog and the seeded-defect set, so the local gates get stronger from every Claude session. A `blocking` finding counts as an escape for the brake and becomes a new work item.
-- Claude may also write specs or requests directly; they enter the queue at step 3 and pass the same `spec_lint`, red check, mutation gate and review. A Claude-written spec gets no exemption.
+- Claude may also write specs or requests directly; they enter the queue at step 3 and pass the same `spec_check`, red check, mutation gate and review. A Claude-written spec gets no exemption.
 - Nothing in the loop reads `queue/claude/` to decide whether to proceed.
 
 #### 9.3.5 Cost on this hardware
@@ -400,8 +400,9 @@ Reviews run in batches (at least 3 slices, or the nightly window) so the special
 | Stage | Adds | Exit |
 | --- | --- | --- |
 | F1. Local back end | `reviewer` persona and verdict; `mutate.py`; red check; slop check in the gate; `integrator` for R0 only; post-merge revert; seeded-defect set (≥ 15 from the build's real bugs) | 10 R0 items merged by the integrator with no Claude session; a deliberately broken R0 branch is refused; a forced post-merge CI failure produces a merged revert |
-| F2. Tests first and R1 | `test-author` persona; test/code spec split enforced by `spec_lint`; R1 auto-merge with the quality brake; validator after install | The A/B comparison below finishes; brake trips in a test; validator catches a deliberately broken page and opens the revert |
-| F3. Local planner | `planner` persona; requirements and plan steps; `repo_map.py`; Brain "New work" and Approve; parking and its Brain card | **Planner replay:** the planner re-plans 10 past items whose Claude-written specs and merged code are known; its specs must pass `spec_lint` and reach the gate at no worse than 80% of the Claude specs' first-pass rate [DEFAULT] (decision 227 doubted local planning; this measures it). Then **72 hours with no Claude session** in which ≥ 5 Owner requests go from request to merged and installed with the validator passing, and the item log shows every step |
+| F2. Tests first and R1 | `test-author` persona; test/code spec split enforced by `spec_check`; R1 auto-merge with the quality brake; validator after install | The A/B comparison below finishes; brake trips in a test; validator catches a deliberately broken page and opens the revert |
+| F3. Local planner | `planner` persona; requirements and plan steps; `repo_map.py`; Brain "New work" and Approve; parking and its Brain card | **Planner replay:** the planner re-plans 10 past items whose Claude-written specs and merged code are known; its specs must pass `spec_check` and reach the gate at no worse than 80% of the Claude specs' first-pass rate [DEFAULT] (decision 227 doubted local planning; this measures it). Then **72 hours with no Claude session** in which ≥ 5 Owner requests go from request to merged and installed with the validator passing, and the item log shows every step |
+| H0. Queue self-repair | `spec_check` at arrival, retries by cause, automatic split and spec repair, the lineage cap (§9.3.7 table) | A spec over the prompt budget is blocked at arrival; a forced step-limit, outside-path and overflow failure each recover with no Claude session; a third failure parks |
 | H1. Self-healing | Heal evidence files, triage and one rerun, `healer` persona, heal work items, limits and parking, Updates card shows the failing check (§9.3.7); the applier's evidence export is R2 | A forced CI failure, a forced queue-check failure and a forced install-check failure each go back to green with no Claude session; a flaky check closes as `flaky` after one rerun; a heal that would edit the check is refused |
 | F4. Claude lane | `queue/claude/`, audit sampling, feedback into the catalogs | One Claude session's audit findings land in the catalogs and change a later gate result |
 
@@ -423,6 +424,20 @@ The Owner asked on 2026-12-18 for "a pipeline that self heals a failing check", 
 4. **Back to green.** For CI and queue failures, integrating the fix ends the case. For an install failure, the fixed commit becomes the next release. The install still needs the Owner's passkey (decision 225; the factory can't approve its own install), and Brain's Updates card says "Fixed after the last rollback: <check>".
 
 **What a heal may never do.** Edit the failing check itself, any test it did not add, CI configuration, the infrastructure-pattern list, or any protected path. The diff check (§9.3.3) refuses `skip`, `xfail`, removed tests and removed asserts. A fix that needs a protected path parks as R2 with its diagnosis, so security code keeps its review rule. Reverting the change that caused the failure is always allowed when it was a factory merge (§9.3.2); otherwise the healer proposes the revert as an R1 item.
+
+**Queue-task failures are healed in the queue itself** (the Owner, 2026-12-18: "mitigate these failures before them happening and … self heal a failure and fix and retry automatically before needing intervention"). Prevention comes first: `spec_check` catches bad front matter, missing files and prompts over budget at arrival. After a failed attempt, the queue acts by cause, before any person or Claude is asked:
+
+| Cause | Automatic action |
+| --- | --- |
+| Step limit | One more attempt with 1.5× steps, with a summary of where the last run stopped |
+| Edited a file outside `allowed_paths` | Retry naming the files; if the file is needed and not protected, the `healer` adds it to the spec (a spec repair); if protected, the task parks as R2 |
+| No change made | Retry with the last run's final message and the spec's "Do" list restated |
+| Check failed | Retry with the failing check's output tail |
+| Context overflow, or a second failure of any kind above | The `planner` splits the task in two with `replaces:`, each half checked by `spec_check` |
+| Spec error the parser reports | The `healer` repairs the front matter, and `spec_check` must pass before the retry |
+| Infrastructure | Back off and retry without spending an attempt (as built) |
+
+A task lineage (the task, its repairs and its split halves) gets at most 2 automatic repairs or splits. After that it parks with its evidence, and the Owner gets one alert. Every automatic action is logged as an event and counted in `metrics.jsonl`. The step-limit, outside-path and arrival-check parts were built first, ahead of the healer, in the pivot build's queue fix (2026-12-18).
 
 **Limits.** At most 3 fix attempts per signature in 48 hours, one in flight per signature, and 5 open heal cases at once [DEFAULT]. A signature that comes back within 7 days of being healed counts as a failed heal. When a limit is hit, the case parks with its evidence, diagnosis and attempts, and the Owner gets one alert with the choices: wait, revert to the last green release, send it to the Claude lane, or ignore the check until a date (a waiver, recorded with its expiry, never allowed for security suites).
 
