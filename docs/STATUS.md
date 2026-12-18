@@ -60,7 +60,9 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 - Restricted finance (v1 Phase 10): restricted store, CSV/OFX import from Brain (decision 255),
   figures, holdings; Finance page is read-only behind the passkey (decision 252, PR 175).
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
-  two workers and pushes `local/<id>` branches for review.
+  two workers and pushes `local/<id>` branches for review. Specs can carry `gates:` so they sit
+  in the queue until a condition is met: `done:<id>` (that task reviewed and merged) or a named
+  gate opened by writing `queue/gates/<name>` once its condition is checked.
 - Job timelines (decision 257, PR 189): the runner writes one line per agent step (reason,
   commands, exit status, output excerpt, files changed; never prompts). When the model answers
   with only a tool call, the reason is the end of its thinking (the worker shim passes the
