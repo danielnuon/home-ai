@@ -1,7 +1,7 @@
 """Pins the dev factory's guard contracts that queued local-agent tasks fill in (decision 259).
 
-Queue tasks mu1-mu4, dc1-dc4, vd1-vd2 and mp1-mp3 write function bodies only. The docstrings,
-signatures and constants in ``scripts/local-coder/{mutate,diffcheck,verdict,merge_policy}.py``
+Queue tasks mu1-mu4, dc1-dc4, vd1-vd2 and mp1-mp3 and rj1-rj3 write function bodies only. The docstrings,
+signatures and constants in ``scripts/local-coder/{mutate,diffcheck,verdict,merge_policy,review_job}.py``
 are the contract: they decide what the factory may merge without Claude, so a task that rewrites
 them must fail in the queue. Changing them on purpose is a reviewed change: run ``ruff format``
 first, then update the pins here in the same change.
@@ -21,6 +21,7 @@ CONTRACTS = {
     "mutate": "c3ed88da489d5270",
     "diffcheck": "52601a65536b9f33",
     "verdict": "2f8e2e41a0359304",
+    "review_job": "3b1b63dddbb1575a",
     "merge_policy": "edbc3e1a327bbf08",
     "spec_check": "cc4b94310b1148fd",
 }
