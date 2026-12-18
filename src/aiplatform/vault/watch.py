@@ -9,27 +9,16 @@ wt1-wt2 write the bodies.
 """
 
 import os
+import stat
 from pathlib import Path
-from typing import NoReturn
 
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault.layout import class_dir
 
 Stamp = tuple[int, int, int]
 """``(note count, newest mtime in ns, total size in bytes)`` over one class's ``.md`` files."""
 MAX_FILES = 50_000
 """Stop counting after this many notes (the scanner's own cap); the stamp still changes."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def stamp(root: Path, cls: DataClass) -> Stamp:
@@ -47,8 +36,39 @@ def stamp(root: Path, cls: DataClass) -> Stamp:
     Returns:
         ``(count, newest st_mtime_ns, sum of st_size)``.
     """
-    _ = (root, cls, os)
-    _not_written("wt1-vault-stamp")
+    cls_path = class_dir(root, cls)
+    if not cls_path.is_dir():
+        return (0, 0, 0)
+
+    count = 0
+    newest_mtime = 0
+    total_size = 0
+
+    for dirpath, dirnames, filenames in os.walk(cls_path, followlinks=False):
+        # Prune directories starting with '.'
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+
+        for fname in filenames:
+            if not fname.endswith(".md") or fname.startswith("."):
+                continue
+
+            if count >= MAX_FILES:
+                break
+
+            fpath = Path(dirpath) / fname
+            try:
+                st = os.lstat(fpath)
+            except FileNotFoundError:
+                continue
+
+            if not stat.S_ISREG(st.st_mode):
+                continue
+
+            count += 1
+            total_size += st.st_size
+            newest_mtime = max(newest_mtime, st.st_mtime_ns)
+
+    return (count, newest_mtime, total_size)
 
 
 def changed(
@@ -66,5 +86,12 @@ def changed(
     Returns:
         ``(changed classes, new stamps)``.
     """
-    _ = (root, previous)
-    _not_written("wt1-vault-stamp")
+    changed_classes = []
+    new_stamps: dict[DataClass, Stamp] = {}
+
+    for cls in list(DataClass):
+        new_stamps[cls] = stamp(root, cls)
+        if previous.get(cls) != new_stamps[cls]:
+            changed_classes.append(cls)
+
+    return (changed_classes, new_stamps)
