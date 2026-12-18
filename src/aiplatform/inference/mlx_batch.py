@@ -100,10 +100,18 @@ class BatchDriver:
         Returns:
             int: The stream id, for `take` and `close`.
 
-        mb1 adds ``Raises: ValueError: max_tokens is under 1`` with the body.
+        Raises:
+            ValueError: When ``max_tokens`` is under 1.
         """
-        _ = (last_token, cache, max_tokens, sampler)
-        _not_written("mb1")
+        if max_tokens < 1:
+            raise ValueError("max_tokens must be at least 1")
+        uids = self.gen.insert([[last_token]], [max_tokens], [cache], samplers=[sampler])
+        uid = uids[0]
+        sid = self.next_id
+        self.streams[sid] = _Stream(uid=uid)
+        self.by_uid[uid] = sid
+        self.next_id += 1
+        return sid
 
     def step(self) -> None:
         """Run one generator step and buffer each response on its stream.
@@ -112,14 +120,28 @@ class BatchDriver:
         ``finish_reason`` marks its stream done and unmaps its uid (mlx-lm has already removed
         the finished sequence from the batch). Prompt responses are ignored. If ``next()``
         raises, the exception is kept in ``error``, every stream is marked done, and it is
-        raised again (mb1 adds the ``Raises`` section with the body).
+        raised again.
         """
-        _not_written("mb1")
+        try:
+            _, responses = self.gen.next()
+        except BaseException as exc:
+            self.error = exc
+            for s in self.streams.values():
+                s.done = True
+            raise
+        for r in responses:
+            sid = self.by_uid.get(r.uid)
+            if sid is None:
+                continue
+            self.streams[sid].buffer.append(BatchToken(int(r.token), r.finish_reason))
+            if r.finish_reason is not None:
+                self.streams[sid].done = True
+                del self.by_uid[r.uid]
 
     @property
     def live(self) -> int:
         """Streams added and not yet done or closed."""
-        _not_written("mb1")
+        return sum(1 for s in self.streams.values() if not s.done)
 
     def take(self, stream: int) -> list[BatchToken]:
         """The stream's buffered tokens, oldest first, emptying its buffer.
