@@ -1,0 +1,153 @@
+"""Batched decode for the MLX worker (R-64, spec 8.8.5): many streams, one read of the weights.
+
+Before this, concurrent streams took turns on the engine's one MLX thread, one single-stream
+step each, so two coding-agent runs got about 50 tok/s together against about 30 alone, and a
+third run only waited (decision 229). mlx-lm's ``BatchGenerator`` decodes every live stream in
+one forward pass. `BatchDriver` puts it behind the engine:
+
+- **One thread.** Every method runs on the engine's MLX thread (`mlx_engine`), like every other
+  MLX call; the driver starts no thread of its own.
+- **Pull, not push.** A stream's reader calls `BatchDriver.take`; when that stream has nothing
+  buffered, ``take`` runs one batch step, which buffers a token for every live stream. So the
+  batch moves only while someone reads, and needs no driver loop.
+- **Pause.** The worker pauses a batch stream for Owner chat by not reading it (8.5). Its tokens
+  then wait in its buffer while the batch keeps decoding; the buffer is bounded by the stream's
+  ``max_tokens``. Taking a paused stream out of the batch is a later step, only if the 2/3/4
+  stream measurement shows Owner chat slowed past its target.
+- **Prompt caches.** The engine prefills each prompt from its session copy as before (8.5) and
+  adds the stream with that cache and the prompt's last token, so the batch only decodes.
+- **Failure.** A step that raises marks every live stream failed; each reader's next ``take``
+  raises that error, so no reader waits forever.
+
+The generator is passed in (``BatchGenerator`` on the Mac, a stand-in in tests), so this module
+imports no MLX. Queue tasks mb1 and mb2 write the bodies; mb3 wires the engine to the driver.
+"""
+
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, NoReturn
+
+
+def _not_written(task: str) -> NoReturn:
+    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+
+    Args:
+        task: The queue task id.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError(f"written by queue task {task}")
+
+
+@dataclass(frozen=True)
+class BatchToken:
+    """One generated token of one stream.
+
+    ``finish`` is None while the stream goes on, else mlx-lm's reason: ``"stop"`` (an end
+    token, which is the token itself) or ``"length"`` (its ``max_tokens`` reached).
+    """
+
+    token: int
+    finish: str | None = None
+
+
+@dataclass
+class _Stream:
+    """A stream's state in the driver, kept by its stream id (stable for its whole life)."""
+
+    uid: int
+    """Its uid in the generator."""
+    buffer: deque[BatchToken] = field(default_factory=deque)
+    done: bool = False
+    """It has finished (its last token is buffered) or failed."""
+
+
+class BatchDriver:
+    """Continuous batching on one loaded model, driven by its streams' readers.
+
+    The generator must offer, as mlx-lm 0.32.2's ``BatchGenerator`` does:
+
+    - ``insert(prompts, max_tokens, caches, samplers=...) -> list[int]``: one uid per prompt;
+    - ``next() -> (prompt_responses, generation_responses)``: one step; each generation
+      response has ``uid``, ``token`` (int) and ``finish_reason`` (None, "stop" or "length");
+    - ``remove(uids)``: take sequences out of the batch.
+    """
+
+    def __init__(self, generator: Any) -> None:
+        """Drive ``generator``; no stream yet."""
+        self.gen = generator
+        self.streams: dict[int, _Stream] = {}
+        self.by_uid: dict[int, int] = {}
+        """Stream id by generator uid, for routing a step's responses."""
+        self.next_id = 0
+        self.error: BaseException | None = None
+        """The exception that failed the batch, kept for each stream's next ``take``."""
+
+    def add(self, last_token: int, cache: list[Any], max_tokens: int, sampler: Any) -> int:
+        """Start a stream whose ``cache`` already holds its whole prompt but ``last_token``.
+
+        Inserts ``[[last_token]]`` with ``max_tokens=[max_tokens]``, ``caches=[cache]`` and
+        ``samplers=[sampler]``, records the stream under a new id (0, 1, 2, ... in order of
+        adding) and maps the generator's uid to it.
+
+        Args:
+            last_token: The prompt's last token id; generation starts from it.
+            cache: The prefilled prompt cache, one entry per layer.
+            max_tokens: The most tokens the stream may generate (at least 1).
+            sampler: The stream's sampler; streams sharing one object sample in one call.
+
+        Returns:
+            int: The stream id, for `take` and `close`.
+
+        mb1 adds ``Raises: ValueError: max_tokens is under 1`` with the body.
+        """
+        _ = (last_token, cache, max_tokens, sampler)
+        _not_written("mb1")
+
+    def step(self) -> None:
+        """Run one generator step and buffer each response on its stream.
+
+        A response whose uid maps to no stream (closed meanwhile) is dropped. A response with a
+        ``finish_reason`` marks its stream done and unmaps its uid (mlx-lm has already removed
+        the finished sequence from the batch). Prompt responses are ignored. If ``next()``
+        raises, the exception is kept in ``error``, every stream is marked done, and it is
+        raised again (mb1 adds the ``Raises`` section with the body).
+        """
+        _not_written("mb1")
+
+    @property
+    def live(self) -> int:
+        """Streams added and not yet done or closed."""
+        _not_written("mb1")
+
+    def take(self, stream: int) -> list[BatchToken]:
+        """The stream's buffered tokens, oldest first, emptying its buffer.
+
+        If the buffer is empty and the stream is not done, runs `step` until it holds at least
+        one token or the stream is done. A done stream with an empty buffer returns ``[]``.
+
+        Args:
+            stream: A stream id from `add`.
+
+        Returns:
+            list[BatchToken]: At least one token unless the stream is done; the last token of a
+            finished stream carries its ``finish``.
+
+        Raises ``KeyError`` for a stream never added or already closed, and raises ``error``
+        when the batch failed and this stream's buffer is empty (mb2 adds the ``Raises``
+        section with the body).
+        """
+        _ = stream
+        _not_written("mb2")
+
+    def close(self, stream: int) -> None:
+        """Forget a stream; if it is still in the batch, ``remove([uid])`` it first.
+
+        Safe to call twice and on a finished or failed stream (then nothing is removed).
+
+        Args:
+            stream: A stream id from `add`.
+        """
+        _ = stream
+        _not_written("mb2")
