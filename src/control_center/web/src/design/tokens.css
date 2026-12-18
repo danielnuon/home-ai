@@ -24,7 +24,7 @@
   --accent-fill: #6f8f7a;
   --accent-text: #566f5f;
   --mist-fill: #7c93a8;
-  --mist-text: #556b80;
+  --mist-text: #4b5f73; /* 4.5:1 even on the translucent tab strip over page content */
   --healthy-fill: #6f9e7c;
   --healthy-text: #4c7157;
   --sand-fill: #c9a15a;
