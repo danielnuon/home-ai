@@ -2,8 +2,8 @@
 id: jr1-job-entry
 kind: feature
 priority: 40
-steps: 90
-minutes: 45
+steps: 160
+minutes: 60
 data_class: public
 allowed_paths:
   - src/aiplatform/jobs/__main__.py
@@ -21,7 +21,9 @@ checks:
 `summarize` jobs. Write the bodies of `parse_spec`, `fetch_inputs` and `main` exactly as their
 docstrings say, and tests. Write function bodies only: do not change any docstring, signature,
 constant or the module docstring (a pin test checks them). `ShimModel.complete` is another
-task's: leave its stub. When done, no `_not_written("jr1-job-entry")` call may remain (keep
+task's: leave its stub. NEVER edit `tests/aiplatform/test_pivot_contracts.py` (it is outside allowed_paths and the
+task fails if you touch it). If its pin test fails, you changed a docstring, signature,
+constant or parameter name: put it back exactly as it was. When done, no `_not_written("jr1-job-entry")` call may remain (keep
 `_not_written` itself: `ShimModel` still uses it). Remove the `# noqa: DOC502` comments on the
 two functions you write, and the `_ = ...` lines.
 
