@@ -59,6 +59,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_export
+
 HERE = Path(__file__).resolve().parent
 HOME_AI = Path.home() / "home-ai"
 ROOT = HOME_AI / "queue"
@@ -770,12 +773,19 @@ def attempt_limits(task: Task) -> tuple[int, int]:
 
 
 def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any] | None, str]:
-    """Run ``run.py`` for one attempt in its own process group; returns its result and output."""
+    """Run ``run.py`` for one attempt in its own process group; returns its result and output.
+
+    While it runs, its timeline is copied into Brain's export at most every 10 seconds.
+    """
     spec = q.root / "tasks" / f"{task['id']}.md"
     steps, minutes = attempt_limits(task)
+    trail = q.root / "runs" / task["id"] / str(task["attempts"]) / "timeline.jsonl"
     cmd = [str(PYTHON), str(HERE / "run.py"), "--repo", str(REPO), "--base", base,
            "--spec", str(spec), "--steps", str(steps),
-           "--minutes", str(minutes), "--class", task["class"]]  # fmt: skip
+           "--minutes", str(minutes), "--class", task["class"],
+           "--timeline", str(trail)]  # fmt: skip
+    if task.get("data_class", "public") not in run_export.SHOWN_CLASSES:
+        cmd.append("--no-excerpts")  # a restricted (or unknown) job's command output is never kept
     with log.open("a") as out:
         out.write(f"$ {' '.join(cmd)}\n")
     proc = subprocess.Popen(
@@ -783,14 +793,39 @@ def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any
     )
     task["pid"] = proc.pid
     q.save(task, "started", f"pid {proc.pid} on {base}")
-    try:
-        output, _ = proc.communicate(timeout=(minutes + 20) * 60)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        output, _ = proc.communicate()
+    output = wait_exporting(proc, time.monotonic() + (minutes + 20) * 60, q, task, trail)
     with log.open("a") as out:
         out.write(output)
+    share_timeline(q, task, trail, running=False)
     return last_json(output), output
+
+
+def wait_exporting(
+    proc: subprocess.Popen[str], deadline: float, q: Queue, task: Task, trail: Path
+) -> str:
+    """Wait for ``proc`` until ``deadline``, exporting its timeline every few seconds."""
+    chunks: list[str] = []
+    while True:
+        left = deadline - time.monotonic()
+        try:
+            out, _ = proc.communicate(timeout=max(0.1, min(run_export.EXPORT_EVERY_S, left)))
+            chunks.append(out or "")
+            return "".join(chunks)
+        except subprocess.TimeoutExpired:
+            if left <= run_export.EXPORT_EVERY_S:
+                os.killpg(proc.pid, signal.SIGKILL)
+                out, _ = proc.communicate()
+                chunks.append(out or "")
+                return "".join(chunks)
+            share_timeline(q, task, trail, running=True)
+
+
+def share_timeline(q: Queue, task: Task, trail: Path, *, running: bool) -> None:
+    """Copy the attempt's timeline into Brain's export; a failure is logged, never raised."""
+    try:
+        run_export.export_run(q.export_dir, task, task["attempts"], trail, running=running)
+    except Exception as err:  # noqa: BLE001 (Brain's view is best-effort; it never stops a job)
+        q.log(f"timeline export for {task['id']} failed: {err}")
 
 
 def verify(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
@@ -965,6 +1000,8 @@ def main() -> None:
         return
     lock = take_lock(q.root)
     q.log(f"supervisor start, pid {os.getpid()}")
+    for folder in (q.root / "runs", EXPORT_DIR / "runs"):
+        run_export.prune(folder)  # timelines are kept 90 days (decision 257)
     supervise(q, args.workers, execute)
     q.log("supervisor idle; exiting")
     lock.close()

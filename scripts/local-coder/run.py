@@ -43,6 +43,9 @@ from minisweagent.agents.default import DefaultAgent
 from minisweagent.environments.docker import DockerEnvironment
 from minisweagent.models.litellm_model import LitellmModel
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from timeline import Timeline
+
 litellm.suppress_debug_info = True  # its cost-lookup notices for an unpriced local model
 
 HERE = Path(__file__).resolve().parent
@@ -257,8 +260,53 @@ def reset_git(repo: Path, config: bytes) -> None:
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
 
 
-def main() -> None:
-    """Clone, contain, run the agent, and write the patch and result for review."""
+class TimelineAgent(DefaultAgent):
+    """The default agent, appending one timeline line per step for Brain (decision 257)."""
+
+    def __init__(self, *args: object, timeline: Timeline, **kwargs: object) -> None:
+        """Keep the timeline to write to; everything else goes to DefaultAgent."""
+        super().__init__(*args, **kwargs)
+        self.timeline = timeline
+
+    def execute_actions(self, message: dict) -> list[dict]:
+        """Run the step's commands as DefaultAgent does, then record the step."""
+        actions = message.get("extra", {}).get("actions", [])
+        outputs: list[dict] = []
+        try:
+            for action in actions:
+                outputs.append(self.env.execute(action))
+        finally:  # a command that times out or fails to run is still on the timeline
+            self.timeline.step(self.n_calls, message.get("content"), actions, outputs)
+        return self.add_messages(
+            *self.model.format_observation_messages(message, outputs, self.get_template_vars())
+        )
+
+
+def make_agent(
+    model: LitellmModel,
+    env: DockerEnvironment,
+    args: argparse.Namespace,
+    config: dict,
+    task_dir: Path,
+) -> tuple[TimelineAgent, Timeline]:
+    """The agent under the run's limits, and the timeline it writes for Brain."""
+    timeline = Timeline(args.timeline, excerpts=not args.no_excerpts)
+    timeline.start(MODEL, args.steps)
+    agent = TimelineAgent(
+        model,
+        env,
+        timeline=timeline,
+        **config["agent"],
+        step_limit=args.steps,
+        cost_limit=0,
+        wall_time_limit_seconds=args.minutes * 60,
+        output_path=task_dir / "trajectory.json",
+    )
+    return agent, timeline
+
+
+def parse_args() -> argparse.Namespace:
+    """The command line."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", type=Path, required=True)
     ap.add_argument("--spec", type=Path, required=True)
@@ -266,7 +314,16 @@ def main() -> None:
     ap.add_argument("--class", dest="cls", choices=sorted(CLASSES), default="test")
     ap.add_argument("--steps", type=int, default=60)
     ap.add_argument("--minutes", type=int, default=30)
-    args = ap.parse_args()
+    ap.add_argument("--timeline", type=Path, help="append one JSON line per step here")
+    ap.add_argument(
+        "--no-excerpts", action="store_true", help="keep no command output (restricted jobs)"
+    )
+    return ap.parse_args()
+
+
+def main() -> None:
+    """Clone, contain, run the agent, and write the patch and result for review."""
+    args = parse_args()
 
     spec_text = args.spec.read_text()
     meta = parse_spec(spec_text)
@@ -321,15 +378,7 @@ def main() -> None:
         run_args=run_args(task_dir, args.cls),
         container_timeout=f"{args.minutes + 5}m",
     )
-    agent = DefaultAgent(
-        model,
-        env,
-        **config["agent"],
-        step_limit=args.steps,
-        cost_limit=0,
-        wall_time_limit_seconds=args.minutes * 60,
-        output_path=task_dir / "trajectory.json",
-    )
+    agent, timeline = make_agent(model, env, args, config, task_dir)
     started = time.time()
     try:
         outcome = agent.run(spec_text)
@@ -346,6 +395,11 @@ def main() -> None:
     patch = git(repo, "diff", "--cached", "--binary", base_sha)
     (task_dir / "patch.diff").write_text(patch)
     touched = git(repo, "diff", "--cached", "--name-only", base_sha).split()
+    timeline.final(
+        agent.n_calls,
+        outcome.get("exit_status"),
+        git(repo, "diff", "--cached", "--numstat", base_sha),
+    )
     allowed = meta.get("allowed_paths") or []
     outside = (
         [

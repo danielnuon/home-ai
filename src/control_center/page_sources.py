@@ -237,6 +237,7 @@ SOURCE_LABELS: dict[str, str] = {
     "gate.veto": "vetoing",
     "gate.write_ark_drive": "writing the ark drive",
     "local_queue.overview": "the local queue overview",
+    "local_queue.run": "the local queue job timelines",
     "vault.areas": "the vault's area rollups",
     "vault.area": "one area's rollup",
     "vault.note": "a vault note",
