@@ -1,11 +1,19 @@
 """Shared fixtures: an app on mock backends, and a client that has opened a session."""
 
+import os
+import tempfile
+import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from aiplatform.aivault.service import VaultService
+from aiplatform.ipc import JsonLineServer
+from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault.layout import SUBDIRS, class_dir
 from control_center.app import create_app
 from control_center.config import Config
 
@@ -39,3 +47,25 @@ def step_up(client: TestClient) -> str:
     )
     proof: str = answer.json()["proof"]
     return proof
+
+
+@contextmanager
+def empty_vault_service(root: Path) -> Iterator[Path]:
+    """A real ``aivault`` service over an empty vault at ``root``; yields its socket.
+
+    It answers this test's own user as Brain. Live Brain has no mock vault, so its sweeps need one.
+    """
+    for cls in DataClass:
+        for sub in SUBDIRS[cls]:
+            (class_dir(root, cls) / sub).mkdir(parents=True, exist_ok=True)
+    (root / "_system").mkdir(exist_ok=True)
+    service = VaultService(root, brain_uid=os.getuid(), tools_uid=-1)
+    service.refresh()
+    socket_path = Path(tempfile.mkdtemp(prefix="av")) / "v.sock"  # short: AF_UNIX path limit
+    server = JsonLineServer(socket_path, service.handle, mode=0o600)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield socket_path
+    finally:
+        server.shutdown()
+        server.server_close()

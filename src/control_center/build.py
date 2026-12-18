@@ -140,7 +140,8 @@ AREAS: tuple[Area, ...] = (
         "One card per area from the vault's rollups: projects, due and overdue tasks, waiting "
         "items and obligations, and each note read-only.",
         ("/areas", "/notes", "/vault-today"),
-        private=True,  # opens once the aivault client and its class checks are reviewed
+        private=True,
+        cleared=True,  # the aivault service refuses restricted notes to Brain (spec v2 7.1)
     ),
     Area(
         "/capture",
@@ -150,6 +151,7 @@ AREAS: tuple[Area, ...] = (
         "job.",
         ("/capture",),
         private=True,
+        cleared=True,  # public and internal captures only; restricted is refused by aivault
     ),
     Area(
         "/finance",

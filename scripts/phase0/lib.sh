@@ -21,6 +21,16 @@ SHARED_GROUPS=(
   "aidocker:473:aitools"
   "aisite:474:aitools aiportal"
 )
+# The vault service (spec v2 7.1): its user is made by scripts/phase3/install-aivault.sh, which
+# install.sh runs, so a release can add it without a desk step. Groups: name:gid:members.
+AIVAULT_UID=467
+VAULT_GROUPS=(
+  "vault-public:481:owner aivault"
+  "vault-internal:482:owner aivault"
+  "vault-restricted:483:owner aivault"
+  "vault-inbox:484:owner aivault"
+  "aivault-clients:485:aiportal aitools"
+)
 
 # restic, pinned (24.3 step 7). Checked 2026-11-16: 0.19.1 (2026-07-05) is the latest release.
 RESTIC_VERSION="0.19.1"

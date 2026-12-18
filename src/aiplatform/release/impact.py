@@ -41,6 +41,7 @@ SERVICES: tuple[Service, ...] = (
     Service("com.aiplatform.mlx-worker", "MLX worker", "aiplatform.inference.service", 2, "gui"),
     Service("com.aiplatform.egress-proxy", "Egress proxy", "aiplatform.egress_proxy", 3),
     Service("com.aiplatform.tool-server", "Tool server", "aiplatform.tool_server", 3),
+    Service("com.aiplatform.aivault", "Vault service", "aiplatform.aivault", 3),
     Service(
         "com.aiplatform.docker-api-proxy",
         "Docker API proxy",

@@ -24,7 +24,7 @@ from aiplatform.tool_server.identity import DataClass
 MODULE_CONTRACTS = {
     "aiplatform.vault.memory_export": "4833c46fc76ea50c",
     "aiplatform.jobs.draft_runner": "17015a7a19fd2cea",
-    "aiplatform.vault.watch": "ce1505b207a30150",
+    "aiplatform.vault.watch": "24c67f2d047b85fe",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""

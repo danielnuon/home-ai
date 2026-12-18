@@ -412,10 +412,12 @@ phase2_check() {
 }
 
 # --- Phase 3: isolation layer (R-30, R-31, R-33) ----------------------------------------------
-P3_LABELS=(com.aiplatform.egress-proxy com.aiplatform.tool-server)
+P3_LABELS=(com.aiplatform.egress-proxy com.aiplatform.tool-server com.aiplatform.aivault)
 P3_AGENTS=(com.aiplatform.colima com.aiplatform.docker-api-proxy)
 phase3_install() {
   run env OWNER="$OWNER" "$CURRENT/src/scripts/phase3/install-isolation.sh"
+  # The vault service (spec v2 7.1): its user, groups, Vault folder modes, pf rule and daemon.
+  run env OWNER="$OWNER" "$CURRENT/src/scripts/phase3/install-aivault.sh"
   # install-isolation.sh loads new services; restart running ones so they pick up the release.
   local label uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
   for label in "${P3_LABELS[@]}"; do
@@ -432,6 +434,13 @@ phase3_check() {
   local rc=0 label uid; uid="$(id -u "$OWNER" 2>/dev/null || echo 0)"
   for label in "${P3_LABELS[@]}"; do check_running "$label" || rc=1; done
   for label in "${P3_AGENTS[@]}"; do check_running "$label" "gui/$uid" || rc=1; done
+  if ((DRY_RUN)); then printf '  would   check the aivault socket and pf rule\n'
+  else
+    if [[ -S /var/aiplatform/aivault/aivault.sock ]]; then ok "aivault.sock"
+    else fail "no aivault.sock (see /var/log/aiplatform/aivault/stderr.log)"; rc=1; fi
+    if pfctl -a aiplatform -s rules 2>/dev/null | grep -Eq "user = (467|aivault)"; then ok "pf blocks aivault's network"
+    else fail "pf has no aivault rule"; rc=1; fi
+  fi
   mac_tests tests/aiplatform/test_isolation_config.py tests/aiplatform/test_isolation_docker_proxy.py \
     tests/aiplatform/test_isolation_egress.py tests/aiplatform/test_isolation_tool_server.py || rc=1
   # make containment, as root: the VM part drops to the Owner (R-30, R-31's [CHECK]s).

@@ -36,6 +36,7 @@ from control_center.backends.protocols import (
     Releases,
     StatusAggregator,
 )
+from control_center.backends.vault_client import AivaultVault
 from control_center.events import EventBus
 
 STANDIN_WORD_DELAY_SECONDS = 0.06
@@ -117,6 +118,6 @@ def build_mock_backends(
         bus=bus,
         local_queue=FileJobs() if live else MockLocalQueue(),
         personas=FilePersonas(),
-        vault=MockVault(),  # aivault client replaces this on live (spec v2 7.1); not built
+        vault=AivaultVault() if live else MockVault(),  # spec v2 7.1
     )
     return backends, world

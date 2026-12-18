@@ -5,6 +5,7 @@
     {"name": "approval-gate", "label": "com.aiplatform.approval-gate"},
     {"name": "tool-server", "label": "com.aiplatform.tool-server"},
     {"name": "egress-proxy", "label": "com.aiplatform.egress-proxy"},
+    {"name": "aivault", "label": "com.aiplatform.aivault"},
     {"name": "brain", "label": "com.aiplatform.brain", "health_url": "http://127.0.0.1:8406/health"},
     {"name": "scheduler", "label": "com.aiplatform.scheduler"}
   ]

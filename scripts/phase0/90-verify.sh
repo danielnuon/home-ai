@@ -95,6 +95,21 @@ expect_mode /var/log/aiplatform/audit     root:wheel:700
 check "aiportal cannot list aitools state"  bash -c '! sudo -u aiportal ls /var/lib/aiplatform/tasks'
 check "aitools can write its own state"     bash -c 'sudo -u aitools touch /var/lib/aiplatform/tasks/.probe && rm /var/lib/aiplatform/tasks/.probe'
 
+step "Vault service (spec v2 7.1)"
+if id aivault >/dev/null 2>&1; then
+  check "aivault has no shell"               bash -c "[ \"\$(dscl . -read /Users/aivault UserShell | awk '{print \$2}')\" = /usr/bin/false ]"
+  check "aivault not admin"                  bash -c '! dseditgroup -o checkmember -m aivault admin'
+  for entry in "${VAULT_GROUPS[@]}"; do
+    IFS=: read -r group _ members <<<"${entry}"
+    for member in ${members}; do check "${member} in ${group}" dseditgroup -o checkmember -m "${member}" "${group}"; done
+  done
+  check "pf drops aivault's network"         bash -c 'pfctl -a aiplatform -s rules 2>/dev/null | grep -Eq "user = (467|aivault)"'
+  check "aiportal cannot list the vault"     bash -c '! sudo -u aiportal ls /Users/owner/Vault/internal'
+  check "aitools cannot list the vault"      bash -c '! sudo -u aitools ls /Users/owner/Vault/internal'
+else
+  deferred "no aivault user yet: install.sh Phase 3 makes it (scripts/phase3/install-aivault.sh)"
+fi
+
 step "Working drive (4.2; OI-04)"
 if data_volume_present; then
   info="$(diskutil info "${DATA_VOLUME}")"
