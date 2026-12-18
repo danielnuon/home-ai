@@ -42,7 +42,7 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 | Step 1: freeze Phases 11 to 15 | Done | Their queue tasks were cancelled; no new specs. Code stays until Phase 3 removes it |
 | 0. Measure | Partly done | 64k context measured in Phase 0a (25.4 GB peak, about 35 s to first token), so coding, reasoning and review run at 64k (PR 166). Still open: the OpenCode vs. mini-swe-agent bake-off and Colima CI wall time (`docs/work/phase-0b/` not written yet) |
 | 1. Glue | In progress | Scrubber, burst adapter (off, not wired) and persona loader merged (PR 166); 55 persona files (PR 171); CLI config generation and check, and the draft-job class check (PR 186); scrubber positions fixed for normalized hits (PR 190). Open: CLI config check wired into the runner, scrubber wired into the router, draft/triage/summarize bodies (queued) |
-| 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183); note parser, rollup, migration render, scanner, memory note export, draft-job runner and the Brain Areas, Area, Note and Capture pages on a mock vault (PR 191). Navigation trimmed to the v2 page set (PR 167). Open: the `aivault` service user and socket (the vault pages show as not built until it serves them), the migration run |
+| 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183); note parser, rollup, migration render, scanner, memory note export, draft-job runner and the Brain Areas, Area, Note and Capture pages on a mock vault (PR 191). Navigation trimmed to the v2 page set (PR 167); Live folded into Jobs as Now running plus per-job step timelines (decision 257, PR 189). Open: the `aivault` service user and socket (the vault pages show as not built until it serves them), the migration run |
 | 3. Tune and remove | Not started | Needs `queue/metrics.jsonl` data from Phases 1 and 2 |
 
 ## Installed and running on the Mac
@@ -61,7 +61,7 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
   figures, holdings; Finance page is read-only behind the passkey (decision 252, PR 175).
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
   two workers and pushes `local/<id>` branches for review.
-- Job timelines (decision 257, PR pending): the runner writes one line per agent step (reason,
+- Job timelines (decision 257, PR 189): the runner writes one line per agent step (reason,
   commands, exit status, output excerpt, files changed; never prompts). The queue copies a scrubbed
   copy into Brain's export every 10 s and keeps 90 days. Brain's Jobs page has a live "Now running"
   section and a timeline sheet per job. Restricted jobs keep no excerpts and stay out of the export;
