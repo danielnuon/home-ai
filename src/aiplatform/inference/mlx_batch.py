@@ -25,19 +25,7 @@ imports no MLX. Queue tasks mb1 and mb2 write the bodies; mb3 wires the engine t
 
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, NoReturn
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -156,12 +144,18 @@ class BatchDriver:
             list[BatchToken]: At least one token unless the stream is done; the last token of a
             finished stream carries its ``finish``.
 
-        Raises ``KeyError`` for a stream never added or already closed, and raises ``error``
-        when the batch failed and this stream's buffer is empty (mb2 adds the ``Raises``
-        section with the body).
+        Raises:
+            KeyError: For a stream never added or already closed.
+            BaseException: When the batch failed and this stream's buffer is empty.
         """
-        _ = stream
-        _not_written("mb2")
+        s = self.streams[stream]
+        while not s.buffer and not s.done:
+            self.step()
+        if not s.buffer and self.error is not None:
+            raise self.error
+        result = list(s.buffer)
+        s.buffer.clear()
+        return result
 
     def close(self, stream: int) -> None:
         """Forget a stream; if it is still in the batch, ``remove([uid])`` it first.
@@ -171,5 +165,9 @@ class BatchDriver:
         Args:
             stream: A stream id from `add`.
         """
-        _ = stream
-        _not_written("mb2")
+        s = self.streams.pop(stream, None)
+        if s is None:
+            return
+        if not s.done:
+            self.gen.remove([s.uid])
+            del self.by_uid[s.uid]
