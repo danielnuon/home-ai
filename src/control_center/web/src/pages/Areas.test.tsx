@@ -70,3 +70,20 @@ test("no button on the page (read-only)", async () => {
   const buttons = screen.queryAllByRole("button");
   expect(buttons).toHaveLength(0);
 });
+
+test("locked card shows 'Opens with your passkey' and no counts", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview({ areas: [area({ locked: true, name: "Secret" })] }) });
+  renderPage(<Areas />);
+  expect(await screen.findByRole("heading", { name: "Areas", level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Secret/ })).toHaveAttribute("href", "/areas/Secret");
+  expect(screen.getByText(/Opens with your passkey/)).toBeInTheDocument();
+  expect(screen.queryByText(/open/)).not.toBeInTheDocument();
+});
+
+test("unlocked card shows counts as before", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview({ areas: [area({ locked: false, name: "Public" })] }) });
+  renderPage(<Areas />);
+  expect(await screen.findByRole("heading", { name: "Areas", level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Public/ })).toHaveAttribute("href", "/areas/Public");
+  expect(screen.getByText(/2 open · 1 overdue · 1 due soon · 1 waiting/)).toBeInTheDocument();
+});

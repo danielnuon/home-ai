@@ -73,5 +73,6 @@ function NoteBody({ note }: { note: Note }) {
 export default function NoteView() {
   const { cls = "", "*": rel = "" } = useParams();
   const query = useNote(cls, rel);
-  return <QueryState query={query}>{(note) => <NoteBody note={note} />}</QueryState>;
+  const unlockPath = cls === "restricted" ? `/notes/restricted/${rel}` : undefined;
+  return <QueryState query={query} unlockPath={unlockPath}>{(note) => <NoteBody note={note} />}</QueryState>;
 }
