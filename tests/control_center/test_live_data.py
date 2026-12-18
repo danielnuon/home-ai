@@ -2,27 +2,31 @@
 
 import dataclasses
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from control_center.app import create_app
 from control_center.config import ConfigError, load_config
-from tests.control_center.conftest import make_config
+from tests.control_center.conftest import empty_vault_service, make_config
 
 API = "/api/v1"
 OWNER = {"Tailscale-User-Login": "owner@example.com"}
 
 
 @pytest.fixture
-def live() -> Iterator[TestClient]:
-    """Brain with live data, signed in as the Owner with a session open."""
-    config = dataclasses.replace(
-        make_config(dev_identity=False, owner_login="owner@example.com"), data="live"
-    )
-    with TestClient(create_app(config), headers=OWNER) as client:
-        client.headers["X-CSRF-Token"] = client.get(f"{API}/session").json()["csrf_token"]
-        yield client
+def live(tmp_path: Path) -> Iterator[TestClient]:
+    """Brain with live data and an empty vault service, signed in as the Owner with a session."""
+    with empty_vault_service(tmp_path / "vault") as vault_socket:
+        config = dataclasses.replace(
+            make_config(dev_identity=False, owner_login="owner@example.com"),
+            data="live",
+            vault_socket=vault_socket,
+        )
+        with TestClient(create_app(config), headers=OWNER) as client:
+            client.headers["X-CSRF-Token"] = client.get(f"{API}/session").json()["csrf_token"]
+            yield client
 
 
 def _get_paths(client: TestClient) -> list[str]:

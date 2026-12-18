@@ -23,6 +23,7 @@ from control_center.backends.errors import (
 from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.activity import simulate_activity
 from control_center.backends.protocols import Backends
+from control_center.backends.vault_client import AivaultVault
 from control_center.build import BuildStatus, PageStates, build_status, derive
 from control_center.config import Config
 from control_center.contract.version import API_PREFIX
@@ -113,8 +114,12 @@ def create_app(config: Config) -> FastAPI:
         ops_socket=ops_socket,
         engine_dir=config.engine_dir,
     )
-    if live:  # Local agents reads the queue's export where the config says (decision 230)
-        backends = replace(backends, local_queue=FileJobs(config.queue_export))
+    if live:  # the queue's export (decision 230) and the vault service where the config says
+        backends = replace(
+            backends,
+            local_queue=FileJobs(config.queue_export),
+            vault=AivaultVault(config.vault_socket),
+        )
     # Page states follow the backends this Brain actually runs on (decision 250).
     states = derive(backends)
     started_at = datetime.now(UTC)

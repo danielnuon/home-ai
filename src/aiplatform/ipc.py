@@ -15,6 +15,7 @@ import struct
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -54,11 +55,32 @@ def _answer(handler: Handler, uid: int, line: bytes) -> Json:
     return handler(uid, request)
 
 
+@dataclass(frozen=True)
+class ConnectionLimits:
+    """Limits for a daemon that callers could tie up (aivault design review R4)."""
+
+    idle_timeout: float
+    """Seconds a connection may wait between bytes before it is dropped."""
+    max_connections: int
+    """Connections served at once; one more is answered ``busy``."""
+
+
 class _Connection(socketserver.StreamRequestHandler):
     server: "JsonLineServer"
 
     def handle(self) -> None:
-        uid = peer_uid(self.request)
+        if not self.server.enter():
+            self._send({"ok": False, "error": "busy"})
+            return
+        try:
+            self.request.settimeout(self.server.idle_timeout)
+            self._serve(peer_uid(self.request))
+        except TimeoutError:
+            return  # an idle or slow caller is dropped (aivault review R4)
+        finally:
+            self.server.leave()
+
+    def _serve(self, uid: int) -> None:
         limit = self.server.max_line
         while line := self.rfile.readline(limit + 1):
             if len(line) > limit or not line.endswith(b"\n"):
@@ -80,7 +102,13 @@ class JsonLineServer(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
 
     def __init__(
-        self, path: Path, handler: Handler, *, mode: int = 0o666, max_line: int = MAX_LINE
+        self,
+        path: Path,
+        handler: Handler,
+        *,
+        mode: int = 0o666,
+        max_line: int = MAX_LINE,
+        limits: ConnectionLimits | None = None,
     ) -> None:
         """Bind the socket, replacing a stale one left by a previous run.
 
@@ -89,12 +117,30 @@ class JsonLineServer(socketserver.ThreadingUnixStreamServer):
             handler: Answers each request with the caller's user ID.
             mode: The socket file's mode.
             max_line: The longest request line accepted, in bytes.
+            limits: Idle timeout and connection cap; None keeps neither (the older daemons).
         """
         remove_stale_socket(path)
         self.handler = handler
         self.max_line = max_line
+        self.idle_timeout = limits.idle_timeout if limits else None
+        self.max_connections = limits.max_connections if limits else None
+        self._open = 0
+        self._count_lock = threading.Lock()
         super().__init__(str(path), _Connection)
         os.chmod(path, mode)
+
+    def enter(self) -> bool:
+        """Count a new connection; False when the cap is reached."""
+        with self._count_lock:
+            if self.max_connections is not None and self._open >= self.max_connections:
+                return False
+            self._open += 1
+            return True
+
+    def leave(self) -> None:
+        """Count a connection as closed."""
+        with self._count_lock:
+            self._open -= 1
 
     def start_in_thread(self) -> threading.Thread:
         """Serve in a background thread (used by tests and by daemons with two sockets)."""

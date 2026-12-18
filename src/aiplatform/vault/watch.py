@@ -4,15 +4,15 @@ The indexer (run by the ``aivault`` service) calls :func:`changed` every few sec
 :func:`aiplatform.vault.scan.scan_class` only for the classes it returns, so a note edited in any
 editor shows in Brain within 10 s without rescanning every class each time. Pure polling over
 ``os.walk``: no FSEvents dependency, nothing to install, works the same off the Mac. The scan
-itself does every safety check; this module only reads names and ``lstat`` results. Queue tasks
-wt1-wt2 write the bodies.
+itself does every safety check; this module only reads names and ``lstat`` results.
 """
 
 import os
+import stat
 from pathlib import Path
-from typing import NoReturn
 
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault.layout import class_dir
 
 Stamp = tuple[int, int, int]
 """``(note count, newest mtime in ns, total size in bytes)`` over one class's ``.md`` files."""
@@ -20,35 +20,48 @@ MAX_FILES = 50_000
 """Stop counting after this many notes (the scanner's own cap); the stamp still changes."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def stamp(root: Path, cls: DataClass) -> Stamp:
     """The class folder's stamp, or ``(0, 0, 0)`` when the folder is missing or unreadable.
 
     Walk ``class_dir(root, cls)`` with ``os.walk(followlinks=False)``, pruning folder names that
     start with ``.``; count only regular files (``os.lstat``, ``stat.S_ISREG``) whose names end
-    in ``.md`` and do not start with ``.``. A file that vanishes between listing and ``lstat`` is
-    skipped. After :data:`MAX_FILES` notes, stop and return what was counted.
+    in ``.md`` and do not start with ``.``. A file that vanishes or can't be read between listing
+    and ``lstat`` is skipped. The newest mtime also takes each walked folder's own mtime, so a
+    rename (same count, size and file mtime) still changes the stamp. After :data:`MAX_FILES`
+    notes, stop and return what was counted.
 
     Args:
         root: The vault root.
         cls: The class to stamp.
 
     Returns:
-        ``(count, newest st_mtime_ns, sum of st_size)``.
+        ``(count, newest st_mtime_ns of notes and folders, sum of st_size)``.
     """
-    _ = (root, cls, os)
-    _not_written("wt1-vault-stamp")
+    top = class_dir(root, cls)
+    if not top.is_dir():
+        return (0, 0, 0)
+    count = newest = total = 0
+    for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        try:
+            newest = max(newest, os.lstat(dirpath).st_mtime_ns)
+        except OSError:
+            continue
+        for name in filenames:
+            if not name.endswith(".md") or name.startswith("."):
+                continue
+            try:
+                info = os.lstat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            count += 1
+            total += info.st_size
+            newest = max(newest, info.st_mtime_ns)
+            if count >= MAX_FILES:
+                return (count, newest, total)
+    return (count, newest, total)
 
 
 def changed(
@@ -66,5 +79,5 @@ def changed(
     Returns:
         ``(changed classes, new stamps)``.
     """
-    _ = (root, previous)
-    _not_written("wt1-vault-stamp")
+    new = {cls: stamp(root, cls) for cls in DataClass}
+    return [cls for cls in DataClass if previous.get(cls) != new[cls]], new

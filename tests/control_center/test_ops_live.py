@@ -29,7 +29,7 @@ from aiplatform.operations.service import OpsService
 from aiplatform.operations.store import OpsStore
 from control_center.app import create_app
 from tests.aiplatform.conftest import RecordingAudit
-from tests.control_center.conftest import make_config
+from tests.control_center.conftest import empty_vault_service, make_config
 from tests.control_center.test_live_data import _get_paths
 
 API = "/api/v1"
@@ -93,16 +93,18 @@ def ops_brain(ops_dir: Path, engine: str = "mock") -> Iterator[TestClient]:
     scheduler.conditions = service.conditions
     scheduler.start(datetime.now(UTC))
     JsonLineServer(ops_dir / "ops.sock", service.handle).start_in_thread()
-    config = dataclasses.replace(
-        make_config(dev_identity=False, owner_login="owner@example.com"),
-        data="live",
-        ops="socket",
-        ops_socket=ops_dir / "ops.sock",
-        engine=engine,
-    )
-    with TestClient(create_app(config), headers=OWNER) as client:
-        client.headers["X-CSRF-Token"] = client.get(f"{API}/session").json()["csrf_token"]
-        yield client
+    with empty_vault_service(ops_dir / "vault") as vault_socket:
+        config = dataclasses.replace(
+            make_config(dev_identity=False, owner_login="owner@example.com"),
+            data="live",
+            ops="socket",
+            ops_socket=ops_dir / "ops.sock",
+            engine=engine,
+            vault_socket=vault_socket,
+        )
+        with TestClient(create_app(config), headers=OWNER) as client:
+            client.headers["X-CSRF-Token"] = client.get(f"{API}/session").json()["csrf_token"]
+            yield client
 
 
 @pytest.fixture

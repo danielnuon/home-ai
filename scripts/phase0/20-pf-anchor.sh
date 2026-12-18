@@ -28,6 +28,7 @@ install_file "${PF_DIR}/aiplatform.anchor" 644 <<'EOF'
 # Installed by scripts/phase0/20-pf-anchor.sh (spec 4.4).
 table <tailnet> const { 100.64.0.0/10, fd7a:115c:a1e0::/48 }
 block drop in quick proto { tcp udp } from ! <tailnet> to any port { 22 5900 }
+block drop out quick proto { tcp udp } user 467
 EOF
 
 install_file "${PF_DIR}/pf.conf" 644 <<EOF

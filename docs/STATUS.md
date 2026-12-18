@@ -17,7 +17,7 @@ data_class: public
 
 # Build status
 
-Snapshot as of 2026-12-17 (after PR 185); git history shows when each line last changed.
+Snapshot as of 2026-12-18 (after the aivault PR); git history shows when each line last changed.
 
 The current state of the build: what is built and installed, what is queued, what is blocked and
 what comes next. Every pull request that changes code, config, scripts or personas updates this
@@ -42,7 +42,7 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 | Step 1: freeze Phases 11 to 15 | Done | Their queue tasks were cancelled; no new specs. Code stays until Phase 3 removes it |
 | 0. Measure | Partly done | 64k context measured in Phase 0a (25.4 GB peak, about 35 s to first token), so coding, reasoning and review run at 64k (PR 166). Still open: the OpenCode vs. mini-swe-agent bake-off and Colima CI wall time (`docs/work/phase-0b/` not written yet) |
 | 1. Glue | In progress | Scrubber, burst adapter (off, not wired) and persona loader merged (PR 166); 55 persona files (PR 171); CLI config generation and check, and the draft-job class check (PR 186); scrubber positions fixed for normalized hits (PR 190). Open: CLI config check wired into the runner, scrubber wired into the router, draft/triage/summarize bodies (queued) |
-| 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183); note parser, rollup, migration render, scanner, memory note export, draft-job runner and the Brain Areas, Area, Note and Capture pages on a mock vault (PR 191). Navigation trimmed to the v2 page set (PR 167); Live folded into Jobs as Now running plus per-job step timelines (decision 257, PR 189). Personas page (read-only, from the persona files) and Decisions view (agents' stated reasons from job timelines) restored (decision 258, PR 193). Open: the `aivault` service user and socket (the vault pages show as not built until it serves them), the migration run |
+| 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183); note parser, rollup, migration render, scanner, memory note export, draft-job runner and the Brain Areas, Area, Note and Capture pages on a mock vault (PR 191). Navigation trimmed to the v2 page set (PR 167); Live folded into Jobs as Now running plus per-job step timelines (decision 257, PR 189). Personas page (read-only, from the persona files) and Decisions view (agents' stated reasons from job timelines) restored (decision 258, PR 193). The `aivault` vault service (its own no-network user; the only process that opens vault files; restricted notes never reach Brain; audit line per job op) with install, verify checks and the Brain client, so Areas and Capture are built; the change watcher (wt1). Its install changes launchd and Phase 0/3 scripts, so it needs a desk install. Open: restricted step-up reads, tool-server vault tools and container mounts (slice 2), the migration run |
 | 3. Tune and remove | Not started | Needs `queue/metrics.jsonl` data from Phases 1 and 2 |
 
 ## Installed and running on the Mac

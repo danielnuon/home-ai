@@ -1,0 +1,87 @@
+"""The Markdown vault as Brain's user reaches it: one request per call to the ``aivault`` socket.
+
+Brain is in no vault group, so it never opens a vault file itself. The service decides what Brain
+may see from the kernel-reported caller (spec v2 7.1); this client only maps answers to the
+contract models and the service's refusals to the errors Brain's routes understand.
+"""
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from aiplatform.ipc import call
+from control_center.backends.errors import (
+    ConflictError,
+    NotFoundError,
+    RefusedError,
+    StepUpRequiredError,
+)
+from control_center.contract.vault import (
+    AreaDetail,
+    AreasOverview,
+    CaptureRequest,
+    CaptureResult,
+    NoteView,
+    VaultClass,
+    VaultToday,
+)
+
+DEFAULT_SOCKET = Path("/var/aiplatform/aivault/aivault.sock")
+ERRORS: dict[str, type[Exception]] = {
+    "not_found": NotFoundError,
+    "step_up_required": StepUpRequiredError,
+    "forbidden": RefusedError,
+    "refused": RefusedError,
+    "bad_request": RefusedError,
+}
+"""Service error codes -> Brain errors; anything else (busy, a crash) is a `ConflictError`."""
+
+
+class AivaultVault:
+    """`Vault` over the ``aivault`` socket."""
+
+    def __init__(self, path: Path = DEFAULT_SOCKET) -> None:
+        """Talk to the service at `path`."""
+        self.path = path
+
+    def _ask(self, op: str, **fields: Any) -> dict[str, Any]:
+        """Send `op`; the answer without its ``ok`` flag, or the mapped error."""
+        try:
+            answer = call(self.path, {"op": op, **fields}, timeout=5.0)
+        except (OSError, ValueError) as exc:
+            msg = "The vault service isn't answering. It restarts by itself; try again in a minute."
+            raise ConflictError(msg) from exc
+        if answer.get("ok") is not True:
+            error = ERRORS.get(str(answer.get("error")), ConflictError)
+            raise error(str(answer.get("message") or "The vault service refused that."))
+        return {k: v for k, v in answer.items() if k != "ok"}
+
+    def areas(self) -> AreasOverview:
+        """Every area Brain may see, with its rollup counts."""
+        return AreasOverview.model_validate(self._ask("brain.areas"))
+
+    def area(self, slug: str) -> AreaDetail:
+        """One area's lists."""
+        return AreaDetail.model_validate(self._ask("brain.area", slug=slug))
+
+    def note(self, cls: VaultClass, rel: str) -> NoteView:
+        """One public or internal note."""
+        return NoteView.model_validate(self._ask("brain.note", cls=cls, rel=rel))
+
+    def today(self) -> VaultToday:
+        """Overdue, due-soon and waiting items across Brain's areas."""
+        return VaultToday.model_validate(self._ask("brain.today"))
+
+    def capture(self, request: CaptureRequest) -> CaptureResult:
+        """A new note under ``<cls>/captures/``."""
+        fields = request.model_dump()
+        return CaptureResult.model_validate(self._ask("brain.capture", **fields))
+
+    def fingerprint(self) -> str:
+        """A hash of the areas answer; ``"unavailable"`` while the service is down."""
+        try:
+            data = self._ask("brain.areas")
+        except ConflictError:
+            return "unavailable"
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]

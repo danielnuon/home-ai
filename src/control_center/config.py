@@ -51,6 +51,7 @@ class Config:
             scheduler daemon and the watchdog (Phase 8, decision 223).
         ops_socket: The scheduler daemon's socket, used when `ops` is "socket".
         queue_export: The local task queue's export for the Local agents page (decision 230).
+        vault_socket: The ``aivault`` service's socket, for the vault pages on live data.
     """
 
     backends: str
@@ -66,6 +67,7 @@ class Config:
     ops: str = "mock"
     ops_socket: Path = Path("/var/aiplatform/run/ops.sock")
     queue_export: Path = Path("/var/aiplatform/localqueue/queue.json")
+    vault_socket: Path = Path("/var/aiplatform/aivault/aivault.sock")
 
 
 ENGINES = ("mock", "standin", "local")
@@ -100,6 +102,7 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         ops=env.get("BRAIN_OPS", "mock"),
         ops_socket=Path(env.get("BRAIN_OPS_SOCKET", "/var/aiplatform/run/ops.sock")),
         queue_export=Path(env.get("BRAIN_QUEUE_EXPORT", "/var/aiplatform/localqueue/queue.json")),
+        vault_socket=Path(env.get("BRAIN_VAULT_SOCKET", "/var/aiplatform/aivault/aivault.sock")),
     )
     if config.ops not in ("mock", "socket"):
         raise ConfigError("BRAIN_OPS is mock, or socket for the scheduler daemon.")

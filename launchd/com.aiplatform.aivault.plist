@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LaunchDaemon as aivault (spec v2 7.1): the only process that opens vault files. No network (pf). Installed by scripts/phase3/install-aivault.sh. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.aivault</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.aivault</string>
+  </array>
+  <key>UserName</key><string>aivault</string>
+  <key>GroupName</key><string>aivault</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>7</integer>
+  <key>StandardOutPath</key><string>/var/log/aiplatform/aivault/stdout.log</string>
+  <key>StandardErrorPath</key><string>/var/log/aiplatform/aivault/stderr.log</string>
+</dict>
+</plist>

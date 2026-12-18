@@ -128,48 +128,27 @@ def test_post_capture_unknown_area(client: TestClient) -> None:
     assert resp.status_code >= 400
 
 
-def test_live_brain_areas_not_built() -> None:
-    """Live Brain: GET /api/v1/areas answers 404 with not_built error."""
+def _live() -> TestClient:
     config = dataclasses.replace(
         make_config(dev_identity=False, owner_login="owner@example.com"),
         data="live",
     )
-    with TestClient(create_app(config), headers=OWNER) as client:
-        resp = client.get("/api/v1/areas")
-        assert resp.status_code == 404
-        assert resp.json()["error"] == "not_built"
+    return TestClient(create_app(config), headers=OWNER)
 
 
-def test_live_brain_capture_not_built() -> None:
-    """Live Brain: POST /api/v1/capture answers 404 with not_built error."""
-    config = dataclasses.replace(
-        make_config(dev_identity=False, owner_login="owner@example.com"),
-        data="live",
-    )
-    with TestClient(create_app(config), headers=OWNER) as client:
-        resp = client.post("/api/v1/capture", json={"area": "vehicles", "text": "Oil"})
-        assert resp.status_code == 404
-        assert resp.json()["error"] == "not_built"
+def test_live_brain_reads_the_vault_through_aivault_only() -> None:
+    """Live Brain has no mock vault: with the service down, its reads say so (409)."""
+    with _live() as client:
+        for resp in (client.get("/api/v1/areas"), client.get("/api/v1/vault-today")):
+            assert resp.status_code == 409
+            assert "vault service" in resp.json()["reason"]
 
 
-def test_live_brain_build_lists_not_built() -> None:
-    """Live Brain: /api/v1/build lists /areas and /capture as not_built."""
-    config = dataclasses.replace(
-        make_config(dev_identity=False, owner_login="owner@example.com"),
-        data="live",
-    )
-    with TestClient(create_app(config), headers=OWNER) as client:
+def test_live_brain_build_lists_areas_and_capture_built() -> None:
+    """Live Brain: /api/v1/build lists /areas and /capture as built (aivault client wired)."""
+    with _live() as client:
         resp = client.get("/api/v1/build")
         assert resp.status_code == 200
-        data = resp.json()
-        areas_entry = None
-        capture_entry = None
-        for entry in data["areas"]:
-            if entry["path"] == "/areas":
-                areas_entry = entry
-            elif entry["path"] == "/capture":
-                capture_entry = entry
-        assert areas_entry is not None
-        assert capture_entry is not None
-        assert areas_entry["status"] == "not_built"
-        assert capture_entry["status"] == "not_built"
+        status = {entry["path"]: entry["status"] for entry in resp.json()["areas"]}
+        assert status["/areas"] == "built"
+        assert status["/capture"] == "built"

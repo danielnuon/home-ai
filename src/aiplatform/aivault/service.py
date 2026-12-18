@@ -1,0 +1,454 @@
+"""What ``aivault`` answers, by caller (spec v2 section 7.1; design: aivault-design.md).
+
+One handler for the socket. The caller is the peer user ID the kernel reports, never anything in
+the request. Brain (``aiportal``) gets public and internal rollups, notes and Capture; restricted
+data answers ``step_up_required`` until the step-up slice. The tool server (``aitools``) gets
+reads, lists, search and drafts in the one class its request names; the tool server has already
+checked the job's class and grant. Everyone else, root included, is ``forbidden``.
+
+Every path goes through :func:`aiplatform.vault.layout.open_note`; the only writes are new
+``.md`` files in ``captures/`` (Brain) and ``drafts/`` (jobs). Rollups and indexes are per class
+and live in ``_system/`` (aivault only), so restricted text never shares a file with other
+classes.
+"""
+
+import errno
+import json
+import os
+import re
+import secrets
+import sqlite3
+import stat
+import threading
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+from aiplatform.ipc import Json
+from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault.index import Index
+from aiplatform.vault.layout import (
+    SUBDIRS,
+    SYSTEM,
+    VaultPathError,
+    _walk,
+    class_dir,
+    open_note,
+)
+from aiplatform.vault.migrate import front_matter, slug
+from aiplatform.vault.notes import MAX_NOTE_BYTES, NoteError, parse_note, split_front_matter
+from aiplatform.vault.rollup import rollup, to_json
+from aiplatform.vault.scan import scan_class
+from aiplatform.vault.watch import Stamp, changed
+
+AREAS: dict[str, tuple[str, DataClass]] = {
+    "engineering": ("Engineering", DataClass.PUBLIC),
+    "side-projects": ("Side projects", DataClass.PUBLIC),
+    "home-yard": ("Home and yard", DataClass.INTERNAL),
+    "vehicles": ("Vehicles", DataClass.INTERNAL),
+    "family-admin": ("Family admin", DataClass.INTERNAL),
+    "career": ("Career", DataClass.INTERNAL),
+    "finances": ("Finances", DataClass.RESTRICTED),
+    "rental": ("Rental", DataClass.RESTRICTED),
+    "health": ("Health", DataClass.RESTRICTED),
+}
+"""The default areas (spec v2 7.1) and each one's class. An area's class decides who sees it."""
+BRAIN_CLASSES = (DataClass.PUBLIC, DataClass.INTERNAL)
+"""What Brain may see without a step-up."""
+CLASS_NAMES = {c.name.lower(): c for c in DataClass}
+LISTS = ("open_projects", "overdue", "due_soon", "waiting", "obligations")
+TODAY_LISTS = ("overdue", "due_soon", "waiting")
+TODAY_LIMIT = 20
+TITLE_MAX = 120
+CAPTURE_MAX = 10_000
+CAPTURES_PER_DAY = 200
+DRAFT_MAX = 200_000
+DRAFT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}\.md")
+LIST_MAX = 2_000
+SEARCH_LIMIT = 50
+QUERY_MAX = 200
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
+
+
+class Refusal(Exception):
+    """An answer of ``{"ok": false}`` with an error code."""
+
+    def __init__(self, code: str, message: str) -> None:
+        """Keep the code and message.
+
+        Args:
+            code: ``bad_request``, ``forbidden``, ``not_found``, ``refused``,
+                ``step_up_required`` or ``too_large``.
+            message: Plain words for the log and the page.
+        """
+        super().__init__(message)
+        self.code = code
+
+
+def _text(request: Json, key: str, limit: int) -> str:
+    value = request.get(key)
+    if not isinstance(value, str):
+        raise Refusal("bad_request", f"{key} must be text")
+    if len(value) > limit:
+        raise Refusal("too_large", f"{key} is longer than {limit} characters")
+    return value
+
+
+def _cls(request: Json, allowed: tuple[DataClass, ...]) -> DataClass:
+    cls = CLASS_NAMES.get(request.get("cls"))  # type: ignore[arg-type]
+    if cls is None:
+        raise Refusal("bad_request", "cls must be public, internal or restricted")
+    if cls not in allowed:
+        raise Refusal("step_up_required", "restricted notes need a passkey step-up")
+    return cls
+
+
+def _read(root: Path, cls: DataClass, rel: str) -> str:
+    """A note's text through ``open_note`` (no links, no hard links, no hidden names)."""
+    try:
+        fd = open_note(root, cls, rel)
+    except VaultPathError as exc:
+        raise Refusal("refused", str(exc)) from exc
+    except OSError as exc:
+        raise Refusal("not_found", "No such note.") from exc
+    with os.fdopen(fd, "rb") as src:
+        data = src.read(MAX_NOTE_BYTES + 1)
+    if len(data) > MAX_NOTE_BYTES:
+        raise Refusal("too_large", "The note is too large to show.")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise Refusal("refused", "The note is not UTF-8.") from exc
+
+
+def _create(root: Path, cls: DataClass, rel: str, text: str) -> None:
+    """Write a new note; ``FileExistsError`` when the name is taken."""
+    try:
+        fd = open_note(root, cls, rel, create=True)
+    except VaultPathError as exc:
+        raise Refusal("refused", str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise Refusal("refused", "The folder does not exist yet.") from exc
+    with os.fdopen(fd, "wb") as out:
+        out.write(text.encode("utf-8"))
+
+
+def _add(
+    into: dict[str, list[dict[str, Any]]], lists: dict[str, Any], cls: DataClass, area: str
+) -> None:
+    """Add one class's rollup lists for an area, tagging each item with its class and area."""
+    for name in LISTS:
+        items = lists.get(name)
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict):
+                into[name].append(item | {"cls": cls.name.lower(), "area": area})
+    last = lists.get("last_activity")
+    if isinstance(last, int | float) and not isinstance(last, bool):
+        into["_last"].append({"t": float(last)})
+
+
+def _clean(text: str) -> str:
+    """Text with control characters other than newline removed."""
+    return _CONTROL.sub("", text.replace("\r\n", "\n"))
+
+
+AUDITED = frozenset({"job.read", "job.list", "job.search", "job.draft", "brain.capture"})
+"""Ops that leave an audit line (design R8); Brain reads are not logged."""
+
+
+@dataclass
+class VaultService:
+    """The handler and the indexer state for one vault root."""
+
+    root: Path
+    brain_uid: int
+    tools_uid: int
+    today: Callable[[], date] = field(default=lambda: datetime.now(UTC).date())
+    audit: Callable[[Json], object] = field(default=lambda _event: None)
+    _indexes: dict[DataClass, Index] = field(default_factory=dict, init=False)
+    _locks: dict[DataClass, threading.Lock] = field(default_factory=dict, init=False)
+    _stamps: dict[DataClass, Stamp] = field(default_factory=dict, init=False)
+    _capture_lock: threading.Lock = field(default_factory=threading.Lock, init=False)
+
+    # --- indexing ------------------------------------------------------------------------
+
+    def _system(self) -> Path:
+        return self.root / SYSTEM
+
+    def index(self, cls: DataClass) -> Index:
+        """The class's own index (created and migrated on first use)."""
+        if cls not in self._indexes:
+            conn = sqlite3.connect(
+                self._system() / f"index-{cls.name.lower()}.sqlite",
+                isolation_level=None,
+                check_same_thread=False,
+            )
+            index = Index(conn)
+            index.migrate()
+            self._indexes[cls] = index
+            self._locks[cls] = threading.Lock()
+        return self._indexes[cls]
+
+    def refresh(self) -> list[DataClass]:
+        """Rescan and re-roll every class whose files changed; returns those classes."""
+        todo, self._stamps = changed(self.root, self._stamps)
+        for cls in todo:
+            index = self.index(cls)
+            with self._locks[cls]:
+                scan_class(self.root, cls, index)
+                data = to_json(rollup(index, self.today()))
+            path = self._system() / f"rollup-{cls.name.lower()}.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, allow_nan=False))
+            os.replace(tmp, path)
+        return todo
+
+    def _rollup(self, cls: DataClass) -> tuple[dict[str, Any], datetime | None]:
+        path = self._system() / f"rollup-{cls.name.lower()}.json"
+        try:
+            info = os.lstat(path)
+            if not stat.S_ISREG(info.st_mode):
+                return {}, None
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return {}, None
+        areas = data.get("areas") if isinstance(data, dict) else None
+        when = datetime.fromtimestamp(info.st_mtime, UTC)
+        return (areas if isinstance(areas, dict) else {}), when
+
+    def _problems(self, cls: DataClass) -> int:
+        index = self.index(cls)
+        with self._locks[cls]:
+            row = index.conn.execute("SELECT count(*) FROM problems").fetchone()
+        return int(row[0])
+
+    # --- dispatch ------------------------------------------------------------------------
+
+    def handle(self, uid: int, request: Json) -> Json:
+        """Answer one request from the caller with user ID ``uid``."""
+        op = request.get("op")
+        table: dict[int, dict[str, Callable[[Json], Json]]] = {
+            self.brain_uid: {
+                "brain.areas": self.brain_areas,
+                "brain.area": self.brain_area,
+                "brain.note": self.brain_note,
+                "brain.today": self.brain_today,
+                "brain.capture": self.brain_capture,
+            },
+            self.tools_uid: {
+                "job.read": self.job_read,
+                "job.list": self.job_list,
+                "job.search": self.job_search,
+                "job.draft": self.job_draft,
+            },
+        }
+        ops = table.get(uid, {})
+        if not isinstance(op, str) or op not in ops:
+            return {"ok": False, "error": "forbidden", "message": "Not an operation for you."}
+        try:
+            answer: Json = {"ok": True} | ops[op](request)
+        except Refusal as exc:
+            answer = {"ok": False, "error": exc.code, "message": str(exc)}
+        if op in AUDITED:
+            self._audit(uid, op, request, answer)
+        return answer
+
+    def _audit(self, uid: int, op: str, request: Json, answer: Json) -> None:
+        """One audit line per job op and capture: class and path, never content or queries."""
+        path = request.get("path", request.get("name"))
+        self.audit(
+            {
+                "event": "aivault.op",
+                "component": "aivault",
+                "actor": "brain" if uid == self.brain_uid else "tools",
+                "tool": op,
+                "target": str(request.get("cls", "")),
+                "result": "ok" if answer.get("ok") else str(answer.get("error")),
+                "detail": {"path": path if isinstance(path, str) else ""},
+            }
+        )
+
+    # --- Brain ---------------------------------------------------------------------------
+
+    def _merged(self) -> tuple[dict[str, dict[str, list[dict[str, Any]]]], datetime | None]:
+        """Public and internal rollups merged by area; restricted areas are left out."""
+        merged: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        newest: datetime | None = None
+        for cls in BRAIN_CLASSES:
+            areas, when = self._rollup(cls)
+            newest = max(filter(None, (newest, when)), default=None)
+            for area, lists in areas.items():
+                if isinstance(lists, dict) and AREAS.get(area, ("", cls))[1] in BRAIN_CLASSES:
+                    empty: dict[str, list[dict[str, Any]]] = {
+                        name: [] for name in (*LISTS, "_last")
+                    }
+                    _add(merged.setdefault(area, empty), lists, cls, area)
+        return merged, newest
+
+    @staticmethod
+    def _card_class(area: str) -> str:
+        return AREAS.get(area, ("", DataClass.INTERNAL))[1].name.lower()
+
+    def brain_areas(self, _request: Json) -> Json:
+        """Every area Brain may see, with counts."""
+        merged, newest = self._merged()
+        cards = []
+        for area, lists in sorted(merged.items(), key=lambda kv: AREAS.get(kv[0], (kv[0],))[0]):
+            last = max((t["t"] for t in lists["_last"]), default=None)
+            cards.append(
+                {
+                    "slug": area,
+                    "name": AREAS.get(area, (area or "No area",))[0],
+                    "cls": self._card_class(area),
+                    **{name: len(lists[name]) for name in LISTS},
+                    "last_activity": (
+                        datetime.fromtimestamp(last, UTC).isoformat() if last is not None else None
+                    ),
+                }
+            )
+        problems = sum(self._problems(cls) for cls in BRAIN_CLASSES)
+        updated = newest.isoformat() if newest else None
+        return {"areas": cards, "problems": problems, "updated": updated}
+
+    def brain_area(self, request: Json) -> Json:
+        """One area's lists; a restricted area needs the step-up."""
+        area = _text(request, "slug", 64)
+        if area in AREAS and AREAS[area][1] not in BRAIN_CLASSES:
+            raise Refusal("step_up_required", "This area is restricted.")
+        merged, _ = self._merged()
+        if area not in merged:
+            raise Refusal("not_found", "No such area.")
+        lists = merged[area]
+        return {
+            "slug": area,
+            "name": AREAS.get(area, (area or "No area",))[0],
+            "cls": self._card_class(area),
+            **{name: lists[name] for name in LISTS},
+        }
+
+    def brain_note(self, request: Json) -> Json:
+        """One public or internal note, front matter and body."""
+        cls = _cls(request, BRAIN_CLASSES)
+        rel = _text(request, "rel", 1024).split("#", 1)[0]
+        text = _read(self.root, cls, rel)
+        try:
+            note = parse_note(text, rel=rel, cls=cls)
+            front, body, _ = split_front_matter(text)
+        except NoteError as exc:
+            raise Refusal("refused", f"The note's front matter can't be read: {exc}") from exc
+        return {
+            "rel": rel,
+            "cls": cls.name.lower(),
+            "title": note.title,
+            "front": front,
+            "body": body,
+            "editor_url": None,
+        }
+
+    def brain_today(self, _request: Json) -> Json:
+        """Overdue, due soon and waiting across Brain's areas, at most 20 each."""
+        merged, _ = self._merged()
+        out: dict[str, list[dict[str, Any]]] = {name: [] for name in TODAY_LISTS}
+        for lists in merged.values():
+            for name in TODAY_LISTS:
+                out[name].extend(lists[name])
+        for name in TODAY_LISTS:
+            out[name].sort(key=lambda item: (item.get("due") or "9999", str(item.get("rel"))))
+            del out[name][TODAY_LIMIT:]
+        return out
+
+    def brain_capture(self, request: Json) -> Json:
+        """A new note in ``<class>/captures/``, for a known area of that class."""
+        cls = _cls(request, BRAIN_CLASSES)
+        area = _text(request, "area", 64)
+        if AREAS.get(area, ("", None))[1] != cls:
+            raise Refusal("refused", "That area is not in that class.")
+        title = (
+            _clean(_text({"title": ""} | request, "title", TITLE_MAX)).replace("\n", " ").strip()
+        )
+        text = _clean(_text(request, "text", CAPTURE_MAX)).strip()
+        if not text:
+            raise Refusal("bad_request", "The note is empty.")
+        stamp = datetime.now(UTC)
+        day = stamp.date().isoformat()
+        heading = title or text.split("\n", 1)[0][:60]
+        stem = slug(unicodedata.normalize("NFKC", heading), "c")[:-2] or "capture"
+        content = (
+            front_matter(
+                {"type": "note", "area": area, "updated": stamp.strftime("%Y-%m-%dT%H:%M")}
+            )
+            + f"\n# {heading}\n\n{text}\n"
+        )
+        with self._capture_lock:
+            if self._captures_on(cls, day) >= CAPTURES_PER_DAY:
+                raise Refusal("refused", f"{CAPTURES_PER_DAY} captures today is the limit.")
+            for _ in range(2):
+                rel = f"captures/{day}-{stem[:60].rstrip('-')}-{secrets.token_hex(3)}.md"
+                try:
+                    _create(self.root, cls, rel, content)
+                    return {"rel": rel, "cls": cls.name.lower()}
+                except FileExistsError:
+                    continue
+        raise Refusal("refused", "Could not pick a free name; try again.")
+
+    def _captures_on(self, cls: DataClass, day: str) -> int:
+        try:
+            names = os.listdir(class_dir(self.root, cls) / "captures")
+        except OSError:
+            return 0
+        return sum(1 for name in names if name.startswith(day))
+
+    # --- jobs ----------------------------------------------------------------------------
+
+    def job_read(self, request: Json) -> Json:
+        """One note's text in the requested class."""
+        cls = _cls(request, tuple(DataClass))
+        rel = _text(request, "rel", 1024)
+        return {"rel": rel, "text": _read(self.root, cls, rel)}
+
+    def job_list(self, request: Json) -> Json:
+        """The ``.md`` names directly in one known sub-folder of the class."""
+        cls = _cls(request, tuple(DataClass))
+        folder = _text(request, "folder", 32)
+        if folder not in SUBDIRS[cls]:
+            raise Refusal("bad_request", f"folder must be one of {', '.join(SUBDIRS[cls])}")
+        try:
+            fd = _walk(self.root, cls, (folder,))  # O_NOFOLLOW on every folder, class folder too
+        except OSError as exc:
+            if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+                raise Refusal("refused", "That folder is a link.") from exc
+            return {"names": [], "truncated": False}
+        try:
+            names = sorted(n for n in os.listdir(fd) if n.endswith(".md") and not n.startswith("."))
+        finally:
+            os.close(fd)
+        return {"names": names[:LIST_MAX], "truncated": len(names) > LIST_MAX}
+
+    def job_search(self, request: Json) -> Json:
+        """Full-text search in the requested class's own index only."""
+        cls = _cls(request, tuple(DataClass))
+        query = _text(request, "query", QUERY_MAX)
+        limit = request.get("limit", 20)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= SEARCH_LIMIT:
+            raise Refusal("bad_request", f"limit must be 1 to {SEARCH_LIMIT}")
+        index = self.index(cls)
+        with self._locks[cls]:
+            hits = index.search(query, limit)
+        return {"hits": [{"rel": h.rel, "title": h.title, "snippet": h.snippet} for h in hits]}
+
+    def job_draft(self, request: Json) -> Json:
+        """A new note in ``<class>/drafts/``; never replaces one."""
+        cls = _cls(request, tuple(DataClass))
+        name = _text(request, "name", 90)
+        if not DRAFT_NAME.fullmatch(name):
+            raise Refusal("bad_request", "name must be lower-case letters, digits and - ending .md")
+        text = _text(request, "text", DRAFT_MAX)
+        rel = f"drafts/{name}"
+        try:
+            _create(self.root, cls, rel, text)
+        except FileExistsError as exc:
+            raise Refusal("refused", "A draft with that name exists.") from exc
+        return {"rel": rel, "cls": cls.name.lower()}
