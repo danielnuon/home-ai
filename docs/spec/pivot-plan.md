@@ -19,7 +19,7 @@ data_class: public
 
 > Public copy, synced from the project's private spec folder on 2026-12-18. Personal details are left out. Where this text and the code disagree, the code and `docs/STATUS.md` say what is built; this document says what is intended.
 
-Approved 2026-12-17, decision 251. Revised 2026-12-18 for decisions 259–261 (factory without Claude, restored items, Discord dropped). Goes with `build-spec-v2.md`. Approach: **freeze, build the new path, then remove**. Nothing is deleted until its replacement works in the running Brain.
+Approved 2026-12-17, decision 251. Revised 2026-12-18 for decisions 259–262 (factory without Claude, self-healing checks, restored items, Discord dropped). Goes with `build-spec-v2.md`. Approach: **freeze, build the new path, then remove**. Nothing is deleted until its replacement works in the running Brain.
 
 ## 1. Keep / refactor / freeze / drop (by module)
 
@@ -109,6 +109,7 @@ Spec v2 §9.3 and §14. The rule from here on: Claude writes the **interfaces an
 | F2 | `test-author` persona; `spec_lint` test/code split; R1 merge with the quality brake and escape tracing; validator after install | Claude interfaces; local agent bodies and tests | Brake and validator are protected |
 | F2 | A/B comparison of 20 slices | Queue; blind audit by Claude if available, else seeded and escape data | Result goes in spec §9.3.6 |
 | F3 | `planner` persona, `repo_map.py`, requirements and plan job kinds, Brain New work + Approve + parked card, planner replay on 10 past items, 72-hour no-Claude run | Factory builds what it can of its own F3 from Claude-written F3 specs | Exit is the no-Claude run |
+| H1 | Self-healing (decision 262): heal evidence files and signatures, triage and one rerun, `healer` persona, heal work items with limits and parking, Updates card names the failing check | Claude writes the evidence schema and the applier/validator export (applier is protected); local agent writes triage, signatures, limits and their tests | After F2; needs the integrator and reviewer |
 | F4 | `queue/claude/` lane, audit sampling, catalog feedback | Factory | — |
 | I1, MT1 | Ideation framing job and promote-to-request; nightly scans, weekly triage, finding-to-request | Factory (after F3) | Ideation and maintenance code kept |
 | M0 | Video candidates measured overnight (mlx-video, ltx-2-mlx) | Local agent script, run on the mini | No product code |
