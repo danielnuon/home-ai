@@ -121,28 +121,26 @@ def changed_lines(diff: str) -> dict[str, set[int]]:
     """
     result: dict[str, set[int]] = {}
     current_path: str | None = None
-    current_start: int = 0
-
+    current_start = 0
+    started = False
+    previous = ""
     for line in diff.splitlines():
-        m = re.match(r"^\+\+\+ (b/)?(.+)$", line)
-        if m:
-            path = m.group(2)
-            if path == "/dev/null":
-                current_path = None
-            elif path.endswith(".py") and not path.startswith("tests/"):
-                current_path = path
-                result[current_path] = set()
-            else:
-                current_path = None
-            continue
-
-        m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
-        if m and current_path is not None:
+        if line.startswith("diff --git "):
+            started = True
+            current_path = None
+        elif not started:
+            pass
+        elif previous.startswith("--- ") and (m := re.match(r"^\+\+\+ (b/)?(.+)$", line)):
+            path = m.group(2).split("\t")[0]
+            keep = path.endswith(".py") and not path.startswith("tests/")
+            current_path = path if keep and path != "/dev/null" else None
+            if current_path is not None:
+                result.setdefault(current_path, set())
+        elif m := re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line):
             current_start = int(m.group(1))
-            continue
-
-        if current_path is not None:
+        elif current_path is not None:
             current_start = _process_hunk_line(line, current_path, result, current_start)
+        previous = line
 
     return {p: lines for p, lines in result.items() if lines}
 

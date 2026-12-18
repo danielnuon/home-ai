@@ -128,7 +128,33 @@ def test_brake_two_bad_records_latest_wins():
     history = [
         rec("bad1", reverted=True),
         rec("bad2", escape=True),
-    ] + [rec(f"sha{i:03d}", tapped=True) for i in range(10)]
+    ] + [rec(f"sha{i:03d}", tapped=True) for i in range(9)]
     braked, reason = brake(history, good)
-    assert braked is False
-    assert reason == ""
+    assert braked is True
+    assert reason == "R1 bad2 let a bug through"
+
+
+def test_brake_rate_exactly_at_threshold_is_not_braked():
+    """21 of 30 is exactly SEEDED_MIN_RATE, which is not below it."""
+    assert brake([], [True] * 21 + [False] * 9) == (False, "")
+
+
+def test_brake_older_bad_outside_window_newer_inside():
+    """Only the latest bad record decides, even when an older one is outside the window."""
+    old = [rec("old0001", reverted=True)] + [rec(f"o{i:03d}", tapped=True) for i in range(25)]
+    new = [rec("new0001", escape=True)] + [rec(f"n{i:03d}", tapped=True) for i in range(3)]
+    assert brake(old + new, good) == (True, "R1 new0001 let a bug through")
+
+
+def test_brake_equal_records_use_latest_position():
+    """Equal records are told apart by position: a later copy of the bad record counts."""
+    bad = rec("abcdef123", reverted=True)
+    clean = [rec(f"sha{i:03d}", tapped=True) for i in range(10)]
+    braked, reason = brake([bad, *clean, bad], good)
+    assert braked is True
+    assert reason == "R1 abcdef1 was reverted"
+
+
+def test_brake_exactly_min_samples_is_measured():
+    """SEEDED_MIN_SAMPLES results, all caught, are enough to measure the reviewer."""
+    assert brake([], [True] * 10) == (False, "")

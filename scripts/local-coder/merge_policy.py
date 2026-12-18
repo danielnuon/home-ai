@@ -93,29 +93,20 @@ def brake(history: Sequence[MergeRecord], seeded: Sequence[bool]) -> tuple[bool,
 
     # 3. Among the last BRAKE_WINDOW R1 records, check for reverted or escape
     r1_records = [r for r in history if r.risk == "R1"]
-    last_r1 = r1_records[-BRAKE_WINDOW:] if len(r1_records) > BRAKE_WINDOW else r1_records
+    last_r1 = r1_records[-BRAKE_WINDOW:]
 
-    # Find the latest bad record (reverted or escape)
-    latest_bad = None
-    for r in last_r1:
-        if r.reverted or r.escape:
-            latest_bad = r
-
-    if latest_bad is not None:
-        # Check if revert wins when both are set
-        if latest_bad.reverted:
-            reason = f"R1 {latest_bad.sha[:7]} was reverted"
-        else:
-            reason = f"R1 {latest_bad.sha[:7]} let a bug through"
-
-        # Count clean R1 records after the latest bad one
-        bad_index = r1_records.index(latest_bad)
-        after_bad = r1_records[bad_index + 1 :]
-        clean_count = sum(
-            1 for r in after_bad if r.owner_tapped and not r.reverted and not r.escape
+    bad = [i for i, r in enumerate(r1_records) if r.reverted or r.escape]
+    recent = len(r1_records) - len(last_r1)
+    if bad and bad[-1] >= recent:
+        latest = r1_records[bad[-1]]
+        what = "was reverted" if latest.reverted else "let a bug through"
+        clean = sum(
+            1
+            for r in r1_records[bad[-1] + 1 :]
+            if r.owner_tapped and not r.reverted and not r.escape
         )
-        if clean_count < CLEAN_TO_REARM:
-            return (True, reason)
+        if clean < CLEAN_TO_REARM:
+            return (True, f"R1 {latest.sha[:7]} {what}")
 
     return (False, "")
 

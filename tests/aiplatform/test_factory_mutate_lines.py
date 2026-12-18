@@ -179,3 +179,34 @@ class TestScore:
             pass
         else:
             raise AssertionError("Should have raised ValueError")
+
+
+def test_text_before_first_diff_git_is_ignored():
+    """A commit message above the first diff --git line is not read as a header."""
+    diff = (
+        "--- a/src/fake.py\n"
+        "+++ b/src/fake.py\n"
+        "@@ -0,0 +1,1 @@\n"
+        "+x\n"
+        "diff --git a/src/a.py b/src/a.py\n"
+        "--- a/src/a.py\n"
+        "+++ b/src/a.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        " a\n"
+        "+b\n"
+    )
+    assert mut.changed_lines(diff) == {"src/a.py": {2}}
+
+
+def test_added_line_that_looks_like_a_header_is_counted():
+    """An added line whose text starts with '++ ' is a line, not a new file header."""
+    diff = (
+        "diff --git a/src/a.py b/src/a.py\n"
+        "--- a/src/a.py\n"
+        "+++ b/src/a.py\n"
+        "@@ -1,1 +1,3 @@\n"
+        " a\n"
+        "+++ b/other.py\n"
+        "+c\n"
+    )
+    assert mut.changed_lines(diff) == {"src/a.py": {2, 3}}

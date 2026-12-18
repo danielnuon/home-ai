@@ -317,3 +317,18 @@ def test_changes_verdict_returns_tuples():
     p1 = result.probes[1]
     assert p1.name == "test_util"
     assert p1.code == "def test_util():\n    pass"
+
+
+def test_limits_are_inclusive():
+    """Every limit accepts a value exactly at the limit."""
+    finding = {"file": "a.py", "line": 1, "severity": "minor", "why": "w" * MAX_WHY}
+    code = "def test_x():\n    pass\n"
+    probes = [
+        {"name": f"test_p{i}", "code": code.replace("test_x", f"test_p{i}")}
+        for i in range(MAX_PROBES)
+    ]
+    probes[0]["code"] = probes[0]["code"].ljust(MAX_PROBE_CODE, "#")
+    text = _make_json("changes", [finding] * MAX_FINDINGS, probes)
+    result = parse_verdict(text.ljust(MAX_TEXT))
+    assert len(result.findings) == MAX_FINDINGS
+    assert len(result.probes) == MAX_PROBES

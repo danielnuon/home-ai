@@ -284,10 +284,10 @@ def probe_module(probes: tuple[Probe, ...]) -> str:
     Returns:
         The module text.
     """
-    stripped = [p.code.strip() for p in probes]
+    stripped = [p.code.strip("\n").rstrip() for p in probes]
     if not stripped:
         return PROBE_HEADER + "\n"
-    return PROBE_HEADER + "\n\n" + "\n\n".join(stripped) + "\n"
+    return PROBE_HEADER + "\n\n" + "\n\n\n".join(stripped) + "\n"
 
 
 def blocks(verdict: Verdict, probe_failures: int) -> bool:

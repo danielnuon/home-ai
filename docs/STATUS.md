@@ -101,7 +101,7 @@ Task specs live in `scripts/local-coder/tasks/`.
 3. The `aivault` service and socket, then the indexer and rollup job.
 4. Brain Areas, Capture and Jobs pages on the vault API; Today becomes the cross-area rollup.
 5. The dev factory without Claude (decision 259, spec v2 §9.3) and self-healing checks (decision 262, §9.3.7): stage F1 (local reviewer, mutation gate, red check, R0 integrator), then F2 and F3. Restored items (decisions 260, 261, spec v2 §5.1 and §14): ideation, maintenance, selector, image and video, voice with Atlas, browser relay (off), Wayfinder. Discord is dropped.
-   F1 contracts are on main (`scripts/local-coder/mutate.py`, `diffcheck.py`, `verdict.py`, `merge_policy.py`, pinned by `tests/aiplatform/test_factory_contracts.py`); queue tasks mu1-mu4, dc1-dc4, vd1-vd2 and mp1-mp3 write the bodies.
+   F1 contracts are on main (`scripts/local-coder/mutate.py`, `diffcheck.py`, `verdict.py`, `merge_policy.py`, pinned by `tests/aiplatform/test_factory_contracts.py`); queue tasks mu1-mu4, dc1-dc4, vd1-vd2 and mp1-mp3 write the bodies. Written and reviewed: `verdict.py` (all), `merge_policy.brake`/`decide`, `mutate.changed_lines`/`score`.
    The review step's contract is `scripts/local-coder/review_job.py` (tasks rj1-rj3). The rest of the factory and the restored items are planned by the mini itself: planner tasks `pl-*` draft each package's interface stub and task specs into `scripts/local-coder/tasks/drafts/`, Claude reviews the drafts, then they are queued.
 
 ## Brain gaps no phase builds yet

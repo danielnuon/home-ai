@@ -34,7 +34,7 @@ def test_two_probes():
         PROBE_HEADER
         + "\n\n"
         + "def test_foo():\n    pass"
-        + "\n\n"
+        + "\n\n\n"
         + "def test_bar():\n    assert True"
         + "\n"
     )
@@ -84,3 +84,9 @@ def test_blocks_approve_minor_finding_zero_failures():
     f = Finding(file="a.py", line=1, severity="minor", why="x")
     v = Verdict(verdict="approve", findings=(f,), probes=())
     assert blocks(v, 0) is False
+
+
+def test_blocks_blocking_finding_without_probe_failures():
+    """A blocking finding blocks even on an approve built outside parse_verdict."""
+    f = vd.Finding(file="a.py", line=1, severity="blocking", why="bug")
+    assert blocks(vd.Verdict(verdict="approve", findings=(f,), probes=()), 0) is True
