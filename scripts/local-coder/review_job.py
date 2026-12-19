@@ -49,8 +49,12 @@ def review_id(task_id: str) -> str:
     Returns:
         The review id.
     """
-    _ = task_id
-    _not_written("rj1-review-spec")
+    raw = REVIEW_PREFIX + task_id
+    if len(raw) > MAX_ID:
+        raw = raw[:MAX_ID]
+    while raw.endswith("-"):
+        raw = raw[:-1]
+    return raw
 
 
 def review_spec(task_id: str, base: str, title: str, spec_body: str, checks_note: str) -> str:
@@ -85,8 +89,49 @@ def review_spec(task_id: str, base: str, title: str, spec_body: str, checks_note
     Returns:
         The spec text, ending with one newline.
     """
-    _ = (task_id, base, title, spec_body, checks_note)
-    _not_written("rj1-review-spec")
+    rid = review_id(task_id)
+    body = f"""# Review {task_id}: {title}
+
+## Your job
+
+Review the change ``git diff {base}..HEAD`` (run exactly that) against the
+spec below; you did not write it and must not change it. Look for wrong behaviour against
+the spec, missing edge cases, tests that cannot fail, and anything the spec's "Do not"
+forbids. Write probe tests for edge cases the tests leave out.
+
+## Answer format
+
+Write ``review/verdict.md`` containing one fenced ```` ```json ````
+block with the keys ``verdict`` ("approve" or "changes"), ``findings`` (``file``,
+``line``, ``severity`` "blocking" or "minor", ``why``) and ``probes`` (``name`` starting
+``test_``, ``code`` with one test function and its imports). "approve" may carry only minor
+findings.
+
+## The spec
+
+{spec_body}
+
+## Check results
+
+{checks_note}
+"""
+    front = f"""---
+id: {rid}
+job: review
+persona: qa-3-redline
+priority: 20
+steps: 40
+minutes: 30
+data_class: public
+depends_on: [{task_id}]
+allowed_paths:
+  - {VERDICT_PATH}
+checks:
+  - test -s {VERDICT_PATH}
+---
+
+"""
+    return front + body
 
 
 def outcome(verdict: Any, probe_failures: int, error: str, rounds: int) -> dict[str, str]:
