@@ -31,7 +31,7 @@ with 5 tests. No test starts a process: `launch` and `rss` are plain functions.
    (`done` is a `threading.Event`; guard `peak` with a lock or keep it in a list), run
    `pool.map(launch, specs)` in `ThreadPoolExecutor(max_workers=streams)`, then set `done`, join
    the thread, take one last sample, and return `(list(results), time.monotonic() - start,
-   peak)`. Raise `ValueError` when `streams < 1` (add a `Raises:` section).
+   peak)`. Raise `ValueError` when `streams < 1` (the docstring already says so; do not edit any docstring).
    Add `import threading`, `import time` and `from concurrent.futures import ThreadPoolExecutor`
    at the top in sorted order. Remove only the two stub lines in `run_set`.
 2. Run `ruff format` on both files.
@@ -58,7 +58,7 @@ _SPEC.loader.exec_module(bench)
 Give every test a one-line docstring and `-> None`.
 
 ## Do not
-Change `main`, other functions, constants or other files.
+Edit `tests/aiplatform/test_pivot_contracts.py` or any docstring. Change `main`, other functions, constants or other files.
 
 ## Done when
 Every command under `checks` passes.

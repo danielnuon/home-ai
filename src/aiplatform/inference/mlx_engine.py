@@ -29,14 +29,16 @@ The 8.5 \[CHECK\] items, as built:
 
 import gc
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from importlib import import_module
+from types import SimpleNamespace
 from typing import Any
 
 from aiplatform.inference.engine import EngineRequest, Token
+from aiplatform.inference.mlx_batch import BatchDriver
 
 PROMPT_CACHES = 4
 """Session cache copies kept in memory, least recently used dropped first (8.5)."""
@@ -277,6 +279,54 @@ def _close(steps: Iterator[Any]) -> None:
         close()
 
 
+class _BatchSteps:
+    """One batched stream as mlx-lm's steps: ``.text`` and ``.finish_reason`` per token.
+
+    Each ``next`` runs on the MLX thread (the engine calls it there). An end token is not
+    added to the text, as in mlx-lm's own ``stream_generate``.
+    """
+
+    def __init__(self, driver: BatchDriver, stream: int, detokenizer: Any) -> None:
+        """Read ``stream`` from ``driver``, detokenizing as it goes."""
+        self.driver = driver
+        self.stream = stream
+        self.detok = detokenizer
+        self.pending: deque[Any] = deque()
+        self.ended = False
+
+    def __iter__(self) -> "_BatchSteps":
+        """Itself."""
+        return self
+
+    def __next__(self) -> SimpleNamespace:
+        """The next token's words, and its finish reason.
+
+        Returns:
+            SimpleNamespace: ``text`` (new words, maybe empty) and ``finish_reason``.
+
+        Raises:
+            StopIteration: The stream has ended.
+        """
+        if self.ended:
+            raise StopIteration
+        if not self.pending:
+            self.pending.extend(self.driver.take(self.stream))
+        if not self.pending:
+            self.ended = True
+            raise StopIteration
+        step = self.pending.popleft()
+        if step.finish != "stop":
+            self.detok.add_token(step.token)
+        if step.finish is not None:
+            self.detok.finalize()
+            self.ended = True
+        return SimpleNamespace(text=self.detok.last_segment, finish_reason=step.finish)
+
+    def close(self) -> None:
+        """Leave the batch (safe to call twice)."""
+        self.driver.close(self.stream)
+
+
 class _MlxLm:
     """The mlx-lm calls the engine uses, gathered from their modules."""
 
@@ -291,6 +341,12 @@ class _MlxLm:
         self.make_prompt_cache = cache.make_prompt_cache
         self.kv_cache = cache.KVCache
         self.arrays_cache = cache.ArraysCache
+        self.batch_generator_cls = import_module("mlx_lm.generate").BatchGenerator
+
+    def batch_generator(self, model: Any, tokenizer: Any) -> Any:
+        """mlx-lm's continuous batcher for ``model``, stopping at its end tokens (R-64)."""
+        stops = [[int(t)] for t in tokenizer.eos_token_ids]
+        return self.batch_generator_cls(model, stop_tokens=stops)
 
     def prefill(self, model: Any, cache: list[Any], tokens: list[int]) -> None:
         """Run ``tokens`` through ``model`` into ``cache``, in chunks as mlx-lm does."""

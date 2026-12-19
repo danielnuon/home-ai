@@ -33,7 +33,7 @@ MODULE_CONTRACTS = {
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""
-BENCH = "a4b01e6f752b3aa3"
+BENCH = "389817271b4a0460"
 """``scripts/local-coder/bench_parallel.py`` (R-64; queue tasks bp1-bp3 write its bodies)."""
 SOURCES = {
     "cli_config": "bba642b33489bbec",
