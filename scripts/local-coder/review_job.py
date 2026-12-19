@@ -10,8 +10,9 @@ out. Queue tasks rj1-rj3 write the bodies; the docstrings and constants are the 
 in ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import re
 from collections.abc import Sequence
-from typing import Any, NoReturn
+from typing import Any
 
 REVIEW_PERSONA = "qa-3-redline"
 VERDICT_PATH = "review/verdict.md"
@@ -24,18 +25,6 @@ REVIEW_STEPS = 40
 REVIEW_MINUTES = 30
 MAX_ID = 64
 """Queue ids are at most 64 characters (``task_queue.ID_RE``)."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def review_id(task_id: str) -> str:
@@ -197,6 +186,49 @@ def outcome(verdict: Any, probe_failures: int, error: str, rounds: int) -> dict[
     return {"action": "park", "note": f"still blocked after {MAX_REWORK} rounds"}
 
 
+def _compute_new_id(old_id: str) -> str:
+    """Compute the next rework id from the old one, cut to MAX_ID."""
+    rw_match = re.search(rf".*{re.escape(REWORK_SUFFIX)}(\d+)$", old_id)
+    if rw_match:
+        num = int(rw_match.group(1)) + 1
+        base = old_id[: -len(REWORK_SUFFIX) - len(rw_match.group(1))]
+    else:
+        num = 1
+        base = old_id
+    new_id = f"{base}{REWORK_SUFFIX}{num}"
+    if len(new_id) > MAX_ID:
+        needed_suffix = len(REWORK_SUFFIX) + len(str(num))
+        base = base[: MAX_ID - needed_suffix]
+        new_id = f"{base}{REWORK_SUFFIX}{num}"
+    return new_id
+
+
+def _build_new_front(old_id: str, new_id: str, front: str) -> str:
+    """Build the new front matter with updated id and replaces."""
+    lines = front.split("\n")
+    new_lines = []
+    for line in lines:
+        if line.startswith("replaces:"):
+            new_lines.append(f"replaces: [{old_id}]")
+        else:
+            new_lines.append(line)
+    final_lines = []
+    for line in new_lines:
+        if line.startswith("id:"):
+            final_lines.append(f"id: {new_id}")
+            final_lines.append(f"replaces: [{old_id}]")
+        else:
+            final_lines.append(line)
+    return "\n".join(final_lines)
+
+
+def _append_body(spec_text: str, new_spec: str) -> str:
+    """Append the original body to the new front matter."""
+    body_match = re.search(r"^---\n.*?\n---\n(.*)$", spec_text, re.DOTALL)
+    body = body_match.group(1) if body_match else ""
+    return new_spec + body.rstrip("\n") + "\n"
+
+
 def rework_spec(spec_text: str, findings: Sequence[Any], probe_failures: Sequence[str]) -> str:
     """The original spec with a findings section appended, for the next coding round.
 
@@ -218,5 +250,29 @@ def rework_spec(spec_text: str, findings: Sequence[Any], probe_failures: Sequenc
     Raises:
         ValueError: If ``spec_text`` has no front matter or no ``id``.
     """
-    _ = (spec_text, findings, probe_failures)
-    _not_written("rj3-rework-spec")
+    match = re.match(r"^---\n(.*?)\n---\n", spec_text, re.DOTALL)
+    if not match:
+        raise ValueError("spec_text has no front matter")
+
+    front = match.group(1)
+    id_match = re.search(r"^id:\s*(.+)$", front, re.MULTILINE)
+    if not id_match:
+        raise ValueError("spec_text has no id")
+
+    old_id = id_match.group(1).strip()
+    new_id = _compute_new_id(old_id)
+    new_front = _build_new_front(old_id, new_id, front)
+    new_spec = f"---\n{new_front}\n---\n"
+    new_spec = _append_body(spec_text, new_spec)
+
+    if findings:
+        new_spec += "## Review findings to fix\n"
+        for f in findings:
+            new_spec += f"- {f.file}:{f.line} ({f.severity}): {f.why}\n"
+
+    if probe_failures:
+        new_spec += "## Probe tests that failed\n"
+        for name in probe_failures:
+            new_spec += f"- {name}\n"
+
+    return new_spec
