@@ -107,6 +107,32 @@ class GitHub:
         self.token = token
         self.transport = transport
 
+    def _request(self, method: str, path: str, body: dict[str, Any] | None, expect: int) -> Any:
+        """Build the URL and headers, call the transport, raise GitHubError on wrong status.
+
+        Args:
+            method: HTTP method.
+            path: Path after API_ROOT.
+            body: JSON body or None.
+            expect: Expected HTTP status.
+
+        Returns:
+            The parsed JSON body.
+
+        Raises:
+            GitHubError: If the status does not match ``expect``.
+        """
+        url = API_ROOT + path
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        status, data = self.transport(method, url, body, headers)
+        if status != expect:
+            raise GitHubError(status, f"{method} {path} {status}")
+        return data
+
     def open_pr(self, head: str, title: str, body: str) -> int:
         """The number of the open PR from branch ``head`` into ``main``, opening one if none.
 
@@ -122,8 +148,14 @@ class GitHub:
         Returns:
             The PR number.
         """
-        _ = (head, title, body)
-        _not_written("ig1-github-client")
+        owner, _ = self.repo.split("/")
+        list_path = f"/repos/{self.repo}/pulls?state=open&head={owner}:{head}"
+        data = self._request("GET", list_path, None, 200)
+        if data and len(data) > 0:
+            return data[0]["number"]
+        create_body = {"head": head, "base": "main", "title": title, "body": body}
+        data = self._request("POST", f"/repos/{self.repo}/pulls", create_body, 201)
+        return data["number"]
 
     def pr_head(self, number: int) -> str:
         """The head commit of PR ``number``: ``GET /pulls/<n>`` (200), its ``head.sha``.
@@ -134,8 +166,9 @@ class GitHub:
         Returns:
             The full head sha.
         """
-        _ = number
-        _not_written("ig1-github-client")
+        path = f"/repos/{self.repo}/pulls/{number}"
+        data = self._request("GET", path, None, 200)
+        return data["head"]["sha"]
 
     def pr_files(self, number: int) -> list[str]:
         """Every path PR ``number`` changes, in GitHub's order.
@@ -150,8 +183,17 @@ class GitHub:
         Returns:
             The paths.
         """
-        _ = number
-        _not_written("ig1-github-client")
+        result: list[str] = []
+        for page in range(1, MAX_PAGES + 1):
+            path = f"/repos/{self.repo}/pulls/{number}/files?per_page={PAGE_SIZE}&page={page}"
+            data = self._request("GET", path, None, 200)
+            for entry in data:
+                result.append(entry["filename"])
+                if "previous_filename" in entry:
+                    result.append(entry["previous_filename"])
+            if len(data) < PAGE_SIZE:
+                break
+        return result
 
     def check_state(self, sha: str, name: str = "ci") -> str:
         """The state of check run ``name`` on commit ``sha``.
