@@ -7,8 +7,9 @@ vault file itself. Queue task ac1 writes the bodies; the contract below is Claud
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
+from aiplatform.ipc import call
 from aiplatform.tool_server.identity import DataClass
 
 DEFAULT_SOCKET = Path("/var/aiplatform/aivault/aivault.sock")
@@ -16,18 +17,6 @@ TIMEOUT_S = 10.0
 CLASS_NAMES = {DataClass.PUBLIC: "public", DataClass.INTERNAL: "internal",
                DataClass.RESTRICTED: "restricted"}  # fmt: skip
 """The ``cls`` value the service expects for each class."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 class VaultCallError(Exception):
@@ -68,8 +57,15 @@ class AivaultClient:
     path: Path = DEFAULT_SOCKET
 
     def _call(self, op: str, cls: DataClass, **fields: Any) -> dict[str, Any]:
-        _ = (op, cls, fields)
-        _not_written("ac1-aivault-client")
+        try:
+            answer = call(
+                self.path, {"op": op, "cls": CLASS_NAMES[cls], **fields}, timeout=TIMEOUT_S
+            )
+        except (OSError, ValueError) as exc:  # ConnectionError is an OSError
+            raise VaultCallError("unavailable", "The vault service isn't answering.") from exc
+        if answer.get("ok") is not True:
+            raise VaultCallError(str(answer.get("error")), str(answer.get("message", "")))
+        return {k: v for k, v in answer.items() if k != "ok"}
 
     def read(self, cls: DataClass, rel: str) -> dict[str, Any]:
         """One note's text."""
@@ -100,5 +96,4 @@ class AivaultDraftWriter:
 
     def write_draft(self, cls: DataClass, name: str, text: str) -> str:
         """Create ``<cls>/drafts/<name>``; returns its path relative to the class folder."""
-        _ = (cls, name, text)
-        _not_written("ac1-aivault-client")
+        return str(self.client.draft(cls, name, text)["rel"])
