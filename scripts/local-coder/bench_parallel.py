@@ -15,7 +15,10 @@ and appends its figures as a JSON line, because the worker is restarted with
 """
 
 import re
+import threading
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, NoReturn
 
 SHIM_LINE = re.compile(
@@ -179,8 +182,34 @@ def run_set(
     Raises:
         ValueError: ``streams`` is under 1.
     """
-    _ = (specs, streams, launch, rss, every_s)
-    _not_written("bp3")
+    if streams < 1:
+        raise ValueError("streams must be at least 1")
+
+    start = time.monotonic()
+    peak = rss()
+    done = threading.Event()
+    lock = threading.Lock()
+
+    def _sample():
+        nonlocal peak
+        while not done.wait(every_s):
+            with lock:
+                peak = max(peak, rss())
+
+    thread = threading.Thread(target=_sample, daemon=True)
+    thread.start()
+
+    with ThreadPoolExecutor(max_workers=streams) as pool:
+        results = pool.map(launch, specs)
+
+    done.set()
+    thread.join()
+
+    last_rss = rss()
+    with lock:
+        peak = max(peak, last_rss)
+
+    return (list(results), time.monotonic() - start, peak)
 
 
 def main(argv: list[str] | None = None) -> None:
