@@ -11,11 +11,13 @@ Queue tasks vl1-vl3 write the bodies; the docstrings and constants are the contr
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import argparse
 import hashlib
+import json
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 COMMIT_FILE = "/opt/aiplatform/current/COMMIT"
 """The installed release's commit (written by the release applier)."""
@@ -25,18 +27,6 @@ CHECK_NAME = "validator"
 """The check name heal evidence carries."""
 MAX_OUTPUT = 4000
 """Heal evidence keeps at most this many characters of output."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def failures(
@@ -146,5 +136,49 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0 when there are no failures, else 1.
     """
-    _ = (argv, Path)
-    _not_written("vl3-main")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--queue", required=True)
+    parser.add_argument("--main-sha", required=True)
+    parser.add_argument("--pages", nargs="+", default=[])
+    args = parser.parse_args(argv)
+
+    # Read COMMIT_FILE ("" when missing)
+    try:
+        installed = Path(COMMIT_FILE).read_text().strip()
+    except FileNotFoundError:
+        installed = ""
+
+    # Read BUILD_EXPORT (no file: every page is absent)
+    try:
+        build_data = json.loads(Path(BUILD_EXPORT).read_text())
+        areas = build_data.get("areas", [])
+    except (FileNotFoundError, json.JSONDecodeError):
+        areas = []
+
+    # Run failures
+    failure_lines = failures(installed, args.main_sha, areas, args.pages)
+
+    queue_path = Path(args.queue)
+    heal_dir = queue_path / "heal"
+
+    # Write each failure's evidence to <queue>/heal/<signature>.json
+    for line in failure_lines:
+        sig = signature(line)
+        evidence_data = evidence(line, installed, "2025-01-01T00:00:00")
+        heal_file = heal_dir / f"{sig}.json"
+        heal_file.parent.mkdir(parents=True, exist_ok=True)
+        heal_file.write_text(json.dumps(evidence_data))
+
+    # Write validation.json atomically
+    result = {
+        "ok": len(failure_lines) == 0,
+        "installed": installed,
+        "main": args.main_sha,
+        "failures": failure_lines,
+    }
+    validation_file = queue_path / "validation.json"
+    tmp_file = queue_path / "validation.json.tmp"
+    tmp_file.write_text(json.dumps(result))
+    tmp_file.rename(validation_file)
+
+    return 0 if not failure_lines else 1
