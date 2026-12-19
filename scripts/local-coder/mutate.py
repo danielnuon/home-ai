@@ -9,6 +9,7 @@ what counts). Runs inside the no-network sandbox. Queue tasks mu1-mu4 write the 
 file's docstrings and constants are the contract (pinned in ``test_factory_contracts.py``).
 """
 
+import ast
 import dataclasses
 import re
 from collections.abc import Sequence
@@ -195,8 +196,166 @@ def mutants(path: str, source: str, lines: set[int]) -> list[Mutant]:
     Returns:
         The mutants.
     """
-    _ = (path, source, lines)
-    _not_written("mu2-mutants")
+    # Collect all sites
+    sites = []
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+
+    _collect_sites(tree, lines, sites)
+
+    # Sort by (line, col, kind)
+    sites.sort(key=lambda s: s[0])
+
+    # Cap at MAX_MUTANTS
+    sites = sites[:MAX_MUTANTS]
+
+    # Build mutants
+    result = []
+    for _, lineno, col_offset, kind, before, after, apply_fn in sites:
+        tree = ast.parse(source)
+        apply_fn(tree)
+        new_source = ast.unparse(tree)
+        result.append(
+            Mutant(
+                path=path,
+                line=lineno,
+                col=col_offset,
+                kind=kind,
+                before=before,
+                after=after,
+                source=new_source,
+            )
+        )
+
+    return result
+
+
+def _make_compare_apply(comp_node, op_idx, new_op_cls):
+    """Return an apply function that replaces the i-th compare operator."""
+
+    def apply(tree):
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Compare) and op_idx < len(n.comparators):
+                c = n.comparators[op_idx]
+                if c.lineno == comp_node.lineno and c.col_offset == comp_node.col_offset:
+                    n.ops[op_idx] = new_op_cls()
+                    break
+        return tree
+
+    return apply
+
+
+def _make_bool_apply(node, new_op_cls):
+    """Return an apply function that replaces a BoolOp operator."""
+
+    def apply(tree):
+        for n in ast.walk(tree):
+            if (
+                isinstance(n, ast.BoolOp)
+                and n.lineno == node.lineno
+                and n.col_offset == node.col_offset
+            ):
+                n.op = new_op_cls()
+                break
+        return tree
+
+    return apply
+
+
+def _make_arith_apply(node, new_op_cls):
+    """Return an apply function that replaces a BinOp operator."""
+
+    def apply(tree):
+        for n in ast.walk(tree):
+            if (
+                isinstance(n, ast.BinOp)
+                and n.lineno == node.lineno
+                and n.col_offset == node.col_offset
+            ):
+                n.op = new_op_cls()
+                break
+        return tree
+
+    return apply
+
+
+def _collect_sites(tree, lines, sites):
+    """Collect mutation sites from the parsed AST tree."""
+    for node in ast.walk(tree):
+        if not hasattr(node, "lineno") or node.lineno not in lines:
+            continue
+        if isinstance(node, ast.Compare):
+            _collect_compare_sites(node, lines, sites)
+        elif isinstance(node, ast.BoolOp):
+            _collect_bool_sites(node, lines, sites)
+        elif isinstance(node, ast.BinOp):
+            _collect_arith_sites(node, lines, sites)
+
+
+def _collect_compare_sites(node, lines, sites):
+    """Collect compare mutation sites from a Compare node."""
+    for i, op in enumerate(node.ops):
+        op_name = type(op).__name__
+        if op_name not in COMPARE_SWAPS:
+            continue
+        new_op_name = COMPARE_SWAPS[op_name]
+        new_op_cls = getattr(ast, new_op_name)
+        comp = node.comparators[i]
+        sort_key = (node.lineno, comp.col_offset, "compare")
+        sites.append(
+            (
+                sort_key,
+                node.lineno,
+                node.col_offset,
+                "compare",
+                op_name,
+                new_op_name,
+                _make_compare_apply(comp, i, new_op_cls),
+            )
+        )
+
+
+def _collect_bool_sites(node, lines, sites):
+    """Collect bool mutation sites from a BoolOp node."""
+    op_name = type(node.op).__name__
+    if op_name not in BOOL_SWAPS:
+        return
+    new_op_name = BOOL_SWAPS[op_name]
+    new_op_cls = getattr(ast, new_op_name)
+    sites.append(
+        (
+            (node.lineno, node.col_offset, "bool"),
+            node.lineno,
+            node.col_offset,
+            "bool",
+            op_name,
+            new_op_name,
+            _make_bool_apply(node, new_op_cls),
+        )
+    )
+
+
+def _collect_arith_sites(node, lines, sites):
+    """Collect arith mutation sites from a BinOp node."""
+    op_name = type(node.op).__name__
+    if op_name not in ARITH_SWAPS:
+        return
+    new_op_name = ARITH_SWAPS[op_name]
+    new_op_cls = getattr(ast, new_op_name)
+    sites.append(
+        (
+            (node.lineno, node.col_offset, "arith"),
+            node.lineno,
+            node.col_offset,
+            "arith",
+            op_name,
+            new_op_name,
+            _make_arith_apply(node, new_op_cls),
+        )
+    )
 
 
 def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: int) -> Report:
