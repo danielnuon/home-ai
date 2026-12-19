@@ -3,7 +3,7 @@
 from typing import Any, ClassVar
 
 from aiplatform.inference.engine import EngineRequest
-from aiplatform.inference.mlx_engine import MlxLmEngine
+from aiplatform.inference.mlx_engine import MlxLmEngine, _BatchSteps
 from tests.aiplatform.test_batch_steps import Detok, Gen
 from tests.aiplatform.test_inference_engine_service import FakeLm, FakeTokenizer, fake_mx
 
@@ -75,3 +75,63 @@ def test_batch_decode() -> None:
     assert joined == "hi"
     assert final_eos is True
     assert lm.calls == 1
+
+
+def test_batch_generator_reuse() -> None:
+    """Refill scripts before a second chat and verify the generator is reused (one call)."""
+    engine, lm = setup_engine()
+    # First chat completes the script
+    tokens1 = list(engine.generate("m", chat()))
+    assert "".join(t.text for t in tokens1) == "hi"
+    # Refill the generator scripts for a second chat
+    lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+    # Second chat
+    tokens2 = list(engine.generate("m", chat()))
+    assert "".join(t.text for t in tokens2) == "hi"
+    # The batch generator was created once and reused
+    assert lm.calls == 1
+
+
+def test_stream_close_removes_uid() -> None:
+    """After next() on a new stream, close() removes uid 0 from live and records it in removed."""
+    engine, lm = setup_engine()
+    # Run a chat to create the driver
+    list(engine.generate("m", chat()))
+    # Refill the scripts for a new stream
+    lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+    # Add a new stream (uid 0 in the generator)
+    loaded = engine.models["m"]
+    stream_id = loaded.driver.add(0, ["cache"], 10, object())
+    # Take one token so the stream is active
+    steps = _BatchSteps(loaded.driver, stream_id, Detok())
+    next(steps)
+    # Close the stream
+    steps.close()
+    # uid 0 should be removed from live and recorded in removed
+    assert 0 not in lm.gen.live
+    assert 0 in lm.gen.removed
+
+
+def test_unload_calls_gen_close() -> None:
+    """With a Mock at lm.gen.close, unload('m') calls it once."""
+    from unittest.mock import Mock
+
+    engine, lm = setup_engine()
+    # Run a chat to create a driver with a gen
+    list(engine.generate("m", chat()))
+    # Replace gen.close with a mock
+    close_mock = Mock()
+    lm.gen.close = close_mock
+    # Unload the model
+    engine.unload("m")
+    # The mock should have been called once
+    assert close_mock.call_count == 1
+
+
+def test_non_batch_uses_stream_generate() -> None:
+    """With batch=False the full output is lm.reply and lm.calls is 0."""
+    engine, lm = setup_engine(batch=False)
+    tokens = list(engine.generate("m", chat()))
+    joined = "".join(t.text for t in tokens)
+    assert joined == lm.reply
+    assert lm.calls == 0
