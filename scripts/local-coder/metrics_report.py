@@ -165,3 +165,58 @@ def week_report(
         "skipped": skipped,
         "complete": complete,
     }
+
+
+def wall_summary(seconds: Iterable[float]) -> dict[str, float | int]:
+    """Summarize wall-clock measurements with percentiles.
+
+    Validates that every measurement is a finite, non-negative number
+    (not a boolean).  Returns samples count, median, 95th-percentile
+    (nearest-rank, ceil, one-based) and maximum.
+
+    Args:
+        seconds: Iterable of wall-clock durations in seconds.
+
+    Returns:
+        A dict with keys ``samples`` (int), ``median_s`` (float),
+        ``p95_s`` (float), and ``max_s`` (float).
+
+    Raises:
+        ValueError: If *seconds* is empty, or any value is negative,
+            infinite, NaN, or a boolean.
+    """
+    import statistics
+
+    values: list[float] = []
+    for v in seconds:
+        if isinstance(v, bool):
+            raise ValueError("boolean values are not allowed")
+        if not isinstance(v, (int, float)):
+            raise ValueError(f"non-numeric value: {v!r}")
+        if math.isnan(v) or math.isinf(v):
+            raise ValueError(f"non-finite value: {v!r}")
+        if v < 0:
+            raise ValueError(f"negative value: {v!r}")
+        values.append(float(v))
+
+    if not values:
+        raise ValueError("empty input")
+
+    n = len(values)
+    sorted_vals = sorted(values)
+
+    median_s = statistics.median(values)
+
+    # nearest-rank: rank = ceil(0.95 * n), one-based index
+
+    rank = math.ceil(0.95 * n)
+    p95_s = sorted_vals[rank - 1]
+
+    max_s = max(values)
+
+    return {
+        "samples": n,
+        "median_s": median_s,
+        "p95_s": p95_s,
+        "max_s": max_s,
+    }
