@@ -72,8 +72,28 @@ def load_ledger(path: str) -> dict[str, Any]:
         ValueError: The file is not a JSON object, or its ``version`` is not
             :data:`LEDGER_VERSION`.
     """
-    _ = path
-    _not_written("ig3-ledger")
+    import json
+    import os
+
+    empty: dict[str, Any] = {
+        "version": LEDGER_VERSION,
+        "merges": [],
+        "seeded": [],
+        "prs": {},
+    }
+    if not os.path.exists(path):
+        return empty
+
+    with open(path) as f:
+        data = json.load(f)
+
+    if isinstance(data, list):
+        raise ValueError("ledger file is a JSON list, not an object")
+
+    if data.get("version") != LEDGER_VERSION:
+        raise ValueError(f"ledger version {data.get('version')} != {LEDGER_VERSION}")
+
+    return data
 
 
 def save_ledger(path: str, ledger: dict[str, Any]) -> None:
@@ -83,8 +103,20 @@ def save_ledger(path: str, ledger: dict[str, Any]) -> None:
         path: The ledger file.
         ledger: The ledger.
     """
-    _ = (path, ledger)
-    _not_written("ig3-ledger")
+    import json
+    import os
+    import tempfile
+
+    dir_name = os.path.dirname(path) or "."
+    fd, tmp_path = tempfile.mkstemp(dir=dir_name)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(ledger, f, indent=2)
+            f.write("\n")
+        os.replace(tmp_path, path)
+    except BaseException:
+        os.unlink(tmp_path)
+        raise
 
 
 def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
