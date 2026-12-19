@@ -186,8 +186,75 @@ def weakened_tests(files: Iterable[FileDiff]) -> list[str]:
     Returns:
         The problems; empty when the diff weakens nothing.
     """
-    _ = files
-    _not_written("dc2-weakened-tests")
+    results: list[str] = []
+    for fd in files:
+        _check_file(fd, results)
+    return results
+
+
+def _is_test_file(path: str) -> bool:
+    """Whether a path is a test file."""
+    return path.startswith(TEST_FILE_PREFIXES) or path.split("/")[-1].startswith("test_")
+
+
+def _check_file(fd: FileDiff, results: list[str]) -> None:
+    """Check a single file diff for weakening."""
+    is_test = _is_test_file(fd.path)
+
+    # 1. Deleted test file
+    if fd.deleted and is_test:
+        results.append(f"deletes test file {fd.path}")
+
+    # 2 & 3. Removed test definitions and assertion counts
+    if not fd.created and is_test:
+        _check_test_changes(fd, results)
+
+    # 4. Weakening markers in added lines (any file)
+    _check_markers(fd, results)
+
+
+def _check_test_changes(fd: FileDiff, results: list[str]) -> None:
+    """Check test file for removed tests and assertion count changes."""
+    removed_test_names: set[str] = set()
+    for line in fd.removed:
+        stripped = line.strip()
+        m = re.match(r"(?:async\s+)?def\s+(test_\w+)\(", stripped)
+        if m:
+            removed_test_names.add(m.group(1))
+
+    added_test_names: set[str] = set()
+    for _, line in fd.added:
+        stripped = line.strip()
+        m = re.match(r"(?:async\s+)?def\s+(test_\w+)\(", stripped)
+        if m:
+            added_test_names.add(m.group(1))
+
+    for name in removed_test_names:
+        if name not in added_test_names:
+            results.append(f"removes test {name} in {fd.path}")
+
+    removed_asserts = sum(
+        1
+        for line in fd.removed
+        if line.strip().startswith("assert ") or line.strip().startswith("self.assert")
+    )
+    added_asserts = sum(
+        1
+        for _, line in fd.added
+        if line.strip().startswith("assert ") or line.strip().startswith("self.assert")
+    )
+    if removed_asserts > added_asserts:
+        n = removed_asserts - added_asserts
+        results.append(f"removes {n} assertions in {fd.path}")
+
+
+def _check_markers(fd: FileDiff, results: list[str]) -> None:
+    """Check added lines for weakening markers."""
+    for line_num, line in fd.added:
+        for marker in WEAKENING_MARKERS:
+            if marker in line:
+                results.append(f"adds {marker} in {fd.path}:{line_num}")
+                break
 
 
 def load_patterns(text: str) -> list[str]:
