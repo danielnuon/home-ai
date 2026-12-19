@@ -25,19 +25,7 @@ imports no MLX. Queue tasks mb1 and mb2 write the bodies; mb3 wires the engine t
 
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, NoReturn
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -100,10 +88,18 @@ class BatchDriver:
         Returns:
             int: The stream id, for `take` and `close`.
 
-        mb1 adds ``Raises: ValueError: max_tokens is under 1`` with the body.
+        Raises:
+            ValueError: When ``max_tokens`` is under 1.
         """
-        _ = (last_token, cache, max_tokens, sampler)
-        _not_written("mb1")
+        if max_tokens < 1:
+            raise ValueError("max_tokens must be at least 1")
+        uids = self.gen.insert([[last_token]], [max_tokens], [cache], samplers=[sampler])
+        uid = uids[0]
+        sid = self.next_id
+        self.streams[sid] = _Stream(uid=uid)
+        self.by_uid[uid] = sid
+        self.next_id += 1
+        return sid
 
     def step(self) -> None:
         """Run one generator step and buffer each response on its stream.
@@ -112,14 +108,28 @@ class BatchDriver:
         ``finish_reason`` marks its stream done and unmaps its uid (mlx-lm has already removed
         the finished sequence from the batch). Prompt responses are ignored. If ``next()``
         raises, the exception is kept in ``error``, every stream is marked done, and it is
-        raised again (mb1 adds the ``Raises`` section with the body).
+        raised again.
         """
-        _not_written("mb1")
+        try:
+            _, responses = self.gen.next()
+        except BaseException as exc:
+            self.error = exc
+            for s in self.streams.values():
+                s.done = True
+            raise
+        for r in responses:
+            sid = self.by_uid.get(r.uid)
+            if sid is None:
+                continue
+            self.streams[sid].buffer.append(BatchToken(int(r.token), r.finish_reason))
+            if r.finish_reason is not None:
+                self.streams[sid].done = True
+                del self.by_uid[r.uid]
 
     @property
     def live(self) -> int:
         """Streams added and not yet done or closed."""
-        _not_written("mb1")
+        return sum(1 for s in self.streams.values() if not s.done)
 
     def take(self, stream: int) -> list[BatchToken]:
         """The stream's buffered tokens, oldest first, emptying its buffer.
@@ -134,12 +144,18 @@ class BatchDriver:
             list[BatchToken]: At least one token unless the stream is done; the last token of a
             finished stream carries its ``finish``.
 
-        Raises ``KeyError`` for a stream never added or already closed, and raises ``error``
-        when the batch failed and this stream's buffer is empty (mb2 adds the ``Raises``
-        section with the body).
-        """
-        _ = stream
-        _not_written("mb2")
+        Raises:
+            KeyError: For a stream never added or already closed.
+            BaseException: When the batch failed and this stream's buffer is empty.
+        """  # noqa: DOC503 KeyError comes from the dict lookup; BaseException is self.error
+        s = self.streams[stream]
+        while not s.buffer and not s.done:
+            self.step()
+        if not s.buffer and self.error is not None:
+            raise self.error
+        result = list(s.buffer)
+        s.buffer.clear()
+        return result
 
     def close(self, stream: int) -> None:
         """Forget a stream; if it is still in the batch, ``remove([uid])`` it first.
@@ -149,5 +165,9 @@ class BatchDriver:
         Args:
             stream: A stream id from `add`.
         """
-        _ = stream
-        _not_written("mb2")
+        s = self.streams.pop(stream, None)
+        if s is None:
+            return
+        if not s.done:
+            self.gen.remove([s.uid])
+            del self.by_uid[s.uid]

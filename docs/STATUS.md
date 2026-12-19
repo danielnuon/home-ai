@@ -82,10 +82,11 @@ the feature shows and works, and unbuilt parts are flagged as not built.
 | Waiting for review | `mj1-monthly-job-edges`, `mr1-monthly-render-props` (Finance) |
 | Retry after PR 191 | Note templates (`tp1`, needed `parse_note` from this batch); memory export part 2: Claude wrote `export_items`, tests queued as `me2t` |
 
-- **Batched decode (R-64):** interface `src/aiplatform/inference/mlx_batch.py` and the 2/3/4-agent
-  benchmark `scripts/local-coder/bench_parallel.py` are stubs; queue tasks `mb1` to `mb4` (driver,
-  engine path behind `--batch-decode`, service flags) and `bp1` to `bp3` (benchmark) write them.
-  Then the benchmark sets the stream count and the queue's worker count (still 2).
+- **Batched decode (R-64):** `BatchDriver` (`mlx_batch.py`) and the benchmark's pure parts
+  (`parse_shim_line`, `summarize`, `choose_streams`) are written (mb1, mb2, bp1, bp2). The engine
+  path behind `--batch-decode` (mb3, split in two), the service flags (mb4) and the benchmark
+  runner (bp3, split in two) are queued. Then the benchmark sets the stream count and the queue's
+  worker count (still 2).
 
 Task specs live in `scripts/local-coder/tasks/`.
 
