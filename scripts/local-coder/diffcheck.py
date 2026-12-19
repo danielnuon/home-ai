@@ -102,6 +102,22 @@ def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901,PLR0912
         if current is None:
             continue
 
+        if in_hunk:
+            # Inside a hunk every line is content, even one that looks like a header.
+            if line.startswith("+"):
+                current["added"].append((line_counter, line[1:]))
+                line_counter += 1
+                continue
+            if line.startswith("-"):
+                current["removed"].append(line[1:])
+                continue
+            if line.startswith(" "):
+                line_counter += 1
+                continue
+            if line.startswith("\\ No newline at end of file"):
+                continue
+            in_hunk = False
+
         if line.startswith("--- "):
             old_path = line[4:]
             if old_path == "/dev/null":
@@ -114,23 +130,9 @@ def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901,PLR0912
                 current["deleted"] = True
             else:
                 current["path"] = new_path.removeprefix("b/")
-        elif line.startswith("@@ "):
-            m = hunk_re.match(line)
-            if m:
-                line_counter = int(m.group(1))
-                in_hunk = True
-        elif in_hunk:
-            if line.startswith("+"):
-                current["added"].append((line_counter, line[1:]))
-                line_counter += 1
-            elif line.startswith("-"):
-                current["removed"].append(line[1:])
-            elif line.startswith(" "):
-                line_counter += 1
-            elif line.startswith("\\ No newline at end of file"):
-                pass
-            else:
-                in_hunk = False
+        elif m := hunk_re.match(line):
+            line_counter = int(m.group(1))
+            in_hunk = True
 
     if current is not None:
         files.append(

@@ -133,3 +133,39 @@ def test_no_newline_and_ignored_text():
 
     # Empty diff gives empty list
     assert parse_diff("") == []
+
+
+def test_header_lookalikes_inside_a_hunk_are_content():
+    """A removed '-- x' and an added '++ y' inside a hunk are lines, not file headers."""
+    diff = (
+        "diff --git a/doc.md b/doc.md\n"
+        "--- a/doc.md\n"
+        "+++ b/doc.md\n"
+        "@@ -1,2 +1,2 @@\n"
+        " keep\n"
+        "--- x\n"
+        "+++ y\n"
+    )
+    (f,) = dc.parse_diff(diff)
+    assert f.path == "doc.md"
+    assert f.added == ((2, "++ y"),)
+    assert f.removed == ("-- x",)
+
+
+def test_second_file_without_index_line_starts_fresh():
+    """A new diff --git line ends the previous file's hunk, even with no index line after it."""
+    diff = (
+        "diff --git a/a.py b/a.py\n"
+        "--- a/a.py\n"
+        "+++ b/a.py\n"
+        "@@ -1,1 +1,1 @@\n"
+        "+x\n"
+        "diff --git a/b.py b/b.py\n"
+        "--- a/b.py\n"
+        "+++ b/b.py\n"
+        "@@ -1,1 +5,1 @@\n"
+        "+y\n"
+    )
+    a, b = dc.parse_diff(diff)
+    assert (a.path, a.added, a.removed) == ("a.py", ((1, "x"),), ())
+    assert (b.path, b.added, b.removed) == ("b.py", ((5, "y"),), ())
