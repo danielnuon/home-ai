@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 _PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "mutate.py"
 _SPEC = importlib.util.spec_from_file_location("mutate_under_test", _PATH)
 assert _SPEC is not None and _SPEC.loader is not None
@@ -210,3 +212,62 @@ def test_added_line_that_looks_like_a_header_is_counted():
         "+c\n"
     )
     assert mut.changed_lines(diff) == {"src/a.py": {2, 3}}
+
+
+def test_two_header_lookalikes_in_one_hunk_do_not_switch_the_target() -> None:
+    """Removing '-- ' before an added '++ ' must not let code redirect the mutation gate."""
+    diff = (
+        "diff --git a/reader.py b/reader.py\n--- a/reader.py\n+++ b/reader.py\n"
+        "@@ -1 +1,2 @@\n--- a/old.py\n+++ b/wrong.py\n+answer = 42\n"
+    )
+    assert mut.changed_lines(diff) == {"reader.py": {1, 2}}
+
+
+def test_quoted_unicode_and_embedded_separator_are_one_git_line() -> None:
+    """A quoted Git path and a Unicode line separator in a string keep their true line numbers."""
+    diff = (
+        'diff --git "a/\\303\\251.py" "b/\\303\\251.py"\n'
+        '--- "a/\\303\\251.py"\n+++ "b/\\303\\251.py"\n'
+        "@@ -1,0 +2,2 @@\n+text = 'a\u2028+b'\n+answer = 1\n"
+    )
+    assert mut.changed_lines(diff) == {"é.py": {2, 3}}
+
+
+@pytest.mark.parametrize("path", ("../bad.py", "/a/b.py", "dir/../x.py", ".git/hooks/x.py"))
+def test_outside_or_git_paths_refused(path: str) -> None:
+    """An unsafe destination cannot be interpreted as an empty set of changes."""
+    diff = f"diff --git a/x b/x\n--- a/x\n+++ b/{path}\n@@ -1 +1 @@\n+pass\n"
+    with pytest.raises(ValueError, match="unsafe diff path"):
+        mut.changed_lines(diff)
+
+
+@pytest.mark.parametrize(
+    "header",
+    (
+        "index 0000000..aaaaaaa\n+++ b/wrong.py\n",
+        "--- a/removed.py\nxxxxb/wrong.py\n",
+        "+++ b/wrong.py\n",
+    ),
+)
+def test_incomplete_header_pair_never_names_a_target(header: str) -> None:
+    """A hunk is eligible only after a complete old and new file header pair."""
+    diff = "diff --git a/x b/x\n" + header + "@@ -0,0 +1 @@\n+answer = 1\n"
+    assert mut.changed_lines(diff) == {}
+
+
+@pytest.mark.parametrize("path", ("a/./b.py", "a//b.py", "a/.git/b.py", "a/../b.py"))
+def test_noncanonical_paths_are_not_mutated(path: str) -> None:
+    """Aliased locations cannot bypass path selection or write a second copy."""
+    diff = f"diff --git a/x b/x\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1 @@\n+pass\n"
+    with pytest.raises(ValueError, match="unsafe diff path"):
+        mut.changed_lines(diff)
+
+
+def test_quoted_byte_outside_utf8_round_trips() -> None:
+    """Byte escapes preserve the actual file rather than a replacement character."""
+    diff = (
+        'diff --git "a/src/\\377.py" "b/src/\\377.py"\n'
+        '--- /dev/null\n+++ "b/src/\\377.py"\n@@ -0,0 +1 @@\n+pass\n'
+    )
+    (path,) = mut.changed_lines(diff)
+    assert path.encode(errors="surrogateescape") == b"src/\xff.py"

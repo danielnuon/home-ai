@@ -9,9 +9,12 @@ what counts). Runs inside the no-network sandbox. Queue tasks mu1-mu4 write the 
 file's docstrings and constants are the contract (pinned in ``test_factory_contracts.py``).
 """
 
+import ast
+import codecs
 import dataclasses
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from itertools import islice
 from pathlib import Path
 from typing import NoReturn
 
@@ -124,25 +127,39 @@ def changed_lines(diff: str) -> dict[str, set[int]]:
     current_start = 0
     started = False
     previous = ""
-    for line in diff.splitlines():
+    in_hunk = False
+    for line in diff.split("\n"):
         if line.startswith("diff --git "):
             started = True
             current_path = None
+            in_hunk = False
         elif not started:
             pass
-        elif previous.startswith("--- ") and (m := re.match(r"^\+\+\+ (b/)?(.+)$", line)):
-            path = m.group(2).split("\t")[0]
-            keep = path.endswith(".py") and not path.startswith("tests/")
-            current_path = path if keep and path != "/dev/null" else None
+        elif not in_hunk and previous.startswith("--- ") and line.startswith("+++ "):
+            current_path = _python_path(line[4:])
             if current_path is not None:
                 result.setdefault(current_path, set())
         elif m := re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line):
             current_start = int(m.group(1))
-        elif current_path is not None:
+            in_hunk = True
+        elif in_hunk and current_path is not None:
             current_start = _process_hunk_line(line, current_path, result, current_start)
         previous = line
 
     return {p: lines for p, lines in result.items() if lines}
+
+
+def _python_path(header: str) -> str | None:
+    """Read a Git destination including byte-escaped names and paths containing spaces."""
+    path = header.partition("\t")[0]
+    if path.startswith('"') and path.endswith('"'):
+        path = codecs.escape_decode(path[1:-1].encode())[0].decode(errors="surrogateescape")
+    path = path.removeprefix("b/")
+    if path.startswith("tests/") or not path.endswith(".py"):
+        return None
+    if set(path.split("/")) & {"", ".", "..", ".git"}:
+        raise ValueError("unsafe diff path")
+    return path
 
 
 def score(killed: int, total: int) -> float:
@@ -195,8 +212,110 @@ def mutants(path: str, source: str, lines: set[int]) -> list[Mutant]:
     Returns:
         The mutants.
     """
-    _ = (path, source, lines)
-    _not_written("mu2-mutants")
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+
+    docs = _docstrings(tree)
+    sites = []
+    # Several nested nodes can begin at the same column. The traversal index
+    # identifies exactly one node on a fresh parse, including inside f-strings.
+    for index, node in enumerate(ast.walk(tree)):
+        if getattr(node, "lineno", None) in lines and node not in docs:
+            for kind, before, after, position in _edits(node):
+                sites.append(
+                    _Site(node.lineno, node.col_offset, kind, before, after, index, position)
+                )
+    sites.sort(key=lambda site: (site.line, site.col, KINDS.index(site.kind)))
+    return [site.build(path, source) for site in sites[:MAX_MUTANTS]]
+
+
+@dataclasses.dataclass(frozen=True)
+class _Site:
+    """One change to an AST node, with an operator index for chained comparisons."""
+
+    line: int
+    col: int
+    kind: str
+    before: str
+    after: str
+    index: int
+    position: int
+
+    def build(self, path: str, source: str) -> Mutant:
+        """Apply this change alone to a new module.
+
+        Args:
+            path: Relative source path.
+            source: The unchanged original text.
+
+        Returns:
+            One independently mutated module.
+        """
+        tree = ast.parse(source)
+        node = next(islice(ast.walk(tree), self.index, None))
+        if isinstance(node, ast.Compare):
+            node.ops[self.position] = getattr(ast, self.after)()
+        elif isinstance(node, (ast.BinOp, ast.BoolOp)):
+            node.op = getattr(ast, self.after)()
+        elif isinstance(node, ast.Constant):
+            node.value = ast.literal_eval(self.after)
+        else:
+            assert isinstance(node, ast.Return)
+            node.value = ast.Constant(value=None)
+        return Mutant(
+            path, self.line, self.col, self.kind, self.before, self.after, ast.unparse(tree)
+        )
+
+
+def _docstrings(tree: ast.Module) -> set[ast.AST]:
+    """Identify only literal leading docstrings, once per module."""
+    docs: set[ast.AST] = set()
+    for parent in ast.walk(tree):
+        if not isinstance(
+            parent, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            continue
+        if parent.body and isinstance(parent.body[0], ast.Expr):
+            first = parent.body[0].value
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                docs.add(first)
+    return docs
+
+
+def _literal_edits(value: object) -> Iterator[tuple[str, str, str, int]]:
+    """Map booleans before integers since bool is a subclass of int."""
+    if isinstance(value, bool):
+        yield "const", repr(value), repr(not value), 0
+    elif isinstance(value, int):
+        yield "const", repr(value), repr(value + 1), 0
+    elif isinstance(value, str):
+        yield "const", repr(value), "''" if value else "'x'", 0
+
+
+def _edits(node: ast.AST) -> Iterator[tuple[str, str, str, int]]:
+    """Yield kind, original, replacement and position in operator order."""
+    if isinstance(node, ast.Compare):
+        for i, op in enumerate(node.ops):
+            name = type(op).__name__
+            if name in COMPARE_SWAPS:
+                yield "compare", name, COMPARE_SWAPS[name], i
+    elif isinstance(node, (ast.BoolOp, ast.BinOp)):
+        name = type(node.op).__name__
+        kind, swaps = (
+            ("bool", BOOL_SWAPS) if isinstance(node, ast.BoolOp) else ("arith", ARITH_SWAPS)
+        )
+        if name in swaps:
+            yield kind, name, swaps[name], 0
+    elif isinstance(node, ast.Constant):
+        yield from _literal_edits(node.value)
+    elif (
+        isinstance(node, ast.Return)
+        and node.value is not None
+        and not (isinstance(node.value, ast.Constant) and node.value.value is None)
+    ):
+        yield "return", "return " + ast.unparse(node.value), "return None", 0
 
 
 def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: int) -> Report:
