@@ -87,8 +87,8 @@ def load_ledger(path: str) -> dict[str, Any]:
     with open(path) as f:
         data = json.load(f)
 
-    if isinstance(data, list):
-        raise ValueError("ledger file is a JSON list, not an object")
+    if not isinstance(data, dict):
+        raise ValueError("ledger file is not a JSON object")
 
     if data.get("version") != LEDGER_VERSION:
         raise ValueError(f"ledger version {data.get('version')} != {LEDGER_VERSION}")

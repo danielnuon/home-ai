@@ -57,7 +57,43 @@ def test_json_list_raises_valueerror(tmp_path: Path) -> None:
     path = str(tmp_path / "list.json")
     with open(path, "w") as f:
         json.dump([1, 2, 3], f)
-    with pytest.raises(ValueError, match="list"):
+    with pytest.raises(ValueError, match="not a JSON object"):
+        ig.load_ledger(path)
+
+
+def test_json_null_raises_valueerror(tmp_path: Path) -> None:
+    """A file holding JSON null raises ValueError."""
+    path = str(tmp_path / "null.json")
+    with open(path, "w") as f:
+        json.dump(None, f)
+    with pytest.raises(ValueError, match="not a JSON object"):
+        ig.load_ledger(path)
+
+
+def test_json_boolean_raises_valueerror(tmp_path: Path) -> None:
+    """A file holding a JSON boolean raises ValueError."""
+    path = str(tmp_path / "bool.json")
+    with open(path, "w") as f:
+        json.dump(True, f)
+    with pytest.raises(ValueError, match="not a JSON object"):
+        ig.load_ledger(path)
+
+
+def test_json_number_raises_valueerror(tmp_path: Path) -> None:
+    """A file holding a JSON number raises ValueError."""
+    path = str(tmp_path / "number.json")
+    with open(path, "w") as f:
+        json.dump(42, f)
+    with pytest.raises(ValueError, match="not a JSON object"):
+        ig.load_ledger(path)
+
+
+def test_json_string_raises_valueerror(tmp_path: Path) -> None:
+    """A file holding a JSON string raises ValueError."""
+    path = str(tmp_path / "string.json")
+    with open(path, "w") as f:
+        json.dump("hello", f)
+    with pytest.raises(ValueError, match="not a JSON object"):
         ig.load_ledger(path)
 
 
