@@ -5,8 +5,11 @@ candidate merge once in first-touched order if its age relative to the fix is
 between 0 and 30 days inclusive (UTC comparison).
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+
+from merge_policy import MergeRecord
 
 
 def candidates(
@@ -64,4 +67,43 @@ def candidates(
         seen.add(sha)
         result.append(sha)
 
+    return result
+
+
+def mark_escapes(
+    history: Sequence[MergeRecord],
+    probes: Mapping[str, tuple[int, int]],
+) -> list[MergeRecord]:
+    """Mark records whose SHA matches a confirmed escape probe.
+
+    A probe is a (old_exit_code, fixed_exit_code) pair. Only the exact
+    ``(1, 0)`` pair establishes an escape.  Matching records get
+    ``escape=True`` via :func:`dataclasses.replace`; all other fields are
+    preserved.  Unknown probes and collection errors have no effect.
+
+    Args:
+        history: Merge records, oldest first.
+        probes: Mapping of SHA to (old pytest exit code, fixed pytest exit code).
+
+    Returns:
+        New list of MergeRecord instances with ``escape`` set where matched.
+
+    Raises:
+        TypeError: If a probe value is not a 2-tuple of exact ints.
+    """
+    result: list[MergeRecord] = []
+    for record in history:
+        probe = probes.get(record.sha)
+        if probe is not None:
+            old_code, new_code = probe
+            if (
+                isinstance(old_code, int)
+                and not isinstance(old_code, bool)
+                and isinstance(new_code, int)
+                and not isinstance(new_code, bool)
+                and old_code == 1
+                and new_code == 0
+            ):
+                record = replace(record, escape=True)
+        result.append(record)
     return result
