@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import math
 
+from aiplatform.inference.selector.bench import Card
+from aiplatform.inference.selector.candidates import Candidate
+
 
 def _validate_verdict(verdict: object) -> str:
     """Validate the verdict field.
@@ -218,3 +221,55 @@ def choose_cli(
     if candidate_accepted > baseline_accepted and candidate_fixes <= baseline_fixes:
         return "opencode"
     return "mini-swe-agent"
+
+
+def review_choice(
+    cards: list[Card],
+    catalog: dict[str, Candidate],
+    coder_origin: str,
+) -> str | None:
+    """Choose a qualified independent REVIEW candidate.
+
+    Uses the selector's eligible() to get ranked REVIEW cards, then picks the
+    first card whose catalog entry has a nonempty family_of_origin that differs
+    from coder_origin (after stripping and casefolding).  If none qualify,
+    returns "qwen3.6-27b" only when that candidate appears in the qualified
+    list.  Otherwise returns None.
+
+    Args:
+        cards: Benchmark cards supplied by the caller (benchmarked and admitted).
+        catalog: Mapping of candidate name to Candidate objects.
+        coder_origin: The origin to exclude from selection.
+
+    Returns:
+        The chosen candidate name, or "qwen3.6-27b" as fallback, or None.
+
+    Raises:
+        ValueError: If coder_origin is blank or a REVIEW card references a
+            catalog entry that is missing.
+    """
+    from aiplatform.inference.families import Family
+    from aiplatform.inference.selector.plan import eligible
+
+    if not coder_origin.strip():
+        raise ValueError("coder_origin must not be blank")
+
+    for card in cards:
+        if card.candidate not in catalog:
+            raise ValueError(f"missing catalog entry for REVIEW card candidate {card.candidate!r}")
+
+    qualified = eligible(cards, catalog, Family.REVIEW)
+
+    if not qualified:
+        return None
+
+    for card in qualified:
+        entry = catalog[card.candidate]
+        origin = entry.family_of_origin.strip().casefold()
+        if origin and origin != coder_origin.strip().casefold():
+            return card.candidate
+
+    if "qwen3.6-27b" in catalog and any(card.candidate == "qwen3.6-27b" for card in qualified):
+        return "qwen3.6-27b"
+
+    return None
