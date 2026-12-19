@@ -8,10 +8,11 @@ them. Queue tasks dc1-dc4 write the bodies; the docstrings and constants are the
 in ``test_factory_contracts.py``). This file is itself a protected path.
 """
 
+import codecs
 import dataclasses
+import fnmatch
 import re
 from collections.abc import Iterable
-from typing import NoReturn
 
 WEAKENING_MARKERS = (
     "pytest.mark.skip",
@@ -43,19 +44,44 @@ class FileDiff:
     removed: tuple[str, ...]
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+def _git_path(header: str) -> str:
+    """Decode Git's quoted byte escapes and drop the delimiter after paths with spaces."""
+    name = header.partition("\t")[0]
+    if name.startswith('"') and name.endswith('"'):
+        return codecs.escape_decode(name[1:-1].encode())[0].decode(errors="surrogateescape")
+    return name
 
 
-def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901,PLR0912
+def _metadata_path(header: str) -> str:
+    """A mode-only or binary change has just the two identical paths with a/ and b/ prefixes."""
+    # Git can leave spaces unquoted, even a literal " b/" in the middle of a name.
+    pair = header.removeprefix("diff --git ")
+    return _git_path(pair[len(pair) // 2 + 1 :]).removeprefix("b/")
+
+
+def _file_header(current: dict, line: str) -> None:
+    """Record header metadata only outside a hunk."""
+    if line.startswith("deleted file mode "):
+        current["deleted"] = True
+    elif line.startswith("new file mode "):
+        current["created"] = True
+    elif line.startswith(("rename to ", "copy to ")):
+        current["path"] = _git_path(line.partition(" to ")[2])
+    elif line.startswith("--- "):
+        old_path = _git_path(line[4:])
+        if old_path == "/dev/null":
+            current["created"] = True
+        else:
+            current["path"] = old_path.removeprefix("a/")
+    elif line.startswith("+++ "):
+        new_path = _git_path(line[4:])
+        if new_path == "/dev/null":
+            current["deleted"] = True
+        else:
+            current["path"] = new_path.removeprefix("b/")
+
+
+def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901
     r"""Split ``git diff`` output into one :class:`FileDiff` per file, in diff order.
 
     A file starts at each ``diff --git`` line. Its paths come from the ``--- a/<p>`` and
@@ -77,7 +103,7 @@ def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901,PLR0912
     in_hunk = False
     line_counter = 0
 
-    for line in diff.splitlines():
+    for line in diff.split("\n"):
         if line.startswith("diff --git "):
             if current is not None:
                 files.append(
@@ -90,7 +116,7 @@ def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901,PLR0912
                     )
                 )
             current = {
-                "path": "",
+                "path": _metadata_path(line),
                 "created": False,
                 "deleted": False,
                 "added": [],
@@ -118,21 +144,11 @@ def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901,PLR0912
                 continue
             in_hunk = False
 
-        if line.startswith("--- "):
-            old_path = line[4:]
-            if old_path == "/dev/null":
-                current["created"] = True
-            else:
-                current["path"] = old_path.removeprefix("a/")
-        elif line.startswith("+++ "):
-            new_path = line[4:]
-            if new_path == "/dev/null":
-                current["deleted"] = True
-            else:
-                current["path"] = new_path.removeprefix("b/")
-        elif m := hunk_re.match(line):
+        if m := hunk_re.match(line):
             line_counter = int(m.group(1))
             in_hunk = True
+        else:
+            _file_header(current, line)
 
     if current is not None:
         files.append(
@@ -186,8 +202,38 @@ def weakened_tests(files: Iterable[FileDiff]) -> list[str]:
     Returns:
         The problems; empty when the diff weakens nothing.
     """
-    _ = files
-    _not_written("dc2-weakened-tests")
+    results: list[str] = []
+    marker_re = re.compile("|".join(map(re.escape, WEAKENING_MARKERS)))
+    for fd in files:
+        if is_test_file(fd.path):
+            if fd.deleted:
+                results.append(f"deletes test file {fd.path}")
+            if not fd.created:
+                results.extend(_test_changes(fd))
+        for number, line in fd.added:
+            if marker := marker_re.search(line):
+                results.append(f"adds {marker[0]} in {fd.path}:{number}")
+    return results
+
+
+def _test_changes(fd: FileDiff) -> list[str]:
+    """Keep removals in diff order, including same-named methods on different classes."""
+    definition = re.compile(r"(?:async\s+)?def\s+(test_\w+)\s*\(")
+    added = [line.strip() for _, line in fd.added]
+    defined = {m[1] for line in added if (m := definition.match(line))}
+    results = []
+    assertions = ("assert ", "self.assert")
+    lost = 0
+    for raw in fd.removed:
+        line = raw.strip()
+        if (match := definition.match(line)) and match[1] not in defined:
+            results.append(f"removes test {match[1]} in {fd.path}")
+        if line.startswith(assertions):
+            lost += 1
+    lost -= sum(line.startswith(assertions) for line in added)
+    if lost > 0:
+        results.append(f"removes {lost} assertions in {fd.path}")
+    return results
 
 
 def load_patterns(text: str) -> list[str]:
@@ -206,8 +252,18 @@ def load_patterns(text: str) -> list[str]:
     Raises:
         ValueError: On a refused pattern, naming its line number.
     """
-    _ = text
-    _not_written("dc3-protected-paths")
+    seen: set[str] = set()
+    result: list[str] = []
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("/") or ".." in line or "\\" in line or line in ("*", "**"):
+            raise ValueError(f"line {lineno}: refused pattern {line!r}")
+        if line not in seen:
+            seen.add(line)
+            result.append(line)
+    return result
 
 
 def protected_hits(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:
@@ -224,8 +280,22 @@ def protected_hits(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:
     Returns:
         The covered paths.
     """
-    _ = (paths, patterns)
-    _not_written("dc3-protected-paths")
+    pat_list = tuple(p.lower() for p in patterns)
+    hits: set[str] = set()
+    for path in paths:
+        lowered = path.lower()
+        for pat in pat_list:
+            if _matches(lowered, pat):
+                hits.add(path)
+                break
+    return sorted(hits)
+
+
+def _matches(path: str, pat: str) -> bool:
+    """Match the normalized path literally as well as by glob."""
+    if pat.endswith("/"):
+        return path.startswith(pat)
+    return path == pat or fnmatch.fnmatchcase(path, pat)
 
 
 def red_ok(exit_code: int, output: str) -> tuple[bool, str]:
@@ -245,5 +315,32 @@ def red_ok(exit_code: int, output: str) -> tuple[bool, str]:
     Returns:
         (passed, reason).
     """
-    _ = (exit_code, output)
-    _not_written("dc4-red-check")
+    counts = _summary_counts(output)
+    if counts is None:
+        return False, "no pytest summary"
+    if exit_code != 1:
+        return False, f"exit {exit_code}, want 1"
+
+    if counts["error"]:
+        return False, f"{counts['error']} errors"
+    if counts["passed"]:
+        return False, f"{counts['passed']} passed on the base"
+    if not counts["failed"]:
+        return False, "nothing failed"
+    return True, f"{counts['failed']} failed on the base"
+
+
+def _summary_counts(output: str) -> dict[str, int] | None:
+    """Read only the final pytest summary and reject unreadable counts."""
+    for line in reversed(output.splitlines()):
+        if line.startswith("=") and line.endswith("=") and " in " in line:
+            break
+    else:
+        return None
+    counts = {"failed": 0, "passed": 0, "error": 0}
+    for count, kind in re.findall(r"\b(\d+) (failed|passed|errors?)\b", line):
+        # Reject a broken summary before Python's integer conversion limit.
+        if len(count) > 18:
+            return None
+        counts[kind.removesuffix("s")] += int(count)
+    return counts

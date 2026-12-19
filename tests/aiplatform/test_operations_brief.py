@@ -27,6 +27,7 @@ def paths(tmp_path: Path) -> Paths:
         data_root=tmp_path,
         personal_db=tmp_path / "personal.db",
         brief_dir=tmp_path / "briefs",
+        tasks_db=tmp_path / "tasks.db",
     )
 
 
