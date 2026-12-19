@@ -169,3 +169,66 @@ def test_second_file_without_index_line_starts_fresh():
     a, b = dc.parse_diff(diff)
     assert (a.path, a.added, a.removed) == ("a.py", ((1, "x"),), ())
     assert (b.path, b.added, b.removed) == ("b.py", ((5, "y"),), ())
+
+
+def test_metadata_only_git_diff_keeps_protected_paths() -> None:
+    """Real mode and binary diffs omit the pair of text headers."""
+    diff = (
+        "diff --git a/scripts/run job b/scripts/run job\nold mode 100644\nnew mode 100755\n"
+        "diff --git a/tests/a.bin b/tests/a.bin\ndeleted file mode 100644\n"
+        "Binary files a/tests/a.bin and /dev/null differ\n"
+        "diff --git a/scripts/pic b/scripts/pic\nnew file mode 100644\nGIT binary patch\n"
+    )
+    files = parse_diff(diff)
+    assert files == [
+        dc.FileDiff("scripts/run job", False, False, (), ()),
+        dc.FileDiff("tests/a.bin", False, True, (), ()),
+        dc.FileDiff("scripts/pic", True, False, (), ()),
+    ]
+    assert dc.protected_hits((f.path for f in files), iter(["scripts/"])) == [
+        "scripts/pic",
+        "scripts/run job",
+    ]
+    assert dc.weakened_tests(files) == ["deletes test file tests/a.bin"]
+
+
+def test_git_quoted_path_and_space_terminator() -> None:
+    """Quoted UTF-8 bytes and a header's tab delimiter are not part of the file name."""
+    diff = (
+        'diff --git "a/scripts/\\303\\251.py" "b/scripts/\\303\\251.py"\n'
+        '--- "a/scripts/\\303\\251.py"\n+++ "b/scripts/\\303\\251.py"\n'
+        "diff --git a/scripts/a b.py b/scripts/a b.py\n"
+        "--- a/scripts/a b.py\t\n+++ b/scripts/a b.py\t\n"
+    )
+    assert [f.path for f in parse_diff(diff)] == ["scripts/é.py", "scripts/a b.py"]
+
+
+def test_rename_and_copy_use_destination_even_without_hunks() -> None:
+    """Git names the destination in extended headers on a pure rename or copy."""
+    diff = (
+        "diff --git a/x b/scripts/new.py\nsimilarity index 100%\n"
+        "rename from x\nrename to scripts/new.py\n"
+        "diff --git a/x b/scripts/a b.py\nsimilarity index 100%\n"
+        "copy from x\ncopy to scripts/a b.py\n"
+    )
+    assert [f.path for f in parse_diff(diff)] == ["scripts/new.py", "scripts/a b.py"]
+
+
+def test_git_preserves_non_utf8_paths() -> None:
+    """An undecodable byte in a git path cannot hide a protected directory."""
+    diff = (
+        'diff --git "a/scripts/\\377.py" "b/scripts/\\377.py"\n'
+        '--- "a/scripts/\\377.py"\n+++ "b/scripts/\\377.py"\n'
+    )
+    (file,) = parse_diff(diff)
+    assert file.path.encode(errors="surrogateescape") == b"scripts/\xff.py"
+    assert dc.protected_hits([file.path], ["scripts/"]) == [file.path]
+
+
+def test_old_and_new_headers_override_metadata() -> None:
+    """Even with different prefixes for a rename, use the non-null header for each file."""
+    diff = (
+        "diff --git a/x b/y\n--- a/scripts/removed.py\n+++ /dev/null\n"
+        "diff --git a/c b/d\n--- /dev/null\n+++ b/scripts/added.py\n"
+    )
+    assert [f.path for f in parse_diff(diff)] == ["scripts/removed.py", "scripts/added.py"]

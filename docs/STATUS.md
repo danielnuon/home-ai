@@ -6,7 +6,7 @@ status: approved
 owner_role: KNW-1
 approver: owner
 created: 2026-12-17
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-19
 review_cadence_days: 7
 risk_class: R1
 work_item: null
@@ -17,7 +17,7 @@ data_class: public
 
 # Build status
 
-Snapshot as of 2026-12-18 (after the aivault PR); git history shows when each line last changed.
+Build snapshot for 2026-12-19. The installed version can lag the merged code.
 
 The current state of the build: what is built and installed, what is queued, what is blocked and
 what comes next. Every pull request that changes code, config, scripts or personas updates this
@@ -54,7 +54,7 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
   proxies (v1 Phase 3).
 - Approval gate with passkey step-up, settings with history, passkey-approved updates from Brain
   (v1 Phase 4, decision 225).
-- Front door: Brain chat through the pipeline engine. The Discord adapter is deferred.
+- Front door: Brain chat through the pipeline engine. Discord is out of scope.
 - Operations: scheduler (as root), monitor, heartbeat, pruning, daily brief at 06:15, monthly
   finance close on the 1st (v1 Phase 8, decision 223; PR 179).
 - Restricted finance (v1 Phase 10): restricted store, CSV/OFX import from Brain (decision 255),
@@ -74,27 +74,30 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 Every merge is checked in the running Brain after install: the installed version matches `main`,
 the feature shows and works, and unbuilt parts are flagged as not built.
 
-## Local queue (as of 2026-12-18 02:30 UTC)
+## Local queue and handoff
 
-| State | Tasks |
+For the current counts and attempts, read the Mac's generated `queue/STATUS.md` and
+`queue/tasks/<id>.json`. A review branch still needs an independent review. Check the last
+merge on `origin/main` and its CI run before applying controls. The private `HANDOFF.md` next
+to the checkout records the active worktrees, outstanding checks and queue gates for the next
+Codex or Claude session. Keep that file and the queue's run logs off GitHub.
+
+| Batch | State |
 | --- | --- |
-| Reviewed in PR 191 | `vn3r`, `vm2`, `vr1t`, `vr2`, `vs1`, `cc1t`, `me1`, `dj1` to `dj3`, `wv1`, `wa1` to `wa6` |
-| Waiting for review | `mj1-monthly-job-edges`, `mr1-monthly-render-props` (Finance) |
-| Retry after PR 191 | Note templates (`tp1`, needed `parse_note` from this batch); memory export part 2: Claude wrote `export_items`, tests queued as `me2t` |
+| Diff checks | dc2–dc4 and the correction retain the protected-path and pattern functions, including for one-shot iterators. The test fixtures for brief and vault routes now use isolated paths. |
+| Factory | Client, ledger, mutation generator, verdict workflow and validator batches await review. The queue integration plan needs dc4, vd2, rj3 and mu4 on main. Review its drafts before dispatching any code. |
+| Measurement | The replay, timing, occupancy and blinded comparison jobs build offline checks. Running the comparisons and recording results is separate. |
+| Phase 1 and 2 | Dispatch includes non-code job tests, vault client and grant tests, scan and rollup checks and migration verification. Keep protected wiring with the reviewer. |
+| Later work | The restored features have bounded tasks behind factory validation. Keep cleanup gated on `phase2-validated` and the Phase 3 tuning review. |
 
-- **Batched decode (R-64):** `BatchDriver` (`mlx_batch.py`), the engine's `_BatchSteps` reader
-  and the benchmark's pure parts are written; `_BatchSteps` by Claude after the mini's split task
-  ran out of steps twice. Queued: the engine path behind `--batch-decode` (mb3b), the service
-  flags (mb4) and the benchmark runner (bp3a, bp3b). Then the benchmark sets the stream count and
-  the queue's worker count (still 2).
-
-Task specs live in `scripts/local-coder/tasks/`.
+Batched decode still needs the opt-in engine path (mb3c, mb3d), service flags (mb4) and
+benchmark runner (bp3a, bp3b and CLI correction). Leave the worker count at two until measured.
+Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds the submitted copies.
 
 ## Blocked or waiting
 
-- **`aivault` service user, `vault-*` groups and the socket API** (v2 §7.1): Claude-only work with
-  an adversarial review; installing it is a step at the Mac. The Brain vault pages and the rollup
-  job wait on it.
+- The vault service and socket API are implemented. Verify the install and exercise Areas,
+  Capture, Today and Jobs against the running service before recording Phase 2 acceptance.
 - **Migration of `personal.db` tables to vault notes**: dry run and count check first, then one
   Owner tap for the real run.
 - **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
@@ -102,12 +105,18 @@ Task specs live in `scripts/local-coder/tasks/`.
 
 ## Next
 
-1. Review the five branches waiting for review, then queue the contracts above.
-2. CLI config generation and hash check; the OpenCode bake-off (Phase 0).
-3. The `aivault` service and socket, then the indexer and rollup job.
-4. Brain Areas, Capture and Jobs pages on the vault API; Today becomes the cross-area rollup.
+1. Review the integrator and mutation stacks and rerun their checks on the integrated branches.
+2. Wire CLI verification into the runner and measure the Phase 0 CLI comparison.
+3. Complete non-code jobs and the tool server's class-limited vault integration.
+4. Validate the migration and the vault-backed Brain pages before opening any cleanup gate.
 5. The dev factory without Claude (decision 259, spec v2 §9.3) and self-healing checks (decision 262, §9.3.7): stage F1 (local reviewer, mutation gate, red check, R0 integrator), then F2 and F3. Restored items (decisions 260, 261, spec v2 §5.1 and §14): ideation, maintenance, selector, image and video, voice with Atlas, browser relay (off), Wayfinder. Discord is dropped.
-   F1 contracts are on main (`scripts/local-coder/mutate.py`, `diffcheck.py`, `verdict.py`, `merge_policy.py`, pinned by `tests/aiplatform/test_factory_contracts.py`); queue tasks mu1-mu4, dc1-dc4, vd1-vd2 and mp1-mp3 write the bodies. Written and reviewed: `verdict.py` and `merge_policy.py` (all), `mutate.changed_lines`/`score`, `diffcheck.parse_diff`/`is_test_file`. Reviewed interface stubs with pinned contracts and queued specs: the integrator (`github_client.py`, `integrator.py`: tasks ig1-ig6; the token and HTTPS transport stay Claude-written), the post-install validator (`validator.py`: vl1-vl3), voice (`src/aiplatform/voice/speech.py`: v1-v2) and Wayfinder search (`src/aiplatform/wayfinder.py`: w1-w2; persona narrowed to platform grants). Media and models plans were sent back for rework.
+   The F1 contracts are pinned by `tests/aiplatform/test_factory_contracts.py`.
+   - Written and reviewed: `verdict.py`, `merge_policy.py` and `diffcheck.py` (diff parsing, test weakening, protected paths and the red check). Queue enforcement still needs the integration step.
+   - Mutation checks: `changed_lines` and `score` are written. The generator, runner and command line are queued (mu2–mu4).
+   - The integrator has interface stubs for the token, HTTPS transport and client. The client and decision loop are queued (ig1–ig6).
+   - The post-install validator has a reviewed interface and queued specs (vl1–vl3).
+   - Voice and Wayfinder search have reviewed interfaces and queued specs (v1–v2 and w1–w2). Wayfinder's persona has platform grants only. Media and models plans were sent back for rework.
+
    The review step's contract is `scripts/local-coder/review_job.py` (tasks rj1-rj3). The rest of the factory and the restored items are planned by the mini itself: planner tasks `pl-*` draft each package's interface stub and task specs into `scripts/local-coder/tasks/drafts/`, Claude reviews the drafts, then they are queued.
 
 ## Brain gaps no phase builds yet

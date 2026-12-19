@@ -76,6 +76,7 @@ def ops_brain(ops_dir: Path, engine: str = "mock") -> Iterator[TestClient]:
                 log_root=ops_dir / "logs",
                 personal_db=ops_dir / "personal.db",
                 brief_dir=ops_dir / "briefs",
+                tasks_db=ops_dir / "tasks.db",
             )
         ),
         MaintenanceLock(ops_dir / "m.lock"),
