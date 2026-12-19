@@ -135,3 +135,34 @@ def test_non_batch_uses_stream_generate() -> None:
     joined = "".join(t.text for t in tokens)
     assert joined == lm.reply
     assert lm.calls == 0
+
+
+def test_sampler_identity_greedy_vs_seeded() -> None:
+    """Greedy calls share one sampler; a seeded call uses a different one."""
+    from unittest.mock import patch
+
+    engine, lm = setup_engine()
+    # First greedy chat (seed=0)
+    lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+    list(engine.generate("m", chat(seed=0)))
+    # Second greedy chat (seed=0)
+    lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+    list(engine.generate("m", chat(seed=0)))
+    # Seeded chat (seed=3)
+    lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+    list(engine.generate("m", chat(seed=3)))
+    # Patch insert to capture samplers from all three calls
+    with patch.object(lm.gen, "insert", wraps=lm.gen.insert) as mock_insert:
+        # Refill scripts for a fresh set of three calls
+        lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+        list(engine.generate("m", chat(seed=0)))
+        lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+        list(engine.generate("m", chat(seed=0)))
+        lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+        list(engine.generate("m", chat(seed=3)))
+        # Each insert call receives samplers as a list with one member
+        samplers = [call[1]["samplers"][0] for call in mock_insert.call_args_list]
+        # The two greedy calls share one sampler by identity
+        assert samplers[0] is samplers[1]
+        # The seeded call uses a different sampler
+        assert samplers[2] is not samplers[0]
