@@ -160,8 +160,41 @@ def outcome(verdict: Any, probe_failures: int, error: str, rounds: int) -> dict[
     Returns:
         ``{"action": ..., "note": ...}``.
     """
-    _ = (verdict, probe_failures, error, rounds)
-    _not_written("rj2-review-outcome")
+    import importlib.util
+    from pathlib import Path
+
+    _vpath = Path(__file__).resolve().parent / "verdict.py"
+    _vs = importlib.util.spec_from_file_location("verdict", _vpath)
+    assert _vs is not None and _vs.loader is not None
+    _vm = importlib.util.module_from_spec(_vs)
+    _vs.loader.exec_module(_vm)
+
+    # Rule 1: verdict is None
+    if verdict is None:
+        return {"action": "retry_review", "note": f"verdict unreadable: {error}"}
+
+    # Check if blocking (replicates verdict.blocks logic)
+    is_blocking = (
+        verdict.verdict == "changes"
+        or any(f.severity == "blocking" for f in verdict.findings)
+        or probe_failures > 0
+    )
+
+    # Rule 2: Not blocking
+    if not is_blocking:
+        n = len(verdict.findings)
+        return {"action": "approve", "note": f"approved with {n} minor findings"}
+
+    # Rule 3: Blocking and rounds < MAX_REWORK
+    if rounds < MAX_REWORK:
+        b = sum(1 for f in verdict.findings if f.severity == "blocking")
+        return {
+            "action": "rework",
+            "note": f"{b} blocking findings, {probe_failures} probe failures",
+        }
+
+    # Rule 4: Otherwise park
+    return {"action": "park", "note": f"still blocked after {MAX_REWORK} rounds"}
 
 
 def rework_spec(spec_text: str, findings: Sequence[Any], probe_failures: Sequence[str]) -> str:
