@@ -7,6 +7,7 @@ ranking.
 """
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import NoReturn
 
 
@@ -36,8 +37,22 @@ def build_index(paths: Sequence[str]) -> list[dict[str, str]]:
     Returns:
         A list of index entry dicts.
     """
-    _ = paths
-    _not_written("w1-wayfinder-index")
+    index: list[dict[str, str]] = []
+    for path in paths:
+        try:
+            with open(path) as fh:
+                file_content = fh.read()
+        except (FileNotFoundError, PermissionError):
+            continue
+        title = Path(path).stem
+        index.append(
+            {
+                "path": path,
+                "title": title,
+                "content": file_content[:500],
+            }
+        )
+    return index
 
 
 def search(index: list[dict[str, str]], query: str, k: int) -> list[dict[str, str]]:
