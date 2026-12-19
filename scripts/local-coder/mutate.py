@@ -282,6 +282,40 @@ def _make_arith_apply(node, new_op_cls):
     return apply
 
 
+def _make_const_apply(node, new_value):
+    """Return an apply function that replaces a Constant value."""
+
+    def apply(tree):
+        for n in ast.walk(tree):
+            if (
+                isinstance(n, ast.Constant)
+                and n.lineno == node.lineno
+                and n.col_offset == node.col_offset
+            ):
+                n.value = new_value
+                break
+        return tree
+
+    return apply
+
+
+def _make_return_apply(node):
+    """Return an apply function that replaces a Return node's value with None."""
+
+    def apply(tree):
+        for n in ast.walk(tree):
+            if (
+                isinstance(n, ast.Return)
+                and n.lineno == node.lineno
+                and n.col_offset == node.col_offset
+            ):
+                n.value = ast.Constant(value=None)
+                break
+        return tree
+
+    return apply
+
+
 def _collect_sites(tree, lines, sites):
     """Collect mutation sites from the parsed AST tree."""
     for node in ast.walk(tree):
@@ -293,6 +327,10 @@ def _collect_sites(tree, lines, sites):
             _collect_bool_sites(node, lines, sites)
         elif isinstance(node, ast.BinOp):
             _collect_arith_sites(node, lines, sites)
+        elif isinstance(node, ast.Constant):
+            _collect_const_sites(node, lines, sites, tree)
+        elif isinstance(node, ast.Return):
+            _collect_return_sites(node, lines, sites)
 
 
 def _collect_compare_sites(node, lines, sites):
@@ -354,6 +392,122 @@ def _collect_arith_sites(node, lines, sites):
             op_name,
             new_op_name,
             _make_arith_apply(node, new_op_cls),
+        )
+    )
+
+
+def _is_docstring(node, tree):
+    """Check if a Constant node is a docstring (first statement of module/class/function body)."""
+    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+        return False
+    for parent_node in ast.walk(tree):
+        if not isinstance(
+            parent_node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            continue
+        body = parent_node.body
+        if not body:
+            continue
+        first = body[0]
+        if not isinstance(first, ast.Expr):
+            continue
+        val = first.value
+        if not isinstance(val, ast.Constant):
+            continue
+        if val is node:
+            return True
+    return False
+
+
+def _collect_const_sites(node, lines, sites, tree):
+    """Collect const mutation sites from a Constant node.
+
+    True <-> False; int (not bool) n -> n+1; non-empty str -> ""; empty str -> "x".
+    Docstrings are not mutated.
+    """
+    if _is_docstring(node, tree):
+        return
+    value = node.value
+    if isinstance(value, bool):
+        # True <-> False
+        new_value = not value
+        new_source = ast.unparse(ast.Constant(value=new_value))
+        sites.append(
+            (
+                (node.lineno, node.col_offset, "const"),
+                node.lineno,
+                node.col_offset,
+                "const",
+                ast.unparse(node),
+                new_source,
+                _make_const_apply(node, new_value),
+            )
+        )
+    elif isinstance(value, int) and not isinstance(value, bool):
+        # int n -> n + 1
+        new_value = value + 1
+        new_source = ast.unparse(ast.Constant(value=new_value))
+        sites.append(
+            (
+                (node.lineno, node.col_offset, "const"),
+                node.lineno,
+                node.col_offset,
+                "const",
+                ast.unparse(node),
+                new_source,
+                _make_const_apply(node, new_value),
+            )
+        )
+    elif isinstance(value, str):
+        if value == "":
+            # empty str -> "x"
+            sites.append(
+                (
+                    (node.lineno, node.col_offset, "const"),
+                    node.lineno,
+                    node.col_offset,
+                    "const",
+                    ast.unparse(node),
+                    "'x'",
+                    _make_const_apply(node, "x"),
+                )
+            )
+        else:
+            # non-empty str -> ""
+            sites.append(
+                (
+                    (node.lineno, node.col_offset, "const"),
+                    node.lineno,
+                    node.col_offset,
+                    "const",
+                    ast.unparse(node),
+                    "''",
+                    _make_const_apply(node, ""),
+                )
+            )
+
+
+def _collect_return_sites(node, lines, sites):
+    """Collect return mutation sites from a Return node.
+
+    Only if the value is not the constant None.
+    """
+    if node.value is None:
+        return
+    # Check if value is a Constant with value None
+    if isinstance(node.value, ast.Constant) and node.value.value is None:
+        return
+    before = "return " + ast.unparse(node.value)
+    after = "return None"
+    sites.append(
+        (
+            (node.lineno, node.col_offset, "return"),
+            node.lineno,
+            node.col_offset,
+            "return",
+            before,
+            after,
+            _make_return_apply(node),
         )
     )
 
