@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -102,3 +104,16 @@ def test_main_choose_prints_best_stream(capsys, tmp_path: Path) -> None:
     bench.main(["choose", "--out", str(f)])
     captured = capsys.readouterr()
     assert captured.out.strip() == "3"
+
+
+def test_main_guard_help(capsys) -> None:
+    """Running bench_parallel.py --help exits 0 and lists run and choose."""
+    result = subprocess.run(
+        [sys.executable, str(_PATH), "--help"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0
+    usage = result.stdout
+    assert "run" in usage
+    assert "choose" in usage

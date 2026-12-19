@@ -363,3 +363,7 @@ def main(argv: list[str] | None = None) -> None:
                 entry = json.loads(line)
                 by_count[entry["streams"]] = entry
         print(choose_streams(by_count))  # noqa: T201
+
+
+if __name__ == "__main__":
+    main()
