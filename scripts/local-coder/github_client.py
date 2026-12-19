@@ -211,7 +211,10 @@ class GitHub:
             ``"success"``, ``"failure"``, ``"pending"`` or ``"missing"``.
         """
         data = self._request(
-            "GET", f"/commits/{sha}/check-runs?check_name={name}&per_page={PAGE_SIZE}", None, 200
+            "GET",
+            f"/repos/{self.repo}/commits/{sha}/check-runs?check_name={name}&per_page={PAGE_SIZE}",
+            None,
+            200,
         )
         runs = [r for r in data.get("check_runs", []) if r["name"] == name]
         if not runs:
@@ -238,7 +241,10 @@ class GitHub:
             The merge commit sha.
         """
         data = self._request(
-            "PUT", f"/pulls/{number}/merge", {"sha": sha, "merge_method": "squash"}, 200
+            "PUT",
+            f"/repos/{self.repo}/pulls/{number}/merge",
+            {"sha": sha, "merge_method": "squash"},
+            200,
         )
         return data["sha"]
 
@@ -248,5 +254,5 @@ class GitHub:
         Returns:
             The full sha.
         """
-        data = self._request("GET", "/git/ref/heads/main", None, 200)
+        data = self._request("GET", f"/repos/{self.repo}/git/ref/heads/main", None, 200)
         return data["object"]["sha"]

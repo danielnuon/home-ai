@@ -70,7 +70,7 @@ def test_check_state_sends_correct_request() -> None:
     assert len(transport.calls) == 1
     method, url, body, _headers = transport.calls[0]
     assert method == "GET"
-    assert url == f"{API_ROOT}/commits/s/check-runs?check_name=ci&per_page=100"
+    assert url == f"{API_ROOT}/repos/owner/repo/commits/s/check-runs?check_name=ci&per_page=100"
     assert body is None
 
 
@@ -230,7 +230,7 @@ def test_merge_sends_correct_request() -> None:
     assert len(transport.calls) == 1
     method, url, body, _headers = transport.calls[0]
     assert method == "PUT"
-    assert url == f"{API_ROOT}/pulls/9/merge"
+    assert url == f"{API_ROOT}/repos/owner/repo/pulls/9/merge"
     assert body == {"sha": sha, "merge_method": "squash"}
     assert result == sha + "00"
 
@@ -263,6 +263,6 @@ def test_main_sha_sends_correct_request() -> None:
     assert len(transport.calls) == 1
     method, url, body, _headers = transport.calls[0]
     assert method == "GET"
-    assert url == f"{API_ROOT}/git/ref/heads/main"
+    assert url == f"{API_ROOT}/repos/owner/repo/git/ref/heads/main"
     assert body is None
     assert result == expected_sha
