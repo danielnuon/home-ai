@@ -1,0 +1,1 @@
+{"id": "scan-budget", "path": "src/aiplatform/vault/scan.py", "commit_fixed": "665e78205635e4ac98bddc152308de560e3fa6e7", "test": "tests/aiplatform/test_vault_scan.py::test_note_cap_skips_rest_and_keeps_them_indexed"}
