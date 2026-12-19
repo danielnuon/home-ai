@@ -131,8 +131,24 @@ def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
     Returns:
         The ready tasks.
     """
-    _ = status
-    _not_written("ig4-ready")
+    result: list[Task] = []
+    for task_dict in status:
+        if task_dict.get("state") != "review":
+            continue
+        if task_dict.get("review") != "approve":
+            continue
+        if not all(isinstance(task_dict.get(f), str) and task_dict[f] for f in READY_FIELDS):
+            continue
+        result.append(
+            Task(
+                id=task_dict["id"],
+                title=task_dict["title"],
+                branch=task_dict["branch"],
+                sha=task_dict["sha"],
+                risk=task_dict["risk"],
+            )
+        )
+    return result
 
 
 def pr_text(task: Task) -> tuple[str, str]:
@@ -149,8 +165,15 @@ def pr_text(task: Task) -> tuple[str, str]:
     Returns:
         (title, body).
     """
-    _ = task
-    _not_written("ig4-ready")
+    title = f"{task.id}: {task.title}"
+    if len(title) > TITLE_MAX:
+        title = title[:TITLE_MAX]
+    body = (
+        f"Factory task {task.id}, risk {task.risk}."
+        f"\nReviewed head: {task.sha}."
+        f"\nMerged by the integrator after the required ci check."
+    )
+    return (title, body)
 
 
 def step(  # noqa: PLR0913,PLR0917
