@@ -1,9 +1,8 @@
----
 id: gov-6-wayfinder
 name: Wayfinder
 profile: P05
 class_max: internal
-grants: [directory.profile, directory.search, platform.describe, platform.status, settings.propose, transcript.read, work.route, work.status]
+grants: [platform.describe, platform.status, settings.propose]
 model_family: CONVERSE
 burst: false
 ---
