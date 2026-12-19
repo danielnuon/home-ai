@@ -1,0 +1,12 @@
+diff --git a/src/aiplatform/personal/finance_view.py b/src/aiplatform/personal/finance_view.py
+--- a/src/aiplatform/personal/finance_view.py
++++ b/src/aiplatform/personal/finance_view.py
+@@ -458,7 +458,7 @@
+                     principal=fv.principal,
+                     cents=in_fig.cents - out_fig.cents,
+                     formula="money in minus money out",
+-                    sources=tuple(sorted(in_fig.sources + out_fig.sources)),
++                    sources=in_fig.sources + out_fig.sources,
+                 ),
+                 f"Cash flow {month}",
+                 "money in minus money out",
