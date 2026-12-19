@@ -10,6 +10,7 @@ import math
 
 from aiplatform.inference.selector.bench import Card
 from aiplatform.inference.selector.candidates import Candidate
+from aiplatform.inference.selector.suites import Item, Solver, SuiteResult, run_suite
 
 
 def _validate_verdict(verdict: object) -> str:
@@ -273,3 +274,34 @@ def review_choice(
         return "qwen3.6-27b"
 
     return None
+
+
+def run_review(items: list[Item], solve: Solver) -> SuiteResult:
+    """Score a solver on a review suite.
+
+    Validates that *items* is non-empty and has unique, non-empty ``id``
+    values, then delegates to :func:`run_suite` with a single attempt.
+
+    Args:
+        items: The review items to score.
+        solve: A callable that returns the model's output for an item
+            and attempt number.
+
+    Returns:
+        The :class:`SuiteResult` from running the suite.
+
+    Raises:
+        ValueError: If *items* is empty, contains duplicate ids, or
+            contains an empty ``id``.
+    """
+    if not items:
+        raise ValueError("items must not be empty")
+
+    ids = [item.id for item in items]
+    for item_id in ids:
+        if not item_id:
+            raise ValueError("item id must not be empty")
+    if len(ids) != len(set(ids)):
+        raise ValueError("item ids must be unique")
+
+    return run_suite(items, solve, attempts=(1,))
