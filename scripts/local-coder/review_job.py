@@ -207,10 +207,17 @@ def _build_new_front(old_id: str, new_id: str, front: str) -> str:
     """Build the new front matter with updated id and replaces."""
     lines = front.split("\n")
     new_lines = []
+    skip = False
     for line in lines:
         if line.startswith("replaces:"):
-            new_lines.append(f"replaces: [{old_id}]")
+            # Skip this line and any block-list entries following it
+            skip = True
+            continue
+        if skip and line.startswith("  - "):
+            # Skip block-list entries belonging to the old replaces key
+            continue
         else:
+            skip = False
             new_lines.append(line)
     final_lines = []
     for line in new_lines:

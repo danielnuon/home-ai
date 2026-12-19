@@ -64,6 +64,52 @@ def test_id_becomes_rw2_with_existing_replaces():
     assert lines[id_idx + 1] == "replaces: [abc-rw1]"
 
 
+def test_block_list_replaces_removed():
+    """Block-list style replaces is removed and replaced with flow style."""
+    spec = _make_spec("abc-rw1")
+    spec = spec.replace("id: abc-rw1", "id: abc-rw1\nreplaces:\n  - abc")
+    result = rj.rework_spec(spec, [], [])
+    lines = result.split("\n")
+    # Count replaces lines
+    replaces_lines = [line for line in lines if line.startswith("replaces:")]
+    assert len(replaces_lines) == 1
+    assert replaces_lines[0] == "replaces: [abc-rw1]"
+    # No block-list entries should remain
+    for line in lines:
+        assert not line.startswith("  - abc")
+    # Unrelated fields retained
+    assert "id: abc-rw2" in result
+
+
+def test_second_rework_round():
+    """A second rework round: abc-rw2 with replaces: [abc-rw1] becomes abc-rw3."""
+    spec = _make_spec("abc-rw2")
+    spec = spec.replace("id: abc-rw2", "id: abc-rw2\nreplaces: [abc-rw1]")
+    result = rj.rework_spec(spec, [], [])
+    lines = result.split("\n")
+    id_line = [line for line in lines if line.startswith("id:")]
+    assert len(id_line) == 1
+    assert id_line[0] == "id: abc-rw3"
+    id_idx = lines.index(id_line[0])
+    assert lines[id_idx + 1] == "replaces: [abc-rw2]"
+    # Only one replaces key
+    replaces_lines = [line for line in lines if line.startswith("replaces:")]
+    assert len(replaces_lines) == 1
+
+
+def test_unrelated_fields_retained():
+    """Unrelated front-matter fields are preserved through rework."""
+    spec = _make_spec("abc")
+    spec = spec.replace("id: abc", "id: abc\nallowed_paths: [a.py, b.py]\nstatus: open")
+    result = rj.rework_spec(spec, [], [])
+    assert "allowed_paths: [a.py, b.py]" in result
+    assert "status: open" in result
+    # Only one replaces key
+    lines = result.split("\n")
+    replaces_lines = [line for line in lines if line.startswith("replaces:")]
+    assert len(replaces_lines) == 1
+
+
 def test_64_char_id_stays_valid():
     """A 64-char id still gives a valid id of at most 64 chars ending -rw1."""
     long_id = "a" * 60
