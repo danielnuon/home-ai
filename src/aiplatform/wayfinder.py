@@ -27,9 +27,9 @@ def build_index(paths: Sequence[str]) -> list[dict[str, str]]:
     index: list[dict[str, str]] = []
     for path in paths:
         try:
-            with open(path) as fh:
-                file_content = fh.read()
-        except (FileNotFoundError, PermissionError):
+            with open(path, encoding="utf-8") as fh:
+                file_content = fh.read(500)
+        except (OSError, UnicodeDecodeError):
             continue
         title = Path(path).stem
         index.append(

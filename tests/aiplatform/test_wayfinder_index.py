@@ -48,3 +48,27 @@ def test_two_files_two_entries(tmp_path):
     assert len(result) == 2
     assert result[0]["title"] == "file_a"
     assert result[1]["title"] == "file_b"
+
+
+def test_directory_skipped(tmp_path):
+    """A directory path is silently skipped (OSError)."""
+    result = build_index([str(tmp_path)])
+    assert result == []
+
+
+def test_invalid_utf8_then_valid(tmp_path):
+    """An invalid UTF-8 file followed by a valid UTF-8 file >500 chars.
+
+    The invalid file is skipped, and only the valid file appears in the result
+    with its first 500 characters.
+    """
+    bad = tmp_path / "bad.txt"
+    bad.write_bytes(b"\xff\xfe\x00\x00")
+    good = tmp_path / "good.txt"
+    good.write_text("a" * 1000)
+    result = build_index([str(bad), str(good)])
+    assert len(result) == 1
+    assert result[0]["path"] == str(good)
+    assert result[0]["title"] == "good"
+    assert len(result[0]["content"]) == 500
+    assert result[0]["content"] == "a" * 500
