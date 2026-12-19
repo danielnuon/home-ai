@@ -47,6 +47,10 @@ _PERSONAL = frozenset(
         "docs.intake",
         "reminder.schedule",
         "knowledge.search",
+        "notes.draft",
+        "notes.list",
+        "notes.read",
+        "notes.search",
     }
 )
 _WRITE = frozenset({"fs.write", "fs.patch", "git.worktree_create", "git.commit"})
