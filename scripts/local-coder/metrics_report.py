@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime, timedelta
+
+import occupancy
 
 
 def attempt_totals(
@@ -70,4 +73,95 @@ def attempt_totals(
         "infra": infra,
         "skipped": skipped,
         "wall_s": wall_s,
+    }
+
+
+def _parse_utc_time(ts: object) -> datetime | None:
+    """Parse a UTC ISO timestamp string into a timezone-aware datetime.
+
+    Returns None for malformed, non-string, or naive timestamps.
+
+    Args:
+        ts: A value that may be a UTC ISO timestamp string.
+
+    Returns:
+        A timezone-aware datetime in UTC, or None if unparseable.
+    """
+    if not isinstance(ts, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(ts)
+    except (ValueError, TypeError):
+        return None
+    if dt.tzinfo is None:
+        return None
+    return dt.astimezone(UTC)
+
+
+def week_report(
+    samples: Iterable[Mapping[str, object]],
+    *,
+    started: datetime,
+    now: datetime,
+) -> dict[str, object]:
+    """Measure occupancy over a complete seven-day window.
+
+    Filters *samples* to valid rows within the half-open interval
+    ``[max(started, now - timedelta(days=7)), now)``, deduplicates by
+    UTC minute (keeping the first valid sample per minute), and passes
+    the deduplicated rows to :func:`occupancy.gate_report`.
+
+    Args:
+        samples: Iterable of decoded occupancy sample mappings.
+        started: UTC-aware datetime when sampling began.
+        now: UTC-aware datetime of evaluation.
+
+    Returns:
+        A dict with keys ``active``, ``busy``, ``share``, ``passes``,
+        ``skipped``, and ``complete``. ``passes`` is always False when
+        the window is incomplete. ``skipped`` counts malformed rows.
+
+    Raises:
+        ValueError: If *started* or *now* is naive, or *now* is before
+            *started*.
+    """
+    if started.tzinfo is None or now.tzinfo is None:
+        raise ValueError("started and now must be timezone-aware datetimes")
+    if now < started:
+        raise ValueError("now must not be before started")
+
+    window_start = max(started, now - timedelta(days=7))
+    window_end = now
+
+    seen_minutes: set[str] = set()
+    valid_rows: list[Mapping[str, object]] = []
+    skipped: int = 0
+
+    for sample in samples:
+        ts_raw = sample.get("time")
+        dt = _parse_utc_time(ts_raw)
+        if dt is None:
+            skipped += 1
+            continue
+        if dt >= window_end or dt < window_start:
+            continue
+        minute_key = dt.strftime("%Y-%m-%dT%H:%M")
+        if minute_key in seen_minutes:
+            continue
+        seen_minutes.add(minute_key)
+        valid_rows.append(sample)
+
+    gate = occupancy.gate_report(valid_rows)
+    skipped += gate["skipped"]
+
+    complete = (now - started) >= timedelta(days=7)
+    passes = gate["passes"] if complete else False
+
+    return {
+        "active": gate["active"],
+        "busy": gate["busy"],
+        "share": gate["share"],
+        "passes": passes,
+        "skipped": skipped,
+        "complete": complete,
     }
