@@ -7,6 +7,7 @@ Tests use fakes; no network is called.
 """
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, NoReturn
 
 
@@ -37,9 +38,10 @@ def transcribe(audio_path: str, runner: Callable[..., Any]) -> str:
 
     Raises:
         FileNotFoundError: If *audio_path* does not exist.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = audio_path, runner
-    _not_written("v1-voice-speech")
+    """
+    if not Path(audio_path).is_file():
+        raise FileNotFoundError(audio_path)
+    return runner("transcribe", audio_path)
 
 
 def speak(text: str, voice: str, runner: Callable[..., Any]) -> bytes:
