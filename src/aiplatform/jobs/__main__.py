@@ -18,6 +18,7 @@ Queue task jr1 writes the bodies; the contract below is Claude's.
 """
 
 import argparse
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -127,8 +128,51 @@ class ShimModel:
 
     def complete(self, messages: Sequence[dict[str, str]], *, max_tokens: int) -> str:
         """One chat completion; the answer's text."""
-        _ = (messages, max_tokens)
-        _not_written("jr2-shim-model")
+        if not self.url.startswith("http://127.0.0.1:"):
+            raise ValueError(f"url must start with http://127.0.0.1:, got {self.url}")
+        import http.client
+        import json
+        from urllib.parse import urlparse
+
+        parsed = urlparse(self.url)
+        body = json.dumps(
+            {
+                "model": self.model,
+                "messages": list(messages),
+                "max_tokens": max_tokens,
+                "stream": False,
+            }
+        ).encode()
+        assert parsed.hostname is not None
+        conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=MODEL_TIMEOUT_S)
+        try:
+            conn.request(
+                "POST",
+                "/v1/chat/completions",
+                body=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.key}",
+                },
+            )
+            resp = conn.getresponse()
+            if resp.status != 200:
+                raise RuntimeError(f"HTTP {resp.status}")
+            try:
+                data = json.loads(resp.read())
+            except (json.JSONDecodeError, ValueError):
+                raise RuntimeError("non-JSON response") from None
+            choices = data.get("choices")
+            if not choices:
+                raise RuntimeError("missing choices")
+            content = choices[0].get("message", {}).get("content")
+            if not isinstance(content, str):
+                raise RuntimeError("non-string content")
+            # Remove leading <think>...</think> block
+            text = re.sub(r"^<think>.*?</think>\s*", "", content, flags=re.DOTALL)
+            return text.strip()
+        finally:
+            conn.close()
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -9,9 +9,18 @@ import argparse
 import logging
 import pwd
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
-from aiplatform.aivault.service import VaultService
+from aiplatform.aivault.service import VIEW_PURPOSE, VaultService
+from aiplatform.approval_gate.client import (
+    DEFAULT_SOCKET as GATE_SOCKET,
+)
+from aiplatform.approval_gate.client import (
+    GateClient,
+    GateRefusedError,
+)
 from aiplatform.audit_logger.client import DEFAULT_SOCKET as AUDIT_SOCKET
 from aiplatform.audit_logger.client import AuditClient
 from aiplatform.ipc import ConnectionLimits, JsonLineServer
@@ -36,23 +45,71 @@ def index_forever(service: VaultService, stop: threading.Event, every: float) ->
         stop.wait(every)
 
 
+def gate_redeemer(gate: GateClient) -> Callable[[str], bool]:
+    """Return a redeem function that talks to the approval gate.
+
+    Args:
+        gate: The gate client to use for the redeem_view_proof call.
+
+    Returns:
+        A callable that accepts a proof string and returns True on success,
+        False if the gate refuses or is unreachable.
+    """
+
+    def redeem(proof: str) -> bool:
+        try:
+            gate.call("redeem_view_proof", purpose=VIEW_PURPOSE, proof=proof)
+            return True
+        except (GateRefusedError, OSError, ValueError):  # a garbled answer is a refusal
+            return False
+
+    return redeem
+
+
+def gate_killed(gate: GateClient) -> Callable[[], bool]:
+    """Return a killed-check function that talks to the approval gate.
+
+    Args:
+        gate: The gate client to use for the kill_switch call.
+
+    Returns:
+        A callable that returns True when the kill switch is active or the
+        gate is unreachable (fail closed), False otherwise.
+    """
+
+    def killed() -> bool:
+        try:
+            result: Any = gate.call("kill_switch")
+            if isinstance(result, dict):
+                return result.get("all") is True
+            return False
+        except (GateRefusedError, OSError, ValueError):  # fail closed, garbled answers too
+            return True
+
+    return killed
+
+
 def main(argv: list[str] | None = None) -> int:
     """Serve until stopped."""
     parser = argparse.ArgumentParser(prog="aiplatform.aivault")
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     parser.add_argument("--socket", type=Path, default=DEFAULT_SOCKET)
     parser.add_argument("--audit-socket", type=Path, default=AUDIT_SOCKET)
+    parser.add_argument("--gate-socket", type=Path, default=GATE_SOCKET)
     parser.add_argument("--brain-user", default="aiportal")
     parser.add_argument("--tools-user", default="aitools")
     parser.add_argument("--jobs-user", default="owner", help="the queue's job runner; '' for none")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    gate = GateClient(args.gate_socket)
     service = VaultService(
         args.root,
         brain_uid=pwd.getpwnam(args.brain_user).pw_uid,
         tools_uid=pwd.getpwnam(args.tools_user).pw_uid,
         jobs_uid=pwd.getpwnam(args.jobs_user).pw_uid if args.jobs_user else None,
         audit=AuditClient(args.audit_socket).emit,
+        redeem_view_proof=gate_redeemer(gate),
+        killed=gate_killed(gate),
     )
     stop = threading.Event()
     threading.Thread(target=index_forever, args=(service, stop, INDEX_EVERY_S), daemon=True).start()

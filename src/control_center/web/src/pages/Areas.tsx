@@ -36,7 +36,7 @@ function areaRow(card: AreaCard): Row {
   return {
     id: card.slug,
     title: card.name,
-    meta: areaLine(card),
+    meta: card.locked ? "Opens with your passkey" : areaLine(card),
     status: areaStatus(card),
     href: `/areas/${encodeURIComponent(card.slug)}`,
   };

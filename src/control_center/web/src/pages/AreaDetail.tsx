@@ -67,7 +67,7 @@ export default function AreaDetail() {
   const { slug = "" } = useParams();
   const query = useArea(slug);
   return (
-    <QueryState query={query}>
+    <QueryState query={query} unlockPath={`/areas/${slug}`}>
       {(area) => (
         <Page title={area.name} subtitle="Read-only here; open a note to see it in full.">
           <Lists area={area} />
