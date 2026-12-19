@@ -6,8 +6,11 @@ The dispatcher splits exactly twenty slice IDs into two reproducible arms
 
 from __future__ import annotations
 
+import math
 import random
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+
+_METRICS = ("blocking", "fixes", "survived", "model_s", "wall_s")
 
 
 def assign_arms(ids: Sequence[str], seed: int) -> dict[str, str]:
@@ -53,3 +56,108 @@ def assign_arms(ids: Sequence[str], seed: int) -> dict[str, str]:
             result[sid] = "lifecycle"
 
     return result
+
+
+def compare(
+    arms: Mapping[str, str],
+    observations: Mapping[str, Mapping[str, int | float]],
+) -> dict[str, object]:
+    """Evaluate the blinded F2 comparison after audit.
+
+    Sums the five metrics (blocking, fixes, survived, model_s, wall_s)
+    per arm and decides whether to keep the lifecycle arm.
+
+    Args:
+        arms: Mapping from each of the 20 slice IDs to its arm label
+            ("lean" or "lifecycle").
+        observations: Mapping from each slice ID to a metric dict with
+            keys blocking, fixes, survived, model_s, wall_s.
+
+    Returns:
+        A dict with keys "lean" and "lifecycle", each mapping the
+        five metrics to their sums, plus "keep_lifecycle" which is
+        "False" only when lifecycle blocking >= lean blocking AND
+        lifecycle model_s > 2 * lean model_s.
+
+    Raises:
+        ValueError: If arms does not contain exactly 20 IDs with
+            exactly 10 per arm, if observations has missing or extra
+            IDs, if any metric dict is missing keys or has invalid
+            values (bools, negatives, non-finite floats).
+    """
+    _validate_arms(arms)
+    _validate_observations(arms, observations)
+    sums = _compute_sums(arms, observations)
+    keep_lifecycle = _decide_keep_lifecycle(sums)
+    return {"lean": sums["lean"], "lifecycle": sums["lifecycle"], "keep_lifecycle": keep_lifecycle}
+
+
+def _validate_arms(arms: Mapping[str, str]) -> None:
+    """Validate the arms mapping."""
+    if len(arms) != 20:
+        raise ValueError(f"expected exactly 20 IDs in arms, got {len(arms)}")
+    counts: dict[str, int] = {}
+    for _sid, label in arms.items():
+        if label not in ("lean", "lifecycle"):
+            raise ValueError(f"invalid arm label: {label!r}")
+        counts[label] = counts.get(label, 0) + 1
+    for label in ("lean", "lifecycle"):
+        if counts.get(label, 0) != 10:
+            raise ValueError(f"expected 10 {label} IDs, got {counts.get(label, 0)}")
+
+
+def _validate_observations(
+    arms: Mapping[str, str],
+    observations: Mapping[str, Mapping[str, int | float]],
+) -> None:
+    """Validate the observations mapping."""
+    if set(observations.keys()) != set(arms.keys()):
+        raise ValueError("observations must have exactly the same IDs as arms")
+    for sid, obs in observations.items():
+        for key in _METRICS:
+            if key not in obs:
+                raise ValueError(f"missing metric {key!r} for {sid!r}")
+            _validate_metric(key, obs[key], sid)
+
+
+def _validate_metric(key: str, val: int | float, sid: str) -> None:
+    """Validate a single metric value."""
+    if isinstance(val, bool):
+        raise ValueError(f"bool not allowed for {key} in {sid!r}")
+    if key in ("blocking", "fixes", "survived"):
+        if not isinstance(val, int) or val < 0:
+            raise ValueError(f"{key} must be nonnegative int for {sid!r}")
+    else:
+        if not isinstance(val, (int, float)):
+            raise ValueError(f"{key} must be finite nonnegative number for {sid!r}")
+        if val < 0:
+            raise ValueError(f"{key} must be nonnegative for {sid!r}")
+        if math.isnan(val) or math.isinf(val):
+            raise ValueError(f"{key} must be finite for {sid!r}")
+
+
+def _compute_sums(
+    arms: Mapping[str, str],
+    observations: Mapping[str, Mapping[str, int | float]],
+) -> dict[str, dict[str, int | float]]:
+    """Compute per-arm metric sums."""
+    sums: dict[str, dict[str, int | float]] = {
+        "lean": {m: 0 for m in _METRICS},
+        "lifecycle": {m: 0 for m in _METRICS},
+    }
+    for sid, obs in observations.items():
+        arm = arms[sid]
+        for m in _METRICS:
+            sums[arm][m] += obs[m]
+    return sums
+
+
+def _decide_keep_lifecycle(
+    sums: dict[str, dict[str, int | float]],
+) -> bool:
+    """Decide whether to keep the lifecycle arm."""
+    lean_blocking = sums["lean"]["blocking"]
+    lifecycle_blocking = sums["lifecycle"]["blocking"]
+    lean_model_s = sums["lean"]["model_s"]
+    lifecycle_model_s = sums["lifecycle"]["model_s"]
+    return not (lifecycle_blocking >= lean_blocking and lifecycle_model_s > 2 * lean_model_s)
