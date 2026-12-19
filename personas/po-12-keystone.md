@@ -3,7 +3,7 @@ id: po-12-keystone
 name: Keystone
 profile: P17
 class_max: restricted
-grants: [analysis.run, calendar.freebusy, calendar.list, calendar.upsert_own, contacts.read, docs.intake, finance.import, knowledge.search, mail.draft, records.history, records.read, records.revert, records.write, reminder.schedule]
+grants: [analysis.run, calendar.freebusy, calendar.list, calendar.upsert_own, contacts.read, docs.intake, finance.import, knowledge.search, mail.draft, notes.draft, notes.list, notes.read, notes.search, records.history, records.read, records.revert, records.write, reminder.schedule]
 model_family: WRITE
 burst: false
 ---

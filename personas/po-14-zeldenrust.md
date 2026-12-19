@@ -3,7 +3,7 @@ id: po-14-zeldenrust
 name: Zeldenrust
 profile: P16
 class_max: internal
-grants: [calendar.freebusy, calendar.list, calendar.upsert_own, contacts.read, docs.intake, knowledge.search, mail.draft, records.history, records.read, records.revert, records.write, reminder.schedule, web.research]
+grants: [calendar.freebusy, calendar.list, calendar.upsert_own, contacts.read, docs.intake, knowledge.search, mail.draft, notes.draft, notes.list, notes.read, notes.search, records.history, records.read, records.revert, records.write, reminder.schedule, web.research]
 model_family: WRITE
 burst: false
 ---

@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from aiplatform.aivault.client import DEFAULT_SOCKET as VAULT_SOCKET
+from aiplatform.aivault.client import AivaultClient
 from aiplatform.audit_logger.client import DEFAULT_SOCKET as AUDIT_SOCKET
 from aiplatform.audit_logger.client import AuditClient
 from aiplatform.ipc import JsonLineServer
@@ -22,6 +24,7 @@ from aiplatform.tool_server.lanes import Lanes
 from aiplatform.tool_server.records_tools import RecordTools
 from aiplatform.tool_server.scratch import ScratchArea
 from aiplatform.tool_server.server import EgressTokens, Sessions, ToolHttpServer, ToolServer
+from aiplatform.tool_server.vault_tools import VaultTools
 
 DEFAULT_DOCKER = Path("/var/aiplatform/docker/docker.sock")
 DEFAULT_EGRESS = Path("/var/aiplatform/egress/control.sock")
@@ -76,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--egress-control", type=Path, default=DEFAULT_EGRESS)
     parser.add_argument("--sessions-socket", type=Path, default=DEFAULT_SESSIONS)
     parser.add_argument("--audit-socket", type=Path, default=AUDIT_SOCKET)
+    parser.add_argument("--aivault-socket", type=Path, default=VAULT_SOCKET)
     args = parser.parse_args(argv)
     policy = load_policy(args.policy)
     root = DataRoot(args.data_root) if args.data_root else choose_data_root()
@@ -95,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         runner=runner,
         egress=EgressTokens(args.egress_control),
         records=RecordTools(),
+        vault=VaultTools(AivaultClient(args.aivault_socket)),
     )
     sessions = Sessions()
     JsonLineServer(

@@ -47,6 +47,10 @@ _PERSONAL = frozenset(
         "docs.intake",
         "reminder.schedule",
         "knowledge.search",
+        "notes.draft",
+        "notes.list",
+        "notes.read",
+        "notes.search",
     }
 )
 _WRITE = frozenset({"fs.write", "fs.patch", "git.worktree_create", "git.commit"})
@@ -132,7 +136,7 @@ class Identity:
     """The highest data class the identity may touch."""
     principals: frozenset[str] = frozenset()
     tools: frozenset[str] | None = None
-    """The employee's own tool list; None means every tool in its profile."""
+    """Persona grants. Legacy identities without a list have no vault access."""
     branch: str = ""
     task: str = ""
     lane: str = "development"
