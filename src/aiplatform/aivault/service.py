@@ -220,7 +220,13 @@ class VaultService:
         return self._indexes[cls]
 
     def refresh(self) -> list[DataClass]:
-        """Rescan and re-roll every class whose files changed; returns those classes."""
+        """Rescan and re-roll the changed classes, and every indexed class on a new day.
+
+        Due and overdue lists move at midnight even when no note changed.
+
+        Returns:
+            The classes whose rollup was written.
+        """
         todo, self._stamps = changed(self.root, self._stamps)
         # Track which classes need scanning (from changed())
         scanned = set(todo)

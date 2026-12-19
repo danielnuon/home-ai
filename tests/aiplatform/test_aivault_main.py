@@ -91,3 +91,11 @@ def test_killed_true_on_oserror() -> None:
     gate._raise = OSError("connection refused")
     killed = gate_killed(gate)
     assert killed() is True
+
+
+def test_garbled_gate_answer_fails_closed() -> None:
+    """A ValueError (garbled reply) is a refused proof and a pulled kill switch."""
+    gate = FakeGate()
+    gate._raise = ValueError("not json")
+    assert gate_redeemer(gate)("p") is False  # type: ignore[arg-type]
+    assert gate_killed(gate)() is True  # type: ignore[arg-type]

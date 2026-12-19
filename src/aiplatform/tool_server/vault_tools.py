@@ -61,6 +61,9 @@ def class_for(who: Identity, args: dict[str, Any], *, write: bool) -> DataClass:
 
     Returns:
         The class to pass to the vault service.
+
+    Raises:
+        VaultToolError: A step above refused the call.
     """
     raw = args.get("cls")
     if not isinstance(raw, str) or raw not in CLASS_BY_NAME:

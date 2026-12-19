@@ -56,6 +56,7 @@ def test_restricted_raises(root: Path) -> None:
         "A",
         "a/b",
         "a" * 65,
+        "job\n",
         ".x",
     ],
 )

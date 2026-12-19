@@ -97,7 +97,7 @@ def vault_mounts(root: Path, cls: DataClass, job: str) -> list[Mount]:
     if cls == DataClass.RESTRICTED:
         raise ValueError(f"restricted class {cls} does not get vault mounts")
 
-    if not JOB_NAME_RE.match(job):
+    if not JOB_NAME_RE.fullmatch(job):  # match() would let a trailing newline through
         raise ValueError(f"invalid job id: {job!r}")
 
     class_dir = CLASS_DIRS[cls]

@@ -60,7 +60,7 @@ def gate_redeemer(gate: GateClient) -> Callable[[str], bool]:
         try:
             gate.call("redeem_view_proof", purpose=VIEW_PURPOSE, proof=proof)
             return True
-        except (GateRefusedError, OSError):
+        except (GateRefusedError, OSError, ValueError):  # a garbled answer is a refusal
             return False
 
     return redeem
@@ -83,7 +83,7 @@ def gate_killed(gate: GateClient) -> Callable[[], bool]:
             if isinstance(result, dict):
                 return result.get("all") is True
             return False
-        except (GateRefusedError, OSError):
+        except (GateRefusedError, OSError, ValueError):  # fail closed, garbled answers too
             return True
 
     return killed

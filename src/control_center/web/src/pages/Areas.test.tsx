@@ -72,18 +72,24 @@ test("no button on the page (read-only)", async () => {
 });
 
 test("locked card shows 'Opens with your passkey' and no counts", async () => {
-  fakeServer({ "GET /api/v1/areas": () => overview({ areas: [area({ locked: true, name: "Secret" })] }) });
+  fakeServer({
+    "GET /api/v1/areas": () =>
+      overview({ areas: [area({ locked: true, name: "Secret", slug: "secret" })] }),
+  });
   renderPage(<Areas />);
   expect(await screen.findByRole("heading", { name: "Areas", level: 1 })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Secret/ })).toHaveAttribute("href", "/areas/Secret");
+  expect(screen.getByRole("link", { name: /Secret/ })).toHaveAttribute("href", "/areas/secret");
   expect(screen.getByText(/Opens with your passkey/)).toBeInTheDocument();
   expect(screen.queryByText(/open/)).not.toBeInTheDocument();
 });
 
 test("unlocked card shows counts as before", async () => {
-  fakeServer({ "GET /api/v1/areas": () => overview({ areas: [area({ locked: false, name: "Public" })] }) });
+  fakeServer({
+    "GET /api/v1/areas": () =>
+      overview({ areas: [area({ locked: false, name: "Public", slug: "public" })] }),
+  });
   renderPage(<Areas />);
   expect(await screen.findByRole("heading", { name: "Areas", level: 1 })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Public/ })).toHaveAttribute("href", "/areas/Public");
+  expect(screen.getByRole("link", { name: /Public/ })).toHaveAttribute("href", "/areas/public");
   expect(screen.getByText(/2 open · 1 overdue · 1 due soon · 1 waiting/)).toBeInTheDocument();
 });
