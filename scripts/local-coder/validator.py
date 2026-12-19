@@ -11,6 +11,8 @@ Queue tasks vl1-vl3 write the bodies; the docstrings and constants are the contr
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import hashlib
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NoReturn
@@ -99,8 +101,8 @@ def signature(line: str) -> str:
     Returns:
         The signature.
     """
-    _ = line
-    _not_written("vl2-evidence")
+    normalized = re.sub(r"[0-9a-fA-F]{7,}", "<hex>", line)
+    return hashlib.sha256((CHECK_NAME + ":" + normalized).encode()).hexdigest()[:16]
 
 
 def evidence(line: str, commit: str, now: str) -> dict[str, Any]:
@@ -118,8 +120,16 @@ def evidence(line: str, commit: str, now: str) -> dict[str, Any]:
     Returns:
         The evidence object.
     """
-    _ = (line, commit, now)
-    _not_written("vl2-evidence")
+    return {
+        "check": CHECK_NAME,
+        "command": "validator",
+        "exit_code": 1,
+        "output": line[:MAX_OUTPUT],
+        "first_error": line,
+        "commit": commit,
+        "time": now,
+        "signature": signature(line),
+    }
 
 
 def main(argv: Sequence[str] | None = None) -> int:
