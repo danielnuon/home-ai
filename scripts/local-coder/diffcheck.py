@@ -9,6 +9,7 @@ in ``test_factory_contracts.py``). This file is itself a protected path.
 """
 
 import dataclasses
+import re
 from collections.abc import Iterable
 from typing import NoReturn
 
@@ -54,7 +55,7 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
-def parse_diff(diff: str) -> list[FileDiff]:
+def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901,PLR0912
     r"""Split ``git diff`` output into one :class:`FileDiff` per file, in diff order.
 
     A file starts at each ``diff --git`` line. Its paths come from the ``--- a/<p>`` and
@@ -70,8 +71,81 @@ def parse_diff(diff: str) -> list[FileDiff]:
     Returns:
         The files.
     """
-    _ = diff
-    _not_written("dc1-parse-diff")
+    hunk_re = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+    files: list[FileDiff] = []
+    current: dict | None = None
+    in_hunk = False
+    line_counter = 0
+
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            if current is not None:
+                files.append(
+                    FileDiff(
+                        path=current["path"],
+                        created=current["created"],
+                        deleted=current["deleted"],
+                        added=tuple(current["added"]),
+                        removed=tuple(current["removed"]),
+                    )
+                )
+            current = {
+                "path": "",
+                "created": False,
+                "deleted": False,
+                "added": [],
+                "removed": [],
+            }
+            in_hunk = False
+            continue
+
+        if current is None:
+            continue
+
+        if in_hunk:
+            # Inside a hunk every line is content, even one that looks like a header.
+            if line.startswith("+"):
+                current["added"].append((line_counter, line[1:]))
+                line_counter += 1
+                continue
+            if line.startswith("-"):
+                current["removed"].append(line[1:])
+                continue
+            if line.startswith(" "):
+                line_counter += 1
+                continue
+            if line.startswith("\\ No newline at end of file"):
+                continue
+            in_hunk = False
+
+        if line.startswith("--- "):
+            old_path = line[4:]
+            if old_path == "/dev/null":
+                current["created"] = True
+            else:
+                current["path"] = old_path.removeprefix("a/")
+        elif line.startswith("+++ "):
+            new_path = line[4:]
+            if new_path == "/dev/null":
+                current["deleted"] = True
+            else:
+                current["path"] = new_path.removeprefix("b/")
+        elif m := hunk_re.match(line):
+            line_counter = int(m.group(1))
+            in_hunk = True
+
+    if current is not None:
+        files.append(
+            FileDiff(
+                path=current["path"],
+                created=current["created"],
+                deleted=current["deleted"],
+                added=tuple(current["added"]),
+                removed=tuple(current["removed"]),
+            )
+        )
+
+    return files
 
 
 def is_test_file(path: str) -> bool:
@@ -86,8 +160,11 @@ def is_test_file(path: str) -> bool:
     Returns:
         Whether it is a test file.
     """
-    _ = path
-    _not_written("dc1-parse-diff")
+    if any(path.startswith(prefix) for prefix in TEST_FILE_PREFIXES):
+        return True
+    parts = path.rsplit("/", 1)
+    name = parts[-1]
+    return name.startswith("test_") and name.endswith(".py")
 
 
 def weakened_tests(files: Iterable[FileDiff]) -> list[str]:
