@@ -56,8 +56,34 @@ def failures(
     Returns:
         The failures; empty when the install is good.
     """
-    _ = (installed, main_sha, areas, pages)
-    _not_written("vl1-failures")
+    failures: list[str] = []
+
+    # Check installed commit
+    if installed == "":
+        failures.append("installed commit unknown")
+    elif installed != main_sha:
+        failures.append(f"installed {installed[:12]} is not main {main_sha[:12]}")
+
+    # Check each page (in order, each once)
+    seen: set[str] = set()
+    for p in pages:
+        if p in seen:
+            continue
+        seen.add(p)
+        # Check if page is in areas
+        found = False
+        status = None
+        for area in areas:
+            if area["path"] == p:
+                found = True
+                status = area["status"]
+                break
+        if not found:
+            failures.append(f"page {p} is not in Brain")
+        elif status == "not_built":
+            failures.append(f"page {p} shows as not built")
+
+    return failures
 
 
 def signature(line: str) -> str:
