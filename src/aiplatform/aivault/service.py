@@ -198,6 +198,7 @@ class VaultService:
     _locks: dict[DataClass, threading.Lock] = field(default_factory=dict, init=False)
     _stamps: dict[DataClass, Stamp] = field(default_factory=dict, init=False)
     _capture_lock: threading.Lock = field(default_factory=threading.Lock, init=False)
+    _rolled_on: date | None = field(default=None, init=False)
 
     # --- indexing ------------------------------------------------------------------------
 
@@ -221,15 +222,24 @@ class VaultService:
     def refresh(self) -> list[DataClass]:
         """Rescan and re-roll every class whose files changed; returns those classes."""
         todo, self._stamps = changed(self.root, self._stamps)
+        # Track which classes need scanning (from changed())
+        scanned = set(todo)
+        # Re-roll classes already indexed if the day changed
+        if self._rolled_on is not None and self.today() != self._rolled_on:
+            for cls in list(self._indexes):
+                if cls not in todo:
+                    todo.append(cls)
         for cls in todo:
             index = self.index(cls)
             with self._locks[cls]:
-                scan_class(self.root, cls, index)
+                if cls in scanned:
+                    scan_class(self.root, cls, index)
                 data = to_json(rollup(index, self.today()))
             path = self._system() / f"rollup-{cls.name.lower()}.json"
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, allow_nan=False))
             os.replace(tmp, path)
+        self._rolled_on = self.today()
         return todo
 
     def _rollup(self, cls: DataClass) -> tuple[dict[str, Any], datetime | None]:
