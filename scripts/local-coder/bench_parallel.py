@@ -54,8 +54,7 @@ def parse_shim_line(line: str) -> dict[str, Any] | None:
     Returns:
         dict[str, Any] | None: The fields, or None.
     """
-    stripped = re.sub(r"^\d{2}:\d{2}:\d{2} ", "", line)
-    m = SHIM_LINE.search(stripped)
+    m = SHIM_LINE.search(line)
     if m is None:
         return None
     return {

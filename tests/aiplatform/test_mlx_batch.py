@@ -165,3 +165,14 @@ def test_buffers_keep_order_over_several_steps() -> None:
         driver.step()
     tokens = [t.token for t in driver.streams[0].buffer]
     assert tokens == [1, 2, 3, 0]
+
+
+def test_unknown_uid_does_not_stop_routing_the_rest() -> None:
+    """A closed stream's response is skipped, and later responses in the step still route."""
+    gen = FakeGen([[11, 0], [21, 0]])
+    driver = BatchDriver(gen)
+    driver.add(7, ["c"], 5, object())
+    driver.add(8, ["c"], 5, object())
+    driver.by_uid.pop(0)
+    driver.step()
+    assert list(driver.streams[1].buffer) == [BatchToken(21)]

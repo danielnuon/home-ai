@@ -147,7 +147,7 @@ class BatchDriver:
         Raises:
             KeyError: For a stream never added or already closed.
             BaseException: When the batch failed and this stream's buffer is empty.
-        """
+        """  # noqa: DOC503 KeyError comes from the dict lookup; BaseException is self.error
         s = self.streams[stream]
         while not s.buffer and not s.done:
             self.step()

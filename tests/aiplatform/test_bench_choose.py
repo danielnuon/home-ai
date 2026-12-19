@@ -81,3 +81,8 @@ def test_hypothesis_result_is_key(d: dict) -> None:
     smallest = min(d)
     if all(d[k]["aggregate_tps"] < GAIN * d[smallest]["aggregate_tps"] for k in d if k != smallest):
         assert result == smallest
+
+
+def test_gain_exactly_met_moves_up() -> None:
+    """A count exactly GAIN times faster moves up (20 * 1.15 is exactly 23.0 in floats)."""
+    assert bench.choose_streams({2: fig(20, 6), 3: fig(23, 6)}) == 3

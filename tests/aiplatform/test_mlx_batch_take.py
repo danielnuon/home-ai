@@ -182,3 +182,18 @@ def test_interleaving_streams() -> None:
     assert [t.token for t in all_t0] == [1, 2, 0]
     assert [t.token for t in all_t1] == [5, 0]
     assert driver.live == 0
+
+
+def test_buffered_token_comes_before_the_batch_error() -> None:
+    """After the batch fails, a stream still gets the token it had buffered, then the error."""
+    gen = FakeGen([[11, 12, 0], [21, 22, 0]])
+    driver = BatchDriver(gen)
+    driver.add(7, ["c"], 5, object())
+    driver.add(8, ["c"], 5, object())
+    driver.take(0)  # one step: stream 1 now holds 21
+    gen.fail = RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"):
+        driver.take(0)
+    assert driver.take(1) == [BatchToken(21)]
+    with pytest.raises(RuntimeError, match="boom"):
+        driver.take(1)
