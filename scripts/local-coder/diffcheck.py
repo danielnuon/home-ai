@@ -273,8 +273,18 @@ def load_patterns(text: str) -> list[str]:
     Raises:
         ValueError: On a refused pattern, naming its line number.
     """
-    _ = text
-    _not_written("dc3-protected-paths")
+    seen: set[str] = set()
+    result: list[str] = []
+    for lineno, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("/") or ".." in line or "\\" in line or line in ("*", "**"):
+            raise ValueError(f"line {lineno}: refused pattern {line!r}")
+        if line not in seen:
+            seen.add(line)
+            result.append(line)
+    return result
 
 
 def protected_hits(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:
@@ -291,8 +301,21 @@ def protected_hits(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:
     Returns:
         The covered paths.
     """
-    _ = (paths, patterns)
-    _not_written("dc3-protected-paths")
+    import fnmatch
+
+    seen: set[str] = set()
+    result: list[str] = []
+    for path in paths:
+        for pattern in patterns:
+            if pattern.endswith("/"):
+                covered = path.lower().startswith(pattern.lower())
+            else:
+                covered = fnmatch.fnmatchcase(path.lower(), pattern.lower())
+            if covered and path not in seen:
+                seen.add(path)
+                result.append(path)
+                break
+    return sorted(result)
 
 
 def red_ok(exit_code: int, output: str) -> tuple[bool, str]:
