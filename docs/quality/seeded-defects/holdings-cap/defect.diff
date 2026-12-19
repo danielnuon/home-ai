@@ -1,0 +1,12 @@
+diff --git a/src/aiplatform/personal/finance_holdings.py b/src/aiplatform/personal/finance_holdings.py
+--- a/src/aiplatform/personal/finance_holdings.py
++++ b/src/aiplatform/personal/finance_holdings.py
+@@ -125,8 +125,6 @@
+             if ticker in seen:
+                 raise StatementError(f"line {line}: {ticker} also on line {seen[ticker]}")
+             seen[ticker] = line
+-            if len(found) > MAX_ROWS:
+-                raise StatementError(f"line {line}: more than {MAX_ROWS} positions")
+     except csv.Error as exc:
+         raise StatementError(f"line {reader.line_num}: {exc}") from exc
+     return tuple(found)
