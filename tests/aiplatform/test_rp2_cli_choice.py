@@ -1,0 +1,136 @@
+"""Tests for scripts/local-coder/replay.py choose_cli function."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/local-coder"))
+
+import importlib
+
+replay = importlib.import_module("replay")
+
+TASKS = ["task-a", "task-b", "task-c", "task-d", "task-e"]
+
+
+def _row(
+    verdict: str = "approved",
+    merged: bool = True,
+    review_fixes: int = 0,
+    minutes: float = 10.0,
+) -> dict[str, object]:
+    """Build a valid row dict."""
+    return {
+        "verdict": verdict,
+        "merged": merged,
+        "review_fixes": review_fixes,
+        "minutes": minutes,
+    }
+
+
+def _baseline(
+    rows: list[dict[str, object]] | None = None,
+) -> dict[str, dict[str, object]]:
+    """Build a baseline mapping from a list of rows."""
+    if rows is None:
+        rows = [_row() for _ in TASKS]
+    return {tid: row for tid, row in zip(TASKS, rows, strict=False)}
+
+
+def _candidate(
+    rows: list[dict[str, object]] | None = None,
+) -> dict[str, dict[str, object]]:
+    """Build a candidate mapping from a list of rows."""
+    if rows is None:
+        rows = [_row() for _ in TASKS]
+    return {tid: row for tid, row in zip(TASKS, rows, strict=False)}
+
+
+class TestChooseCliBasic:
+    """Basic choose_cli behaviour."""
+
+    def test_equal_fixes_equal_accepted_returns_mini(self) -> None:
+        """+1 with equal fixes returns mini-swe-agent."""
+        base = _baseline([_row() for _ in TASKS])
+        cand = _candidate([_row() for _ in TASKS])
+        assert replay.choose_cli(base, cand) == "mini-swe-agent"
+
+    def test_candidate_more_fixes_returns_mini(self) -> None:
+        """+1 with more fixes returns mini-swe-agent."""
+        base = _baseline([_row() for _ in TASKS])
+        cand_rows = [_row(review_fixes=2) for _ in TASKS]
+        cand = _candidate(cand_rows)
+        assert replay.choose_cli(base, cand) == "mini-swe-agent"
+
+    def test_candidate_more_accepted_fewer_fixes_returns_opencode(self) -> None:
+        """+2 with fewer fixes returns opencode."""
+        base_rows = [_row(verdict="parked") for _ in TASKS]
+        base = _baseline(base_rows)
+        cand_rows = [_row() for _ in TASKS]
+        cand = _candidate(cand_rows)
+        assert replay.choose_cli(base, cand) == "opencode"
+
+    def test_tie_accepted_returns_mini(self) -> None:
+        """Tie in accepted returns mini-swe-agent."""
+        base_rows = [_row() for _ in TASKS[:3]] + [_row(verdict="parked") for _ in TASKS[3:]]
+        base = _baseline(base_rows)
+        cand_rows = [_row() for _ in TASKS[:3]] + [_row(verdict="parked") for _ in TASKS[3:]]
+        cand = _candidate(cand_rows)
+        assert replay.choose_cli(base, cand) == "mini-swe-agent"
+
+
+class TestChooseCliEdgeCases:
+    """Edge cases for choose_cli."""
+
+    def test_missing_id_raises(self) -> None:
+        """Missing id in candidate raises ValueError."""
+        base = _baseline()
+        cand = _candidate()
+        del cand["task-a"]
+        with pytest.raises(ValueError, match="candidate must have exactly 5"):
+            replay.choose_cli(base, cand)
+
+    def test_wrong_number_of_tasks_raises(self) -> None:
+        """Wrong number of tasks raises ValueError."""
+        base = _baseline()
+        cand = _candidate()
+        cand["task-f"] = _row()
+        with pytest.raises(ValueError, match="candidate must have exactly 5"):
+            replay.choose_cli(base, cand)
+
+    def test_reordering_same_ids_works(self) -> None:
+        """Reordering keys with same ids works."""
+        base = _baseline()
+        cand_rows = [_row() for _ in TASKS]
+        cand = {TASKS[i]: cand_rows[i] for i in reversed(range(len(TASKS)))}
+        assert replay.choose_cli(base, cand) == "mini-swe-agent"
+
+    def test_two_fixes_distinguishes_total(self) -> None:
+        """One row with 2 fixes distinguishes total from fraction."""
+        base_rows = [_row() for _ in TASKS]
+        base = _baseline(base_rows)
+        cand_rows = [_row() for _ in TASKS[:4]] + [_row(review_fixes=2)]
+        cand = _candidate(cand_rows)
+        # Same accepted count, candidate has more fixes -> mini
+        assert replay.choose_cli(base, cand) == "mini-swe-agent"
+
+    def test_different_id_sets_raises(self) -> None:
+        """Different id sets raise ValueError."""
+        base = _baseline()
+        cand = _candidate()
+        del cand["task-a"]
+        cand["task-f"] = _row()
+        with pytest.raises(ValueError, match="id sets must match"):
+            replay.choose_cli(base, cand)
+
+    def test_blank_id_filtered(self) -> None:
+        """Blank ids are filtered out before counting."""
+        base = _baseline()
+        base[""] = _row()
+        cand = _candidate()
+        cand[""] = _row()
+        # Both have 5 nonblank ids, blank ones are ignored
+        assert replay.choose_cli(base, cand) == "mini-swe-agent"

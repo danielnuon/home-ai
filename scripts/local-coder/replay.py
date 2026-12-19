@@ -155,3 +155,66 @@ def score(results: list[dict[str, object]]) -> dict[str, float]:
         "review_fixes": fix_count / total,
         "minutes": total_minutes,
     }
+
+
+def choose_cli(
+    baseline: dict[str, dict[str, object]],
+    candidate: dict[str, dict[str, object]],
+) -> str:
+    """Choose between baseline and candidate CLIs on five public tasks.
+
+    Each mapping has task id to one validated score row per rp1.
+    Requires identical sets of exactly five nonblank ids or raises
+    ValueError. Uses score to validate both sets and counts a task
+    only if approved, merged and without review fixes. Switches to
+    "opencode" only if it accepts at least one more task and the
+    TOTAL review_fixes count is no higher. Otherwise returns
+    "mini-swe-agent".
+
+    Args:
+        baseline: Mapping of task id to score row dicts.
+        candidate: Mapping of task id to score row dicts.
+
+    Returns:
+        "opencode" if candidate is strictly better, else "mini-swe-agent".
+
+    Raises:
+        ValueError: If either mapping has fewer or more than five ids,
+            if the id sets differ, or if any row is invalid.
+    """
+    baseline_ids = {k for k in baseline if k.strip()}
+    candidate_ids = {k for k in candidate if k.strip()}
+
+    if len(baseline_ids) != 5:
+        raise ValueError(f"baseline must have exactly 5 nonblank ids, got {len(baseline_ids)}")
+    if len(candidate_ids) != 5:
+        raise ValueError(f"candidate must have exactly 5 nonblank ids, got {len(candidate_ids)}")
+    if baseline_ids != candidate_ids:
+        raise ValueError(
+            f"id sets must match: baseline={sorted(baseline_ids)}, "
+            f"candidate={sorted(candidate_ids)}"
+        )
+
+    baseline_accepted = 0
+    baseline_fixes = 0
+    candidate_accepted = 0
+    candidate_fixes = 0
+
+    for task_id in baseline_ids:
+        b_row = baseline[task_id]
+        c_row = candidate[task_id]
+
+        b_verdict, b_merged, b_fixes, _ = _validate_row(b_row)
+        c_verdict, c_merged, c_fixes, _ = _validate_row(c_row)
+
+        if b_verdict == "approved" and b_merged and b_fixes == 0:
+            baseline_accepted += 1
+        if c_verdict == "approved" and c_merged and c_fixes == 0:
+            candidate_accepted += 1
+
+        baseline_fixes += b_fixes
+        candidate_fixes += c_fixes
+
+    if candidate_accepted > baseline_accepted and candidate_fixes <= baseline_fixes:
+        return "opencode"
+    return "mini-swe-agent"
