@@ -85,7 +85,7 @@ Codex or Claude session. Keep that file and the queue's run logs off GitHub.
 | Batch | State |
 | --- | --- |
 | Diff checks | dc2–dc4 and the correction retain the protected-path and pattern functions, including for one-shot iterators. The test fixtures for brief and vault routes now use isolated paths. |
-| Factory | Client, ledger, mutation generator, verdict workflow and validator batches await review. The queue integration plan needs dc4, vd2, rj3 and mu4 on main. Review its drafts before dispatching any code. |
+| Factory | The GitHub client, ledger and review selection are implemented. The queue integration plan still needs rj3 and mu4 on main. Review its drafts before dispatching any code. |
 | Measurement | The replay, timing, occupancy and blinded comparison jobs build offline checks. Running the comparisons and recording results is separate. |
 | Phase 1 and 2 | Dispatch includes non-code job tests, vault client and grant tests, scan and rollup checks and migration verification. Keep protected wiring with the reviewer. |
 | Later work | The restored features have bounded tasks behind factory validation. Keep cleanup gated on `phase2-validated` and the Phase 3 tuning review. |
@@ -110,7 +110,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 
 ## Next
 
-1. Review the integrator and mutation stacks and rerun their checks on the integrated branches.
+1. Finish the integrator decision loop and mutation stack. Verify the protected path list before enabling any automatic integration.
 2. Wire CLI verification into the runner and measure the Phase 0 CLI comparison.
 3. Complete non-code jobs and the tool server's class-limited vault integration.
 4. Validate the migration and the vault-backed Brain pages before opening any cleanup gate.
@@ -118,7 +118,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
    The F1 contracts are pinned by `tests/aiplatform/test_factory_contracts.py`.
    - Written and reviewed: `verdict.py`, `merge_policy.py` and `diffcheck.py` (diff parsing, test weakening, protected paths and the red check). Queue enforcement still needs the integration step.
    - Mutation checks: `changed_lines` and `score` are written. The generator, runner and command line are queued (mu2–mu4).
-   - The integrator has interface stubs for the token, HTTPS transport and client. The client and decision loop are queued (ig1–ig6).
+   - The integrator has a GitHub client, credential lookup, ledger and ready-task filter (ig1–ig4). Its check for the approved head includes the PR target, both rename paths and complete file counts. The decision loop (ig5–ig6) remains queued. No automatic merges are enabled.
    - The post-install validator has a reviewed interface and queued specs (vl1–vl3).
    - Voice and Wayfinder search have reviewed interfaces and queued specs (v1–v2 and w1–w2). Wayfinder's persona has platform grants only. Media and models plans were sent back for rework.
 

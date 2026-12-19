@@ -11,8 +11,12 @@ Queue tasks ig3-ig6 write the bodies; the docstrings and constants are the contr
 """
 
 import dataclasses
+import json
+import os
+import tempfile
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 from typing import Any, NoReturn
 
 from github_client import GitHub
@@ -72,8 +76,28 @@ def load_ledger(path: str) -> dict[str, Any]:
         ValueError: The file is not a JSON object, or its ``version`` is not
             :data:`LEDGER_VERSION`.
     """
-    _ = path
-    _not_written("ig3-ledger")
+    try:
+        with Path(path).open(encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        if Path(path).is_symlink():
+            raise ValueError("dangling ledger link") from None
+        return {"version": LEDGER_VERSION, "merges": [], "seeded": [], "prs": {}}
+
+    if not isinstance(data, dict):
+        raise ValueError("ledger file is not a JSON object")
+    if type(data.get("version")) is not int or data["version"] != LEDGER_VERSION:
+        raise ValueError("unknown ledger version")
+    if (
+        not isinstance(data.get("merges"), list)
+        or not isinstance(data.get("seeded"), list)
+        or not isinstance(data.get("prs"), dict)
+        or any(not isinstance(m, dict) for m in data["merges"])
+        or any(not isinstance(s, bool) for s in data["seeded"])
+        or any(type(n) is not int or n < 1 for n in data["prs"].values())
+    ):
+        raise ValueError("invalid ledger fields")
+    return data
 
 
 def save_ledger(path: str, ledger: dict[str, Any]) -> None:
@@ -83,8 +107,21 @@ def save_ledger(path: str, ledger: dict[str, Any]) -> None:
         path: The ledger file.
         ledger: The ledger.
     """
-    _ = (path, ledger)
-    _not_written("ig3-ledger")
+    target = Path(path)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent, delete=False
+        ) as f:
+            tmp = Path(f.name)
+            json.dump(ledger, f, indent=2, allow_nan=False)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, target)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
@@ -99,8 +136,26 @@ def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
     Returns:
         The ready tasks.
     """
-    _ = status
-    _not_written("ig4-ready")
+    result: list[Task] = []
+    for task_dict in status:
+        if task_dict.get("state") != "review":
+            continue
+        if task_dict.get("review") != "approve":
+            continue
+        if not all(
+            isinstance(task_dict.get(f), str) and task_dict[f].strip() for f in READY_FIELDS
+        ):
+            continue
+        result.append(
+            Task(
+                id=task_dict["id"],
+                title=task_dict["title"],
+                branch=task_dict["branch"],
+                sha=task_dict["sha"],
+                risk=task_dict["risk"],
+            )
+        )
+    return result
 
 
 def pr_text(task: Task) -> tuple[str, str]:
@@ -117,8 +172,13 @@ def pr_text(task: Task) -> tuple[str, str]:
     Returns:
         (title, body).
     """
-    _ = task
-    _not_written("ig4-ready")
+    title = f"{task.id}: {task.title}"[:TITLE_MAX]
+    body = (
+        f"Factory task {task.id}, risk {task.risk}."
+        f"\nReviewed head: {task.sha}."
+        f"\nMerged by the integrator after the required ci check."
+    )
+    return (title, body)
 
 
 def step(  # noqa: PLR0913,PLR0917

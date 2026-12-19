@@ -5,13 +5,19 @@ squash-merges factory branches to ``main`` without Claude. Every call goes throu
 :data:`Transport`, so tests pass a fake and nothing here opens a socket. The token is sent only
 in the ``Authorization`` header and never appears in an error, a log line or a return value.
 
-Queue tasks ig1-ig3 write the bodies; :func:`urllib_transport` and :func:`token_from_keychain`
-are written by Claude (they hold the network call and the secret). The docstrings and constants
+The local agent implemented the client. The reviewer owns the HTTPS transport,
+credential lookup and response checks. The public docstrings and constants
 are the contract (pinned in ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import json
+import re
+import subprocess
+import urllib.error
+import urllib.request
 from collections.abc import Callable
-from typing import Any, NoReturn
+from typing import Any
+from urllib.parse import quote, urlsplit
 
 Transport = Callable[[str, str, dict[str, Any] | None, dict[str, str]], tuple[int, Any]]
 """``(method, url, json_body_or_None, headers) -> (status, parsed_json_or_None)``."""
@@ -44,16 +50,25 @@ class GitHubError(Exception):
         self.status = status
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+_MAX_BYTES = 8 * 1024 * 1024
+_REPO = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*")
 
-    Args:
-        task: The queue task id.
 
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect must never forward a credential, even on the same host."""
+
+    def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
+        """Let urllib return an HTTP error instead of following the redirect."""
+
+
+def _response(raw: bytes) -> Any:
+    """Parse one bounded response without echoing its contents on errors."""
+    if len(raw) > _MAX_BYTES:
+        raise OSError("oversized GitHub response")
+    try:
+        return json.loads(raw) if raw else None
+    except (ValueError, RecursionError):
+        raise OSError("invalid GitHub JSON") from None
 
 
 def urllib_transport(
@@ -73,8 +88,34 @@ def urllib_transport(
     Returns:
         (status, parsed JSON or None for an empty body).
     """
-    _ = (method, url, body, headers)
-    _not_written("claude")
+    _validate_target(method, url)
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(request, timeout=30) as reply:
+            status = reply.status
+            raw = reply.read(_MAX_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        # Neither the response body nor a server-provided URL belongs in an error message.
+        exc.close()
+        return exc.code, None
+    except (OSError, ValueError):
+        raise OSError("GitHub request failed") from None
+    return status, _response(raw)
+
+
+def _validate_target(method: str, url: str) -> None:
+    """Only the GitHub repository endpoints used by the integrator are valid."""
+    if method not in ("GET", "POST", "PUT") or not url.startswith(API_ROOT + "/repos/"):
+        raise ValueError("unexpected GitHub target")
+    parts = urlsplit(url)
+    if parts.fragment or "\\" in url or any(c.isspace() or ord(c) < 32 for c in url):
+        raise ValueError("invalid GitHub URL")
+    if any(segment in (".", "..") for segment in parts.path.split("/")):
+        raise ValueError("invalid GitHub path")
 
 
 def token_from_keychain() -> str:
@@ -83,7 +124,46 @@ def token_from_keychain() -> str:
     Returns:
         The token.
     """
-    _not_written("claude")
+    return _read_token()
+
+
+def _read_token() -> str:
+    """Read only the configured service, never pass a secret on the command line."""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise OSError("GitHub keychain lookup failed") from None
+    token = result.stdout.removesuffix(b"\n").removesuffix(b"\r")
+    if result.returncode or not re.fullmatch(rb"[!-~]+", token):
+        raise OSError("GitHub token unavailable")
+    return token.decode("ascii")
+
+
+def _validate_client(repo: str, token: str) -> None:
+    """Keep the client scoped to one repository with a single printable token."""
+    if not _REPO.fullmatch(repo) or ".." in repo or not re.fullmatch(r"[!-~]+", token):
+        raise ValueError("invalid GitHub client configuration")
+
+
+def _number(value: object) -> int:
+    """Refuse booleans, nonpositive numbers and path components."""
+    if type(value) is not int or value <= 0:
+        raise GitHubError(200, "invalid pull request number")
+    return value
+
+
+def _sha(value: object) -> str:
+    """Reject absent, non-hexadecimal and blank object ids."""
+    if not isinstance(value, str) or not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", value):
+        raise GitHubError(200, "invalid commit id")
+    return value
 
 
 class GitHub:
@@ -103,9 +183,46 @@ class GitHub:
             token: The fine-grained token.
             transport: The :data:`Transport` to send requests with.
         """
+        _validate_client(repo, token)
+        self._sizes: dict[int, int] = {}
+        self._heads: dict[int, str] = {}
         self.repo = repo
         self.token = token
         self.transport = transport
+
+    def _request(self, method: str, path: str, body: dict[str, Any] | None, expect: int) -> Any:
+        """Build the URL and headers, call the transport, raise GitHubError on wrong status.
+
+        Args:
+            method: HTTP method.
+            path: Path after API_ROOT.
+            body: JSON body or None.
+            expect: Expected HTTP status.
+
+        Returns:
+            The parsed JSON body.
+
+        Raises:
+            GitHubError: If the status does not match ``expect``.
+        """
+        url = API_ROOT + path
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        status, data = self.transport(method, url, body, headers)
+        if status != expect:
+            safe_path = path.replace(self.token, "[redacted]")
+            raise GitHubError(status, f"{method} {safe_path} {status}")
+        listing = method == "GET" and (
+            path.partition("?")[0].endswith("/files") or "/pulls?state=" in path
+        )
+        if listing:
+            _objects(data)
+        elif not isinstance(data, dict):
+            raise GitHubError(status, "invalid GitHub response")
+        return data
 
     def open_pr(self, head: str, title: str, body: str) -> int:
         """The number of the open PR from branch ``head`` into ``main``, opening one if none.
@@ -122,8 +239,19 @@ class GitHub:
         Returns:
             The PR number.
         """
-        _ = (head, title, body)
-        _not_written("ig1-github-client")
+        owner, _ = self.repo.split("/")
+        list_path = f"/repos/{self.repo}/pulls?state=open&head={owner}:{quote(head, safe='/')}"
+        data = self._request("GET", list_path, None, 200)
+        for entry in data:
+            if _field(entry, "base").get("ref") == "main":
+                number = _number(entry.get("number"))
+                self._heads[number] = head
+                return number
+        create_body = {"head": head, "base": "main", "title": title, "body": body}
+        data = self._request("POST", f"/repos/{self.repo}/pulls", create_body, 201)
+        number = _number(data.get("number"))
+        self._heads[number] = head
+        return number
 
     def pr_head(self, number: int) -> str:
         """The head commit of PR ``number``: ``GET /pulls/<n>`` (200), its ``head.sha``.
@@ -134,8 +262,16 @@ class GitHub:
         Returns:
             The full head sha.
         """
-        _ = number
-        _not_written("ig1-github-client")
+        path = f"/repos/{self.repo}/pulls/{_number(number)}"
+        data = self._request("GET", path, None, 200)
+        self._sizes.pop(number, None)
+        if number in self._heads:
+            _review_target(data, self.repo, self._heads[number])
+        count = data.get("changed_files")
+        if type(count) is not int or not 0 < count <= MAX_PAGES * PAGE_SIZE:
+            raise GitHubError(200, "cannot verify all changed files")
+        self._sizes[number] = count
+        return _sha(_field(data, "head").get("sha"))
 
     def pr_files(self, number: int) -> list[str]:
         """Every path PR ``number`` changes, in GitHub's order.
@@ -150,8 +286,27 @@ class GitHub:
         Returns:
             The paths.
         """
-        _ = number
-        _not_written("ig1-github-client")
+        number = _number(number)
+        result: list[str] = []
+        seen: set[str] = set()
+        for page in range(1, MAX_PAGES + 1):
+            path = f"/repos/{self.repo}/pulls/{number}/files?per_page={PAGE_SIZE}&page={page}"
+            data = self._request("GET", path, None, 200)
+            if len(data) > PAGE_SIZE:
+                raise GitHubError(200, "invalid file page")
+            for entry in data:
+                name = _filename(entry.get("filename"))
+                if number in self._sizes and name in seen:
+                    raise GitHubError(200, "duplicate file in paginated response")
+                seen.add(name)
+                result.append(name)
+                if "previous_filename" in entry or entry.get("status") == "renamed":
+                    result.append(_filename(entry.get("previous_filename")))
+            if len(data) < PAGE_SIZE:
+                break
+        if number in self._sizes and len(seen) != self._sizes[number]:
+            raise GitHubError(200, "incomplete changed file list")
+        return result
 
     def check_state(self, sha: str, name: str = "ci") -> str:
         """The state of check run ``name`` on commit ``sha``.
@@ -168,8 +323,31 @@ class GitHub:
         Returns:
             ``"success"``, ``"failure"``, ``"pending"`` or ``"missing"``.
         """
-        _ = (sha, name)
-        _not_written("ig2-check-merge")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", sha):
+            raise ValueError("invalid commit")
+        data = self._request(
+            "GET",
+            f"/repos/{self.repo}/commits/{quote(sha, safe='')}/check-runs"
+            f"?check_name={quote(name, safe='')}&per_page={PAGE_SIZE}",
+            None,
+            200,
+        )
+        runs = _checks(data, name)
+        if not runs:
+            return "missing"
+        best = max(runs, key=lambda r: r["id"])
+        if best.get("status") != "completed":
+            return "pending"
+        app = best.get("app")
+        if (
+            best.get("head_sha") != sha
+            or not isinstance(app, dict)
+            or app.get("slug") != "github-actions"
+        ):
+            return "failure"
+        if best.get("conclusion") == "success":
+            return "success"
+        return "failure"
 
     def merge(self, number: int, sha: str) -> str:
         """Squash-merge PR ``number`` only if its head is still ``sha``.
@@ -185,8 +363,15 @@ class GitHub:
         Returns:
             The merge commit sha.
         """
-        _ = (number, sha)
-        _not_written("ig2-check-merge")
+        data = self._request(
+            "PUT",
+            f"/repos/{self.repo}/pulls/{_number(number)}/merge",
+            {"sha": _sha(sha), "merge_method": "squash"},
+            200,
+        )
+        if data.get("merged") is not True:
+            raise GitHubError(200, "merge not confirmed")
+        return _sha(data.get("sha"))
 
     def main_sha(self) -> str:
         """The commit ``main`` points at: ``GET /git/ref/heads/main`` (200), its ``object.sha``.
@@ -194,4 +379,54 @@ class GitHub:
         Returns:
             The full sha.
         """
-        _not_written("ig2-check-merge")
+        data = self._request("GET", f"/repos/{self.repo}/git/ref/heads/main", None, 200)
+        return _sha(_field(data, "object").get("sha"))
+
+
+def _review_target(data: dict[str, Any], repo: str, branch: str) -> None:
+    """Refuse a draft, a fork or a branch retargeted since the first request."""
+    base, head = _field(data, "base"), _field(data, "head")
+    if (
+        base.get("ref") != "main"
+        or head.get("ref") != branch
+        or str(_field(head, "repo").get("full_name")).lower() != repo.lower()
+        or str(_field(base, "repo").get("full_name")).lower() != repo.lower()
+        or data.get("state") != "open"
+        or data.get("draft") is not False
+    ):
+        raise GitHubError(200, "unexpected pull request target")
+
+
+def _field(data: dict[str, Any], key: str) -> dict[str, Any]:
+    """Reject absent or malformed nested response fields with a safe message."""
+    field = data.get(key)
+    if not isinstance(field, dict):
+        raise GitHubError(200, "invalid GitHub object")
+    return field
+
+
+def _filename(value: object) -> str:
+    """Require a nonempty repo-relative path, including the old side of a rename."""
+    if not isinstance(value, str) or not value or set(value.split("/")) & {".", "..", ""}:
+        raise GitHubError(200, "invalid changed path")
+    return value
+
+
+def _objects(rows: Any) -> None:
+    """Only accept a list of actual objects from a list endpoint."""
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise GitHubError(200, "invalid GitHub list")
+
+
+def _checks(data: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    """Never interpret a truncated or ambiguous result as the latest check."""
+    rows = data.get("check_runs")
+    _objects(rows)
+    count = data.get("total_count")
+    if type(count) is not int or count != len(rows):
+        raise GitHubError(200, "incomplete check runs")
+    matches = [r for r in rows if r.get("name") == name]
+    ids = [r.get("id") for r in matches]
+    if any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids):
+        raise GitHubError(200, "invalid check runs")
+    return matches
