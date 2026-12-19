@@ -113,7 +113,9 @@ def test_a_rename_changes_the_stamp(tmp_path: Path) -> None:
     folder.mkdir(parents=True)
     note = folder / "a.md"
     note.write_text("x")
+    os.utime(note, ns=(1, 1))
     os.utime(folder, ns=(1, 1))
+    os.utime(folder.parent, ns=(1, 1))
     before = watch.stamp(tmp_path, DataClass.INTERNAL)
     note.rename(folder / "b.md")
     assert watch.stamp(tmp_path, DataClass.INTERNAL) != before

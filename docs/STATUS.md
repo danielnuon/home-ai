@@ -90,6 +90,11 @@ Codex or Claude session. Keep that file and the queue's run logs off GitHub.
 | Phase 1 and 2 | Dispatch includes non-code job tests, vault client and grant tests, scan and rollup checks and migration verification. Keep protected wiring with the reviewer. |
 | Later work | The restored features have bounded tasks behind factory validation. Keep cleanup gated on `phase2-validated` and the Phase 3 tuning review. |
 
+When two consecutive calls in the same coding job hit the reasoning limit without an answer
+and their retries work, the next three calls use direct responses. The next job starts fresh.
+The queue still runs every test and checks the same file boundaries. The rename and progress
+fixtures set distinct initial times so those checks work on coarse temporary filesystems.
+
 Batched decode still needs the opt-in engine path (mb3c, mb3d), service flags (mb4) and
 benchmark runner (bp3a, bp3b and CLI correction). Leave the worker count at two until measured.
 Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds the submitted copies.

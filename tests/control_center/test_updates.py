@@ -1,6 +1,7 @@
 """Brain's Updates page API (decision 225): the mock path, and the real one over the gate."""
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -133,6 +134,7 @@ def test_file_releases_reads_the_progress_beside_the_status(tmp_path: Path) -> N
         )
     )
     releases = FileReleases(FakeGate(), tmp_path / "a.json", status)  # type: ignore[arg-type]
+    os.utime(progress, ns=(1, 1))
     before = releases.fingerprint()
     last = releases.overview().last_install
     assert last is not None and last.progress is not None and last.progress.step == 2

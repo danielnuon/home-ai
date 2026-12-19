@@ -22,6 +22,7 @@ import hmac
 import json
 import os
 import sys
+import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -157,6 +158,10 @@ def to_completion(text: str, records: list[Any], model: str, thinking: str = "")
     }
 
 
+_EMPTY_CAPS = 2
+_DIRECT_REQUESTS = 3
+
+
 class Shim:
     """The worker client and the key callers must present."""
 
@@ -164,6 +169,28 @@ class Shim:
         """Serve calls on ``worker`` for callers holding ``key``."""
         self.worker = worker
         self.key = key
+        self._state_lock = threading.Lock()
+        self._empty_caps = 0
+        self._direct_left = 0
+
+    def _next_call(self, body: dict[str, Any]) -> Call:
+        """Only this run can consume its short direct-response window."""
+        call = to_call(body)
+        with self._state_lock:
+            if self._direct_left:
+                self._direct_left -= 1
+                return dataclasses.replace(call, think=False, reasoning_budget=None)
+        return call
+
+    def _observe(self, retried: bool, answered: bool) -> None:
+        """Prefer the fallback briefly after repeated caps where it actually worked."""
+        with self._state_lock:
+            if not answered:
+                self._direct_left = 0
+            self._empty_caps = self._empty_caps + 1 if retried and answered else 0
+            if self._empty_caps >= _EMPTY_CAPS:
+                self._direct_left = _DIRECT_REQUESTS
+                self._empty_caps = 0
 
     def authorized(self, header: str | None) -> bool:
         """Whether ``header`` is ``Bearer <key>``, compared in constant time."""
@@ -171,7 +198,7 @@ class Shim:
 
     def complete(self, body: dict[str, Any]) -> dict[str, Any]:
         """Run one chat-completions request on the worker."""
-        call = to_call(body)
+        call = self._next_call(body)
         words: list[str] = []
         thoughts: list[str] = []
         attempts: list[int] = []
@@ -186,7 +213,10 @@ class Shim:
         call.on_token = sink
         records = self.worker.run(call)
         text = "".join(words)
-        if not text.strip() and records and records[-1].stop_reason == "cap":
+        retry_needed = (
+            call.think and not text.strip() and bool(records) and records[-1].stop_reason == "cap"
+        )
+        if retry_needed:
             # Thinking used the whole budget and left no answer (c7a: three such replies in a
             # row ended the run). Ask once more without thinking so the agent gets an answer.
             words.clear()
@@ -195,6 +225,7 @@ class Shim:
             retry.on_token = sink
             records = [*records, *self.worker.run(retry)]
             text = "".join(words)
+        self._observe(retry_needed, bool(text.strip()))
         for r in records:
             # One line per worker call, for measuring the prompt cache and decode speed (R-65).
             sys.stderr.write(
