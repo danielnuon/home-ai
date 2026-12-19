@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aiplatform.aivault.service import CAPTURES_PER_DAY, VaultService
+from aiplatform.aivault.service import CAPTURES_PER_DAY, LISTS, VaultService
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.layout import SUBDIRS, class_dir
 
@@ -49,9 +49,16 @@ def test_unknown_callers_and_ops_are_forbidden(vault: VaultService) -> None:
 
 
 def test_brain_never_sees_restricted(vault: VaultService) -> None:
-    """Areas and Today leave restricted out; a restricted note or area needs the step-up."""
+    """Restricted areas show as locked cards with no counts; Secret never appears without step-up."""
     answer = vault.handle(BRAIN, {"op": "brain.areas"})
-    assert answer["ok"] and {a["slug"] for a in answer["areas"]} == {"side-projects", "home-yard"}
+    assert answer["ok"]
+    slugs = {a["slug"] for a in answer["areas"]}
+    assert slugs == {"side-projects", "home-yard", "finances", "rental", "health"}
+    for a in answer["areas"]:
+        if a["cls"] == "restricted":
+            assert a["locked"] is True
+            for name in LISTS:
+                assert a[name] == 0
     assert "Secret" not in json.dumps(answer)
     today = vault.handle(BRAIN, {"op": "brain.today"})
     assert [i["title"] for i in today["overdue"]] == ["Roof"]

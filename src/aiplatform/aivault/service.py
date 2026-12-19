@@ -379,6 +379,39 @@ class VaultService:
                     ),
                 }
             )
+        # Add restricted area cards
+        granted = self.stepped_up(None)
+        if granted:
+            areas, _ = self._rollup(DataClass.RESTRICTED)
+        else:
+            areas = {}
+        for area in AREAS:
+            if AREAS[area][1] != DataClass.RESTRICTED:
+                continue
+            if granted:
+                area_lists = areas.get(area)
+                if isinstance(area_lists, dict):
+                    counts = {name: len(area_lists.get(name, [])) for name in LISTS}
+                    last = max((t["t"] for t in area_lists.get("_last", [])), default=None)
+                    last_activity = (
+                        datetime.fromtimestamp(last, UTC).isoformat() if last is not None else None
+                    )
+                else:
+                    counts = {name: 0 for name in LISTS}
+                    last_activity = None
+            else:
+                counts = {name: 0 for name in LISTS}
+                last_activity = None
+            cards.append(
+                {
+                    "slug": area,
+                    "name": AREAS[area][0],
+                    "cls": "restricted",
+                    **counts,
+                    "last_activity": last_activity,
+                    "locked": not granted,
+                }
+            )
         problems = sum(self._problems(cls) for cls in BRAIN_CLASSES)
         updated = newest.isoformat() if newest else None
         return {"areas": cards, "problems": problems, "updated": updated}
@@ -387,7 +420,19 @@ class VaultService:
         """One area's lists; a restricted area needs the step-up."""
         area = _text(request, "slug", 64)
         if area in AREAS and AREAS[area][1] not in BRAIN_CLASSES:
-            raise Refusal("step_up_required", "This area is restricted.")
+            if not self.stepped_up(request.get("proof")):
+                raise Refusal("step_up_required", "This area is restricted.")
+            areas, _ = self._rollup(DataClass.RESTRICTED)
+            if area not in areas or not isinstance(areas[area], dict):
+                raise Refusal("not_found", "No such area.")
+            lists: dict[str, list[dict[str, Any]]] = {name: [] for name in (*LISTS, "_last")}
+            _add(lists, areas[area], DataClass.RESTRICTED, area)
+            return {
+                "slug": area,
+                "name": AREAS.get(area, (area or "No area",))[0],
+                "cls": "restricted",
+                **{name: lists[name] for name in LISTS},
+            }
         merged, _ = self._merged()
         if area not in merged:
             raise Refusal("not_found", "No such area.")
@@ -401,7 +446,12 @@ class VaultService:
 
     def brain_note(self, request: Json) -> Json:
         """One public or internal note, front matter and body."""
-        cls = _cls(request, BRAIN_CLASSES)
+        if request.get("cls") == "restricted":
+            if not self.stepped_up(request.get("proof")):
+                raise Refusal("step_up_required", "Restricted notes need your passkey.")
+            cls = _cls(request, (*BRAIN_CLASSES, DataClass.RESTRICTED))
+        else:
+            cls = _cls(request, BRAIN_CLASSES)
         rel = _text(request, "rel", 1024).split("#", 1)[0]
         text = _read(self.root, cls, rel)
         try:
