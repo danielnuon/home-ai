@@ -110,14 +110,14 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 
 ## Next
 
-1. Finish the integrator decision loop and mutation stack. Verify the protected path list before enabling any automatic integration.
+1. Finish the integrator decision loop and sandbox mutation runner. Verify the protected path list before enabling any automatic integration.
 2. Wire CLI verification into the runner and measure the Phase 0 CLI comparison.
 3. Complete non-code jobs and the tool server's class-limited vault integration.
 4. Validate the migration and the vault-backed Brain pages before opening any cleanup gate.
 5. The dev factory without Claude (decision 259, spec v2 §9.3) and self-healing checks (decision 262, §9.3.7): stage F1 (local reviewer, mutation gate, red check, R0 integrator), then F2 and F3. Restored items (decisions 260, 261, spec v2 §5.1 and §14): ideation, maintenance, selector, image and video, voice with Atlas, browser relay (off), Wayfinder. Discord is dropped.
    The F1 contracts are pinned by `tests/aiplatform/test_factory_contracts.py`.
    - Written and reviewed: `verdict.py`, `merge_policy.py` and `diffcheck.py` (diff parsing, test weakening, protected paths and the red check). Queue enforcement still needs the integration step.
-   - Mutation checks: `changed_lines` and `score` are written. The generator, runner and command line are queued (mu2–mu4).
+   - Mutation checks cover changed lines, scores and the generator (mu1–mu2). Each mutation targets a single syntax node, including nested operators at the same source position. The sandbox runner and command line remain queued (mu3–mu4).
    - The integrator has a GitHub client, credential lookup, ledger and ready-task filter (ig1–ig4). Its check for the approved head includes the PR target, both rename paths and complete file counts. The decision loop (ig5–ig6) remains queued. No automatic merges are enabled.
    - The post-install validator has a reviewed interface and queued specs (vl1–vl3).
    - Voice and Wayfinder search have reviewed interfaces and queued specs (v1–v2 and w1–w2). Wayfinder's persona has platform grants only. Media and models plans were sent back for rework.
