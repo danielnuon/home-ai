@@ -1,20 +1,44 @@
-"""The integrator: merges approved factory branches to ``main`` (spec v2 9.3.2, decision 259).
+"""The integrator: merges reviewed factory branches to ``main`` (spec v2 9.3.2, decision 259).
 
-The integrator runs on the host as the Owner's LaunchAgent beside the queue. It opens one PR
-per finished item, waits for GitHub's required ``ci`` check, re-runs ``spec_check``'s
-protected-path check on the PR diff, and merges by squash through the GitHub API. Nothing
-here touches the network directly; all GitHub calls go through :class:`GitHub`.
+It runs on the host as the Owner's LaunchAgent beside the queue, one pass at a time. For each
+ready task it opens or finds the PR, refuses a head that moved after review, finds protected
+paths from the PR's own file list, reads GitHub's required ``ci`` run, and asks
+``merge_policy`` what to do. Only a ``merge`` decision calls GitHub's merge, at the reviewed
+head. It never pushes, rebases or reverts by itself: :func:`red_main` only says what to revert.
 
-Queue tasks ig1-ig4 write the bodies; the docstrings and constants are the contract (pinned in
-``test_factory_contracts.py``). This file is itself a protected path.
+Queue tasks ig3-ig6 write the bodies; the docstrings and constants are the contract (pinned in
+``test_factory_contracts.py``). This file is a protected path.
 """
 
+import dataclasses
 from collections.abc import Sequence
 from datetime import date
 from typing import Any, NoReturn
 
 from github_client import GitHub
 from merge_policy import Decision
+
+LEDGER_VERSION = 1
+"""``version`` field of the ledger file; any other value is refused."""
+TITLE_MAX = 72
+"""PR titles are cut to this many characters."""
+READY_FIELDS = ("id", "title", "branch", "sha", "risk")
+"""Fields a ready task must carry, all non-empty strings."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Task:
+    """A reviewed task from the queue's ``status.json``, ready for the integrator.
+
+    ``sha`` is the branch head the reviewer approved and the queue's checks passed on; ``risk``
+    is the queue's class (the integrator still finds protected paths itself).
+    """
+
+    id: str
+    title: str
+    branch: str
+    sha: str
+    risk: str
 
 
 def _not_written(task: str) -> NoReturn:
@@ -30,100 +54,146 @@ def _not_written(task: str) -> NoReturn:
 
 
 def load_ledger(path: str) -> dict[str, Any]:
-    """Load the integrator JSON ledger from ``path``.
+    """The ledger at ``path``, or an empty one when the file does not exist.
 
-    The ledger has keys ``merges`` (list of :class:`MergeRecord` dicts),
-    ``seeded`` (list of bools), and ``prs`` (task id -> PR number).
+    The ledger is JSON: ``{"version": 1, "merges": [...], "seeded": [...], "prs": {...}}``.
+    Each merge is the :class:`merge_policy.MergeRecord` fields plus ``"date"``
+    (``YYYY-MM-DD``); ``seeded`` is the reviewer's seeded-defect results (bools, oldest
+    first); ``prs`` maps task id to PR number. An empty ledger is that shape with empty
+    containers.
 
     Args:
-        path: The file path to the ledger JSON.
+        path: The ledger file.
 
     Returns:
-        The ledger dict.
+        The ledger.
+
+    Raises:
+        ValueError: The file is not a JSON object, or its ``version`` is not
+            :data:`LEDGER_VERSION`.
     """
-    _not_written("ig1-ledger")
+    _ = path
+    _not_written("ig3-ledger")
 
 
 def save_ledger(path: str, ledger: dict[str, Any]) -> None:
-    """Atomically save the integrator JSON ledger to ``path``.
-
-    Writes to a temp file in the same directory, then ``os.replace``.
+    """Write ``ledger`` to ``path`` atomically: a temp file in the same folder, then replace.
 
     Args:
-        path: The file path to the ledger JSON.
-        ledger: The ledger dict to save.
+        path: The ledger file.
+        ledger: The ledger.
     """
-    _not_written("ig1-ledger")
+    _ = (path, ledger)
+    _not_written("ig3-ledger")
 
 
-def ready(status: list[dict]) -> list[dict]:
-    """Tasks from the queue's ``status.json`` that are ready to merge.
+def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
+    """The tasks in the queue's ``status.json`` list that the integrator should handle, in order.
 
-    A task is ready when its ``status`` field is ``"review"``, its ``review``
-    field is ``"approve"``, and it has a ``risk`` field.
+    A task is ready when its ``state`` is ``"review"``, its ``review`` is ``"approve"`` and
+    every :data:`READY_FIELDS` field is a non-empty string. Others are skipped silently.
 
     Args:
-        status: The list of task dicts from ``status.json``.
+        status: The queue's task list.
 
     Returns:
-        The subset of tasks that are ready.
+        The ready tasks.
     """
-    _not_written("ig2-ready")
+    _ = status
+    _not_written("ig4-ready")
 
 
-def pr_text(task: dict) -> tuple[str, str]:
-    """Build the PR title and body for a task.
+def pr_text(task: Task) -> tuple[str, str]:
+    """The PR title and body for ``task``.
 
-    The title is ``<task id>: <title>``. The body lists the item's slice
-    titles and criteria passed through the scrubber.
+    Title: ``"<id>: <title>"`` cut to :data:`TITLE_MAX` characters. Body, one item per line:
+    ``"Factory task <id>, risk <risk>."``, ``"Reviewed head: <sha>."`` and
+    ``"Merged by the integrator after the required ci check."``. Nothing else: no logs, no
+    model output (the repository is public).
 
     Args:
-        task: A task dict from the queue.
+        task: The task.
 
     Returns:
-        (title, body) for the PR.
+        (title, body).
     """
-    _not_written("ig2-pr-text")
+    _ = task
+    _not_written("ig4-ready")
 
 
 def step(  # noqa: PLR0913,PLR0917
-    task: dict,
+    task: Task,
     gh: GitHub,
     ledger: dict[str, Any],
     patterns: Sequence[str],
     today: date,
     allow_r1: bool,
 ) -> Decision:
-    """Process one task: open/find PR, check CI, decide, merge.
+    """Handle one ready task and return what was decided.
 
-    1. Open or find the PR for the task's branch.
-    2. Run ``diffcheck.protected_hits`` on the PR files against ``patterns``.
-    3. Check CI state via ``gh.check_state``.
-    4. Call ``merge_policy.brake`` and ``merge_policy.decide``.
-    5. When the decision is ``"merge"``, call ``gh.merge`` and record the
-       :class:`MergeRecord` in the ledger.
+    1. ``gh.open_pr(task.branch, *pr_text(task))``; record it in ``ledger["prs"]``.
+    2. When ``gh.pr_head`` is not ``task.sha``: ``Decision("hold", "branch changed after
+       review")``, nothing else.
+    3. ``protected`` is whether ``diffcheck.protected_hits(gh.pr_files(n), patterns)`` is
+       non-empty; ``ci_green`` is ``gh.check_state(task.sha) == "success"``.
+    4. ``braked`` from ``merge_policy.brake`` over the ledger's merges and seeded results;
+       ``merges_today`` counts ledger merges whose ``date`` is ``today``.
+    5. ``merge_policy.decide(Item(task.risk, protected, True, ci_green), braked,
+       merges_today, allow_r1)``. An unknown risk lets ``decide``'s ``ValueError`` through.
+    6. Only on ``"merge"``: ``gh.merge(n, task.sha)``, then append a merge record (the merge
+       sha, ``task.id``, ``task.risk``, not owner-tapped, not reverted, no escape,
+       ``today``).
 
     Args:
-        task: The task dict from the queue.
+        task: The ready task.
         gh: The GitHub client.
-        ledger: The integrator ledger dict.
-        patterns: Protected-path patterns from ``diffcheck.load_patterns``.
-        today: The current date for daily cap checks.
-        allow_r1: Whether R1 auto-merge is enabled.
+        ledger: The ledger, updated in place.
+        patterns: Protected-path patterns (``diffcheck.load_patterns``).
+        today: Today's date, for the daily cap.
+        allow_r1: The stage setting for R1 auto-merge.
 
     Returns:
-        The :class:`Decision` from ``decide``.
+        The decision.
     """
-    _not_written("ig3-step")
+    _ = (task, gh, ledger, patterns, today, allow_r1)
+    _not_written("ig5-step")
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Run one integrator pass over all ready tasks.
+def red_main(
+    gh: GitHub, ledger: dict[str, Any], since_green: Sequence[str]
+) -> tuple[list[str], bool]:
+    """When ``main``'s ``ci`` failed, which merges to revert and whether to alert.
 
-    Loads the ledger, finds ready tasks, processes each via ``step``,
-    and saves the ledger.
+    ``gh.check_state(gh.main_sha())`` not ``"failure"``: ``([], False)``. Otherwise
+    ``merge_policy.revert_plan(since_green, <shas of the ledger's merges>)``. Executing a
+    revert is not this function's job.
 
     Args:
-        argv: Command-line arguments (for testing).
+        gh: The GitHub client.
+        ledger: The ledger.
+        since_green: Merge shas on ``main`` after the last green commit, oldest first.
+
+    Returns:
+        (shas to revert newest first, alert).
     """
-    _not_written("ig4-main")
+    _ = (gh, ledger, since_green)
+    _not_written("ig6-main")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """One integrator pass: ``--repo``, ``--status``, ``--ledger``, ``--patterns``, ``--allow-r1``.
+
+    Loads the ledger and the status list, builds :class:`GitHub` with
+    ``github_client.token_from_keychain()`` and ``github_client.urllib_transport``, runs
+    :func:`step` on each :func:`ready` task (a :class:`github_client.GitHubError` on one task
+    is printed as ``"<id>: <message>"`` and the pass goes on), saves the ledger and prints one
+    line per task: ``"<id>: <action> (<reason>)"``.
+
+    Args:
+        argv: Arguments without the program name; None reads ``sys.argv``.
+
+    Returns:
+        0, or 1 when any task raised.
+    """
+    _ = argv
+    _not_written("ig6-main")

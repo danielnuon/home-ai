@@ -9,7 +9,7 @@ allowed_paths:
   - src/aiplatform/wayfinder.py
   - tests/aiplatform/test_wayfinder_index.py
 checks:
-  - python -m pytest -q tests/aiplatform/test_wayfinder_index.py
+  - python -m pytest -q tests/aiplatform/test_wayfinder_index.py tests/aiplatform/test_factory_contracts.py
   - ruff check src/aiplatform/wayfinder.py tests/aiplatform/test_wayfinder_index.py
   - ruff format --check src/aiplatform/wayfinder.py tests/aiplatform/test_wayfinder_index.py
 ---
@@ -23,7 +23,8 @@ Create `tests/aiplatform/test_wayfinder_index.py` with the tests below.
 - `sed -n '/^def build_index(/,/^def search(/p' src/aiplatform/wayfinder.py` (the function you write).
 
 ## Rules
-- Do not change any docstring, signature, or constant. Remove only the `_not_written("w1-wayfinder-index")` line.
+- Do not change any docstring, signature, or constant (pinned by
+  `tests/aiplatform/test_factory_contracts.py`; never edit that file). Remove only the `_ = ...` and `_not_written("w1-wayfinder-index")` lines.
 - Standard library only. No network, no new files other than the test file.
 - For each path in *paths*, read the file and create an entry dict with keys `path`, `title`, and `content`.
 - `title` is the file's stem (filename without extension).

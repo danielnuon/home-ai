@@ -18,6 +18,7 @@ from types import ModuleType
 import pytest
 
 LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
+sys.path.insert(0, str(LOCAL_CODER))  # integrator imports its siblings by name
 CONTRACTS = {
     "mutate": "c3ed88da489d5270",
     "diffcheck": "52601a65536b9f33",
@@ -25,7 +26,15 @@ CONTRACTS = {
     "review_job": "3b1b63dddbb1575a",
     "merge_policy": "edbc3e1a327bbf08",
     "spec_check": "cc4b94310b1148fd",
+    "github_client": "0e8e337e64138e4c",
+    "integrator": "4e3fe25bd5e7559f",
+    "validator": "d63d1f357ab7ba44",
 }
+SRC_CONTRACTS = {
+    "aiplatform.voice.speech": "6f8955f634cfd068",
+    "aiplatform.wayfinder": "6caf073f5ac98626",
+}
+"""Interface stubs under ``src/`` that queue tasks fill in, by import name."""
 
 
 def _load(name: str) -> ModuleType:
@@ -60,3 +69,9 @@ def _contract(module: ModuleType) -> str:
 def test_factory_contracts_are_unchanged(name: str) -> None:
     """Queue tasks write bodies only; contracts, shapes and constants stay as reviewed."""
     assert _contract(_load(name)) == CONTRACTS[name]
+
+
+@pytest.mark.parametrize("name", sorted(SRC_CONTRACTS))
+def test_src_contracts_are_unchanged(name: str) -> None:
+    """The same pin for interface stubs that live in the ``aiplatform`` package."""
+    assert _contract(importlib.import_module(name)) == SRC_CONTRACTS[name]

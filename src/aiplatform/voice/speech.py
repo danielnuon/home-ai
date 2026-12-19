@@ -4,7 +4,6 @@ Provides ``transcribe`` (push-to-talk audio → text) and ``speak`` (text → au
 through a runner that abstracts the Mac bridge and Kokoro TTS container.
 Tests use fakes; no network is called.
 
-This module is a protected path (spec v2 9.3.3).
 """
 
 from collections.abc import Callable
@@ -26,8 +25,8 @@ def _not_written(task: str) -> NoReturn:
 def transcribe(audio_path: str, runner: Callable[..., Any]) -> str:
     """Transcribe audio at *audio_path* to text via the Mac bridge runner.
 
-    The runner is called with ``("transcribe", audio_path)`` and must return a
-    non-empty string.  If the runner raises, the exception is re-raised.
+    The runner is called with ``("transcribe", audio_path)``; its string result is
+    returned as is.  If the runner raises, the exception is re-raised.
 
     Args:
         audio_path: Absolute or relative path to a WAV/FLAC audio file.
@@ -38,7 +37,7 @@ def transcribe(audio_path: str, runner: Callable[..., Any]) -> str:
 
     Raises:
         FileNotFoundError: If *audio_path* does not exist.
-    """
+    """  # noqa: DOC502 the queue task writing the body raises it
     _ = audio_path, runner
     _not_written("v1-voice-speech")
 
@@ -59,7 +58,7 @@ def speak(text: str, voice: str, runner: Callable[..., Any]) -> bytes:
         Raw audio bytes.
 
     Raises:
-        ValueError: If *text* is empty or *voice* is not a recognised identifier.
-    """
+        ValueError: If *text* or *voice* is empty.
+    """  # noqa: DOC502 the queue task writing the body raises it
     _ = text, voice, runner
     _not_written("v2-voice-speech")

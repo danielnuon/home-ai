@@ -4,7 +4,6 @@ Provides ``build_index`` to scan a set of paths and produce a searchable
 document index, and ``search`` to query that index with a relevance-k
 ranking.
 
-This module is a protected path (spec v2 9.3.3).
 """
 
 from collections.abc import Sequence
@@ -23,11 +22,12 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
-def build_index(paths: Sequence[str]) -> list[dict]:
+def build_index(paths: Sequence[str]) -> list[dict[str, str]]:
     """Build a search index from the files at *paths*.
 
     Each entry in the returned list is a dict with keys ``path``, ``title``,
-    and ``content`` (the first 500 characters of the file).  Files that
+    ``title`` (the file name without its extension) and ``content`` (the first 500
+    characters of the file), in the order of *paths*.  Files that
     cannot be read are silently skipped.
 
     Args:
@@ -40,11 +40,12 @@ def build_index(paths: Sequence[str]) -> list[dict]:
     _not_written("w1-wayfinder-index")
 
 
-def search(index: list[dict], query: str, k: int) -> list[dict]:
+def search(index: list[dict[str, str]], query: str, k: int) -> list[dict[str, str]]:
     """Search *index* for *query* and return the top *k* results.
 
-    Results are sorted by a simple keyword overlap score (number of query
-    tokens found in the entry's ``content``) in descending order.  Ties are
+    Results are sorted by a simple keyword overlap score (number of lowercased query
+    tokens found in the entry's lowercased ``content``) in descending order; entries
+    scoring 0 are left out.  Ties are
     broken by the entry's position in the original index.
 
     Args:

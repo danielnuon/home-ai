@@ -11,7 +11,7 @@ allowed_paths:
 depends_on:
   - v1-voice-transcribe
 checks:
-  - python -m pytest -q tests/aiplatform/test_voice_speak.py
+  - python -m pytest -q tests/aiplatform/test_voice_speak.py tests/aiplatform/test_factory_contracts.py
   - ruff check src/aiplatform/voice/speech.py tests/aiplatform/test_voice_speak.py
   - ruff format --check src/aiplatform/voice/speech.py tests/aiplatform/test_voice_speak.py
 ---
@@ -25,7 +25,10 @@ Create `tests/aiplatform/test_voice_speak.py` with the tests below.
 - `sed -n '/^def speak(/,/^$/p' src/aiplatform/voice/speech.py` (the function you write).
 
 ## Rules
-- Do not change any docstring, signature, or constant. Remove only the `_not_written("v2-voice-speech")` line.
+- Do not change any docstring, signature, or constant (pinned by
+  `tests/aiplatform/test_factory_contracts.py`; never edit that file). Remove only the `_ = ...` and `_not_written("v2-voice-speech")` lines.
+- This is the last body in the file: also delete `_not_written` and the `NoReturn` import.
+- Delete the `# noqa: DOC502 ...` comment after your function's docstring (your body now raises).
 - Standard library only. No network, no new files other than the test file.
 - The runner is a `Callable[..., Any]`. Call it with `runner("speak", text, voice)` and return the bytes result.
 - If *text* is empty, raise `ValueError`.
