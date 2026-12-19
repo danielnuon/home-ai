@@ -20,9 +20,9 @@ constants are Claude's contract (pinned in ``tests/aiplatform/test_pivot_contrac
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, NoReturn
+from typing import Any
 
-from aiplatform.aivault.client import AivaultClient
+from aiplatform.aivault.client import AivaultClient, VaultCallError
 from aiplatform.tool_server.identity import DataClass, Identity
 
 TOOLS = ("notes.read", "notes.list", "notes.search", "notes.draft")
@@ -31,18 +31,6 @@ CLASS_BY_NAME = {"public": DataClass.PUBLIC, "internal": DataClass.INTERNAL,
                  "restricted": DataClass.RESTRICTED}  # fmt: skip
 SEARCH_LIMIT = 20
 """``notes.search`` default; the caller may ask for 1 to 50."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 class VaultToolError(ValueError):
@@ -74,8 +62,20 @@ def class_for(who: Identity, args: dict[str, Any], *, write: bool) -> DataClass:
     Returns:
         The class to pass to the vault service.
     """
-    _ = (who, args, write)
-    _not_written("vt1-vault-tools")
+    raw = args.get("cls")
+    if not isinstance(raw, str) or raw not in CLASS_BY_NAME:
+        raise VaultToolError("cls must be public, internal or restricted")
+    cls = CLASS_BY_NAME[raw]
+    if cls > who.clearance:
+        raise VaultToolError(f"{raw} is above the caller's clearance")
+    if not write and cls > who.workspace_class:
+        raise VaultToolError(f"{raw} is above this job's class")
+    if write:
+        if cls < who.workspace_class:
+            raise VaultToolError("a draft can't go below this job's class")
+        if who.seen_restricted and cls != DataClass.RESTRICTED:
+            raise VaultToolError("this job has seen restricted data; drafts go to restricted only")
+    return cls
 
 
 def _str(args: dict[str, Any], name: str) -> str:
@@ -115,20 +115,35 @@ class VaultTools:
 
     def read(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
         """One note's text."""
-        _ = (who, args)
-        _not_written("vt1-vault-tools")
+        cls = class_for(who, args, write=False)
+        try:
+            return self.client.read(cls, _str(args, "rel"))
+        except VaultCallError as exc:
+            raise VaultToolError(f"{exc.code}: {exc.message}") from exc
 
     def list(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
         """Note names in one folder."""
-        _ = (who, args)
-        _not_written("vt1-vault-tools")
+        cls = class_for(who, args, write=False)
+        try:
+            return self.client.list(cls, _str(args, "folder"))
+        except VaultCallError as exc:
+            raise VaultToolError(f"{exc.code}: {exc.message}") from exc
 
     def search(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
         """Full-text hits in one class."""
-        _ = (who, args)
-        _not_written("vt1-vault-tools")
+        cls = class_for(who, args, write=False)
+        limit = args.get("limit", SEARCH_LIMIT)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not (1 <= limit <= 50):
+            raise VaultToolError("limit must be a whole number from 1 to 50")
+        try:
+            return self.client.search(cls, _str(args, "query"), limit)
+        except VaultCallError as exc:
+            raise VaultToolError(f"{exc.code}: {exc.message}") from exc
 
     def draft(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
         """A new note in ``<cls>/drafts/``."""
-        _ = (who, args)
-        _not_written("vt1-vault-tools")
+        cls = class_for(who, args, write=True)
+        try:
+            return self.client.draft(cls, _str(args, "name"), _str(args, "text"))
+        except VaultCallError as exc:
+            raise VaultToolError(f"{exc.code}: {exc.message}") from exc
