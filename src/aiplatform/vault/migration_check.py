@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from .migrate import FOLDERS, MigrationError, render, slug
 
@@ -186,3 +186,48 @@ def dry_run_summary(
         "total": total,
         "bytes": byte_total,
     }
+
+
+def check_notes(
+    notes: Iterable[tuple[str, str, str, str]],
+    read_text: Callable[[str], str],
+) -> dict[str, int]:
+    """Verify readback from a supplied restricted interface against rendered notes.
+
+    Validates the entire manifest before invoking the injected reader.
+    Computes sha256 UTF-8 hex of each expected text, calls read_text(rel)
+    once per rel, computes the observed digest, and uses verify_readback
+    to confirm integrity. Returns per-table counts.
+
+    Args:
+        notes: An iterable of (table, row_id, rel, rendered_text) tuples.
+        read_text: A callable that accepts a rel string and returns the
+            text read back from the restricted interface.
+
+    Returns:
+        A dict mapping each folder name from FOLDERS to its count of
+        verified entries.
+
+    Raises:
+        MigrationError: If any entry is invalid (propagated from manifest
+            or verify_readback).
+        Exception: Any exception raised by read_text is propagated.
+    """
+    from hashlib import sha256
+
+    materialized = list(notes)
+    manifest(materialized)
+
+    expected: list[tuple[str, str, str, str]] = []
+    observed: list[tuple[str, str, str, str]] = []
+
+    for table, row_id, rel, text in materialized:
+        expected_digest = sha256(text.encode("utf-8")).hexdigest()
+        expected.append((table, row_id, rel, expected_digest))
+        read_back = read_text(rel)
+        observed_digest = sha256(read_back.encode("utf-8")).hexdigest()
+        observed.append((table, row_id, rel, observed_digest))
+
+    verify_readback(expected, observed)
+
+    return manifest(materialized)
