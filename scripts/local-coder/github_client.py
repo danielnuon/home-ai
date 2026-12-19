@@ -210,8 +210,18 @@ class GitHub:
         Returns:
             ``"success"``, ``"failure"``, ``"pending"`` or ``"missing"``.
         """
-        _ = (sha, name)
-        _not_written("ig2-check-merge")
+        data = self._request(
+            "GET", f"/commits/{sha}/check-runs?check_name={name}&per_page={PAGE_SIZE}", None, 200
+        )
+        runs = [r for r in data.get("check_runs", []) if r["name"] == name]
+        if not runs:
+            return "missing"
+        best = max(runs, key=lambda r: r["id"])
+        if best["status"] != "completed":
+            return "pending"
+        if best["conclusion"] == "success":
+            return "success"
+        return "failure"
 
     def merge(self, number: int, sha: str) -> str:
         """Squash-merge PR ``number`` only if its head is still ``sha``.
@@ -227,8 +237,10 @@ class GitHub:
         Returns:
             The merge commit sha.
         """
-        _ = (number, sha)
-        _not_written("ig2-check-merge")
+        data = self._request(
+            "PUT", f"/pulls/{number}/merge", {"sha": sha, "merge_method": "squash"}, 200
+        )
+        return data["sha"]
 
     def main_sha(self) -> str:
         """The commit ``main`` points at: ``GET /git/ref/heads/main`` (200), its ``object.sha``.
@@ -236,4 +248,5 @@ class GitHub:
         Returns:
             The full sha.
         """
-        _not_written("ig2-check-merge")
+        data = self._request("GET", "/git/ref/heads/main", None, 200)
+        return data["object"]["sha"]
