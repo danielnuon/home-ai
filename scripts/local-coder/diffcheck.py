@@ -273,18 +273,8 @@ def load_patterns(text: str) -> list[str]:
     Raises:
         ValueError: On a refused pattern, naming its line number.
     """
-    seen: set[str] = set()
-    result: list[str] = []
-    for lineno, raw in enumerate(text.splitlines(), start=1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("/") or ".." in line or "\\" in line or line in ("*", "**"):
-            raise ValueError(f"line {lineno}: refused pattern {line!r}")
-        if line not in seen:
-            seen.add(line)
-            result.append(line)
-    return result
+    _ = text
+    _not_written("dc3-protected-paths")
 
 
 def protected_hits(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:
@@ -301,21 +291,8 @@ def protected_hits(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:
     Returns:
         The covered paths.
     """
-    import fnmatch
-
-    seen: set[str] = set()
-    result: list[str] = []
-    for path in paths:
-        for pattern in patterns:
-            if pattern.endswith("/"):
-                covered = path.lower().startswith(pattern.lower())
-            else:
-                covered = fnmatch.fnmatchcase(path.lower(), pattern.lower())
-            if covered and path not in seen:
-                seen.add(path)
-                result.append(path)
-                break
-    return sorted(result)
+    _ = (paths, patterns)
+    _not_written("dc3-protected-paths")
 
 
 def red_ok(exit_code: int, output: str) -> tuple[bool, str]:
@@ -335,5 +312,41 @@ def red_ok(exit_code: int, output: str) -> tuple[bool, str]:
     Returns:
         (passed, reason).
     """
-    _ = (exit_code, output)
-    _not_written("dc4-red-check")
+    summary_line = _last_summary_line(output)
+    if summary_line is None:
+        return (False, "no pytest summary")
+    counts = _parse_summary(summary_line)
+    if exit_code != 1:
+        return (False, f"exit {exit_code}, want 1")
+    if counts["errors"] > 0:
+        return (False, f"{counts['errors']} errors")
+    if counts["passed"] > 0:
+        return (False, f"{counts['passed']} passed on the base")
+    if counts["failed"] == 0:
+        return (False, "nothing failed")
+    return (True, f"{counts['failed']} failed on the base")
+
+
+def _last_summary_line(output: str) -> str | None:
+    """Return the last line that starts/ends with = and contains ' in '."""
+    result = None
+    for line in output.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("=") and stripped.endswith("=") and " in " in stripped:
+            result = stripped
+    return result
+
+
+def _parse_summary(line: str) -> dict[str, int]:
+    """Count failed, passed, errors from a pytest summary line."""
+    counts: dict[str, int] = {"failed": 0, "passed": 0, "errors": 0}
+    for match in re.finditer(r"(\d+) (failed|passed|errors?)", line):
+        count = int(match.group(1))
+        kind = match.group(2)
+        if kind == "failed":
+            counts["failed"] = count
+        elif kind == "passed":
+            counts["passed"] = count
+        elif kind in ("error", "errors"):
+            counts["errors"] = count
+    return counts
