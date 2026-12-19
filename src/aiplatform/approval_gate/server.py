@@ -22,10 +22,11 @@ from aiplatform.audit_logger.server import user_of_uid
 from aiplatform.ipc import Json
 
 PORTAL, TOOLS, ROOT = "aiportal", "aitools", "root"
+AIVAULT = "aivault"
 
 OPS: dict[str, frozenset[str]] = {
     "state": frozenset({PORTAL, ROOT}),
-    "kill_switch": frozenset({PORTAL, TOOLS, ROOT}),
+    "kill_switch": frozenset({PORTAL, TOOLS, ROOT, AIVAULT}),
     "pending": frozenset({PORTAL, ROOT}),
     "settings": frozenset({PORTAL, ROOT}),
     "setting_history": frozenset({PORTAL, ROOT}),
@@ -35,7 +36,7 @@ OPS: dict[str, frozenset[str]] = {
     "register_passkey": frozenset({PORTAL}),
     "remove_passkey": frozenset({PORTAL, ROOT}),
     "check_proof": frozenset({PORTAL}),
-    "redeem_view_proof": frozenset({ROOT}),
+    "redeem_view_proof": frozenset({ROOT, AIVAULT}),
     "decide": frozenset({PORTAL, ROOT}),
     "undo": frozenset({PORTAL, ROOT}),
     "change_setting": frozenset({PORTAL, ROOT}),
@@ -69,8 +70,11 @@ view or a statement import, so a compromised Brain can't do either without the O
 (decisions 252, 255).
 """
 
-VIEW_PURPOSES = frozenset({"restricted_view:finance", "restricted_write:finance_import"})
-"""What a forwarded proof may be spent on: the Finance view, and each statement import (255)."""
+VIEW_PURPOSES = frozenset(
+    {"restricted_view:finance", "restricted_view:vault", "restricted_write:finance_import"}
+)
+"""What a forwarded proof may be spent on: the Finance view, the vault view,
+and each statement import (255)."""
 
 
 def _ask(account: str, request: Json) -> Ask:
@@ -79,7 +83,7 @@ def _ask(account: str, request: Json) -> Ask:
     return Ask("control_center", "owner", request.get("proof"))
 
 
-def _redeem_view_proof(gate: Gate, request: Json) -> None:
+def _redeem_view_proof(gate: Gate, request: Json, account: str) -> None:
     """Spend the Owner's passkey proof that Brain forwarded for a restricted view.
 
     The ask is built as Brain's, never as the desk's, so root's own channel can't stand in for
@@ -88,6 +92,7 @@ def _redeem_view_proof(gate: Gate, request: Json) -> None:
     Args:
         gate: The gate.
         request: ``purpose`` (one of `VIEW_PURPOSES`) and ``proof``.
+        account: The caller's account.
 
     Raises:
         GateError: The purpose is unknown, or the proof is missing or invalid.
@@ -95,6 +100,8 @@ def _redeem_view_proof(gate: Gate, request: Json) -> None:
     purpose = _str(request, "purpose")
     if purpose not in VIEW_PURPOSES:
         raise GateError("bad_request", "That view doesn't take a passkey proof.")
+    if account == AIVAULT and purpose != "restricted_view:vault":
+        raise GateError("denied", "The vault service may spend only vault view proofs.")
     gate.check_proof(purpose, Ask("control_center", "owner", _str(request, "proof")))
 
 
@@ -207,7 +214,7 @@ _HANDLERS: dict[str, Callable[[Gate, Ask, str, Json], Any]] = {
         lambda: g.remove_passkey(_str(r, "credential_id"), a)
     ),
     "check_proof": lambda g, a, acct, r: _none(lambda: g.check_proof(_str(r, "purpose"), a)),
-    "redeem_view_proof": lambda g, a, acct, r: _none(lambda: _redeem_view_proof(g, r)),
+    "redeem_view_proof": lambda g, a, acct, r: _none(lambda: _redeem_view_proof(g, r, acct)),
     "decide": lambda g, a, acct, r: _without_token(
         g.decide(_str(r, "id"), r.get("approve") is True, a)
     ),

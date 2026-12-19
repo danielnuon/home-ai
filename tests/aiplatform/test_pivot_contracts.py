@@ -26,14 +26,14 @@ MODULE_CONTRACTS = {
     "aiplatform.jobs.draft_runner": "17015a7a19fd2cea",
     "aiplatform.vault.watch": "24c67f2d047b85fe",
     "aiplatform.aivault.client": "13cdff0ac43b2a94",
-    "aiplatform.tool_server.vault_tools": "f7a3f8adef67c8ea",
+    "aiplatform.tool_server.vault_tools": "9038d57f97374314",
     "aiplatform.aivault.service": "3d411319bf0850a0",
     "aiplatform.jobs.__main__": "547af982ee2ef605",
     "aiplatform.inference.mlx_batch": "0b220a5d59062478",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""
-BENCH = "a4b01e6f752b3aa3"
+BENCH = "389817271b4a0460"
 """``scripts/local-coder/bench_parallel.py`` (R-64; queue tasks bp1-bp3 write its bodies)."""
 SOURCES = {
     "cli_config": "bba642b33489bbec",

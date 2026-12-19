@@ -175,6 +175,9 @@ def run_set(
     Returns:
         tuple[list[dict[str, Any]], float, int]: Results in ``specs`` order, wall seconds, and
         peak memory in bytes.
+
+    Raises:
+        ValueError: ``streams`` is under 1.
     """
     _ = (specs, streams, launch, rss, every_s)
     _not_written("bp3")
