@@ -8,19 +8,7 @@ Tests use fakes; no network is called.
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NoReturn
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+from typing import Any
 
 
 def transcribe(audio_path: str, runner: Callable[..., Any]) -> str:
@@ -61,6 +49,9 @@ def speak(text: str, voice: str, runner: Callable[..., Any]) -> bytes:
 
     Raises:
         ValueError: If *text* or *voice* is empty.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text, voice, runner
-    _not_written("v2-voice-speech")
+    """
+    if not text:
+        raise ValueError("text must not be empty")
+    if not voice:
+        raise ValueError("voice must not be empty")
+    return runner("speak", text, voice)
