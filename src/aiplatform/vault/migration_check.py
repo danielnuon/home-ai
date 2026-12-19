@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
-from .migrate import FOLDERS, MigrationError
+from .migrate import FOLDERS, MigrationError, render, slug
 
 _TABLES = frozenset(FOLDERS)
 _GENERIC_MESSAGE = "invalid migration entry"
@@ -94,3 +94,58 @@ def verify_readback(
         raise MigrationError(_GENERIC_MESSAGE)
 
     return manifest(exp_list)
+
+
+def prepare_notes(
+    rows: Iterable[tuple[str, Mapping[str, object]]],
+) -> list[tuple[str, str, str, str]]:
+    """Render the complete already classified migration batch in stable order.
+
+    Inputs are already class-checked, normalized internal rows from the
+    reviewer's database adapter. Returns tuples (table, row_id, rel, full_text)
+    for every row.
+
+    Args:
+        rows: An iterable of (table, row) tuples where row is a Mapping
+            with at least "id", "domain", and either "title" or "name".
+
+    Returns:
+        A sorted list of (table, row_id, rel, full_text) tuples.
+
+    Raises:
+        MigrationError: If a row has a missing, None, empty or whitespace-only
+            id, or if render refuses a restricted domain. The message is
+            generic and omits all note text.
+    """
+    materialized = list(rows)
+
+    # First pass: collect all asset slugs so obligations may precede assets.
+    asset_slugs: dict[str, str] = {}
+    for table, row in materialized:
+        if table == "assets":
+            row_id = row.get("id")
+            if row_id is None or not str(row_id).strip():
+                raise MigrationError(_GENERIC_MESSAGE)
+            name = str(row.get("name", ""))
+            asset_slugs[str(row_id)] = slug(name, str(row_id))
+
+    # Second pass: render every row.
+    results: list[tuple[str, str, str, str]] = []
+    for table, row in materialized:
+        row_id = row.get("id")
+        if row_id is None or not str(row_id).strip():
+            raise MigrationError(_GENERIC_MESSAGE)
+        row_id_str = str(row_id)
+        rel, full_text = render(table, row, asset_slugs=asset_slugs)
+        results.append((table, row_id_str, rel, full_text))
+
+    # Validate all identities and rels via manifest before returning.
+    manifest_tuples: list[tuple[str, str, str, str]] = [
+        (t, rid, rel, full_text) for t, rid, rel, full_text in results
+    ]
+    manifest(manifest_tuples)
+
+    # Sort by table and row_id.
+    results.sort(key=lambda x: (x[0], x[1]))
+
+    return results
