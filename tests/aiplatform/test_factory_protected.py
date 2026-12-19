@@ -116,3 +116,12 @@ def test_protected_hits_empty():
     """Test 7: no patterns gives []."""
     result = protected_hits(["a.py"], [])
     assert result == []
+
+
+def test_protected_hits_iterable_once():
+    """Regression: one-shot iterable for patterns works for every path."""
+    result = protected_hits(
+        ["scripts/a.py", "scripts/b.py"],
+        iter(["scripts/"]),
+    )
+    assert result == ["scripts/a.py", "scripts/b.py"]

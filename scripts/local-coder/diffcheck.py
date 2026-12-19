@@ -9,6 +9,7 @@ in ``test_factory_contracts.py``). This file is itself a protected path.
 """
 
 import dataclasses
+import fnmatch
 import re
 from collections.abc import Iterable
 from typing import NoReturn
@@ -273,8 +274,20 @@ def load_patterns(text: str) -> list[str]:
     Raises:
         ValueError: On a refused pattern, naming its line number.
     """
-    _ = text
-    _not_written("dc3-protected-paths")
+    seen: set[str] = set()
+    result: list[str] = []
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("/") or ".." in line or "\\" in line:
+            raise ValueError(f"line {lineno}: refused pattern {line!r}")
+        if line in ("*", "**"):
+            raise ValueError(f"line {lineno}: refused pattern {line!r}")
+        if line not in seen:
+            seen.add(line)
+            result.append(line)
+    return result
 
 
 def protected_hits(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:
@@ -291,8 +304,21 @@ def protected_hits(paths: Iterable[str], patterns: Iterable[str]) -> list[str]:
     Returns:
         The covered paths.
     """
-    _ = (paths, patterns)
-    _not_written("dc3-protected-paths")
+    pat_list = list(patterns)
+    hits: set[str] = set()
+    for path in paths:
+        for pat in pat_list:
+            if _matches(path, pat):
+                hits.add(path)
+                break
+    return sorted(hits)
+
+
+def _matches(path: str, pat: str) -> bool:
+    """Check if a path matches a pattern (case-insensitive)."""
+    if pat.endswith("/"):
+        return path.lower().startswith(pat.lower())
+    return fnmatch.fnmatchcase(path.lower(), pat.lower())
 
 
 def red_ok(exit_code: int, output: str) -> tuple[bool, str]:
