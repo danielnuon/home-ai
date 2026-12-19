@@ -149,3 +149,40 @@ def prepare_notes(
     results.sort(key=lambda x: (x[0], x[1]))
 
     return results
+
+
+def dry_run_summary(
+    notes: Iterable[tuple[str, str, str, str]],
+) -> dict[str, object]:
+    """Summarise a dry run: counts per table, total rows and byte size.
+
+    Materialises the iterable once, validates every entry via
+    :func:`manifest`, and computes the UTF-8 byte length of each text
+    field.  Returns a summary dict that deliberately omits rels, names,
+    content, exception details and timestamps.
+
+    Args:
+        notes: An iterable of (table, row_id, rel, text) tuples.
+
+    Returns:
+        A dict with keys ``version`` (always ``1``), ``counts`` (a dict
+        mapping each folder name to its row count), ``total`` (the
+        number of rows), and ``bytes`` (the sum of UTF-8 encoded
+        lengths of every text field).
+
+    Raises:
+        MigrationError: If any entry is invalid (unexpected table,
+            empty row_id or rel, duplicate identity, or duplicate rel).
+    """
+    materialized = list(notes)
+    counts = manifest(materialized)
+
+    total = sum(counts.values())
+    byte_total = sum(len(text.encode("utf-8")) for _, _, _, text in materialized)
+
+    return {
+        "version": 1,
+        "counts": counts,
+        "total": total,
+        "bytes": byte_total,
+    }
