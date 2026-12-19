@@ -82,11 +82,11 @@ the feature shows and works, and unbuilt parts are flagged as not built.
 | Waiting for review | `mj1-monthly-job-edges`, `mr1-monthly-render-props` (Finance) |
 | Retry after PR 191 | Note templates (`tp1`, needed `parse_note` from this batch); memory export part 2: Claude wrote `export_items`, tests queued as `me2t` |
 
-- **Batched decode (R-64):** `BatchDriver` (`mlx_batch.py`) and the benchmark's pure parts
-  (`parse_shim_line`, `summarize`, `choose_streams`) are written (mb1, mb2, bp1, bp2). The engine
-  path behind `--batch-decode` (mb3, split in two), the service flags (mb4) and the benchmark
-  runner (bp3, split in two) are queued. Then the benchmark sets the stream count and the queue's
-  worker count (still 2).
+- **Batched decode (R-64):** `BatchDriver` (`mlx_batch.py`), the engine's `_BatchSteps` reader
+  and the benchmark's pure parts are written; `_BatchSteps` by Claude after the mini's split task
+  ran out of steps twice. Queued: the engine path behind `--batch-decode` (mb3b), the service
+  flags (mb4) and the benchmark runner (bp3a, bp3b). Then the benchmark sets the stream count and
+  the queue's worker count (still 2).
 
 Task specs live in `scripts/local-coder/tasks/`.
 
