@@ -7,13 +7,19 @@ installed commit is ``main``'s, and that every Brain page a merged item names is
 Standard library only, no network: ``main``'s sha comes from the caller and the page states
 from Brain's export file.
 
-Queue tasks vl1-vl3 write the bodies; the docstrings and constants are the contract (pinned in
+The docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import argparse
+import datetime as dt
+import hashlib
+import json
+import re
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 COMMIT_FILE = "/opt/aiplatform/current/COMMIT"
 """The installed release's commit (written by the release applier)."""
@@ -23,18 +29,6 @@ CHECK_NAME = "validator"
 """The check name heal evidence carries."""
 MAX_OUTPUT = 4000
 """Heal evidence keeps at most this many characters of output."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def failures(
@@ -56,8 +50,23 @@ def failures(
     Returns:
         The failures; empty when the install is good.
     """
-    _ = (installed, main_sha, areas, pages)
-    _not_written("vl1-failures")
+    problems = []
+    if not installed:
+        problems.append("installed commit unknown")
+    elif installed != main_sha:
+        problems.append(f"installed {installed[:12]} is not main {main_sha[:12]}")
+
+    # Reject ambiguous duplicate entries even when the first one looks healthy.
+    statuses: dict[str, str] = {}
+    for area in areas:
+        path = area["path"]
+        statuses[path] = "not_built" if path in statuses else area["status"]
+    for path in dict.fromkeys(pages):
+        if path not in statuses:
+            problems.append(f"page {path} is not in Brain")
+        elif statuses[path] not in ("built", "partial"):
+            problems.append(f"page {path} shows as not built")
+    return problems
 
 
 def signature(line: str) -> str:
@@ -73,8 +82,8 @@ def signature(line: str) -> str:
     Returns:
         The signature.
     """
-    _ = line
-    _not_written("vl2-evidence")
+    normalized = re.sub(r"[0-9a-fA-F]{7,}", "<hex>", line)
+    return hashlib.sha256((CHECK_NAME + ":" + normalized).encode()).hexdigest()[:16]
 
 
 def evidence(line: str, commit: str, now: str) -> dict[str, Any]:
@@ -92,8 +101,63 @@ def evidence(line: str, commit: str, now: str) -> dict[str, Any]:
     Returns:
         The evidence object.
     """
-    _ = (line, commit, now)
-    _not_written("vl2-evidence")
+    return {
+        "check": CHECK_NAME,
+        "command": "validator",
+        "exit_code": 1,
+        "output": line[:MAX_OUTPUT],
+        "first_error": line,
+        "commit": commit,
+        "time": now,
+        "signature": signature(line),
+    }
+
+
+def _commit() -> str:
+    """Only a full installed Git object id can be compared or saved as evidence."""
+    try:
+        with Path(COMMIT_FILE).open("rb") as stream:
+            data = stream.read(43)
+    except OSError:
+        return ""
+    return data.strip().decode("ascii") if re.fullmatch(rb"[0-9a-f]{40}\r?\n?", data) else ""
+
+
+def _areas() -> list[dict[str, Any]]:
+    """An unreadable, mock or malformed export cannot prove a page is built."""
+    try:
+        with Path(BUILD_EXPORT).open("rb") as stream:
+            raw = stream.read(1_048_577)
+        if len(raw) > 1_048_576:
+            return []
+        export = json.loads(raw)
+    except (OSError, ValueError, RecursionError):
+        return []
+    if not isinstance(export, dict) or export.get("live", True) is not True:
+        return []
+    areas = export.get("areas")
+    if not isinstance(areas, list):
+        return []
+    return [
+        row
+        for row in areas
+        if isinstance(row, dict)
+        and isinstance(row.get("path"), str)
+        and isinstance(row.get("status"), str)
+    ]
+
+
+def _publish(path: Path, data: dict[str, Any]) -> None:
+    """Complete the temporary document before publishing it in the same directory."""
+    if path.parent.is_symlink():
+        raise ValueError("refusing linked output directory")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete_on_close=False
+    ) as staged:
+        json.dump(data, staged)
+        staged.close()
+        Path(staged.name).replace(path)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -110,5 +174,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0 when there are no failures, else 1.
     """
-    _ = (argv, Path)
-    _not_written("vl3-main")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--queue", required=True)
+    parser.add_argument("--main-sha", required=True)
+    parser.add_argument("--pages", nargs="+", default=[])
+    args = parser.parse_args(argv)
+
+    if not re.fullmatch(r"[a-f0-9]{40}", args.main_sha):
+        parser.error("expected the full main commit id")
+    if any(not re.fullmatch(r"/[a-z0-9/_-]{0,127}", page) for page in args.pages):
+        parser.error("expected a Brain page path")
+
+    now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+    installed = _commit()
+    lines = failures(installed, args.main_sha, _areas(), args.pages)
+    queue = Path(args.queue)
+    result = {"ok": not lines, "installed": installed, "main": args.main_sha, "failures": lines}
+    # Publish failure first so a subsequent evidence error cannot leave a stale green result.
+    _publish(queue / "validation.json", result)
+    for line in lines:
+        data = evidence(line, installed, now)
+        _publish(queue / "heal" / f"{data['signature']}.json", data)
+    return int(bool(lines))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

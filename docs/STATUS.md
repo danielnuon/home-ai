@@ -85,7 +85,7 @@ Codex or Claude session. Keep that file and the queue's run logs off GitHub.
 | Batch | State |
 | --- | --- |
 | Diff checks | dc2–dc4 and the correction retain the protected-path and pattern functions, including for one-shot iterators. The test fixtures for brief and vault routes now use isolated paths. |
-| Factory | The GitHub client, ledger and review selection are implemented. The queue integration plan still needs rj3 and mu4 on main. Review its drafts before dispatching any code. |
+| Factory | The GitHub client, ledger and review selection are implemented. Review and rework specs and post-install evidence are implemented. The queue integration plan still needs mu4 on main. Review its drafts before dispatching any code. |
 | Measurement | The replay, timing, occupancy and blinded comparison jobs build offline checks. Running the comparisons and recording results is separate. |
 | Phase 1 and 2 | Dispatch includes non-code job tests, vault client and grant tests, scan and rollup checks and migration verification. Keep protected wiring with the reviewer. |
 | Later work | The restored features have bounded tasks behind factory validation. Keep cleanup gated on `phase2-validated` and the Phase 3 tuning review. |
@@ -119,10 +119,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
    - Written and reviewed: `verdict.py`, `merge_policy.py` and `diffcheck.py` (diff parsing, test weakening, protected paths and the red check). Queue enforcement still needs the integration step.
    - Mutation checks cover changed lines, scores and the generator (mu1–mu2). Each mutation targets a single syntax node, including nested operators at the same source position. The sandbox runner and command line remain queued (mu3–mu4).
    - The integrator has a GitHub client, credential lookup, ledger and ready-task filter (ig1–ig4). Its check for the approved head includes the PR target, both rename paths and complete file counts. The decision loop (ig5–ig6) remains queued. No automatic merges are enabled.
-   - The post-install validator has a reviewed interface and queued specs (vl1–vl3).
+   - The post-install validator compares full commit ids and checks the supplied Brain page states. It publishes one timestamp per pass and replaces each evidence file atomically. Producing a live build export, checking rendered pages and connecting the installer still need integration.
    - Voice and Wayfinder search have reviewed interfaces and queued specs (v1–v2 and w1–w2). Wayfinder's persona has platform grants only. Media and models plans were sent back for rework.
 
-   The review step's contract is `scripts/local-coder/review_job.py` (tasks rj1-rj3). The rest of the factory and the restored items are planned by the mini itself: planner tasks `pl-*` draft each package's interface stub and task specs into `scripts/local-coder/tasks/drafts/`, Claude reviews the drafts, then they are queued.
+   The review job formatter and verdict handling are implemented in `scripts/local-coder/review_job.py`. A failed probe or blocking finding sends work back for at most two rounds. The queue still needs to run the independent review and its probes. Planner tasks draft interfaces and specs into `scripts/local-coder/tasks/drafts/` for independent review before submission.
 
 ## Brain gaps no phase builds yet
 
