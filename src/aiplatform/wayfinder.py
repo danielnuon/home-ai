@@ -36,7 +36,7 @@ def build_index(paths: Sequence[str]) -> list[dict[str, str]]:
             {
                 "path": path,
                 "title": title,
-                "content": file_content[:500],
+                "content": file_content,
             }
         )
     return index
@@ -65,4 +65,6 @@ def search(index: list[dict[str, str]], query: str, k: int) -> list[dict[str, st
         if score > 0:
             scored.append((score, i, entry))
     scored.sort(key=lambda x: (-x[0], x[1]))
+    if k <= 0:
+        return []
     return [entry for _, _, entry in scored[:k]]
