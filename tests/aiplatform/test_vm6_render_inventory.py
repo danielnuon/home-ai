@@ -173,3 +173,33 @@ def test_generator_input_is_materialized() -> None:
 
     result = prepare_notes(gen())
     assert len(result) == 1
+
+
+def test_unknown_table_raises() -> None:
+    """A sentinel unknown table raises MigrationError."""
+    row = _make_row(id_val="r1", title="Unknown")
+    rows = [("unknown_table", row)]
+    with pytest.raises(MigrationError) as exc_info:
+        prepare_notes(rows)
+    assert str(exc_info.value) == "invalid migration entry"
+
+
+def test_disallowed_domain_raises() -> None:
+    """A sentinel disallowed domain raises MigrationError."""
+    row = _make_row(domain="forbidden", id_val="r1", title="Forbidden")
+    rows = [("cases", row)]
+    with pytest.raises(MigrationError) as exc_info:
+        prepare_notes(rows)
+    assert str(exc_info.value) == "invalid migration entry"
+
+
+def test_missing_title_raises() -> None:
+    """A missing required title raises MigrationError."""
+    row: OrderedDict = OrderedDict()
+    row["id"] = "r1"
+    row["domain"] = "home"
+    row["name"] = "No Title"
+    rows = [("cases", row)]
+    with pytest.raises(MigrationError) as exc_info:
+        prepare_notes(rows)
+    assert str(exc_info.value) == "invalid migration entry"

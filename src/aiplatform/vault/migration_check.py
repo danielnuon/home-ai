@@ -144,15 +144,17 @@ def prepare_notes(
         row_id = row.get("id")
         if row_id is None or not str(row_id).strip():
             raise MigrationError(_GENERIC_MESSAGE)
+        if table not in _TABLES:
+            raise MigrationError(_GENERIC_MESSAGE)
         row_id_str = str(row_id)
-        rel, full_text = render(table, row, asset_slugs=asset_slugs)
+        try:
+            rel, full_text = render(table, row, asset_slugs=asset_slugs)
+        except (KeyError, ValueError, MigrationError):
+            raise MigrationError(_GENERIC_MESSAGE) from None
         results.append((table, row_id_str, rel, full_text))
 
     # Validate all identities and rels via manifest before returning.
-    manifest_tuples: list[tuple[str, str, str, str]] = [
-        (t, rid, rel, full_text) for t, rid, rel, full_text in results
-    ]
-    manifest(manifest_tuples)
+    manifest(results)
 
     # Sort by table and row_id.
     results.sort(key=lambda x: (x[0], x[1]))
