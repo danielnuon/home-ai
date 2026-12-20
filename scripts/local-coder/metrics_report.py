@@ -158,6 +158,24 @@ def week_report(
         minute_key = dt.strftime("%Y-%m-%dT%H:%M")
         if minute_key in seen_minutes:
             continue
+        # Validate counts: must be non-negative ints (not bools), eligible <= ready
+        running = sample.get("running")
+        ready = sample.get("ready")
+        eligible = sample.get("eligible")
+        if not (
+            isinstance(running, int)
+            and not isinstance(running, bool)
+            and isinstance(ready, int)
+            and not isinstance(ready, bool)
+            and isinstance(eligible, int)
+            and not isinstance(eligible, bool)
+            and running >= 0
+            and ready >= 0
+            and eligible >= 0
+            and eligible <= ready
+        ):
+            skipped += 1
+            continue
         seen_minutes.add(minute_key)
         valid_rows.append(sample)
 

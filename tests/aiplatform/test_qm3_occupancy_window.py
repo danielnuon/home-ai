@@ -377,22 +377,104 @@ class TestNoNegativeCounts:
 
 
 class TestEligibleNotGreaterThanReady:
-    """eligible <= ready is enforced by gate_report."""
+    """eligible <= ready is enforced by week_report."""
 
     def test_gate_enforces_eligible_le_ready(self) -> None:
-        """gate_report skips rows where eligible > ready (non-int check)."""
+        """Valid sample with eligible <= ready passes the gate."""
         started = _aware_dt(2026, 1, 1)
         now = _aware_dt(2026, 1, 8)
-        # eligible=5, ready=3: both are ints so gate counts them
-        # but the spec says eligible > ready should not happen in valid data
-        # gate_report does not enforce this; it just counts.
-        # This test verifies the gate handles it without error.
         samples = [
-            _sample("2026-01-02T12:00:00+00:00", running=1, ready=3, eligible=5),
+            _sample("2026-01-02T12:00:00+00:00", running=1, ready=5, eligible=5),
         ]
         result = week_report(samples, started=started, now=now)
         assert result["active"] == 1
         assert result["busy"] == 1
+
+
+class TestNegativeCounts:
+    """Negative counts are rejected."""
+
+    def test_negative_running_skipped(self) -> None:
+        """Negative running is skipped."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 8)
+        samples = [
+            _sample("2026-01-02T12:00:00+00:00", running=-1, ready=3, eligible=2),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["skipped"] == 1
+        assert result["active"] == 0
+
+    def test_negative_ready_skipped(self) -> None:
+        """Negative ready is skipped."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 8)
+        samples = [
+            _sample("2026-01-02T12:00:00+00:00", running=1, ready=-1, eligible=0),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["skipped"] == 1
+        assert result["active"] == 0
+
+    def test_negative_eligible_skipped(self) -> None:
+        """Negative eligible is skipped."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 8)
+        samples = [
+            _sample("2026-01-02T12:00:00+00:00", running=1, ready=3, eligible=-1),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["skipped"] == 1
+        assert result["active"] == 0
+
+
+class TestEligibleGreaterThanReady:
+    """eligible > ready is rejected."""
+
+    def test_eligible_greater_than_ready_skipped(self) -> None:
+        """Eligible > ready is skipped."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 8)
+        samples = [
+            _sample("2026-01-02T12:00:00+00:00", running=1, ready=3, eligible=5),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["skipped"] == 1
+        assert result["active"] == 0
+
+
+class TestInvalidThenValidSameMinute:
+    """Invalid then valid in the same minute."""
+
+    def test_invalid_then_valid_same_minute(self) -> None:
+        """Invalid sample then valid sample in same minute: valid counts."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 8)
+        samples = [
+            _sample("2026-01-02T12:00:00+00:00", running=-1, ready=3, eligible=2),
+            _sample("2026-01-02T12:00:30+00:00", running=1, ready=3, eligible=3),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["skipped"] == 1
+        assert result["active"] == 1
+        assert result["busy"] == 1
+
+
+class TestDuplicateOffsetTimestamp:
+    """Duplicate offset timestamps representing the same instant."""
+
+    def test_duplicate_offset_same_instant(self) -> None:
+        """Two samples at same UTC instant with different offsets count once."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 8)
+        samples = [
+            _sample("2026-01-02T12:00:00+00:00", running=1, ready=3, eligible=3),
+            _sample("2026-01-02T13:00:00+01:00", running=1, ready=3, eligible=3),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["active"] == 1
+        assert result["busy"] == 1
+        assert result["skipped"] == 0
 
 
 class TestEmptySamples:
