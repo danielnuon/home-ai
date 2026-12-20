@@ -274,6 +274,8 @@ def review_choice(
         raise ValueError("coder_origin must not be blank")
 
     for card in cards:
+        if card.family != Family.REVIEW:
+            continue
         if card.candidate not in catalog:
             raise ValueError(f"missing catalog entry for REVIEW card candidate {card.candidate!r}")
 

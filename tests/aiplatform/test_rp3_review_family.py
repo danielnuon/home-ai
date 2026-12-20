@@ -247,3 +247,57 @@ class TestReviewChoiceEmptyOrigin:
         ]
         result = replay.review_choice(cards, catalog, "gpt")
         assert result == "other"
+
+
+class TestReviewChoiceMissingNonReview:
+    """Missing non-REVIEW cards are silently ignored."""
+
+    def test_missing_non_review_alone_returns_none(self) -> None:
+        """A missing non-REVIEW card alone returns None."""
+        catalog = {}
+        cards = [_non_review_card("missing")]
+        result = replay.review_choice(cards, catalog, "gpt")
+        assert result is None
+
+    def test_mixture_with_eligible_review_returns_reviewer(self) -> None:
+        """A mixture with an eligible REVIEW card returns that reviewer."""
+        catalog = {
+            "reviewer": _candidate("reviewer", "claude"),
+        }
+        cards = [
+            _non_review_card("missing"),
+            _review_card("reviewer", score=0.7, decode_tps=20.0),
+        ]
+        result = replay.review_choice(cards, catalog, "gpt")
+        assert result == "reviewer"
+
+    def test_missing_review_later_raises(self) -> None:
+        """A missing REVIEW card later in the input still raises ValueError."""
+        catalog = {
+            "ok": _candidate("ok", "claude"),
+        }
+        cards = [
+            _review_card("ok", score=0.7, decode_tps=20.0),
+            _review_card("missing", score=0.9, decode_tps=30.0),
+        ]
+        with pytest.raises(ValueError, match="missing catalog entry"):
+            replay.review_choice(cards, catalog, "gpt")
+
+
+class TestReviewChoiceStripCasefold:
+    """Strip and casefold of both origins in one input."""
+
+    def test_strip_and_casefold_both_origins(self) -> None:
+        """Higher ranked variant skipped when origin matches after strip+casefold."""
+        catalog = {
+            "high": _candidate("high", "  GPT  "),
+            "low": _candidate("low", "gpt"),
+            "other": _candidate("other", "claude"),
+        }
+        cards = [
+            _review_card("high", score=0.9, decode_tps=30.0),
+            _review_card("low", score=0.8, decode_tps=20.0),
+            _review_card("other", score=0.7, decode_tps=15.0),
+        ]
+        result = replay.review_choice(cards, catalog, "gpt")
+        assert result == "other"
