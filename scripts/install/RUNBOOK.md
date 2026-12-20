@@ -36,8 +36,10 @@ Tailscale is already installed by Phase 0. Record the versions in `INFRASTRUCTUR
 The checkout on the mini is `/Users/owner/home-ai/repo` (the spec sits beside it in `~/home-ai`).
 
 ```sh
-cd ~/home-ai/repo && git pull --ff-only && git status   # must be clean: a release is built from HEAD
+sudo -u owner /bin/sh -ec 'cd /Users/owner/home-ai/repo; test "$(git branch --show-current)" = main; changes=$(git status --porcelain); test -z "$changes"; test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; git fetch origin main; git merge --ff-only FETCH_HEAD; test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"; git log -1 --oneline' && sudo /Users/owner/home-ai/repo/scripts/install/install.sh
 ```
+
+If the update stops, keep your local work. Inspect git status as owner and resolve any differences before retrying.
 
 ## 3. Dry run (any account, no sudo)
 
