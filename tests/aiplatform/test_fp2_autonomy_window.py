@@ -1,4 +1,4 @@
-"""Tests for the autonomy_window function in planner_replay.
+"""Tests for the autonomous function in planner_replay.
 
 Validates the 72-hour window check with five validated requests,
 session overlap detection, and edge cases around boundaries.
@@ -51,7 +51,7 @@ class TestBasicValidWindow:
             )
             for i in range(5)
         }
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, [], requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is True
 
     def test_boundary_start_inclusive(self) -> None:
         """A request at exactly start is included."""
@@ -87,7 +87,7 @@ class TestBasicValidWindow:
                 validated=BASE_START + timedelta(hours=7),
             ),
         }
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, [], requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is True
 
     def test_boundary_end_exclusive(self) -> None:
         """A request validated at exactly end is excluded."""
@@ -130,14 +130,14 @@ class TestBasicValidWindow:
             ),
         }
         # req-1 is excluded (validated == end), but req-2..6 qualify
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, [], requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is True
 
 
 class TestSessionOverlap:
     """Session overlap detection within the window."""
 
-    def test_overlapping_sessions_raise(self) -> None:
-        """Two overlapping sessions within the window raise ValueError."""
+    def test_overlapping_sessions_return_false(self) -> None:
+        """Two overlapping sessions within the window return False."""
         sessions = [
             (BASE_START + timedelta(hours=1), BASE_START + timedelta(hours=10)),
             (BASE_START + timedelta(hours=5), BASE_START + timedelta(hours=15)),
@@ -151,11 +151,10 @@ class TestSessionOverlap:
             )
             for i in range(5)
         }
-        with pytest.raises(ValueError, match="overlap"):
-            planner_replay.autonomy_window(BASE_START, BASE_END, sessions, requests)
+        assert planner_replay.autonomous(BASE_START, BASE_END, sessions, requests) is False
 
-    def test_non_overlapping_sessions_pass(self) -> None:
-        """Non-overlapping sessions do not raise."""
+    def test_sessions_overlapping_window_return_false(self) -> None:
+        """Sessions overlapping the window return False."""
         sessions = [
             (BASE_START + timedelta(hours=1), BASE_START + timedelta(hours=10)),
             (BASE_START + timedelta(hours=20), BASE_START + timedelta(hours=30)),
@@ -169,7 +168,7 @@ class TestSessionOverlap:
             )
             for i in range(5)
         }
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, sessions, requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, sessions, requests) is False
 
     def test_zero_length_sessions_no_overlap(self) -> None:
         """Zero-length sessions (start == end) do not overlap."""
@@ -186,7 +185,7 @@ class TestSessionOverlap:
             )
             for i in range(5)
         }
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, sessions, requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, sessions, requests) is True
 
     def test_session_before_window_no_overlap(self) -> None:
         """A session entirely before the window does not overlap."""
@@ -202,7 +201,7 @@ class TestSessionOverlap:
             )
             for i in range(5)
         }
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, sessions, requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, sessions, requests) is True
 
     def test_session_after_window_no_overlap(self) -> None:
         """A session entirely after the window does not overlap."""
@@ -218,7 +217,23 @@ class TestSessionOverlap:
             )
             for i in range(5)
         }
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, sessions, requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, sessions, requests) is True
+
+    def test_session_spanning_entire_window(self) -> None:
+        """A session spanning the entire window with five valid requests returns False."""
+        sessions = [
+            (BASE_START, BASE_END),
+        ]
+        requests = {
+            f"req-{i}": _make_request(
+                requested=BASE_START + timedelta(hours=i),
+                merged=BASE_START + timedelta(hours=i + 1),
+                installed=BASE_START + timedelta(hours=i + 2),
+                validated=BASE_START + timedelta(hours=i + 3),
+            )
+            for i in range(5)
+        }
+        assert planner_replay.autonomous(BASE_START, BASE_END, sessions, requests) is False
 
     def test_reversed_session_raises(self) -> None:
         """A reversed session (start > end) raises ValueError."""
@@ -235,7 +250,7 @@ class TestSessionOverlap:
             for i in range(5)
         }
         with pytest.raises(ValueError, match="Reversed"):
-            planner_replay.autonomy_window(BASE_START, BASE_END, sessions, requests)
+            planner_replay.autonomous(BASE_START, BASE_END, sessions, requests)
 
 
 class TestWindowLength:
@@ -254,7 +269,7 @@ class TestWindowLength:
             for i in range(5)
         }
         with pytest.raises(ValueError, match="72 hours"):
-            planner_replay.autonomy_window(BASE_START, end, [], requests)
+            planner_replay.autonomous(BASE_START, end, [], requests)
 
     def test_window_too_long_raises(self) -> None:
         """A window longer than 72 hours raises ValueError."""
@@ -269,7 +284,7 @@ class TestWindowLength:
             for i in range(5)
         }
         with pytest.raises(ValueError, match="72 hours"):
-            planner_replay.autonomy_window(BASE_START, end, [], requests)
+            planner_replay.autonomous(BASE_START, end, [], requests)
 
 
 class TestNaiveTimestamps:
@@ -288,7 +303,7 @@ class TestNaiveTimestamps:
             for i in range(5)
         }
         with pytest.raises(ValueError, match="timezone-aware"):
-            planner_replay.autonomy_window(naive_start, BASE_END, [], requests)
+            planner_replay.autonomous(naive_start, BASE_END, [], requests)
 
     def test_naive_end_raises(self) -> None:
         """A naive end datetime raises ValueError."""
@@ -303,7 +318,7 @@ class TestNaiveTimestamps:
             for i in range(5)
         }
         with pytest.raises(ValueError, match="timezone-aware"):
-            planner_replay.autonomy_window(BASE_START, naive_end, [], requests)
+            planner_replay.autonomous(BASE_START, naive_end, [], requests)
 
     def test_naive_request_datetime_raises(self) -> None:
         """A naive datetime in a request raises ValueError."""
@@ -340,7 +355,7 @@ class TestNaiveTimestamps:
             ),
         }
         with pytest.raises(ValueError, match="timezone-aware"):
-            planner_replay.autonomy_window(BASE_START, BASE_END, [], requests)
+            planner_replay.autonomous(BASE_START, BASE_END, [], requests)
 
 
 class TestRequestValidation:
@@ -382,8 +397,7 @@ class TestRequestValidation:
             ),
         }
         # Only 4 qualifying requests (req-5 is excluded due to wrong order)
-        with pytest.raises(ValueError, match="at least 5"):
-            planner_replay.autonomy_window(BASE_START, BASE_END, [], requests)
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is False
 
     def test_missing_log_excludes_request(self) -> None:
         """A request with complete_log=False is excluded."""
@@ -421,8 +435,7 @@ class TestRequestValidation:
             ),
         }
         # Only 4 qualifying (req-1 has complete_log=False)
-        with pytest.raises(ValueError, match="at least 5"):
-            planner_replay.autonomy_window(BASE_START, BASE_END, [], requests)
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is False
 
     def test_fifth_request_outside_window(self) -> None:
         """The fifth request validated at end is excluded, leaving only 4."""
@@ -459,8 +472,7 @@ class TestRequestValidation:
                 validated=BASE_END,
             ),
         }
-        with pytest.raises(ValueError, match="at least 5"):
-            planner_replay.autonomy_window(BASE_START, BASE_END, [], requests)
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is False
 
     def test_exact_fifth_within_window_passes(self) -> None:
         """The fifth request validated just before end qualifies."""
@@ -497,7 +509,7 @@ class TestRequestValidation:
                 validated=BASE_END - timedelta(seconds=1),
             ),
         }
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, [], requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is True
 
     def test_blank_request_id_excluded(self) -> None:
         """Blank request ids are excluded from the count."""
@@ -534,8 +546,7 @@ class TestRequestValidation:
             ),
         }
         # Only 4 qualifying (blank id excluded)
-        with pytest.raises(ValueError, match="at least 5"):
-            planner_replay.autonomy_window(BASE_START, BASE_END, [], requests)
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is False
 
     def test_request_before_window_start_excluded(self) -> None:
         """A request requested before start is excluded."""
@@ -572,8 +583,7 @@ class TestRequestValidation:
             ),
         }
         # req-1 excluded (requested < start), only 4 qualify
-        with pytest.raises(ValueError, match="at least 5"):
-            planner_replay.autonomy_window(BASE_START, BASE_END, [], requests)
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is False
 
 
 class TestDifferentTimezones:
@@ -594,4 +604,4 @@ class TestDifferentTimezones:
             for i in range(5)
         }
         # 05:00+05:00 = 00:00 UTC, so these map to the window
-        assert planner_replay.autonomy_window(BASE_START, BASE_END, [], requests) is True
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is True

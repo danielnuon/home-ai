@@ -158,18 +158,21 @@ def _count_qualifying_requests(
     return qualifying
 
 
-def autonomy_window(
+def autonomous(
     start: datetime,
     end: datetime,
     sessions: Iterable[tuple[datetime, datetime]],
     requests: Mapping[str, tuple[datetime, datetime, datetime, datetime, bool]],
 ) -> bool:
-    """Check a 72-hour window for five validated requests.
+    """Check a 72-hour window for autonomy.
 
     Validates that *start* and *end* form a 72-hour half-open window
-    ``[start, end)``, that no two sessions overlap within the window,
-    and that at least five nonblank request ids satisfy the full
-    lifecycle ordering with ``complete_log`` set.
+    ``[start, end)``, that no session overlaps the window, and that
+    at least five nonblank request ids satisfy the full lifecycle
+    ordering with ``complete_log`` set.
+
+    A single nonempty session with s < end and e > start invalidates
+    autonomy even if no other session exists.
 
     Args:
         start: Window start (inclusive). Must be timezone-aware.
@@ -181,13 +184,12 @@ def autonomy_window(
             ``(requested, merged, installed, validated, complete_log)``.
 
     Returns:
-        True when the window is valid, sessions do not overlap, and
-        at least five qualifying requests exist.
+        True when the window is valid, no session overlaps the window,
+        and at least five qualifying requests exist.
 
     Raises:
         ValueError: If any datetime is naive, a session is reversed,
-            sessions overlap within the window, the window is not
-            exactly 72 hours, or fewer than five qualifying requests.
+            or the window is not exactly 72 hours.
     """
     start_utc = _to_utc(start)
     end_utc = _to_utc(end)
@@ -195,25 +197,17 @@ def autonomy_window(
     if end_utc - start_utc != timedelta(hours=72):
         raise ValueError("Window must be exactly 72 hours")
 
-    # Validate sessions: check for reversed sessions and overlaps
-    session_list: list[tuple[datetime, datetime]] = []
+    # Validate sessions: check for reversed sessions and overlap with window
     for sess in sessions:
         sess_start = _to_utc(sess[0])
         sess_end = _to_utc(sess[1])
         if sess_start > sess_end:
             raise ValueError("Reversed session is invalid")
-        session_list.append((sess_start, sess_end))
-
-    # Check for overlapping sessions within the window
-    for i in range(len(session_list)):
-        for j in range(i + 1, len(session_list)):
-            if _sessions_overlap(session_list[i], session_list[j], start_utc, end_utc):
-                raise ValueError("Sessions overlap within the window")
+        # A nonempty session overlapping the window invalidates autonomy
+        if sess_start < sess_end and sess_start < end_utc and sess_end > start_utc:
+            return False
 
     # Validate requests: at least 5 nonblank ids with full lifecycle
     qualifying = _count_qualifying_requests(requests, start_utc, end_utc)
 
-    if qualifying < 5:
-        raise ValueError(f"Need at least 5 qualifying requests, got {qualifying}")
-
-    return True
+    return qualifying >= 5
