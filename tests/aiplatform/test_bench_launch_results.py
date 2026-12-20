@@ -136,3 +136,39 @@ def test_rss_no_output_returns_zero() -> None:
     with patch.object(bench.subprocess, "run", return_value=fake):
         result = bench._rss(1)
     assert result == 0
+
+
+def test_rss_173_returns_10240() -> None:
+    """_rss(173) returns 10240 for a fake ps result stdout of 10."""
+    fake = SimpleNamespace(stdout="10\n", returncode=0)
+
+    with patch.object(bench.subprocess, "run", return_value=fake) as mock_run:
+        result = bench._rss(173)
+    assert result == 10240
+    mock_run.assert_called_once_with(
+        ["ps", "-o", "rss=", "-p", "173"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_launch_no_task_dir_in_stdout(tmp_path: Path) -> None:
+    """A launch with returncode=0 but stdout without task_dir returns the sentinel."""
+
+    def fake_run(cmd, **kwargs):
+        return SimpleNamespace(
+            returncode=0,
+            stdout="some other output\n",
+            stderr="",
+        )
+
+    with patch.object(bench.subprocess, "run", fake_run):
+        result = bench._launch(tmp_path / "python", "myrepo", "main", "s1.md")
+    assert result == {"exit_status": "no result", "task_dir": None}
+
+
+def test_calls_empty_directory(tmp_path: Path) -> None:
+    """_calls on an empty tmp_path directory returns [] exactly."""
+    result = bench._calls(tmp_path)
+    assert result == []
