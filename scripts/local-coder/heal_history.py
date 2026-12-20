@@ -231,3 +231,116 @@ def case_state(source: str, events: Iterable[str]) -> str:
             state = _apply_event(event, state, source)
 
     return state
+
+
+_VALID_STATES = frozenset(
+    {"open", "awaiting_install", "healed", "flaky", "parked", "not_reproduced"}
+)
+_TERMINAL_STATES = frozenset({"healed", "parked", "not_reproduced"})
+
+
+def _validate_row(
+    case_id: str,
+    state: str,
+    attempts: int,
+    seconds: int | None,
+    row: tuple[str, str, int, int | None],
+) -> int | None:
+    """Validate a single row and return seconds if healed, else None.
+
+    Raises:
+        ValueError: On any validation failure.
+    """
+    if not case_id:
+        raise ValueError(f"Blank case_id in row: {row}")
+    if state not in _VALID_STATES:
+        raise ValueError(f"Unknown state '{state}' in row: {row}")
+    if isinstance(attempts, bool):
+        raise ValueError(f"attempts must be int not bool in row: {row}")
+    if not isinstance(attempts, int) or attempts < 0:
+        raise ValueError(f"Invalid attempts in row: {row}")
+    if state == "healed":
+        if seconds is None:
+            raise ValueError(f"seconds_to_green required for healed in row: {row}")
+        if isinstance(seconds, bool):
+            raise ValueError(f"seconds_to_green must be int not bool in row: {row}")
+        if not isinstance(seconds, int) or seconds < 0:
+            raise ValueError(f"Invalid seconds_to_green in row: {row}")
+        return seconds
+    if seconds is not None:
+        raise ValueError(f"seconds_to_green must be None for {state} in row: {row}")
+    return None
+
+
+def heal_metrics(
+    rows: Iterable[tuple[str, str, int, int | None]],
+) -> dict[str, int | float | None]:
+    """Compute recovery counts and elapsed time for Jobs from normalized cases.
+
+    Each row is ``(case_id, state, attempts, seconds_to_green)``.  Validates
+    that every case_id is unique and non-blank, that attempts is a
+    non-negative integer (rejecting bools), and that seconds_to_green is a
+    non-negative integer only for ``healed`` rows (other states must have
+    ``None``).
+
+    Args:
+        rows: An iterable of ``(case_id, state, attempts, seconds_to_green)``
+            tuples.
+
+    Returns:
+        A dict with keys:
+
+        - ``open``, ``awaiting_install``, ``healed``, ``flaky``,
+          ``parked``, ``not_reproduced``: count of rows in each state
+          (always present, may be 0).
+        - ``attempts``: sum of all attempt counts.
+        - ``healed_share``: healed / (healed + parked + not_reproduced),
+          or ``None`` when no terminal cases exist.
+        - ``median_s``: median of ``seconds_to_green`` for healed rows,
+          or ``None`` when there are no healed rows.
+
+    Raises:
+        ValueError: If any case_id is blank.
+        ValueError: If any case_id is duplicated.
+        ValueError: If any state is unknown.
+        ValueError: If attempts is a bool or negative.
+        ValueError: If seconds_to_green is not None for a non-healed state.
+        ValueError: If seconds_to_green is negative.
+    """
+    from statistics import median
+
+    counts: dict[str, int] = {s: 0 for s in _VALID_STATES}
+    total_attempts: int = 0
+    healed_seconds: list[int] = []
+    seen_ids: set[str] = set()
+
+    for row in rows:
+        case_id, state, attempts, seconds = row
+
+        if case_id in seen_ids:
+            raise ValueError(f"Duplicate case_id '{case_id}' in row: {row}")
+        seen_ids.add(case_id)
+
+        elapsed = _validate_row(case_id, state, attempts, seconds, row)
+        if elapsed is not None:
+            healed_seconds.append(elapsed)
+
+        counts[state] += 1
+        total_attempts += attempts
+
+    terminal_total = counts["healed"] + counts["parked"] + counts["not_reproduced"]
+    healed_share: float | None = counts["healed"] / terminal_total if terminal_total > 0 else None
+
+    median_s: float | None = median(healed_seconds) if healed_seconds else None
+
+    return {
+        "open": counts["open"],
+        "awaiting_install": counts["awaiting_install"],
+        "healed": counts["healed"],
+        "flaky": counts["flaky"],
+        "parked": counts["parked"],
+        "not_reproduced": counts["not_reproduced"],
+        "attempts": total_attempts,
+        "healed_share": healed_share,
+        "median_s": median_s,
+    }
