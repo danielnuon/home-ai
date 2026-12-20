@@ -161,3 +161,31 @@ class TestChooseCliEdgeCases:
         cand = _candidate()
         with pytest.raises(ValueError):
             replay.choose_cli(base, cand)
+
+
+class TestChooseCliFiveTaskCrossover:
+    """Five-task CLI crossover scenarios."""
+
+    def test_four_approved_one_unmerged_baseline_gain_one(self) -> None:
+        """Baseline 4 approved merged zero-fix + 1 unmerged; candidate 5 approved -> opencode."""
+        base_rows = [_row() for _ in range(4)] + [_row(merged=False)]
+        base = _baseline(base_rows)
+        cand_rows = [_row() for _ in range(5)]
+        cand = _candidate(cand_rows)
+        assert replay.choose_cli(base, cand) == "opencode"
+
+    def test_three_zero_fix_two_unmerged_baseline_gain_one_with_fix(self) -> None:
+        """Baseline 3 zero-fix + 2 unmerged; candidate 4 zero-fix + 1 unmerged with fix -> mini."""
+        base_rows = [_row() for _ in range(3)] + [_row(merged=False) for _ in range(2)]
+        base = _baseline(base_rows)
+        cand_rows = [_row() for _ in range(4)] + [_row(merged=False, review_fixes=1)]
+        cand = _candidate(cand_rows)
+        assert replay.choose_cli(base, cand) == "mini-swe-agent"
+
+    def test_zero_minutes_valid(self) -> None:
+        """Zero minutes is a valid value."""
+        base_rows = [_row(minutes=0.0) for _ in TASKS]
+        base = _baseline(base_rows)
+        cand_rows = [_row(minutes=0.0) for _ in TASKS]
+        cand = _candidate(cand_rows)
+        assert replay.choose_cli(base, cand) == "mini-swe-agent"

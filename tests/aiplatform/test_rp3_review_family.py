@@ -301,3 +301,15 @@ class TestReviewChoiceStripCasefold:
         ]
         result = replay.review_choice(cards, catalog, "gpt")
         assert result == "other"
+
+    def test_qwen_in_catalog_no_card_returns_none(self) -> None:
+        """qwen3.6-27b in catalog but no card; other eligible card shares coder_origin -> None."""
+        catalog = {
+            "qwen3.6-27b": _candidate("qwen3.6-27b", "gpt"),
+            "other": _candidate("other", "gpt"),
+        }
+        cards = [
+            _review_card("other", score=0.7, decode_tps=20.0),
+        ]
+        result = replay.review_choice(cards, catalog, "gpt")
+        assert result is None
