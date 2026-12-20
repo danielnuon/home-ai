@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from aiplatform.approval_gate.client import GateClient, GateRefusedError
-from aiplatform.release.impact import BY_LABEL, DESK_ACCOUNT, DESK_COMMAND, DESK_RECOVERY, SERVICES
+from aiplatform.release.impact import (
+    BY_LABEL,
+    DESK_ACCOUNT,
+    DESK_RECOVERY,
+    SERVICES,
+    desk_command_for,
+)
 from control_center.backends.errors import NotFoundError, RefusedError, StepUpRequiredError
 from control_center.contract.release import (
     AvailableUpdate,
@@ -83,7 +89,7 @@ def available_update(data: dict[str, Any]) -> AvailableUpdate | None:
         services=[BY_LABEL[label].name for label in labels if label in BY_LABEL],
         needs_desk=bool(reasons),
         desk_reasons=reasons,
-        desk_command=DESK_COMMAND,
+        desk_command=desk_command_for(commit),
         desk_account=DESK_ACCOUNT,
         desk_recovery=DESK_RECOVERY,
     )

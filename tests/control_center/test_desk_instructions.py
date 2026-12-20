@@ -29,7 +29,7 @@ def _make_data(
 
 
 def test_desk_command_from_impact_not_input() -> None:
-    """The view returns impact.DESK_COMMAND, never the incoming desk_command."""
+    """The view returns desk_command_for(commit), never the incoming desk_command."""
     data = _make_data(
         desk_command="untrusted-command",
         desk_account="untrusted-account",
@@ -37,8 +37,26 @@ def test_desk_command_from_impact_not_input() -> None:
     )
     result = available_update(data)
     assert result is not None
-    assert result.desk_command == aiplatform.release.impact.DESK_COMMAND
+    assert result.desk_command == aiplatform.release.impact.desk_command_for("a" * 40)
+    assert "a" * 40 in result.desk_command
     assert result.desk_command != "untrusted-command"
+
+
+def test_desk_command_for_different_valid_id() -> None:
+    """A different valid commit id produces a command with that id substituted."""
+    data = _make_data(commit="b" * 40)
+    result = available_update(data)
+    assert result is not None
+    assert result.desk_command == aiplatform.release.impact.desk_command_for("b" * 40)
+    assert "b" * 40 in result.desk_command
+
+
+def test_desk_command_invalid_id_no_fallback() -> None:
+    """An invalid id with a trailing newline produces no desk command."""
+    data = _make_data(commit="a" * 40 + "\n")
+    result = available_update(data)
+    assert result is not None
+    assert result.desk_command == ""
 
 
 def test_desk_account_from_impact_not_input() -> None:
