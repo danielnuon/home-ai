@@ -89,6 +89,108 @@ def _compute_counts(
     return result
 
 
+def case_state(source: str, events: list[str]) -> str:
+    """Compute the final case state after applying a sequence of events.
+
+    Valid sources are ``ci``, ``queue``, and ``install``.  The initial state
+    is always ``open``.  Terminal states are ``flaky``, ``healed``, ``parked``,
+    and ``not_reproduced``.
+
+    In the ``awaiting_install`` state only ``install_ok``, ``install_failed``,
+    ``park``, and ``not_reproduced`` are valid transitions.  Any other event
+    (including ``reviewed``, ``fix_merged``, ``rerun``) raises ``ValueError``.
+
+    Args:
+        source: The case source (ci, queue, or install).
+        events: A list of event strings applied in order.
+
+    Returns:
+        The final state string.
+
+    Raises:
+        ValueError: If the source is unknown, an event is invalid for the
+            current state, or a terminal state is reached and more events
+            follow.
+    """
+    if source not in ("ci", "queue", "install"):
+        raise ValueError(f"Unknown source: {source}")
+
+    state = "open"
+    rerun_green_used = False
+    rerun_red_used = False
+    for event in events:
+        if _is_terminal(state):
+            raise ValueError(f"Event {event!r} after terminal state {state!r}")
+        state = _transition(state, event, source, rerun_green_used, rerun_red_used)
+        if event == "rerun_green":
+            rerun_green_used = True
+        elif event == "rerun_red":
+            rerun_red_used = True
+    return state
+
+
+def _is_terminal(state: str) -> bool:
+    """Return True if *state* is a terminal state."""
+    return state in ("flaky", "healed", "parked", "not_reproduced")
+
+
+def _transition(
+    state: str,
+    event: str,
+    source: str,
+    rerun_green_used: bool,
+    rerun_red_used: bool,
+) -> str:
+    """Apply one event to *state* and return the new state.
+
+    Raises ``ValueError`` when the event is not valid for the current state.
+    """
+    if state == "open":
+        return _transition_open(event, source, rerun_green_used, rerun_red_used)
+    if state == "awaiting_install":
+        return _transition_awaiting_install(event)
+    return state
+
+
+def _transition_open(
+    event: str,
+    source: str,
+    rerun_green_used: bool,
+    rerun_red_used: bool,
+) -> str:
+    """Transition from the open state."""
+    if event == "rerun_green":
+        if rerun_green_used or rerun_red_used:
+            raise ValueError("Duplicate rerun_green event")
+        return "flaky"
+    if event == "fix_merged":
+        return "awaiting_install" if source == "install" else "healed"
+    if event == "park":
+        return "parked"
+    if event == "not_reproduced":
+        return "not_reproduced"
+    if event == "rerun_red":
+        if rerun_red_used:
+            raise ValueError("Duplicate rerun_red event")
+        return "open"
+    if event == "reviewed":
+        raise ValueError(f"Event {event!r} is not a valid transition from open")
+    raise ValueError(f"Unknown event {event!r} in state open")
+
+
+def _transition_awaiting_install(event: str) -> str:
+    """Transition from the awaiting_install state."""
+    if event == "install_ok":
+        return "healed"
+    if event == "install_failed":
+        return "open"
+    if event == "park":
+        return "parked"
+    if event == "not_reproduced":
+        return "not_reproduced"
+    raise ValueError(f"Event {event!r} is not valid while awaiting_install")
+
+
 def repeated(
     history: Iterable[tuple[str, datetime]],
     current_sig: str,

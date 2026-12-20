@@ -61,8 +61,9 @@ class TestOneShotEvents:
         assert heal_history.case_state("ci", ["rerun_red"]) == "open"
 
     def test_reviewed_is_transparent(self) -> None:
-        """Reviewed does not change state."""
-        assert heal_history.case_state("ci", ["reviewed"]) == "open"
+        """Reviewed is not a valid transition and raises ValueError."""
+        with pytest.raises(ValueError):
+            heal_history.case_state("ci", ["reviewed"])
 
 
 class TestInstallLifecycle:
@@ -85,6 +86,39 @@ class TestInstallLifecycle:
     def test_successful_install(self) -> None:
         """Successful install closes as healed."""
         assert heal_history.case_state("install", ["fix_merged", "install_ok"]) == "healed"
+
+
+class TestAwaitingInstallForbidden:
+    """Forbidden events while awaiting_install raise ValueError."""
+
+    def test_reviewed_in_awaiting_install(self) -> None:
+        """Reviewed while awaiting_install raises."""
+        with pytest.raises(ValueError):
+            heal_history.case_state("install", ["fix_merged", "reviewed"])
+
+    def test_fix_merged_in_awaiting_install(self) -> None:
+        """fix_merged while awaiting_install raises."""
+        with pytest.raises(ValueError):
+            heal_history.case_state("install", ["fix_merged", "fix_merged"])
+
+    def test_rerun_in_awaiting_install(self) -> None:
+        """Rerun while awaiting_install raises."""
+        with pytest.raises(ValueError):
+            heal_history.case_state("install", ["fix_merged", "rerun"])
+
+
+class TestAwaitingInstallValid:
+    """Valid transitions while awaiting_install."""
+
+    def test_park_in_awaiting_install(self) -> None:
+        """Park while awaiting_install closes as parked."""
+        assert heal_history.case_state("install", ["fix_merged", "park"]) == "parked"
+
+    def test_not_reproduced_in_awaiting_install(self) -> None:
+        """not_reproduced while awaiting_install closes as not_reproduced."""
+        assert (
+            heal_history.case_state("install", ["fix_merged", "not_reproduced"]) == "not_reproduced"
+        )
 
 
 class TestInvalidOrder:
