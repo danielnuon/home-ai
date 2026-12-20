@@ -15,7 +15,7 @@ def make(tmp_path: Path, **specs: str) -> Any:
     """A queue under tmp_path with one task per keyword (id -> extra front matter lines)."""
     q = tq.Queue(tmp_path / "q")
     for task_id, extra in specs.items():
-        text = f"---\nid: {task_id}\n{extra}---\n# Task {task_id}\n"
+        text = f"---\nid: {task_id}\n{extra}\n---\n# Task {task_id}\n"
         (q.root / "inbox" / f"{task_id}.md").write_text(text)
     q.ingest()
     return q
@@ -74,7 +74,15 @@ def test_new_task_replaces_marker_resets():
 def test_ingest_round_trip_burst_allowed(tmp_path: Path):
     """Round trip a task with burst=allowed through Queue, inbox and ingest()."""
     q = make(tmp_path, t1="burst: allowed")
+    # Assert the task exists and is pending
     task = q.load("t1")
+    assert task is not None
+    assert task["state"] == "pending"
+    # Parse the saved original spec and verify burst is exactly allowed
+    spec_text = (q.root / "tasks" / "t1.md").read_text()
+    front = tq.parse_front(spec_text)
+    assert front["burst"] == "allowed"
+    # Check the persisted task
     assert task["burst"] == "allowed"
 
 
