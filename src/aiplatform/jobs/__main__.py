@@ -79,7 +79,7 @@ def parse_spec(text: str) -> JobSpec:
         ValueError: No front matter; ``id``, ``job``, ``persona`` or ``data_class`` missing or
             empty; no Instructions section or an empty one; an input line whose class is not
             ``public``, ``internal`` or ``restricted``, or whose rel is empty.
-    """  # noqa: DOC502 raised by the body queue task jr1 writes
+    """  # noqa: DOC503 _InvalidJob is a ValueError subclass
     _ = text
     _not_written("jr1-job-entry")
 
