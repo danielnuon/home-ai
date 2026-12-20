@@ -25,6 +25,7 @@ from control_center.backends.mock.activity import simulate_activity
 from control_center.backends.protocols import Backends
 from control_center.backends.vault_client import AivaultVault
 from control_center.build import BuildStatus, PageStates, build_status, derive
+from control_center.build_export import publish_build
 from control_center.config import Config
 from control_center.contract.version import API_PREFIX
 from control_center.routes import (
@@ -127,6 +128,8 @@ def create_app(config: Config) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Nothing is simulated on the installed Brain (decision 222); updates are watched there.
+        if live and config.build_export is not None:
+            publish_build(config.build_export, config.build_commit_file, build_status(True, states))
         task = asyncio.create_task(watch_updates(backends) if live else simulate_activity(world))
         yield
         task.cancel()
