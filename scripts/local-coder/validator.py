@@ -123,7 +123,7 @@ def _commit() -> str:
     return data.strip().decode("ascii") if re.fullmatch(rb"[0-9a-f]{40}\r?\n?", data) else ""
 
 
-def _areas() -> list[dict[str, Any]]:
+def _areas(installed: str) -> list[dict[str, Any]]:
     """An unreadable, mock or malformed export cannot prove a page is built."""
     try:
         with Path(BUILD_EXPORT).open("rb") as stream:
@@ -134,6 +134,15 @@ def _areas() -> list[dict[str, Any]]:
     except (OSError, ValueError, RecursionError):
         return []
     if not isinstance(export, dict) or export.get("live", True) is not True:
+        return []
+    # Versioned export: if format or commit key exists, all must be valid.
+    if ("format" in export or "commit" in export) and not (
+        isinstance(export.get("format"), int)
+        and export.get("format") == 1
+        and export.get("live") is True
+        and installed
+        and export.get("commit") == installed
+    ):
         return []
     areas = export.get("areas")
     if not isinstance(areas, list):
@@ -187,7 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
     installed = _commit()
-    lines = failures(installed, args.main_sha, _areas(), args.pages)
+    lines = failures(installed, args.main_sha, _areas(installed), args.pages)
     queue = Path(args.queue)
     result = {"ok": not lines, "installed": installed, "main": args.main_sha, "failures": lines}
     # Publish failure first so a subsequent evidence error cannot leave a stale green result.
