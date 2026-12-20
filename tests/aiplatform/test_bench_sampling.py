@@ -1,9 +1,7 @@
 """Tests for run_set sampling edge cases in bench_parallel.py (R-64, bp5)."""
 
-import contextlib
 import importlib.util
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -41,62 +39,51 @@ def test_run_set_every_s_nan_raises_value_error() -> None:
 
 def test_run_set_launch_failure_cleans_up_sampler() -> None:
     """When launch raises, done is set and thread is joined."""
-    event = threading.Event()
+    done_event = threading.Event()
+    sampled = threading.Event()
+    sampler_thread_ref: list[threading.Thread | None] = [None]
 
-    def launch(s):
-        event.wait(1.0)
-        return {"spec": s}
-
-    def rss():
+    def rss() -> int:
+        current = threading.current_thread()
+        if current is not threading.main_thread():
+            sampler_thread_ref[0] = current
+            sampled.set()
         return 100
 
-    thread = threading.Thread(
-        target=lambda: bench.run_set(["a"], streams=1, launch=launch, rss=rss, every_s=0.01)
-    )
-    thread.start()
-    # Let the sampler thread start
-    time.sleep(0.05)
-    # Signal launch to raise
-    event.set()
-
-    # Replace launch to raise
-    def failing_launch(s):
-        raise RuntimeError("launch failed")
-
-    # We need to test that cleanup happens. Use a different approach:
-    # directly test with a launch that raises immediately
-    done_event = threading.Event()
-
-    def failing_launch2(s):
+    def launch(s: str) -> dict:
+        sampled.wait(timeout=5.0)
         done_event.set()
         raise RuntimeError("launch failed")
 
-    # Use a short every_s so the sampler thread exits quickly
-    with contextlib.suppress(RuntimeError):
-        bench.run_set(["a"], streams=1, launch=failing_launch2, rss=lambda: 0, every_s=0.01)
+    with pytest.raises(RuntimeError, match="launch failed"):
+        bench.run_set(["a"], streams=1, launch=launch, rss=rss, every_s=0.01)
 
-    # The sampler thread should have been joined (daemon threads are cleaned up on exit)
-    # Verify by checking that the event was set (meaning sampler ran)
     assert done_event.is_set()
+    assert sampler_thread_ref[0] is not None
+    assert not sampler_thread_ref[0].is_alive()
 
 
 def test_run_set_active_sampling_intermediate_high_rss() -> None:
     """Sampler records intermediate high RSS while final sample is smaller."""
-    rss_values = iter([100, 500, 200, 50])
+    call_count = 0
+    sampled = threading.Event()
 
     def rss() -> int:
-        try:
-            return next(rss_values)
-        except StopIteration:
-            return 50
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return 100
+        if threading.current_thread() is not threading.main_thread():
+            sampled.set()
+            return 500
+        return 50
 
-    def launch(s):
-        time.sleep(0.02)
+    def launch(s: str) -> dict:
+        sampled.wait(timeout=5.0)
         return {"spec": s}
 
     specs = ["a", "b"]
     _, _, peak = bench.run_set(specs, streams=2, launch=launch, rss=rss, every_s=0.01)
-    # The sampler should have seen 500 as the peak (intermediate high)
     assert peak == 500
 
 
@@ -104,11 +91,11 @@ def test_run_set_normal_order_preserved() -> None:
     """Results are returned in spec order with first sample before launch and final sample."""
     call_order = []
 
-    def launch(s):
+    def launch(s: str) -> dict:
         call_order.append(f"launch_{s}")
         return {"spec": s}
 
-    def rss():
+    def rss() -> int:
         call_order.append("rss")
         return 100
 
