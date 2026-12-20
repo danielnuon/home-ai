@@ -251,10 +251,12 @@ function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
 
 /** Return the last checked time or watcher error as a short string. */
 function lastChecked(updates: UpdatesOverview): string {
-  return updates.check_error ??
+  return (
+    updates.check_error ??
     (updates.checked_at
       ? `Last checked at ${clockTime(updates.checked_at)}.`
-      : "The update watcher has not checked yet.");
+      : "The update watcher has not checked yet.")
+  );
 }
 
 /** The Updates page. */
