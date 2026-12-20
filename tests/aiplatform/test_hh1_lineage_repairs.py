@@ -89,3 +89,56 @@ def test_generator_ordering() -> None:
         yield ("root-1", "act-b", "repair_spec")
 
     assert heal_history.repair_counts(gen()) == {"root-1": 2}
+
+
+# --- conflicting kind ---
+def test_conflicting_kind() -> None:
+    """Same action id with different kinds raises ValueError."""
+    events = [
+        ("root-1", "act-a", "split"),
+        ("root-1", "act-a", "repair_spec"),
+    ]
+    with pytest.raises(ValueError):
+        heal_history.repair_counts(events)
+
+
+# --- same kind in two roots ---
+def test_same_kind_in_two_roots() -> None:
+    """Same action id in two different roots raises ValueError."""
+    events = [
+        ("root-1", "act-a", "split"),
+        ("root-2", "act-a", "split"),
+    ]
+    with pytest.raises(ValueError):
+        heal_history.repair_counts(events)
+
+
+# --- retry reused as split ---
+def test_retry_reused_as_split() -> None:
+    """Retry reused as split for same action id raises ValueError."""
+    events = [
+        ("root-1", "act-a", "retry"),
+        ("root-1", "act-a", "split"),
+    ]
+    with pytest.raises(ValueError):
+        heal_history.repair_counts(events)
+
+
+# --- whitespace root ---
+def test_whitespace_root() -> None:
+    """Whitespace-only root id raises ValueError."""
+    events = [
+        ("   ", "act-a", "split"),
+    ]
+    with pytest.raises(ValueError):
+        heal_history.repair_counts(events)
+
+
+# --- whitespace action ---
+def test_whitespace_action() -> None:
+    """Whitespace-only action id raises ValueError."""
+    events = [
+        ("root-1", "   ", "split"),
+    ]
+    with pytest.raises(ValueError):
+        heal_history.repair_counts(events)
