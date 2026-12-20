@@ -27,8 +27,8 @@ class FakeGitHub:
     def __init__(
         self,
         ci_state: str = "success",
-        main_sha: str = "main_sha",
-        pr_head: str = "sha1",
+        main_sha: str = "0" * 40,
+        pr_head: str = "a" * 40,
         pr_files: list[str] | None = None,
     ) -> None:
         """Initialize the fake GitHub client.
@@ -45,7 +45,7 @@ class FakeGitHub:
         self._pr_head = pr_head
         self._pr_files = pr_files or []
         self._merged = False
-        self._merge_sha = "merged_sha"
+        self._merge_sha = "b" * 40
         self._pr_heads: dict[int, str] = {}
         self._open_pr_raises: Exception | None = None
 
@@ -95,8 +95,8 @@ class TestLedgerPerTask:
                     {
                         "id": "t1",
                         "title": "First task",
-                        "branch": "feature1",
-                        "sha": "sha1",
+                        "branch": "local/t1",
+                        "sha": "a" * 40,
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -104,8 +104,8 @@ class TestLedgerPerTask:
                     {
                         "id": "t2",
                         "title": "Second task",
-                        "branch": "feature2",
-                        "sha": "sha2",
+                        "branch": "local/t2",
+                        "sha": "c" * 40,
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -120,18 +120,22 @@ class TestLedgerPerTask:
 
         # Create patterns file
         patterns_file = tmp_path / "patterns.txt"
-        patterns_file.write_text("# no protected paths\n")
+        patterns_file.write_text("config/**\n")
 
         # Create fake GitHub
-        fake_gh = FakeGitHub(ci_state="success", pr_head="sha1", pr_files=[])
-        fake_gh._pr_heads[2] = "sha1"
-        fake_gh._pr_heads[3] = "sha2"
+        fake_gh = FakeGitHub(
+            ci_state="success",
+            pr_head="a" * 40,
+            pr_files=["docs/example.md"],
+        )
+        fake_gh._pr_heads[2] = "a" * 40
+        fake_gh._pr_heads[3] = "c" * 40
 
         # Create fake token_from_keychain
         fake_token = MagicMock(return_value="fake_token")
 
         # Create fake urllib_transport
-        fake_transport = MagicMock(return_value=(200, {"sha": "merged_sha", "merged": True}))
+        fake_transport = MagicMock(return_value=(200, {"sha": "b" * 40, "merged": True}))
 
         # Patch the module
         monkeypatch.setattr(ig, "GitHub", lambda *a, **k: fake_gh)
@@ -181,8 +185,8 @@ class TestLedgerPerTask:
                     {
                         "id": "t1",
                         "title": "First task",
-                        "branch": "feature1",
-                        "sha": "sha1",
+                        "branch": "local/t1",
+                        "sha": "a" * 40,
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -190,8 +194,8 @@ class TestLedgerPerTask:
                     {
                         "id": "t2",
                         "title": "Second task",
-                        "branch": "feature2",
-                        "sha": "sha2",
+                        "branch": "local/t2",
+                        "sha": "c" * 40,
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -206,18 +210,22 @@ class TestLedgerPerTask:
 
         # Create patterns file
         patterns_file = tmp_path / "patterns.txt"
-        patterns_file.write_text("# no protected paths\n")
+        patterns_file.write_text("config/**\n")
 
         # Create fake GitHub
-        fake_gh = FakeGitHub(ci_state="success", pr_head="sha1", pr_files=[])
-        fake_gh._pr_heads[2] = "sha1"
-        fake_gh._pr_heads[3] = "sha2"
+        fake_gh = FakeGitHub(
+            ci_state="success",
+            pr_head="a" * 40,
+            pr_files=["docs/example.md"],
+        )
+        fake_gh._pr_heads[2] = "a" * 40
+        fake_gh._pr_heads[3] = "c" * 40
 
         # Create fake token_from_keychain
         fake_token = MagicMock(return_value="fake_token")
 
         # Create fake urllib_transport
-        fake_transport = MagicMock(return_value=(200, {"sha": "merged_sha", "merged": True}))
+        fake_transport = MagicMock(return_value=(200, {"sha": "b" * 40, "merged": True}))
 
         # Patch the module
         monkeypatch.setattr(ig, "GitHub", lambda *a, **k: fake_gh)
@@ -255,17 +263,17 @@ class TestLedgerPerTask:
 
         # t1 should have been processed
         assert "t1: merge (all checks passed)" in output
-        # t2 should not have been processed (save failed after t1)
+        # t2 should not have been processed
         assert "t2:" not in output
 
         # Verify ledger was not saved (save failed)
         saved_ledger = json.loads(ledger_file.read_text())
         assert len(saved_ledger["merges"]) == 0
 
-    def test_github_error_saves_before_next_task(
+    def test_error_on_first_task_allows_second(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """GitHubError on first task saves ledger before second task runs."""
+        """A GitHubError on the first task is printed and the pass continues."""
         # Create status file with two tasks
         status_file = tmp_path / "status.json"
         status_file.write_text(
@@ -274,8 +282,8 @@ class TestLedgerPerTask:
                     {
                         "id": "t1",
                         "title": "First task",
-                        "branch": "feature1",
-                        "sha": "sha1",
+                        "branch": "local/t1",
+                        "sha": "a" * 40,
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -283,8 +291,8 @@ class TestLedgerPerTask:
                     {
                         "id": "t2",
                         "title": "Second task",
-                        "branch": "feature2",
-                        "sha": "sha2",
+                        "branch": "local/t2",
+                        "sha": "c" * 40,
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -299,18 +307,22 @@ class TestLedgerPerTask:
 
         # Create patterns file
         patterns_file = tmp_path / "patterns.txt"
-        patterns_file.write_text("# no protected paths\n")
+        patterns_file.write_text("config/**\n")
 
         # Create fake GitHub that raises on first open_pr
-        fake_gh = FakeGitHub(ci_state="success", pr_head="sha1", pr_files=[])
+        fake_gh = FakeGitHub(
+            ci_state="success",
+            pr_head="c" * 40,
+            pr_files=["docs/example.md"],
+        )
         fake_gh._open_pr_raises = GitHubError(500, "x")
-        fake_gh._pr_heads[2] = "sha2"
+        fake_gh._pr_heads[2] = "c" * 40
 
         # Create fake token_from_keychain
         fake_token = MagicMock(return_value="fake_token")
 
         # Create fake urllib_transport
-        fake_transport = MagicMock(return_value=(200, {"sha": "merged_sha", "merged": True}))
+        fake_transport = MagicMock(return_value=(200, {"sha": "b" * 40, "merged": True}))
 
         # Patch the module
         monkeypatch.setattr(ig, "GitHub", lambda *a, **k: fake_gh)
