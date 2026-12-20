@@ -9,6 +9,7 @@ transparent.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime, timedelta
 
 _VALID_KINDS = frozenset({"repair_spec", "split", "retry", "backoff"})
 
@@ -77,3 +78,48 @@ def repair_counts(events: Iterable[tuple[str, str, str]]) -> dict[str, int]:
         result[root_id] = count
 
     return result
+
+
+def repeated(
+    signatures: Iterable[tuple[str, datetime]],
+    current: str,
+    failed_at: datetime,
+) -> bool:
+    """Check whether *current* is a repeated check failure within seven days.
+
+    History holds healed ``(signature, closed_at)`` pairs.  Returns ``True``
+    when *current* matches an exact signature whose ``closed_at`` is within
+    the window ``0 <= failed_at - closed_at <= 7 * 24 h``.
+
+    Args:
+        signatures: An iterable of ``(signature, closed_at)`` pairs from
+            healed history.
+        current: The signature to check for recurrence.
+        failed_at: The UTC instant the current check failed.
+
+    Returns:
+        ``True`` if *current* is a repeated failure within the window,
+        ``False`` otherwise.
+
+    Raises:
+        ValueError: If *current* is blank.
+        ValueError: If any ``closed_at`` in *signatures* is naive.
+    """
+    if not current:
+        raise ValueError("Blank signature is not allowed")
+
+    if not failed_at.tzinfo:
+        raise ValueError("failed_at must be an aware datetime")
+
+    window = timedelta(days=7)
+
+    for sig, closed_at in signatures:
+        if not closed_at.tzinfo:
+            raise ValueError("closed_at must be an aware datetime")
+
+        if sig == current:
+            delta = failed_at - closed_at
+            if timedelta(0) <= delta <= window:
+                return True
+
+    return False
