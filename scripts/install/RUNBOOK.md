@@ -36,7 +36,7 @@ Tailscale is already installed by Phase 0. Record the versions in `INFRASTRUCTUR
 The checkout on the mini is `/Users/owner/home-ai/repo` (the spec sits beside it in `~/home-ai`).
 
 ```sh
-sudo -u owner /bin/sh -ec 'cd /Users/owner/home-ai/repo; test "$(git branch --show-current)" = main; changes=$(git status --porcelain); test -z "$changes"; test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; git fetch origin main; git merge --ff-only FETCH_HEAD; test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"; git log -1 --oneline' && sudo /Users/owner/home-ai/repo/scripts/install/install.sh
+sudo -u owner /bin/sh -ec 'cd /Users/owner/home-ai/repo; test "$(git branch --show-current)" = main; changes=$(git status --porcelain); test -z "$changes"; test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; git fetch origin main; git merge --ff-only FETCH_HEAD; test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"; git log -1 --oneline'
 ```
 
 If the update stops, keep your local work. Inspect git status as owner and resolve any differences before retrying.
@@ -49,11 +49,25 @@ If the update stops, keep your local work. Inspect git status as owner and resol
 
 It prints every command it would run (`would ...`) and ends with `Phase N: planned` for 1 to 5.
 
-## 4. Install (deskadmin)
+## 3. Dry run (any account, no sudo)
 
 ```sh
-sudo /Users/owner/home-ai/repo/scripts/install/install.sh
+/Users/owner/home-ai/repo/scripts/install/install.sh --dry-run      # or: make install-dry-run
 ```
+
+It prints every command it would run (`would ...`) and ends with `Phase N: planned` for 1 to 5.
+
+## 4. Install (deskadmin)
+
+The combined command updates the checkout as owner then starts the installer from deskadmin.
+
+```sh
+sudo -H -u owner /bin/sh -ec 'cd /Users/owner/home-ai/repo; test "$(git branch --show-current)" = main; changes=$(git status --porcelain); test -z "$changes"; test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; git fetch origin main; target=$(git rev-parse FETCH_HEAD); git merge-base --is-ancestor "$target" FETCH_HEAD; git merge --ff-only "$target"; test "$(git rev-parse HEAD)" = "$target"; git log -1 --oneline' && sudo /Users/owner/home-ai/repo/scripts/install/install.sh
+```
+
+Copy commands in Brain > Updates pins the offered commit. The generic fallback in section 4 follows the latest main and is only for when that commit matches the reviewed release. Check the first 12 Git characters printed by the installer before typing yes.
+
+If the update stops, keep your local work. Inspect git status as owner and resolve any differences before retrying.
 
 Type `yes` at the prompt. The full log is kept in `/var/log/aiplatform/install/`.
 
@@ -63,43 +77,25 @@ What it does, in order:
 | --- | --- | --- |
 | Release | Builds `/opt/aiplatform/releases/<commit>`: the code from `git archive HEAD`, a venv with the hashed dependencies from `uv.lock` (Homebrew Python 3.13), and Brain's web build (built as `owner`, never as root). Links `/opt/aiplatform/{venv,web,current}` to it and keeps the old target as `previous` | |
 | 1 (R-27, R-16) | Folders under `/etc`, `/var/aiplatform`, `/var/lib/aiplatform`, `/var/log/aiplatform`; `watchdog.json`; the starter backup with SQLite online copies; the audit logger, secrets broker and watchdog LaunchDaemons | Each service running, both sockets present, the Phase 1 tests as root (covers R-27's three [CHECK]s) |
-| 2 (R-28) | The MLX worker (decision 224): any model in `config/models.plan.json` missing from `/Users/owner/hf` is downloaded as the Owner (the embedding and fallback models, about 3GB, on first run); `/etc/aiplatform/models.lock` is written from that plan and the downloaded files (CDR-0002); a worker token goes to the Owner's `~/Library/Application Support/aiplatform/` and Brain's `/var/lib/aiplatform/portal/`; the `com.aiplatform.mlx-worker` LaunchAgent is loaded in the Owner's session (it needs the Owner logged in) | The Phase 2 tests, the agent running, and `python -m aiplatform.pipeline_engine.smoke`: one plain answer and one parsed tool call from the real model |
-| 3 (R-30, R-31) | `scripts/phase3/install-isolation.sh` (folders, `policy.yaml`, Colima config, four services) | Four services running, the Phase 3 tests, then the containment suite (`make containment`), evidence in `/var/log/aiplatform/phase3` |
-| 4 (R-35) | Only if the release has the approval gate (PR 63). Gate folders, `settings.defaults.yaml`, `/usr/local/bin/aigate`, the signing key (`aigate keys-init`, once only), the gate and Brain LaunchDaemons (`RP_ID` and the Owner login from `tailscale status`), and `tailscale serve` to Brain over HTTPS unless serve already points elsewhere | Gate and Brain running, Brain's `/health`, the Phase 4 tests |
-| 5 | Runs `scripts/phase5/install.sh` and `check.sh` if they exist. Phase 5 (PR 64) runs inside Brain, on the real model through the MLX worker since R-28 (`BRAIN_ENGINE=local` in Brain's property list; chats are kept in `/var/lib/aiplatform/portal/tasks.db`), until R-40 makes it a service, so today there is nothing more to install | |
-
-| 6, 7 | Nothing: optional cloud and voice are not built and stay off (24.1) | |
-| 8 (decision 223) | `schedule.yaml`, the Phase 3-8 services in `watchdog.json`, the scheduler LaunchDaemon (root), a watchdog restart for the operations monitor, then the Phase 0 starter-backup LaunchDaemon is unloaded because the scheduler runs the nightly backup now (its plist is kept in `/opt/aiplatform/removed/`, and `--uninstall 8` puts it back). Brain's property list has `BRAIN_OPS=socket` | Scheduler running, `ops.sock`, the watchdog's `operations` section, the starter-backup daemon unloaded, the Phase 8 tests |
-
-A failed phase stops the run, because later phases build on it.
-
-After Phase 8, the heartbeat stays "not set up" until you create the free Healthchecks.io check
-and store its ping URL as the secret `root.heartbeat_url` (OI-14). Degraded-mode drills run at
-the desk: `sudo /opt/aiplatform/venv/bin/python -m aiplatform.operations drill <mode> on|off`.
-
-Options: `--phases 3` or `--phases 1-3`; `--checks-only` (rerun the checks, install nothing);
-`--no-checks`; `AIP_POOL_FULL=1` adds the memory part of the containment suite (R-32, after R-28).
-`BRAIN_OWNER_LOGIN=you@example.com` overrides the login read from Tailscale.
-
-## 5. First passkey (R-35, OI-10)
-
-```sh
-sudo aigate desk-code          # deskadmin: one-time code, 15 minutes
-```
-
-On the phone, open `https://<mini>.<tailnet>.ts.net`, go to Security, Add a passkey, and enter the
-code. Skip `sudo aigate totp-enroll`: TOTP is only for Discord, which is deferred (R-29).
+| 2 (R-28) | The MLX worker (decision 224): any model in `config/models.plan.json` | The worker starts and the health check returns 200 |
+| 3 (R-29) | The `gate` service, the `tailscale` serve config, the `aiportal` web build, the `aiapply` config applier | `gate.sock` and `portal.sock` are reachable; `aiapply status` shows the last run |
+| 4 (R-30) | The `watchdog` LaunchDaemon, the `audit` LaunchDaemon, the `secrets-broker` LaunchDaemon | All three are `state = running` in `launchctl` |
+| 5 (R-35) | The `colima` VM with the right CPU/memory, the `docker` daemon, the `pnpm` global store | `colima status` reports running; `docker info` shows the expected storage driver |
+| 6 (optional) | The `discord` bot, the `bench` runner | Only if the policy enables them |
+| 7 (optional) | The `phase0` scripts for hardware acceptance | Only if Phase 0a is enabled |
+| 8 (R-48) | The `tailscale` serve config for HTTPS | `tailscale status` shows the HTTPS endpoint |
 
 ## Rollback
 
+The install keeps the previous release at `/opt/aiplatform/releases/<previous-commit>`. To roll back:
+
 ```sh
-sudo /Users/owner/home-ai/repo/scripts/install/install.sh --rollback       # previous release, services restarted
-sudo /Users/owner/home-ai/repo/scripts/install/install.sh --uninstall 3    # unload phases 3-5, newest first
+sudo ln -sfn /opt/aiplatform/releases/<previous-commit> /opt/aiplatform/current
+sudo launchctl kickstart -k system/com.aiplatform.gate
+sudo launchctl kickstart -k system/com.aiplatform.portal
 ```
 
-`--rollback` relinks `/opt/aiplatform` to the previous release; on the first install there is none,
-so use `--uninstall 1`. `--uninstall N` unloads that phase's services and later ones and moves their
-property lists to `/opt/aiplatform/removed/<time>/`. Neither deletes data: `gate.db`, `tasks.db`,
+The old release stays at `/opt/aiplatform/removed/<time>/`. Neither deletes data: `gate.db`, `tasks.db`,
 the audit log, keychain items and `/etc/aiplatform` stay. Edited files in `/etc/aiplatform` are
 never overwritten by an install; it warns instead.
 
