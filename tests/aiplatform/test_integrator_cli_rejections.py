@@ -309,3 +309,166 @@ class TestPreflightRejections:
         sentinel_gh.assert_not_called()
         sentinel_token.assert_not_called()
         sentinel_transport.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "row,match",
+        [
+            pytest.param(
+                {
+                    "id": "x/y",
+                    "title": "Test",
+                    "branch": "local/x/y",
+                    "sha": GOOD_SHA,
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "id",
+                id="id_slash",
+            ),
+            pytest.param(
+                {
+                    "id": "t1\n",
+                    "title": "Test",
+                    "branch": "local/t1\n",
+                    "sha": GOOD_SHA,
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "id",
+                id="id_newline",
+            ),
+            pytest.param(
+                {
+                    "id": "a" * 65,
+                    "title": "Test",
+                    "branch": "local/" + "a" * 65,
+                    "sha": GOOD_SHA,
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "id",
+                id="id_too_long",
+            ),
+            pytest.param(
+                {
+                    "id": "-t1",
+                    "title": "Test",
+                    "branch": "local/-t1",
+                    "sha": GOOD_SHA,
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "id",
+                id="id_hyphen_start",
+            ),
+            pytest.param(
+                {
+                    "id": "t1",
+                    "title": "one\ntwo",
+                    "branch": "local/t1",
+                    "sha": GOOD_SHA,
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "title",
+                id="title_newline",
+            ),
+            pytest.param(
+                {
+                    "id": "t1",
+                    "title": "Test\x01",
+                    "branch": "local/t1",
+                    "sha": GOOD_SHA,
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "title",
+                id="title_control",
+            ),
+            pytest.param(
+                {
+                    "id": "t1",
+                    "title": "Test",
+                    "branch": "local/t1",
+                    "sha": "A" * 40,
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "sha",
+                id="sha_uppercase",
+            ),
+            pytest.param(
+                {
+                    "id": "t1",
+                    "title": "Test",
+                    "branch": "local/t1",
+                    "sha": "a" * 40 + "\n",
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "sha",
+                id="sha_trailing_newline",
+            ),
+            pytest.param(
+                {
+                    "id": "t1",
+                    "title": "Test",
+                    "branch": "main",
+                    "sha": GOOD_SHA,
+                    "risk": "R0",
+                    "state": "review",
+                    "review": "approve",
+                },
+                "branch",
+                id="branch_main",
+            ),
+            pytest.param(
+                {
+                    "tasks": [GOOD_ROW, {**GOOD_ROW, "id": "t1"}],
+                },
+                "t1",
+                id="duplicate_rows",
+            ),
+        ],
+    )
+    def test_rejects_edge_cases(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        row: dict,
+        match: str,
+    ) -> None:
+        """Edge-case fields raise ValueError before any client call."""
+        envelope = {"tasks": [row]} if isinstance(row, dict) and "tasks" not in row else row
+        status_file = _make_status_file(tmp_path, envelope)
+        _make_patterns_file(tmp_path, "config/**\n")
+
+        sentinel_gh, sentinel_token, sentinel_transport = _patch_sentinels(monkeypatch)
+
+        with pytest.raises(ValueError, match=match):
+            ig.main(
+                [
+                    "--repo",
+                    "owner/repo",
+                    "--status",
+                    str(status_file),
+                    "--ledger",
+                    str(tmp_path / "ledger.json"),
+                    "--patterns",
+                    str(tmp_path / "patterns.txt"),
+                ]
+            )
+
+        sentinel_gh.assert_not_called()
+        sentinel_token.assert_not_called()
+        sentinel_transport.assert_not_called()
+
+        assert not (tmp_path / "ledger.json").exists()
