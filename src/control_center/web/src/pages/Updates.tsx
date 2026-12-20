@@ -106,8 +106,9 @@ function DeskOnly({ update }: { update: AvailableUpdate }) {
           {reason}
         </p>
       ))}
-      <p className="small">From deskadmin, after pulling the clone:</p>
+      <p className="small">From {update.desk_account}, paste this line. Check the commit before typing yes.</p>
       <code>{update.desk_command}</code>
+      <p className="small">{update.desk_recovery}</p>
     </div>
   );
 }
