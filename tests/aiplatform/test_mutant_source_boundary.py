@@ -24,10 +24,11 @@ _SPEC.loader.exec_module(mut)
 
 def _make_repo(tmp_path: Path) -> Path:
     """Create a minimal repo with a source file."""
-    src = tmp_path / "src"
-    src.mkdir()
+    repo = tmp_path / "repo"
+    src = repo / "src"
+    src.mkdir(parents=True)
     (src / "m.py").write_text("def f(a):\n    return a + 1\n")
-    return tmp_path
+    return repo
 
 
 def _mock_cmd() -> list[str]:
@@ -49,29 +50,33 @@ def _make_mutant(path: str, source: str) -> mut.Mutant:
 
 
 def test_absolute_path_raises(tmp_path: Path) -> None:
-    """Absolute path in mutant.path raises ValueError or OSError."""
+    """Absolute path in mutant.path raises ValueError."""
     repo = _make_repo(tmp_path)
-    # Use an absolute path that is NOT under tmp_path
-    abs_path = Path("/tmp/absolute_file.py")
-    mutant = _make_mutant(str(abs_path), "x = 2\n")
+    # Create a real file under tmp_path (not under repo) and use its absolute name
+    abs_file = tmp_path / "absolute_file.py"
+    abs_file.write_text("x = 1\n")
+    abs_path = str(abs_file.resolve())
+    mutant = _make_mutant(abs_path, "x = 2\n")
     cmd = _mock_cmd()
     with patch("subprocess.run") as mock_run:
-        with pytest.raises((ValueError, OSError)):
+        with pytest.raises(ValueError):
             mut.run(repo, [mutant], cmd, timeout_s=5)
         mock_run.assert_not_called()
+    # Verify file unchanged
+    assert abs_file.read_text() == "x = 1\n"
 
 
 def test_sibling_path_raises(tmp_path: Path) -> None:
-    """Path containing ../ to escape the repo raises ValueError or OSError."""
+    """Path containing ../ to escape the repo raises ValueError."""
     repo = _make_repo(tmp_path)
-    # Create a sibling directory outside the repo
+    # Create a sibling directory (sibling of repo, under tmp_path)
     sibling = tmp_path / "sibling"
     sibling.mkdir()
     (sibling / "other.py").write_text("y = 3\n")
     mutant = _make_mutant("../sibling/other.py", "y = 4\n")
     cmd = _mock_cmd()
     with patch("subprocess.run") as mock_run:
-        with pytest.raises((ValueError, OSError)):
+        with pytest.raises(ValueError):
             mut.run(repo, [mutant], cmd, timeout_s=5)
         mock_run.assert_not_called()
     # Verify sibling file unchanged
@@ -79,17 +84,17 @@ def test_sibling_path_raises(tmp_path: Path) -> None:
 
 
 def test_symlink_leaf_raises(tmp_path: Path) -> None:
-    """A symlink as the leaf file raises ValueError or OSError."""
+    """A symlink as the leaf file raises ValueError."""
     repo = _make_repo(tmp_path)
-    # Create a real file and a symlink pointing to it
-    real_file = tmp_path / "src" / "real.py"
+    # Create a real file under tmp_path and a symlink at the path passed to run
+    real_file = tmp_path / "real.py"
     real_file.write_text("z = 5\n")
-    link_file = tmp_path / "src" / "link.py"
+    link_file = repo / "src" / "link.py"
     link_file.symlink_to(real_file)
     mutant = _make_mutant("src/link.py", "z = 6\n")
     cmd = _mock_cmd()
     with patch("subprocess.run") as mock_run:
-        with pytest.raises((ValueError, OSError)):
+        with pytest.raises(ValueError):
             mut.run(repo, [mutant], cmd, timeout_s=5)
         mock_run.assert_not_called()
     # Verify real file unchanged
@@ -97,19 +102,19 @@ def test_symlink_leaf_raises(tmp_path: Path) -> None:
 
 
 def test_symlink_parent_raises(tmp_path: Path) -> None:
-    """A symlink as a parent directory raises ValueError or OSError."""
+    """A symlink as a parent directory raises ValueError."""
     repo = _make_repo(tmp_path)
-    # Create a real directory outside the repo
+    # Create a real directory under tmp_path (outside repo)
     real_dir = tmp_path / "real_dir"
     real_dir.mkdir()
     (real_dir / "m.py").write_text("w = 7\n")
     # Create a symlink in the repo pointing to that directory
-    link_dir = tmp_path / "src" / "linked"
+    link_dir = repo / "src" / "linked"
     link_dir.symlink_to(real_dir)
     mutant = _make_mutant("src/linked/m.py", "w = 8\n")
     cmd = _mock_cmd()
     with patch("subprocess.run") as mock_run:
-        with pytest.raises((ValueError, OSError)):
+        with pytest.raises(ValueError):
             mut.run(repo, [mutant], cmd, timeout_s=5)
         mock_run.assert_not_called()
     # Verify real file unchanged
@@ -117,17 +122,17 @@ def test_symlink_parent_raises(tmp_path: Path) -> None:
 
 
 def test_hardlink_file_raises(tmp_path: Path) -> None:
-    """A file with a second hard link raises ValueError or OSError."""
+    """A file with a second hard link raises ValueError."""
     repo = _make_repo(tmp_path)
-    # Create a file and a hard link to it
-    original = tmp_path / "src" / "m.py"
-    hardlink = tmp_path / "src" / "m_hardlink.py"
+    # Create a file and a hard link to it, both under repo
+    original = repo / "src" / "m.py"
+    hardlink = repo / "src" / "m_hardlink.py"
     original.write_text("v = 9\n")
     os.link(str(original), str(hardlink))
     mutant = _make_mutant("src/m.py", "v = 10\n")
     cmd = _mock_cmd()
     with patch("subprocess.run") as mock_run:
-        with pytest.raises((ValueError, OSError)):
+        with pytest.raises(ValueError):
             mut.run(repo, [mutant], cmd, timeout_s=5)
         mock_run.assert_not_called()
     # Verify both files unchanged
