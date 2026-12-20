@@ -5,14 +5,20 @@ import pytest
 from aiplatform.voice.speech import speak
 
 
-def test_speak_returns_runner_bytes():
-    """Runner returns b'000102' for ('speak', 'hi', 'en-US-1')."""
+def test_speak_calls_runner_with_exact_args():
+    """Runner is called with ('speak', text, voice) and returns the same bytes."""
+    text = "hello café"
+    voice = "en-US-1"
+    expected = b"\x00\x01\x02"
+    calls: list[tuple] = []
 
     def runner(*args):
-        return b"\x00\x01\x02"
+        calls.append(args)
+        return expected
 
-    result = speak("hi", "en-US-1", runner)
-    assert result == b"\x00\x01\x02"
+    result = speak(text, voice, runner)
+    assert result is expected
+    assert calls == [("speak", text, voice)]
 
 
 def test_speak_returns_empty_bytes():
@@ -26,15 +32,29 @@ def test_speak_returns_empty_bytes():
 
 
 def test_speak_raises_valueerror_on_empty_text():
-    """ValueError is raised when text is empty."""
-    with pytest.raises(ValueError):
-        speak("", "en-US-1", lambda *args: b"")
+    """ValueError is raised when text is empty and mentions text."""
+    calls: list[tuple] = []
+
+    def runner(*args):
+        calls.append(args)
+        return b""
+
+    with pytest.raises(ValueError, match="text"):
+        speak("", "en-US-1", runner)
+    assert calls == []
 
 
 def test_speak_raises_valueerror_on_empty_voice():
-    """ValueError is raised when voice is empty."""
-    with pytest.raises(ValueError):
-        speak("hello", "", lambda *args: b"")
+    """ValueError is raised when voice is empty and mentions voice."""
+    calls: list[tuple] = []
+
+    def runner(*args):
+        calls.append(args)
+        return b""
+
+    with pytest.raises(ValueError, match="voice"):
+        speak("hello", "", runner)
+    assert calls == []
 
 
 def test_speak_reraises_runner_exception():
