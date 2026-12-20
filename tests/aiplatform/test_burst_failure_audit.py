@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import tempfile
 from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import cast
@@ -50,6 +48,7 @@ def _req(
 def test_credential_callback_raises_runtime_error() -> None:
     """When the api_key callback raises RuntimeError, fallback is local and audit has no key."""
     transport_calls: list[tuple] = []
+    api_key_calls: list[str] = []
 
     def transport(
         url: str,
@@ -61,6 +60,7 @@ def test_credential_callback_raises_runtime_error() -> None:
         return {"choices": [{"message": {"content": "ok"}}]}
 
     def api_key(name: str) -> str:
+        api_key_calls.append(name)
         raise RuntimeError(f"sentinel_key={name}")
 
     local_calls: list[str] = []
@@ -87,16 +87,20 @@ def test_credential_callback_raises_runtime_error() -> None:
     assert outcome.audit["burst_error"] == "RuntimeError"
     assert outcome.audit["prompt_sha256"] == hashlib.sha256(CLEAN.encode()).hexdigest()
 
+    # Exactly one api_key lookup
+    assert len(api_key_calls) == 1
+
     # No raw key, prompt, or error payload in serialized audit
-    flat = repr(outcome.audit)
-    assert "sentinel_key" not in flat
-    assert "GITHUB_TOKEN" not in flat
-    assert "return a + b" not in flat
+    audit_json = json.dumps(outcome.audit, ensure_ascii=False)
+    assert "sentinel_key" not in audit_json
+    assert "GITHUB_TOKEN" not in audit_json
+    assert "return a + b" not in audit_json
 
 
 def test_transport_raises_connection_error() -> None:
     """When transport raises ConnectionError, fallback is local and audit has no error payload."""
     transport_calls: list[tuple] = []
+    api_key_calls: list[str] = []
 
     def transport(
         url: str,
@@ -108,6 +112,7 @@ def test_transport_raises_connection_error() -> None:
         raise ConnectionError("sentinel_error=connection_failed")
 
     def api_key(name: str) -> str:
+        api_key_calls.append(name)
         return f"sentinel_key={name}"
 
     local_calls: list[str] = []
@@ -133,11 +138,14 @@ def test_transport_raises_connection_error() -> None:
     assert outcome.audit["burst_error"] == "ConnectionError"
     assert outcome.audit["prompt_sha256"] == hashlib.sha256(CLEAN.encode()).hexdigest()
 
+    # Exactly one api_key lookup
+    assert len(api_key_calls) == 1
+
     # No raw key, prompt, or error payload in serialized audit
-    flat = repr(outcome.audit)
-    assert "sentinel_key" not in flat
-    assert "sentinel_error" not in flat
-    assert "return a + b" not in flat
+    audit_json = json.dumps(outcome.audit, ensure_ascii=False)
+    assert "sentinel_key" not in audit_json
+    assert "sentinel_error" not in audit_json
+    assert "return a + b" not in audit_json
 
 
 def test_malformed_reply_falls_back_locally() -> None:
@@ -188,6 +196,7 @@ def test_malformed_reply_falls_back_locally() -> None:
 def test_policy_refusal_restricted() -> None:
     """Restricted data never goes to the transport; runs locally with refusal reason."""
     transport_calls: list[tuple] = []
+    api_key_calls: list[str] = []
 
     def transport(
         url: str,
@@ -199,6 +208,7 @@ def test_policy_refusal_restricted() -> None:
         return {"choices": [{"message": {"content": "ok"}}]}
 
     def api_key(name: str) -> str:
+        api_key_calls.append(name)
         return f"sentinel_key={name}"
 
     local_calls: list[str] = []
@@ -224,6 +234,9 @@ def test_policy_refusal_restricted() -> None:
     assert outcome.audit["decision"] == "restricted"
     assert "burst_error" not in outcome.audit
     assert outcome.audit["prompt_sha256"] == hashlib.sha256(CLEAN.encode()).hexdigest()
+
+    # Zero api_key lookups for restricted data
+    assert len(api_key_calls) == 0
 
     # No raw key, prompt, or error payload in serialized audit
     flat = repr(outcome.audit)
@@ -275,9 +288,12 @@ def test_successful_non_ascii_response_byte_count() -> None:
     assert outcome.audit["bytes_out"] > 0
 
     # No raw key, prompt, or error payload in serialized audit
-    flat = repr(outcome.audit)
-    assert "sentinel_key" not in flat
-    assert "return a + b" not in flat
+    audit_json = json.dumps(outcome.audit, ensure_ascii=False)
+    assert "sentinel_key" not in audit_json
+    assert "return a + b" not in audit_json
+
+    # Non-ASCII reply absent from JSON
+    assert "こんにちは世界🌍" not in audit_json
 
 
 def test_audit_serialized_no_sensitive_data() -> None:
@@ -319,11 +335,11 @@ def test_audit_serialized_no_sensitive_data() -> None:
     assert "ghp_" not in audit_json
 
 
-def test_temporary_file_data_isolated() -> None:
+def test_temporary_file_data_isolated(tmp_path) -> None:
     """Test data written to temporary paths is isolated and does not leak."""
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as tmp:
-        tmp.write(CLEAN)
-        tmp_path = tmp.name
+    tmp_file = tmp_path / "test_data.txt"
+    tmp_file.write_text(CLEAN)
+    prompt = tmp_file.read_text()
 
     transport_calls: list[tuple] = []
 
@@ -346,7 +362,7 @@ def test_temporary_file_data_isolated() -> None:
         return "LOCAL"
 
     outcome = run(
-        _req(ZDR, "public", CLEAN),
+        _req(ZDR, "public", prompt),
         job="j1",
         local=local,
         transport=transport,
@@ -357,7 +373,4 @@ def test_temporary_file_data_isolated() -> None:
     assert outcome.text == "ok"
     assert len(local_calls) == 0
     assert len(transport_calls) == 1
-    assert outcome.audit["prompt_sha256"] == hashlib.sha256(CLEAN.encode()).hexdigest()
-
-    # Clean up temp file
-    os.unlink(tmp_path)
+    assert outcome.audit["prompt_sha256"] == hashlib.sha256(prompt.encode()).hexdigest()
