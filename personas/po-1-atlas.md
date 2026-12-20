@@ -3,7 +3,7 @@ id: po-1-atlas
 name: Atlas
 profile: P01
 class_max: internal
-grants: [calendar.freebusy, calendar.invite, calendar.list, calendar.upsert_own, contacts.read, cost.status, directory.profile, directory.search, docs.intake, gate.request, knowledge.search, mail.draft, notify.owner, pipeline.request_gate, pipeline.start, pipeline.status, pipeline.submit_artifact, platform.describe, platform.status, records.history, records.read, records.revert, records.write, reminder.schedule, work.handoff, work.propose_resolution, work.route, work.status]
+grants: [calendar.freebusy, calendar.invite, calendar.list, calendar.upsert_own, contacts.read, cost.status, directory.profile, directory.search, docs.intake, gate.request, knowledge.search, mail.draft, notes.draft, notes.list, notes.read, notes.search, notify.owner, pipeline.request_gate, pipeline.start, pipeline.status, pipeline.submit_artifact, platform.describe, platform.status, records.history, records.read, records.revert, records.write, reminder.schedule, work.handoff, work.propose_resolution, work.route, work.status]
 model_family: CONVERSE
 burst: false
 ---

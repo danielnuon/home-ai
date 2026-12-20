@@ -32,6 +32,7 @@ from aiplatform.tool_server.identity import PROFILES, Identity
 from aiplatform.tool_server.lanes import lane_for
 from aiplatform.tool_server.policy_engine import PolicyEngine, Verdict
 from aiplatform.tool_server.records_tools import RecordTools
+from aiplatform.tool_server.vault_tools import VaultTools
 
 type Handler = Callable[[Identity, dict[str, Any]], dict[str, Any]]
 
@@ -108,7 +109,7 @@ class EgressTokens:
 class ToolServer:
     """Decides and carries out tool calls."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the adapters are independently optional keyword arguments
         self,
         *,
         policy: Policy,
@@ -116,6 +117,7 @@ class ToolServer:
         runner: ContainerRunner | None = None,
         egress: EgressTokens | None = None,
         records: RecordTools | None = None,
+        vault: VaultTools | None = None,
     ) -> None:
         """Enforce ``policy`` and carry out calls with the given helpers.
 
@@ -125,6 +127,7 @@ class ToolServer:
             runner: Runs ``exec.run`` containers.
             egress: Issues network tokens.
             records: The personal-store tools, when given (decision 233).
+            vault: The vault note tools, when given (spec v2 7.1).
         """
         self.policy = policy
         self.engine = PolicyEngine(policy)
@@ -139,6 +142,8 @@ class ToolServer:
         }
         if records is not None:
             self.handlers.update(records.handlers())
+        if vault is not None:
+            self.handlers.update(vault.handlers())
 
     def tools_for(self, who: Identity) -> list[str]:
         """The tools the caller may name (``tools/list``)."""
@@ -148,7 +153,11 @@ class ToolServer:
         names = profile.tools & self.policy.tools
         if who.tools is not None:
             names &= who.tools
-        return sorted(names)
+        return sorted(
+            name
+            for name in names
+            if not name.startswith("notes.") or (who.tools is not None and name in self.handlers)
+        )
 
     def call(self, who: Identity, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         """Decide, audit and carry out one call.
@@ -162,14 +171,17 @@ class ToolServer:
             ``{"status": ...}`` with the result or the reason.
         """
         decision = self.engine.decide(who, tool, args)
+        # Even a refused query or file name can contain sensitive text. Neither
+        # the arguments nor a refusal quoting the principal belong in the audit.
+        vault = tool.startswith("notes.")
         record = {
             "event": "tool.call",
             "agent": who.agent,
             "task": who.task,
             "tool": tool,
-            "args_masked": mask(args),
+            "args_masked": {} if vault else mask(args),
             "verdict": decision.verdict.value,
-            "reason": decision.reason,
+            "reason": "vault policy" if vault else decision.reason,
         }
         if decision.verdict is Verdict.DENY:
             self.audit.emit(record | {"status": "denied"})

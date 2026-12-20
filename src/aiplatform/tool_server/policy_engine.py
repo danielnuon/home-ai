@@ -114,6 +114,10 @@ class PolicyEngine:
                 f"{tool} is not in profile {who.profile}",
             ),
             (
+                tool.startswith("notes.") and who.tools is None,
+                "vault access needs explicit persona grants",
+            ),
+            (
                 who.tools is not None and tool not in who.tools,
                 f"{tool} is not on {who.agent}'s own tool list",
             ),
@@ -125,7 +129,9 @@ class PolicyEngine:
         if who.workspace_class > who.clearance:
             return "the workspace's data class is above the caller's clearance"
         principal = args.get("principal")
-        if principal is not None and principal not in who.principals:
+        if principal is not None and (
+            not isinstance(principal, str) or principal not in who.principals
+        ):
             return f"principal {principal} is outside the caller's scope"
         return None
 

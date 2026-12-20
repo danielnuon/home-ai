@@ -13,6 +13,7 @@
               "mail.search", "mail.read", "mail.draft", "mail.send", "contacts.read", "docs.intake",
               "finance.import", "analysis.run", "records.read", "records.write", "records.history",
               "records.revert", "reminder.schedule", "market.quotes",
+              "notes.draft", "notes.list", "notes.read", "notes.search",
               "platform.describe", "platform.status", "directory.search", "directory.profile",
               "transcript.read", "settings.propose", "messages.send", "shortcut.run",
               "work.route", "work.handoff", "work.propose_resolution", "work.status"],
