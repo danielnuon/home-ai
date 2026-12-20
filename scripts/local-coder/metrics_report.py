@@ -137,6 +137,8 @@ def week_report(
     """
     if started.tzinfo is None or now.tzinfo is None:
         raise ValueError("started and now must be timezone-aware datetimes")
+    started = started.astimezone(UTC)
+    now = now.astimezone(UTC)
     if now < started:
         raise ValueError("now must not be before started")
 

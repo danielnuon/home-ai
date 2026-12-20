@@ -4,6 +4,7 @@ import importlib
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -491,3 +492,82 @@ class TestEmptySamples:
         assert result["passes"] is False
         assert result["skipped"] == 0
         assert result["complete"] is True
+
+
+class TestDSTElapsedWeek:
+    """DST boundary: elapsed time must use UTC-normalized subtraction."""
+
+    def test_dst_167_hours_incomplete(self) -> None:
+        """March 6 18:00 LA to March 13 18:00 LA spans 167 hours: incomplete."""
+        la = ZoneInfo("America/Los_Angeles")
+        started = datetime(2026, 3, 6, 18, 0, tzinfo=la)
+        now = datetime(2026, 3, 13, 18, 0, tzinfo=la)
+        samples = [
+            _sample("2026-03-13T12:45:00+00:00", running=2, ready=8, eligible=8),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["complete"] is False
+        assert result["passes"] is False
+        assert result["active"] == 1
+        assert result["busy"] == 1
+
+    def test_dst_168_hours_complete(self) -> None:
+        """One hour later: 168 hours elapsed, window is complete."""
+        la = ZoneInfo("America/Los_Angeles")
+        started = datetime(2026, 3, 6, 18, 0, tzinfo=la)
+        now = datetime(2026, 3, 13, 19, 0, tzinfo=la)
+        samples = [
+            _sample("2026-03-13T12:45:00+00:00", running=2, ready=8, eligible=8),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["complete"] is True
+        assert result["passes"] is True
+        assert result["active"] == 1
+        assert result["busy"] == 1
+
+
+class TestLowerBoundMutation:
+    """Lower bound mutation: 7-day window boundary precision."""
+
+    def test_reading_7_days_1_minute_excluded(self) -> None:
+        """A reading 7 days and 1 minute old is excluded."""
+        # Sampling begun 9 days ago; window_start = max(started, now-7d) = now-7d
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 10)
+        # window_start = Jan 3 00:00; 7d1m before now = Jan 2 23:59 < window_start
+        samples = [
+            _sample("2026-01-02T23:59:00+00:00", running=1, ready=3, eligible=3),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["active"] == 0
+        assert result["skipped"] == 0
+
+    def test_exact_lower_bound_included(self) -> None:
+        """Exact lower bound (7 days ago) is included."""
+        # Sampling begun 9 days ago; window_start = max(started, now-7d) = now-7d
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 10)
+        # window_start = Jan 3 00:00; exactly 7d before now = Jan 3 00:00
+        samples = [
+            _sample("2026-01-03T00:00:00+00:00", running=1, ready=3, eligible=3),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["active"] == 1
+        assert result["skipped"] == 0
+
+
+class TestActiveZeroReady:
+    """Well-formed active reading with ready=0, eligible=0, running=1."""
+
+    def test_active_zero_ready(self) -> None:
+        """Active reading with ready=0, eligible=0, running=1 counts."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 8)
+        samples = [
+            _sample("2026-01-02T12:00:00+00:00", running=1, ready=0, eligible=0),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["active"] == 1
+        assert result["busy"] == 0
+        assert result["share"] == 0.0
+        assert result["passes"] is False
