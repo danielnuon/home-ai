@@ -80,68 +80,80 @@ class TestSkipped:
         """Row without result key is skipped."""
         result = attempt_totals([{"wall_s": 1.0}])
         assert result["skipped"] == 1
-        assert result["attempts"] == 1
+        assert result["attempts"] == 0
 
     def test_null_result(self) -> None:
         """Row with null result is skipped."""
         result = attempt_totals([{"result": None}])
         assert result["skipped"] == 1
+        assert result["attempts"] == 0
 
     def test_invalid_result_string(self) -> None:
         """Row with non-outcome result string is skipped."""
         result = attempt_totals([{"result": "merge"}])
         assert result["skipped"] == 1
+        assert result["attempts"] == 0
 
     def test_result_is_list(self) -> None:
         """Malformed result as list is skipped."""
         result = attempt_totals([{"result": ["review"]}])
         assert result["skipped"] == 1
+        assert result["attempts"] == 0
 
     def test_result_is_bool(self) -> None:
         """Malformed result as bool is skipped."""
         result = attempt_totals([{"result": True}])
         assert result["skipped"] == 1
+        assert result["attempts"] == 0
 
     def test_missing_wall_s(self) -> None:
-        """Missing wall_s does not add to wall_s sum."""
+        """Missing wall_s means the row is skipped."""
         result = attempt_totals([_good_result("review")])
+        assert result["skipped"] == 1
+        assert result["attempts"] == 0
         assert result["wall_s"] == 0.0
-        assert result["review"] == 1
 
     def test_null_wall_s(self) -> None:
-        """Null wall_s does not add to wall_s sum."""
+        """Null wall_s means the row is skipped."""
         result = attempt_totals([_good_result("review", None)])
+        assert result["skipped"] == 1
+        assert result["attempts"] == 0
         assert result["wall_s"] == 0.0
 
     def test_negative_wall_s(self) -> None:
-        """Negative wall_s is invalid and does not add to sum."""
+        """Negative wall_s means the row is skipped."""
         result = attempt_totals([_good_result("review", -1.0)])
+        assert result["skipped"] == 1
+        assert result["attempts"] == 0
         assert result["wall_s"] == 0.0
-        assert result["review"] == 1
 
     def test_infinite_wall_s(self) -> None:
-        """Infinite wall_s is invalid and does not add to sum."""
+        """Infinite wall_s means the row is skipped."""
         result = attempt_totals([_good_result("review", float("inf"))])
+        assert result["skipped"] == 1
+        assert result["attempts"] == 0
         assert result["wall_s"] == 0.0
-        assert result["review"] == 1
 
     def test_nan_wall_s(self) -> None:
-        """NaN wall_s is invalid and does not add to sum."""
+        """NaN wall_s means the row is skipped."""
         result = attempt_totals([_good_result("review", float("nan"))])
+        assert result["skipped"] == 1
+        assert result["attempts"] == 0
         assert result["wall_s"] == 0.0
-        assert result["review"] == 1
 
     def test_bool_wall_s(self) -> None:
-        """Boolean wall_s is excluded (not a valid number)."""
+        """Boolean wall_s means the row is skipped."""
         result = attempt_totals([{"result": "review", "wall_s": True}])
+        assert result["skipped"] == 1
+        assert result["attempts"] == 0
         assert result["wall_s"] == 0.0
-        assert result["review"] == 1
 
     def test_string_wall_s(self) -> None:
-        """String wall_s is invalid and does not add to sum."""
+        """String wall_s means the row is skipped."""
         result = attempt_totals([{"result": "review", "wall_s": "10"}])
+        assert result["skipped"] == 1
+        assert result["attempts"] == 0
         assert result["wall_s"] == 0.0
-        assert result["review"] == 1
 
 
 class TestZeroSecondJob:
@@ -175,7 +187,7 @@ class TestHypothesisOnShortLists:
     """Hypothesis invariants on short lists."""
 
     def test_attempts_equals_sum_of_outcomes(self) -> None:
-        """Attempts equals sum of review, failed, infra, skipped."""
+        """Attempts equals sum of review, failed, infra."""
         rows = [
             _good_result("review", 1.0),
             _good_result("failed", 2.0),
@@ -184,17 +196,17 @@ class TestHypothesisOnShortLists:
         ]
         result = attempt_totals(rows)
         outcome_sum = result["review"] + result["failed"] + result["infra"]
-        assert result["attempts"] == outcome_sum + result["skipped"]
+        assert result["attempts"] == outcome_sum
 
     def test_attempts_equals_input_size(self) -> None:
-        """Attempts equals input size."""
+        """Attempts plus skipped equals input size."""
         rows = [
             _good_result("review", 1.0),
             _bad_row(result=None),
             _good_result("failed", 2.0),
         ]
         result = attempt_totals(rows)
-        assert result["attempts"] == len(rows)
+        assert result["attempts"] + result["skipped"] == len(rows)
 
 
 class TestNoUnrelatedKeys:

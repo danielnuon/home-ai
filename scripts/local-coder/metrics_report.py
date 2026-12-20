@@ -18,9 +18,11 @@ def attempt_totals(
     """Compute aggregate job metrics from attempt rows.
 
     Consumes *rows* once. For each row, extracts ``result`` and ``wall_s``.
-    A valid result is one of ``"review"``, ``"infra"``, or ``"failed"``.
-    ``wall_s`` must be a finite, non-negative number (not a boolean).
-    Rows with missing, null, or invalid fields increment ``skipped`` only.
+    A valid row has a result of ``"review"``, ``"infra"``, or ``"failed"``
+    **and** a finite, non-negative numeric ``wall_s`` (not a boolean).
+    Rows with an invalid result or invalid ``wall_s`` increment ``skipped``
+    only.  ``attempts`` equals ``review + failed + infra``;
+    ``attempts + skipped`` equals the total number of input rows.
 
     Args:
         rows: Iterable of decoded metrics.jsonl row mappings.
@@ -40,7 +42,6 @@ def attempt_totals(
     wall_s: float = 0.0
 
     for row in rows:
-        attempts += 1
         result = row.get("result")
         wall_s_val = row.get("wall_s")
 
@@ -54,17 +55,26 @@ def attempt_totals(
         )
 
         # Validate result
-        if isinstance(result, str) and result in ("review", "infra", "failed"):
-            if result == "review":
-                review += 1
-            elif result == "infra":
-                infra += 1
-            else:
-                failed += 1
-            if valid_wall:
-                wall_s += float(wall_s_val)  # type: ignore[arg-type]
-        else:
+        if not isinstance(result, str) or result not in (
+            "review",
+            "infra",
+            "failed",
+        ):
             skipped += 1
+            continue
+
+        if not valid_wall:
+            skipped += 1
+            continue
+
+        attempts += 1
+        if result == "review":
+            review += 1
+        elif result == "infra":
+            infra += 1
+        else:
+            failed += 1
+        wall_s += float(wall_s_val)  # type: ignore[arg-type]
 
     return {
         "attempts": attempts,
