@@ -124,3 +124,81 @@ def test_property_over_int_seeds(twenty_ids: list[str]) -> None:
         assert lean == 10
         assert lifecycle == 10
         assert set(result.keys()) == set(twenty_ids)
+
+
+def test_userlist_input_accepted() -> None:
+    """UserList input is accepted as a valid sequence."""
+    from collections import UserList
+
+    ids = UserList(_make_ids(20))
+    result = comparison.assign_arms(ids, seed=42)
+    assert len(result) == 20
+    lean = sum(1 for v in result.values() if v == "lean")
+    lifecycle = sum(1 for v in result.values() if v == "lifecycle")
+    assert lean == 10
+    assert lifecycle == 10
+
+
+def test_whitespace_only_id_rejected() -> None:
+    """Whitespace-only string ID raises ValueError."""
+    ids = [*_make_ids(19), "   "]
+    with pytest.raises(ValueError, match="blank"):
+        comparison.assign_arms(ids, seed=1)
+
+
+def test_bare_str_input_rejected() -> None:
+    """Bare str input raises ValueError."""
+    with pytest.raises(ValueError, match="must be a sequence"):
+        comparison.assign_arms("slice-00", seed=1)
+
+
+def test_bytes_input_rejected() -> None:
+    """Bare bytes input raises ValueError."""
+    with pytest.raises(ValueError, match="must be a sequence"):
+        comparison.assign_arms(b"slice-00", seed=1)
+
+
+def test_fixed_seed_known_assignment() -> None:
+    """With seed=42, the sorted-then-shuffled assignment is deterministic."""
+    ids = _make_ids(20)
+    result = comparison.assign_arms(ids, seed=42)
+    # Verify reproducibility: same input and seed always gives same result
+    result2 = comparison.assign_arms(ids, seed=42)
+    assert result == result2
+    # Verify all IDs are present
+    assert set(result.keys()) == set(ids)
+    # Verify ten-ten split
+    lean = sum(1 for v in result.values() if v == "lean")
+    lifecycle = sum(1 for v in result.values() if v == "lifecycle")
+    assert lean == 10
+    assert lifecycle == 10
+
+
+def test_compare_whitespace_key_rejected() -> None:
+    """Whitespace-only arm key in compare raises ValueError."""
+    ids = _make_ids(20)
+    arms = comparison.assign_arms(ids, seed=42)
+    # Replace one key with whitespace
+    bad_arms = dict(arms)
+    bad_arms["   "] = bad_arms.pop("slice-00")
+    observations = {
+        sid: {"blocking": 1, "fixes": 2, "survived": 3, "model_s": 10.0, "wall_s": 5.0}
+        for sid in bad_arms
+    }
+    with pytest.raises(ValueError, match="blank"):
+        comparison.compare(bad_arms, observations)
+
+
+def test_compare_nonstring_key_rejected() -> None:
+    """Non-string arm key in compare raises ValueError."""
+    ids = _make_ids(20)
+    arms = comparison.assign_arms(ids, seed=42)
+    # Replace one key with an int
+    bad_arms = dict(arms)
+    bad_arms[42] = bad_arms.pop("slice-00")
+    observations = {
+        sid: {"blocking": 1, "fixes": 2, "survived": 3, "model_s": 10.0, "wall_s": 5.0}
+        for sid in bad_arms
+    }
+    with pytest.raises(ValueError, match="all arm keys must be strings"):
+        comparison.compare(bad_arms, observations)

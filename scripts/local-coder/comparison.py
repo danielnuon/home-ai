@@ -28,7 +28,9 @@ def assign_arms(ids: Sequence[str], seed: int) -> dict[str, str]:
         ValueError: If *ids* is not exactly twenty items, contains
             duplicates, or contains non-string or blank entries.
     """
-    if not isinstance(ids, (list, tuple)):
+    if isinstance(ids, (str, bytes)):
+        raise ValueError("ids must be a sequence of strings")
+    if not isinstance(ids, Sequence):
         raise ValueError("ids must be a sequence of strings")
 
     if len(ids) != 20:
@@ -38,7 +40,7 @@ def assign_arms(ids: Sequence[str], seed: int) -> dict[str, str]:
     for item in ids:
         if not isinstance(item, str):
             raise ValueError(f"all IDs must be strings, got {type(item).__name__}")
-        if item == "":
+        if not item.strip():
             raise ValueError("IDs must not be blank")
         if item in seen:
             raise ValueError(f"duplicate ID: {item!r}")
@@ -98,6 +100,10 @@ def _validate_arms(arms: Mapping[str, str]) -> None:
         raise ValueError(f"expected exactly 20 IDs in arms, got {len(arms)}")
     counts: dict[str, int] = {}
     for _sid, label in arms.items():
+        if not isinstance(_sid, str):
+            raise ValueError(f"all arm keys must be strings, got {type(_sid).__name__}")
+        if not _sid.strip():
+            raise ValueError("arm keys must not be blank")
         if label not in ("lean", "lifecycle"):
             raise ValueError(f"invalid arm label: {label!r}")
         counts[label] = counts.get(label, 0) + 1
