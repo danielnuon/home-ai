@@ -166,3 +166,163 @@ def test_sampler_identity_greedy_vs_seeded() -> None:
         assert samplers[0] is samplers[1]
         # The seeded call uses a different sampler
         assert samplers[2] is not samplers[0]
+
+
+def test_batch_insert_args_greedy_and_default_max_tokens() -> None:
+    """Capture gen.insert calls: last token [[31]], exact max_tokens lists, non-None samplers."""
+    from unittest.mock import patch
+
+    engine, lm = setup_engine()
+    # Monkeypatch _prompt_ids to return a known sequence ending in 31
+    engine._prompt_ids = lambda *a: [9, 17, 31]
+    # Patch insert to capture all calls
+    with patch.object(lm.gen, "insert", wraps=lm.gen.insert) as mock_insert:
+        # Patch make_sampler to record calls
+        sampler_calls: list[float] = []
+        orig_make_sampler = lm.make_sampler
+
+        def record_sampler(temp: float) -> Any:
+            sampler_calls.append(temp)
+            return orig_make_sampler(temp)
+
+        lm.make_sampler = record_sampler
+        # Refill scripts for a fresh set of calls
+        lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+        # Greedy request with max_tokens=10
+        list(
+            engine.generate(
+                "m",
+                EngineRequest(
+                    prompt_tokens=0,
+                    messages=({"role": "user", "content": "hi"},),
+                    max_tokens=10,
+                    cache_key="s1",
+                    seed=0,
+                ),
+            )
+        )
+        # Default zero max_tokens request (should get 2048)
+        lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+        list(
+            engine.generate(
+                "m",
+                EngineRequest(
+                    prompt_tokens=0,
+                    messages=({"role": "user", "content": "hi"},),
+                    max_tokens=0,
+                    cache_key="s2",
+                    seed=0,
+                ),
+            )
+        )
+        # Each insert call receives prompts, max_tokens, caches, samplers
+        insert_calls = mock_insert.call_args_list
+        assert len(insert_calls) == 2
+        # First call: last token nested as [[31]], max_tokens=[10]
+        first_args = insert_calls[0][0]
+        first_kwargs = insert_calls[0][1]
+        assert first_args[0] == [[31]]
+        assert first_args[1] == [10]
+        assert first_kwargs["samplers"][0] is not None
+        # Second call: last token nested as [[31]], max_tokens=[2048]
+        second_args = insert_calls[1][0]
+        second_kwargs = insert_calls[1][1]
+        assert second_args[0] == [[31]]
+        assert second_args[1] == [2048]
+        assert second_kwargs["samplers"][0] is not None
+        # Greedy sampler is reused (same object)
+        assert first_kwargs["samplers"][0] is second_kwargs["samplers"][0]
+        # make_sampler was called with 0.0 for greedy (once for first, reused for second)
+        assert sampler_calls == [0.0]
+
+
+def test_batch_insert_args_seeded_sampler_distinct() -> None:
+    """Seeded requests get distinct samplers; greedy sampler is 0.0, seeded is 0.7."""
+    from unittest.mock import patch
+
+    engine, lm = setup_engine()
+    # Monkeypatch _prompt_ids to return a known sequence ending in 31
+    engine._prompt_ids = lambda *a: [9, 17, 31]
+    # Patch insert to capture all calls
+    with patch.object(lm.gen, "insert", wraps=lm.gen.insert) as mock_insert:
+        # Patch make_sampler to record calls
+        sampler_calls: list[float] = []
+        orig_make_sampler = lm.make_sampler
+
+        def record_sampler(temp: float) -> Any:
+            sampler_calls.append(temp)
+            return orig_make_sampler(temp)
+
+        lm.make_sampler = record_sampler
+        # Refill scripts for a fresh set of calls
+        lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+        # Greedy request (seed=0 means no seed, so greedy)
+        list(
+            engine.generate(
+                "m",
+                EngineRequest(
+                    prompt_tokens=0,
+                    messages=({"role": "user", "content": "hi"},),
+                    max_tokens=10,
+                    cache_key="s1",
+                    seed=0,
+                ),
+            )
+        )
+        # Seeded request (seed=3)
+        lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+        list(
+            engine.generate(
+                "m",
+                EngineRequest(
+                    prompt_tokens=0,
+                    messages=({"role": "user", "content": "hi"},),
+                    max_tokens=10,
+                    cache_key="s2",
+                    seed=3,
+                ),
+            )
+        )
+        # Another seeded request (seed=5)
+        lm.gen.scripts = [[(104, None), (105, None), (0, "stop")]]
+        list(
+            engine.generate(
+                "m",
+                EngineRequest(
+                    prompt_tokens=0,
+                    messages=({"role": "user", "content": "hi"},),
+                    max_tokens=10,
+                    cache_key="s3",
+                    seed=5,
+                ),
+            )
+        )
+        insert_calls = mock_insert.call_args_list
+        assert len(insert_calls) == 3
+        # Greedy sampler is 0.0
+        assert sampler_calls[0] == 0.0
+        # Seeded samplers are 0.7
+        assert sampler_calls[1] == 0.7
+        assert sampler_calls[2] == 0.7
+        # Each insert call receives prompts, max_tokens, caches, samplers
+        first_args = insert_calls[0][0]
+        first_kwargs = insert_calls[0][1]
+        second_args = insert_calls[1][0]
+        second_kwargs = insert_calls[1][1]
+        third_args = insert_calls[2][0]
+        third_kwargs = insert_calls[2][1]
+        # All have last token [[31]]
+        assert first_args[0] == [[31]]
+        assert second_args[0] == [[31]]
+        assert third_args[0] == [[31]]
+        # All have max_tokens=[10]
+        assert first_args[1] == [10]
+        assert second_args[1] == [10]
+        assert third_args[1] == [10]
+        # Greedy sampler is non-None
+        assert first_kwargs["samplers"][0] is not None
+        assert first_kwargs["samplers"][0] is not second_kwargs["samplers"][0]
+        # Seeded samplers are distinct from each other and from greedy
+        assert second_kwargs["samplers"][0] is not third_kwargs["samplers"][0]
+        assert second_kwargs["samplers"][0] is not first_kwargs["samplers"][0]
+        assert third_kwargs["samplers"][0] is not first_kwargs["samplers"][0]
