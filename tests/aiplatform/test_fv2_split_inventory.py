@@ -288,3 +288,37 @@ def test_same_role_across_slices() -> None:
         _row("s2", "code", "t6", ("t5",)),
     ]
     assert split_errors(rows) == []
+
+
+# -- whitespace-only IDs --
+
+
+def test_whitespace_only_task_id() -> None:
+    """A whitespace-only task_id produces the ``task_id`` error."""
+    rows = [
+        _row("s1", "interface", "   "),
+        _row("s1", "tests", "t2", ("t1",)),
+        _row("s1", "code", "t3", ("t2",)),
+    ]
+    assert split_errors(rows) == ["missing", "task_id"]
+
+
+def test_whitespace_only_slice_id() -> None:
+    """A whitespace-only slice_id produces the ``slice_id`` error."""
+    rows = [
+        _row("   ", "interface", "t1"),
+        _row("s1", "tests", "t2", ("t1",)),
+        _row("s1", "code", "t3", ("t2",)),
+    ]
+    assert split_errors(rows) == ["missing", "slice_id"]
+
+
+# -- self-dependent single interface row --
+
+
+def test_self_dependent_single_interface() -> None:
+    """A single interface row with a self-dependency reports ``dependency``."""
+    rows = [
+        _row("s1", "interface", "t1", ("t1",)),
+    ]
+    assert split_errors(rows) == ["dependency", "missing"]

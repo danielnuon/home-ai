@@ -64,7 +64,7 @@ def _validate(mapping: Mapping[str, bool]) -> None:
         ValueError: If a blank key or non-bool value is found.
     """
     for key, value in mapping.items():
-        if not key:
+        if not key.strip():
             raise ValueError(f"blank key found: {key!r}")
         if not isinstance(value, bool):
             raise ValueError(f"non-bool value for key {key!r}: {value!r}")
@@ -120,11 +120,11 @@ def _collect_row(
     """Parse one row and record errors for invalid fields."""
     slice_id, role, task_id, deps = row
 
-    if not slice_id:
+    if not slice_id.strip():
         errors.add("slice_id")
         return
 
-    if not task_id:
+    if not task_id.strip():
         errors.add("task_id")
         return
 
@@ -163,8 +163,6 @@ def _check_deps(
 ) -> None:
     """Add ``dependency`` for self-deps and wrong cross-deps."""
     for _sid, roles in slice_roles.items():
-        if len(roles) < 3:
-            continue
         for role, (task_id, deps) in roles.items():
             if _bad_dep(task_id, deps, role, roles):
                 errors.add("dependency")
@@ -177,8 +175,8 @@ def _bad_dep(
     roles: dict[str, tuple[str, ...]],
 ) -> bool:
     """Return True when *task_id* has a dependency problem."""
-    return (
-        task_id in deps
-        or (role == "tests" and roles["interface"][0] not in deps)
-        or (role == "code" and roles["tests"][0] not in deps)
-    )
+    if task_id in deps:
+        return True
+    if role == "tests" and "interface" in roles and roles["interface"][0] not in deps:
+        return True
+    return bool(role == "code" and "tests" in roles and roles["tests"][0] not in deps)
