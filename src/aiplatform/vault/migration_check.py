@@ -27,28 +27,36 @@ def manifest(entries: Iterable[tuple[str, str, str, str]]) -> dict[str, int]:
         A dict mapping each folder name from FOLDERS to its count of valid entries.
 
     Raises:
-        MigrationError: If an unexpected table is given, row_id or rel is empty,
-            a (table, row_id) pair is duplicated, or a rel value repeats
-            (case-insensitive, NFC-normalized) across the batch.
+        MigrationError: If an entry has wrong arity, non-string fields, an
+            unexpected table, a whitespace-only row_id or rel, a duplicate
+            identity, or a rel value repeats (case-insensitive, NFC-normalized)
+            across the batch.
     """
     counts: dict[str, int] = {key: 0 for key in FOLDERS}
     seen_pairs: set[tuple[str, str]] = set()
     seen_rels: set[str] = set()
 
-    for table, row_id, rel, _digest in entries:
+    for entry in entries:
+        if not isinstance(entry, tuple) or len(entry) != 4:
+            raise MigrationError(_GENERIC_MESSAGE) from None
+        table, row_id, rel, _digest = entry
+        if not isinstance(table, str) or not isinstance(row_id, str):
+            raise MigrationError(_GENERIC_MESSAGE) from None
+        if not isinstance(rel, str):
+            raise MigrationError(_GENERIC_MESSAGE) from None
         if table not in _TABLES:
-            raise MigrationError(_GENERIC_MESSAGE)
-        if not row_id or not rel:
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
+        if not row_id.strip() or not rel.strip():
+            raise MigrationError(_GENERIC_MESSAGE) from None
 
         rel_key = unicodedata.normalize("NFC", rel).casefold()
         if rel_key in seen_rels:
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
         seen_rels.add(rel_key)
 
         pair = (table, row_id)
         if pair in seen_pairs:
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
         seen_pairs.add(pair)
 
         counts[table] += 1
@@ -82,16 +90,16 @@ def verify_readback(
 
     for entry in exp_list + obs_list:
         if not isinstance(entry, tuple) or len(entry) != 4:
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
         table, row_id, rel, digest = entry
         if not isinstance(table, str) or not isinstance(row_id, str):
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
         if not isinstance(rel, str) or not isinstance(digest, str):
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
         if not row_id.strip() or not rel.strip():
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
         if not _HEX64.fullmatch(digest):
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
 
     counts = manifest(exp_list)
     manifest(obs_list)
@@ -100,7 +108,7 @@ def verify_readback(
     obs_set = set(obs_list)
 
     if exp_set != obs_set:
-        raise MigrationError(_GENERIC_MESSAGE)
+        raise MigrationError(_GENERIC_MESSAGE) from None
 
     return counts
 
@@ -134,7 +142,7 @@ def prepare_notes(
         if table == "assets":
             row_id = row.get("id")
             if row_id is None or not str(row_id).strip():
-                raise MigrationError(_GENERIC_MESSAGE)
+                raise MigrationError(_GENERIC_MESSAGE) from None
             name = str(row.get("name", ""))
             asset_slugs[str(row_id)] = slug(name, str(row_id))
 
@@ -143,9 +151,9 @@ def prepare_notes(
     for table, row in materialized:
         row_id = row.get("id")
         if row_id is None or not str(row_id).strip():
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
         if table not in _TABLES:
-            raise MigrationError(_GENERIC_MESSAGE)
+            raise MigrationError(_GENERIC_MESSAGE) from None
         row_id_str = str(row_id)
         try:
             rel, full_text = render(table, row, asset_slugs=asset_slugs)
@@ -221,7 +229,8 @@ def check_notes(
 
     Raises:
         MigrationError: If any entry is invalid (propagated from manifest
-            or verify_readback).
+            or verify_readback), the rendered text is not a string, or
+            UTF-8 encoding fails.
         Exception: Any exception raised by read_text is propagated.
     """
     from hashlib import sha256
@@ -230,15 +239,23 @@ def check_notes(
     manifest(materialized)
 
     expected: list[tuple[str, str, str, str]] = []
-    observed: list[tuple[str, str, str, str]] = []
 
     for table, row_id, rel, text in materialized:
-        expected_digest = sha256(text.encode("utf-8")).hexdigest()
+        if not isinstance(text, str):
+            raise MigrationError(_GENERIC_MESSAGE) from None
+        try:
+            expected_digest = sha256(text.encode("utf-8")).hexdigest()
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            raise MigrationError(_GENERIC_MESSAGE) from None
         expected.append((table, row_id, rel, expected_digest))
+
+    observed: list[tuple[str, str, str, str]] = []
+
+    for table, row_id, rel, _text in materialized:
         read_back = read_text(rel)
         observed_digest = sha256(read_back.encode("utf-8")).hexdigest()
         observed.append((table, row_id, rel, observed_digest))
 
     verify_readback(expected, observed)
 
-    return manifest(materialized)
+    return verify_readback(expected, observed)

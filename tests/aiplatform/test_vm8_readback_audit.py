@@ -82,3 +82,98 @@ def test_duplicate_destination_zero_callback_calls() -> None:
     with pytest.raises(MigrationError):
         check_notes(notes, counting_reader)
     assert call_count == 0
+
+
+def test_whitespace_row_id_zero_callback_calls() -> None:
+    """A whitespace-only row_id in the second row raises before any read_text call."""
+    call_count = 0
+
+    def counting_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return "hello"
+
+    notes = [
+        ("cases", "r1", "rel-a", "hello"),
+        ("cases", "   ", "rel-b", "world"),
+    ]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, counting_reader)
+    assert exc_info.value.args[0] == "invalid migration entry"
+    assert call_count == 0
+
+
+def test_whitespace_rel_zero_callback_calls() -> None:
+    """A whitespace-only rel in the second row raises before any read_text call."""
+    call_count = 0
+
+    def counting_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return "hello"
+
+    notes = [
+        ("cases", "r1", "rel-a", "hello"),
+        ("cases", "r2", "   ", "world"),
+    ]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, counting_reader)
+    assert exc_info.value.args[0] == "invalid migration entry"
+    assert call_count == 0
+
+
+def test_non_string_text_zero_callback_calls() -> None:
+    """A non-string rendered text in the second row raises before any read_text call."""
+    call_count = 0
+
+    def counting_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return "hello"
+
+    notes = [
+        ("cases", "r1", "rel-a", "hello"),
+        ("cases", "r2", "rel-b", None),
+    ]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, counting_reader)
+    assert exc_info.value.args[0] == "invalid migration entry"
+    assert call_count == 0
+
+
+def test_wrong_arity_zero_callback_calls() -> None:
+    """A wrong-arity tuple in the second row raises before any read_text call."""
+    call_count = 0
+
+    def counting_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return "hello"
+
+    notes = [
+        ("cases", "r1", "rel-a", "hello"),
+        ("cases", "r2", "rel-b"),
+    ]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, counting_reader)
+    assert exc_info.value.args[0] == "invalid migration entry"
+    assert call_count == 0
+
+
+def test_bad_type_zero_callback_calls() -> None:
+    """A non-string table type in the second row raises before any read_text call."""
+    call_count = 0
+
+    def counting_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return "hello"
+
+    notes = [
+        ("cases", "r1", "rel-a", "hello"),
+        (123, "r2", "rel-b", "world"),
+    ]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, counting_reader)
+    assert exc_info.value.args[0] == "invalid migration entry"
+    assert call_count == 0
