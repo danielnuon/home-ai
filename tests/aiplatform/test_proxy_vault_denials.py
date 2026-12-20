@@ -55,7 +55,7 @@ def _add_vault_bind(body: dict[str, Any], source: str, target: str) -> None:
 def _add_vault_mount(body: dict[str, Any], source: str, target: str) -> None:
     """Add a single structured Mount to the body's HostConfig.Mounts."""
     mounts = list(body["HostConfig"].get("Mounts") or [])
-    mounts.append({"Type": "bind", "Source": source, "Target": target})
+    mounts.append({"Type": "bind", "Source": source, "Target": target, "ReadOnly": True})
     body["HostConfig"]["Mounts"] = mounts
 
 
@@ -92,7 +92,7 @@ class TestVaultMountRefusals:
     """Every vault mount outside work/ and cache/ is refused."""
 
     @pytest.fixture
-    def vault_root(self, tmp_path: Path) -> Path:
+    def vault_root(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         """A temporary vault root with class directories."""
         vault = tmp_path / "vault"
         vault.mkdir()
@@ -106,6 +106,7 @@ class TestVaultMountRefusals:
         (vault / "public" / "drafts" / "my-job").mkdir()
         (vault / "inbox-untrusted").mkdir()
         (vault / "_system").mkdir()
+        monkeypatch.setattr(rules, "VAULT_ROOT", vault, raising=False)
         return vault
 
     def _assert_refused(self, problems: list[str], reason: str) -> None:
@@ -320,8 +321,8 @@ class TestVaultMountRefusals:
             root,
             vault_root,
             [
-                (vault_root / "internal", "/vault-internal"),
-                (vault_root / "public", "/vault-public"),
+                (vault_root / "internal", "/vault"),
+                (vault_root / "public", "/vault"),
             ],
         )
         self._assert_refused(problems, "outside work/ and cache/")
@@ -332,8 +333,8 @@ class TestVaultMountRefusals:
             root,
             vault_root,
             [
-                (vault_root / "internal", "/vault-internal"),
-                (vault_root / "public", "/vault-public"),
+                (vault_root / "internal", "/vault"),
+                (vault_root / "public", "/vault"),
             ],
         )
         self._assert_refused(problems, "outside work/ and cache/")
