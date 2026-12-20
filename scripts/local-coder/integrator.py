@@ -10,6 +10,7 @@ Queue tasks ig3-ig6 write the bodies; the docstrings and constants are the contr
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import argparse
 import dataclasses
 import json
 import os
@@ -17,7 +18,7 @@ import tempfile
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 import diffcheck
 import merge_policy
@@ -45,18 +46,6 @@ class Task:
     branch: str
     sha: str
     risk: str
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def load_ledger(path: str) -> dict[str, Any]:
@@ -281,8 +270,10 @@ def red_main(
     Returns:
         (shas to revert newest first, alert).
     """
-    _ = (gh, ledger, since_green)
-    _not_written("ig6-main")
+    if gh.check_state(gh.main_sha()) != "failure":
+        return ([], False)
+    factory_shas = {m["sha"] for m in ledger["merges"]}
+    return merge_policy.revert_plan(since_green, factory_shas)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -300,5 +291,36 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0, or 1 when any task raised.
     """
-    _ = argv
-    _not_written("ig6-main")
+    import github_client
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--status", required=True)
+    parser.add_argument("--ledger", required=True)
+    parser.add_argument("--patterns", required=True)
+    parser.add_argument("--allow-r1", action="store_true")
+    args = parser.parse_args(argv)
+
+    ledger = load_ledger(args.ledger)
+    status = json.loads(Path(args.status).read_text(encoding="utf-8"))
+    patterns = diffcheck.load_patterns(Path(args.patterns).read_text(encoding="utf-8"))
+    today = date.today()
+
+    gh = GitHub(
+        args.repo,
+        github_client.token_from_keychain(),
+        github_client.urllib_transport,
+    )
+
+    tasks = ready(status)
+    raised = False
+    for task in tasks:
+        try:
+            decision = step(task, gh, ledger, patterns, today, args.allow_r1)
+            print(f"{task.id}: {decision.action} ({decision.reason})")  # noqa
+        except github_client.GitHubError as exc:
+            print(f"{task.id}: {exc}")  # noqa
+            raised = True
+
+    save_ledger(args.ledger, ledger)
+    return 1 if raised else 0
