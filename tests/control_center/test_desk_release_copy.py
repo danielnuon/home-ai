@@ -249,6 +249,10 @@ def test_refuse_desk_only_message() -> None:
     assert "This update needs the desk." in msg
     assert "From " + DESK_ACCOUNT + ": " in msg
     assert msg.endswith(DESK_RECOVERY)
+    expected = (
+        f"This update needs the desk. reason From {DESK_ACCOUNT}: {DESK_COMMAND}. {DESK_RECOVERY}"
+    )
+    assert msg == expected
 
 
 def test_refuse_desk_only_no_new_applier() -> None:
