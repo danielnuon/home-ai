@@ -1,9 +1,8 @@
 # Local coding agent (decision 226)
 
-Claude threads hand scoped build work to the mini's local model to save Claude usage. Claude
-writes the task spec and reviews the patch; the local model does the typing. Nothing the local
-agent produces reaches a branch or a pull request until a Claude thread has reviewed it, and
-nothing merges without the Owner.
+Codex and Claude plan, return findings and independently review the work. The mini writes
+ordinary patches and their corrections in isolated jobs. A `local/*` branch is a review
+candidate. Merging requires the Owner's authorization and successful independent checks.
 
 - **Agent:** [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) 2.4.6, a bash-only
   agent of about 2,000 lines, run as a library from `run.py`. Chosen over OpenCode, Aider and
@@ -20,10 +19,9 @@ nothing merges without the Owner.
 
 ## What it is for
 
-Tests, docs, boilerplate and small fixes with a clear done-when: one to three files, checks
-that run offline. Keep design, the security-critical components themselves (spec 1.2 rule 5), multi-module changes
-and anything ambiguous on Claude. The 35B model is a general model, weaker than Claude on hard
-multi-step work.
+Give the mini one function, a small component or about ten tests per task, with one to
+three allowed files and offline checks. Split larger changes at reviewed interfaces.
+Keep security-sensitive code and decisions with Codex as described in [AGENTS.md](../../AGENTS.md).
 
 ## One-time setup (as `owner`, no sudo)
 
@@ -83,15 +81,33 @@ itself in a fresh sandbox clone built from the mini's repo, and pushes a passing
 The LaunchAgent runs the supervisor from `~/home-ai/wt-queue`, a detached worktree it moves to
 `origin/main` before each start, so merged queue changes reach the mini on their own.
 
-## Reviewing (the Claude thread's job)
+## Review and rework
 
-1. `exit_status` is `Submitted` and `outside_allowed_paths` is empty. Otherwise discard.
-2. Read `patch.diff` in full, as you would a stranger's pull request: correctness, tests that
-   really test, no weakened assertions, no surprise files, repo style (spec 17.18).
-3. Apply it in your own worktree (`git apply`), run the spec's checks and `make lint` there.
-4. Fix small problems yourself, or re-run with a sharper spec. Two failed runs: do it on Claude.
-5. Commit, push and open the PR as usual, saying in its body that the local agent wrote it.
-   Ask the Owner before merging.
+1. Refresh `origin/main` and the relevant `local/*` refs. Check the live queue and the private
+   handoff beside the checkout for an existing correction before submitting another.
+   Confirm `exit_status` is `Submitted`, `outside_allowed_paths` is empty and the logged
+   patch matches the branch. Read the entire diff, including tests.
+2. Reproduce the issue in an isolated worktree. Record a short finding with the path,
+   failing input, expected result and exact offline check. Keep private data, tokens,
+   full logs and transcripts out of the spec.
+3. **Send the fix back to the mini.** Use a new id and `depends_on: [original-id]` to
+   extend a branch in review. Chain further fixes to the latest correction. Include
+   a regression case. Keep small corrections and test gaps in this loop too. When a
+   task exceeds the local limits, split it into smaller specs. Use `replaces` for
+   failed work only after checking dependents. A literal `done:<id>` gate still needs
+   that exact id. Leave the original review open until its corrected stack lands.
+4. Verify the returned patch and rerun the spec checks, lint, both full Python suites
+   and mutation checks for changed logic. A test written against a stub must fail for
+   the intended reason and then pass with the implementation. Send new findings through
+   the same queue. Keep security-sensitive implementation with Codex and use synthetic
+   fixtures for local tests of those boundaries.
+5. Credit local work in the PR. Confirm Owner authorization and green GitHub `ci` on
+   the reviewed head. After merging, verify the resulting tree on `origin/main` and
+   its CI. Close the included original and rework ids together through queue controls.
+6. Before handing off, record the base and reviewed commits, PR, original and rework
+   ids, open findings, checks and gates in the private `HANDOFF.md`. Keep shared
+   project status in `docs/STATUS.md`. The next reviewer should be able to continue
+   without reading the preceding chat.
 
 ## Limits of this first version
 
