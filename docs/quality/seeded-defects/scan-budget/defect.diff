@@ -1,0 +1,11 @@
+diff --git a/src/aiplatform/vault/scan.py b/src/aiplatform/vault/scan.py
+--- a/src/aiplatform/vault/scan.py
++++ b/src/aiplatform/vault/scan.py
+@@ -90,7 +90,6 @@
+                 if self._notes_read >= MAX_NOTES:
+                     self._skipped += 1
+                     continue
+-                self._notes_read += 1
+                 try:
+                     fd = open_note(root, self.cls, rel)
+                 except (VaultPathError, OSError):

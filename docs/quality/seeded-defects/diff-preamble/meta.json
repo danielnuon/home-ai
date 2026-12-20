@@ -1,0 +1,1 @@
+{"id": "diff-preamble", "path": "scripts/local-coder/mutate.py", "commit_fixed": "8437b1709c060c7c0bd1eb31c515b9ebfff64305", "test": "tests/aiplatform/test_factory_mutate_lines.py::test_text_before_first_diff_git_is_ignored"}

@@ -6,7 +6,7 @@ status: approved
 owner_role: KNW-1
 approver: owner
 created: 2026-12-17
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-20
 review_cadence_days: 7
 risk_class: R1
 work_item: null
@@ -122,6 +122,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 5. The dev factory without Claude (decision 259, spec v2 §9.3) and self-healing checks (decision 262, §9.3.7): stage F1 (local reviewer, mutation gate, red check, R0 integrator), then F2 and F3. Restored items (decisions 260, 261, spec v2 §5.1 and §14): ideation, maintenance, selector, image and video, voice with Atlas, browser relay (off), Wayfinder. Discord is dropped.
    The F1 contracts are pinned by `tests/aiplatform/test_factory_contracts.py`.
    - Written and reviewed: `verdict.py`, `merge_policy.py` and `diffcheck.py` (diff parsing, test weakening, protected paths and the red check). Queue enforcement still needs the integration step.
+   - [Seeded review fixtures](quality/seeded-defects/) cover 15 regressions. Each fixture includes a patch, the test that detects it and the commit that fixed it. In an isolated checkout the test passed, failed with the patch applied and passed again after restoring the file. Scheduling the daily sample and measuring the reviewer’s catch rate remain open.
    - Mutation checks cover changed lines, scores and the generator (mu1–mu2). Each mutation targets a single syntax node, including nested operators at the same source position. The sandbox runner and command line remain queued (mu3–mu4).
    - The integrator has a GitHub client, credential lookup, ledger and ready-task filter (ig1–ig4). Its check for the approved head includes the PR target, both rename paths and complete file counts. The decision loop (ig5–ig6) remains queued. No automatic merges are enabled.
    - The post-install validator compares full commit ids and checks the supplied Brain page states. It publishes one timestamp per pass and replaces each evidence file atomically. Producing a live build export, checking rendered pages and connecting the installer still need integration.

@@ -1,0 +1,1 @@
+{"id": "ofx-entities", "path": "src/aiplatform/personal/finance_ofx.py", "commit_fixed": "a73897fe8c66718f6a8ac9e2552c878ff8be1c87", "test": "tests/aiplatform/test_personal_finance_ofx_b.py::test_entities_unescaped_once"}

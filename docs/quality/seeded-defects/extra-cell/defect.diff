@@ -1,0 +1,12 @@
+diff --git a/src/aiplatform/personal/finance_holdings.py b/src/aiplatform/personal/finance_holdings.py
+--- a/src/aiplatform/personal/finance_holdings.py
++++ b/src/aiplatform/personal/finance_holdings.py
+@@ -116,7 +116,7 @@
+         for row in reader:
+             line = reader.line_num
+             cells = [row[name] for name in reader.fieldnames or []]
+-            if None in row or any(cell is None for cell in cells):
++            if any(cell is None for cell in cells):
+                 raise StatementError(f"line {line}: wrong number of cells")
+             if not any(cell.strip() for cell in cells if cell is not None):
+                 continue
