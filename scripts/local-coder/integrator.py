@@ -115,7 +115,7 @@ def save_ledger(path: str, ledger: dict[str, Any]) -> None:
             tmp.unlink(missing_ok=True)
 
 
-def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
+def ready(status: Sequence[dict[str, Any]] | dict[str, Any]) -> list[Task]:
     """The tasks in the queue's ``status.json`` list that the integrator should handle, in order.
 
     A task is ready when its ``state`` is ``"review"``, its ``review`` is ``"approve"`` and
@@ -127,8 +127,19 @@ def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
     Returns:
         The ready tasks.
     """
+    if isinstance(status, dict):
+        if "tasks" not in status:
+            raise ValueError("status envelope missing 'tasks' key")
+        tasks = status["tasks"]
+        if not isinstance(tasks, list):
+            raise ValueError("'tasks' must be a list")
+    else:
+        tasks = status
+
     result: list[Task] = []
-    for task_dict in status:
+    for task_dict in tasks:
+        if not isinstance(task_dict, dict):
+            raise ValueError("each task must be a dict")
         if task_dict.get("state") != "review":
             continue
         if task_dict.get("review") != "approve":
@@ -306,13 +317,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     patterns = diffcheck.load_patterns(Path(args.patterns).read_text(encoding="utf-8"))
     today = date.today()
 
+    tasks = ready(status)
+    if not tasks:
+        return 0
+
     gh = GitHub(
         args.repo,
         github_client.token_from_keychain(),
         github_client.urllib_transport,
     )
 
-    tasks = ready(status)
     raised = False
     for task in tasks:
         try:
