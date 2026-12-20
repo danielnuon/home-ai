@@ -161,6 +161,21 @@ def score(results: list[dict[str, object]]) -> dict[str, float]:
     }
 
 
+def _validate_ids(mapping: dict[str, dict[str, object]], name: str) -> None:
+    """Validate that all keys in *mapping* are nonblank strings.
+
+    Args:
+        mapping: The mapping to validate.
+        name: The name to use in error messages.
+
+    Raises:
+        ValueError: If any key is blank after stripping.
+    """
+    for k in mapping:
+        if not k.strip():
+            raise ValueError(f"{name} id must not be blank")
+
+
 def choose_cli(
     baseline: dict[str, dict[str, object]],
     candidate: dict[str, dict[str, object]],
@@ -186,13 +201,16 @@ def choose_cli(
         ValueError: If either mapping has fewer or more than five ids,
             if the id sets differ, or if any row is invalid.
     """
-    baseline_ids = {k for k in baseline if k.strip()}
-    candidate_ids = {k for k in candidate if k.strip()}
+    _validate_ids(baseline, "baseline")
+    _validate_ids(candidate, "candidate")
+
+    baseline_ids = set(baseline)
+    candidate_ids = set(candidate)
 
     if len(baseline_ids) != 5:
-        raise ValueError(f"baseline must have exactly 5 nonblank ids, got {len(baseline_ids)}")
+        raise ValueError(f"baseline must have exactly 5 ids, got {len(baseline_ids)}")
     if len(candidate_ids) != 5:
-        raise ValueError(f"candidate must have exactly 5 nonblank ids, got {len(candidate_ids)}")
+        raise ValueError(f"candidate must have exactly 5 ids, got {len(candidate_ids)}")
     if baseline_ids != candidate_ids:
         raise ValueError(
             f"id sets must match: baseline={sorted(baseline_ids)}, "

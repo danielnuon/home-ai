@@ -126,11 +126,38 @@ class TestChooseCliEdgeCases:
         with pytest.raises(ValueError, match="id sets must match"):
             replay.choose_cli(base, cand)
 
-    def test_blank_id_filtered(self) -> None:
-        """Blank ids are filtered out before counting."""
+    def test_blank_id_rejected(self) -> None:
+        """Blank ids on both sides raise ValueError."""
         base = _baseline()
         base[""] = _row()
         cand = _candidate()
         cand[""] = _row()
-        # Both have 5 nonblank ids, blank ones are ignored
-        assert replay.choose_cli(base, cand) == "mini-swe-agent"
+        with pytest.raises(ValueError, match="id must not be blank"):
+            replay.choose_cli(base, cand)
+
+    def test_blank_id_rejected_one_side(self) -> None:
+        """Extra blank on one side raises ValueError."""
+        base = _baseline()
+        base[""] = _row()
+        cand = _candidate()
+        with pytest.raises(ValueError, match="id must not be blank"):
+            replay.choose_cli(base, cand)
+
+    def test_whitespace_key_rejected(self) -> None:
+        """Whitespace-only key on both sides raises ValueError."""
+        base = _baseline()
+        del base["task-a"]
+        base["   "] = _row()
+        cand = _candidate()
+        del cand["task-a"]
+        cand["   "] = _row()
+        with pytest.raises(ValueError, match="id must not be blank"):
+            replay.choose_cli(base, cand)
+
+    def test_invalid_score_row_raises(self) -> None:
+        """Invalid score row on either side raises ValueError."""
+        base = _baseline()
+        base["task-a"] = {"verdict": "bad"}
+        cand = _candidate()
+        with pytest.raises(ValueError):
+            replay.choose_cli(base, cand)
