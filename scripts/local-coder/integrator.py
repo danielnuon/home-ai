@@ -217,6 +217,10 @@ def step(  # noqa: PLR0913,PLR0917
     Returns:
         The decision.
     """
+    # Early check: if task.id is already in ledger["merges"], hold immediately.
+    if any(m["item"] == task.id for m in ledger["merges"]):
+        return Decision("hold", "task already merged")
+
     n = gh.open_pr(task.branch, *pr_text(task))
     ledger["prs"][task.id] = n
 
