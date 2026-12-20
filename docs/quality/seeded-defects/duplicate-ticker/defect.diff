@@ -1,0 +1,12 @@
+diff --git a/src/aiplatform/personal/finance_holdings.py b/src/aiplatform/personal/finance_holdings.py
+--- a/src/aiplatform/personal/finance_holdings.py
++++ b/src/aiplatform/personal/finance_holdings.py
+@@ -122,8 +122,6 @@
+                 continue
+             found.append(_holding(_by_name(row), columns, line))
+             ticker = found[-1].ticker
+-            if ticker in seen:
+-                raise StatementError(f"line {line}: {ticker} also on line {seen[ticker]}")
+             seen[ticker] = line
+             if len(found) > MAX_ROWS:
+                 raise StatementError(f"line {line}: more than {MAX_ROWS} positions")

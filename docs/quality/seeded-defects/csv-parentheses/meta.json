@@ -1,0 +1,1 @@
+{"id": "csv-parentheses", "path": "src/aiplatform/personal/finance_csv.py", "commit_fixed": "a73897fe8c66718f6a8ac9e2552c878ff8be1c87", "test": "tests/aiplatform/test_personal_finance_csv_b.py::test_unbalanced_parentheses_refused"}

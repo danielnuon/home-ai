@@ -1,0 +1,12 @@
+diff --git a/src/aiplatform/personal/recurrence.py b/src/aiplatform/personal/recurrence.py
+--- a/src/aiplatform/personal/recurrence.py
++++ b/src/aiplatform/personal/recurrence.py
+@@ -31,6 +31,8 @@
+ 
+ def _safe_day(year: int, month: int, day: int) -> int:
+     """Return the day clamped to the last day of the month if needed."""
++    if month == 12:
++        return min(day, 28)
+     return min(day, calendar.monthrange(year, month)[1])
+ 
+ 

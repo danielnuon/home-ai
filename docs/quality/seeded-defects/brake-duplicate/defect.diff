@@ -1,0 +1,12 @@
+diff --git a/scripts/local-coder/merge_policy.py b/scripts/local-coder/merge_policy.py
+--- a/scripts/local-coder/merge_policy.py
++++ b/scripts/local-coder/merge_policy.py
+@@ -96,7 +96,7 @@
+         what = "was reverted" if latest.reverted else "let a bug through"
+         clean = sum(
+             1
+-            for r in r1_records[bad[-1] + 1 :]
++            for r in r1_records[r1_records.index(latest) + 1 :]
+             if r.owner_tapped and not r.reverted and not r.escape
+         )
+         if clean < CLEAN_TO_REARM:

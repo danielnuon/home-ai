@@ -1,0 +1,15 @@
+diff --git a/src/aiplatform/vault/scan.py b/src/aiplatform/vault/scan.py
+--- a/src/aiplatform/vault/scan.py
++++ b/src/aiplatform/vault/scan.py
+@@ -86,10 +86,10 @@
+                 rel = os.path.relpath(os.path.join(dirpath, fname), class_path)
+                 rel = rel.replace(os.sep, "/")
+                 # Seen even past the cap, so a note we did not read stays in the index.
+-                self._seen.add(rel)
+                 if self._notes_read >= MAX_NOTES:
+                     self._skipped += 1
+                     continue
++                self._seen.add(rel)
+                 self._notes_read += 1
+                 try:
+                     fd = open_note(root, self.cls, rel)
