@@ -137,22 +137,62 @@ def test_brain_today_no_secret(tmp_path: Path) -> None:
     """brain.today never contains Secret, with or without a grant."""
     svc = _service(tmp_path, [100.0])
     assert set(svc.refresh()) == set(DataClass)
+    # Before the grant: no proof, areas are locked
     svc.handle(BRAIN, {"op": "brain.areas"})
     today = svc.handle(BRAIN, {"op": "brain.today"})
     text = json.dumps(today)
     assert "Secret" not in text
+    # During the grant: establish via restricted note read with proof good
+    svc.handle(
+        BRAIN,
+        {"op": "brain.note", "cls": "restricted", "rel": "projects/taxes.md", "proof": "good"},
+    )
+    today = svc.handle(BRAIN, {"op": "brain.today"})
+    text = json.dumps(today)
+    assert "Secret" not in text
+    assert "taxes.md" not in text
+
+
+def test_brain_areas_locked_with_proof_no_redeemer(tmp_path: Path) -> None:
+    """brain.areas with proof=good but no grant: locked, zero redeemer calls, no unlock."""
+    calls: list[str] = []
+    svc = _service(tmp_path, [100.0])
+    svc.redeem_view_proof = lambda p: (calls.append(p), True)[1]
+    assert set(svc.refresh()) == set(DataClass)
+    # Pass proof but without a prior grant; areas stay locked
+    svc.handle(BRAIN, {"op": "brain.areas", "proof": "good"})
+    restricted = [
+        a for a in svc.handle(BRAIN, {"op": "brain.areas"})["areas"] if a["cls"] == "restricted"
+    ]
+    for card in restricted:
+        assert card["locked"] is True
+        for name in ("open_projects", "overdue", "due_soon", "waiting", "obligations"):
+            assert card[name] == 0
+    # The redeemer was never called because brain.areas with proof but no grant
+    # does not trigger stepped_up (proof is only used in brain.note and brain.area)
+    assert calls == []
 
 
 def test_brain_areas_locked_after_grant_expires(tmp_path: Path) -> None:
     """After the clock passes VIEW_GRANT_S, brain.areas is locked again."""
     svc = _service(tmp_path, [100.0])
     assert set(svc.refresh()) == set(DataClass)
-    svc.handle(BRAIN, {"op": "brain.areas"})
-    svc.handle(BRAIN, {"op": "brain.areas"})
+    # Establish a grant via a restricted note read with proof good
+    svc.handle(
+        BRAIN,
+        {"op": "brain.note", "cls": "restricted", "rel": "projects/taxes.md", "proof": "good"},
+    )
+    # Grant is live: finances is unlocked
+    answer = svc.handle(BRAIN, {"op": "brain.areas"})
+    finances = next(a for a in answer["areas"] if a["slug"] == "finances")
+    assert finances["locked"] is False
+    # Advance clock past the grant window
     svc.clock = lambda: 100.0 + VIEW_GRANT_S
     answer = svc.handle(BRAIN, {"op": "brain.areas"})
     restricted = [a for a in answer["areas"] if a["cls"] == "restricted"]
+    assert len(restricted) == 3
     for card in restricted:
         assert card["locked"] is True
         for name in ("open_projects", "overdue", "due_soon", "waiting", "obligations"):
             assert card[name] == 0
+        assert card["last_activity"] is None
