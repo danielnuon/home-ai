@@ -14,18 +14,25 @@ A job spec is a queue spec: front matter ``id``, ``job``, ``persona``, ``data_cl
 ``title``, then a body with a ``## Instructions`` section and an optional ``## Inputs``
 section. Each input line is ``- <class>:<rel>``, for example ``- internal:projects/roof.md``.
 
-Queue task jr1 writes the bodies; the contract below is Claude's.
+The entry point checks the entire request before any private data is read.
 """
 
 import argparse
+import http.client
+import json
+import os
 import re
+import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
-from typing import NoReturn
 
-from aiplatform.aivault.client import AivaultClient
+from aiplatform import personas
+from aiplatform.aivault.client import AivaultClient, AivaultDraftWriter, VaultCallError
+from aiplatform.jobs import draft_runner
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import layout
 
 DEFAULT_PERSONAS = Path("/opt/aiplatform/current/src/personas")
 MODEL_KEY_ENV = "AIPLATFORM_SHIM_KEY"
@@ -35,16 +42,49 @@ INPUT_CLASSES = {"public": DataClass.PUBLIC, "internal": DataClass.INTERNAL}
 """Input classes a job may name; ``restricted`` inputs are refused before any call."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+class _InvalidJob(ValueError):
+    """A diagnostic with fixed vocabulary, safe to show in the queue."""
 
-    Args:
-        task: The queue task id.
 
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+def _metadata(front: str) -> dict[str, str]:
+    """Read the single-value job fields in the queue's front-matter dialect."""
+    fields = {}
+    required = ("id", "job", "persona", "data_class")
+    for line in front.splitlines():
+        key, sep, raw = line.partition(":")
+        if not sep or key not in (*required, "title"):
+            continue
+        if key in fields:
+            raise _InvalidJob(f"Duplicate job field {key}")
+        value = re.sub(r"\s+#.*$", "", raw).strip()
+        if value.startswith("[") and value.endswith("]"):
+            raise _InvalidJob(f"Expected a single {key}")
+        if len(value) >= 2 and value[0] in ("'", '"') and value[0] == value[-1]:
+            value = value[1:-1]
+        fields[key] = value
+    for key in required:
+        if not fields.get(key, "").strip():
+            raise _InvalidJob(f"Missing job field {key}")
+    for key in ("id", "persona"):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", fields[key]):
+            raise _InvalidJob(f"Invalid job field {key}")
+    return fields
+
+
+def _sections(body: str) -> dict[str, list[str]]:
+    """Collect just the two recognized sections and refuse ambiguous duplicates."""
+    sections: dict[str, list[str]] = {}
+    section = ""
+    for line in body.splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip()
+            if section in sections:
+                raise _InvalidJob("Duplicate job section")
+            if section in ("Instructions", "Inputs"):
+                sections[section] = []
+        elif section in sections:
+            sections[section].append(line)
+    return sections
 
 
 @dataclass(frozen=True)
@@ -79,9 +119,31 @@ def parse_spec(text: str) -> JobSpec:
         ValueError: No front matter; ``id``, ``job``, ``persona`` or ``data_class`` missing or
             empty; no Instructions section or an empty one; an input line whose class is not
             ``public``, ``internal`` or ``restricted``, or whose rel is empty.
-    """  # noqa: DOC502 raised by the body queue task jr1 writes
-    _ = text
-    _not_written("jr1-job-entry")
+    """  # noqa: DOC503 _InvalidJob is a ValueError subclass
+    front = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+    if not front:
+        raise _InvalidJob("Missing front matter")
+    fields = _metadata(front.group(1))
+    sections = _sections(text[front.end() :])
+    instructions = "\n".join(sections.get("Instructions", [])).strip()
+    if not instructions:
+        raise _InvalidJob("Missing job instructions")
+    inputs = []
+    for line in sections.get("Inputs", []):
+        if line.startswith("- "):
+            cls, _, rel = line[2:].partition(":")
+            if cls not in (*INPUT_CLASSES, "restricted") or not rel.strip():
+                raise _InvalidJob("Invalid input class or path")
+            inputs.append((cls, rel.strip()))
+    return JobSpec(
+        fields["id"],
+        fields["job"],
+        fields["persona"],
+        fields["data_class"],
+        fields.get("title") or fields["id"],
+        instructions,
+        tuple(inputs),
+    )
 
 
 def fetch_inputs(client: AivaultClient, job_cls: DataClass, inputs: Sequence[tuple[str, str]]
@@ -103,9 +165,59 @@ def fetch_inputs(client: AivaultClient, job_cls: DataClass, inputs: Sequence[tup
 
     Raises:
         ValueError: An input class that is restricted, unknown or above ``job_cls``.
-    """  # noqa: DOC502 raised by the body queue task jr1 writes
-    _ = (client, job_cls, inputs)
-    _not_written("jr1-job-entry")
+    """
+    if job_cls not in INPUT_CLASSES.values() or len(inputs) > draft_runner.MAX_INPUTS:
+        raise ValueError("Invalid job class or number of inputs")
+    checked = []
+    for name, rel in inputs:
+        cls = INPUT_CLASSES.get(name)
+        if cls is None or cls > job_cls:
+            raise ValueError("Input exceeds job class")
+        layout.parts(rel, cls)
+        checked.append((cls, rel))
+
+    values = []
+    for cls, rel in checked:
+        answer = client.read(cls, rel)
+        text = answer.get("text")
+        if not isinstance(text, str) or answer.get("rel", rel) != rel:
+            raise ValueError("Invalid vault reply")
+        values.append(text)
+    return tuple(values)
+
+
+def _port(url: str) -> int:
+    """Accept the exact origin of a local worker shim without URL reinterpretation."""
+    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})", url)
+    if not match or int(match[1]) > 65535:
+        raise _InvalidJob("Invalid local worker address")
+    return int(match[1])
+
+
+def _answer(response: http.client.HTTPResponse) -> str:
+    """Only a bounded structured answer can become a draft."""
+    if response.status != 200:
+        raise RuntimeError("Worker request failed")
+    raw = response.read(2_097_153)
+    if len(raw) > 2_097_152:
+        raise RuntimeError("Worker reply too large")
+    try:
+        data = json.loads(raw)
+        choices = data["choices"]
+        if not isinstance(choices, list):
+            raise ValueError
+        content = choices[0]["message"]["content"]
+    except (ValueError, TypeError, IndexError, KeyError, RecursionError):
+        raise RuntimeError("Invalid worker response") from None
+    if not isinstance(content, str):
+        raise RuntimeError("Missing worker answer")
+    text = content.strip()
+    while text.startswith("<think>"):
+        _, end, text = text.partition("</think>")
+        if not end:
+            raise RuntimeError("Incomplete worker response")
+        text = text.strip()
+    return text
 
 
 @dataclass(frozen=True)
@@ -128,13 +240,9 @@ class ShimModel:
 
     def complete(self, messages: Sequence[dict[str, str]], *, max_tokens: int) -> str:
         """One chat completion; the answer's text."""
-        if not self.url.startswith("http://127.0.0.1:"):
-            raise ValueError(f"url must start with http://127.0.0.1:, got {self.url}")
-        import http.client
-        import json
-        from urllib.parse import urlparse
-
-        parsed = urlparse(self.url)
+        port = _port(self.url)
+        if not re.fullmatch(r"[!-~]+", self.key):
+            raise _InvalidJob("Invalid local worker key")
         body = json.dumps(
             {
                 "model": self.model,
@@ -143,36 +251,59 @@ class ShimModel:
                 "stream": False,
             }
         ).encode()
-        assert parsed.hostname is not None
-        conn = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=MODEL_TIMEOUT_S)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=MODEL_TIMEOUT_S)
         try:
             conn.request(
                 "POST",
                 "/v1/chat/completions",
                 body=body,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self.key}",
-                },
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"},
             )
-            resp = conn.getresponse()
-            if resp.status != 200:
-                raise RuntimeError(f"HTTP {resp.status}")
-            try:
-                data = json.loads(resp.read())
-            except (json.JSONDecodeError, ValueError):
-                raise RuntimeError("non-JSON response") from None
-            choices = data.get("choices")
-            if not choices:
-                raise RuntimeError("missing choices")
-            content = choices[0].get("message", {}).get("content")
-            if not isinstance(content, str):
-                raise RuntimeError("non-string content")
-            # Remove leading <think>...</think> block
-            text = re.sub(r"^<think>.*?</think>\s*", "", content, flags=re.DOTALL)
-            return text.strip()
+            return _answer(conn.getresponse())
+        except (http.client.HTTPException, OSError):
+            raise RuntimeError("Local worker unavailable") from None
         finally:
             conn.close()
+
+
+def _prepare(spec: JobSpec, directory: Path) -> draft_runner.DraftJob:
+    """Check class, identity, grants and input count without contacting the vault."""
+    cls = INPUT_CLASSES.get(spec.cls)
+    if cls is None:
+        raise _InvalidJob("Unknown or restricted job class")
+    if spec.kind not in draft_runner.JOB_KINDS:
+        raise _InvalidJob("Unknown job kind")
+    path = directory / f"{spec.persona}.md"
+    if path.is_symlink() or not path.is_file():
+        raise _InvalidJob("Missing or invalid persona")
+    persona = personas.load(path)
+    if "notes.draft" not in persona.grants or (spec.inputs and "notes.read" not in persona.grants):
+        raise _InvalidJob("Missing persona note grants")
+    job = draft_runner.DraftJob(spec.id, spec.kind, persona, cls, spec.title, spec.instructions)
+    draft_runner.check_job(job)
+    if len(spec.inputs) > draft_runner.MAX_INPUTS:
+        raise _InvalidJob("Too many inputs")
+    return job
+
+
+def _run(args: argparse.Namespace) -> dict[str, object]:
+    """Run the approved request with a local model and report only the expected draft path."""
+    key = os.environ.get(MODEL_KEY_ENV, "")
+    if not re.fullmatch(r"[!-~]+", key):
+        raise _InvalidJob("Missing or invalid local worker key")
+    _port(args.model_url)
+    spec = parse_spec(args.spec.read_text(encoding="utf-8"))
+    job = _prepare(spec, args.personas)
+    today = date.today()
+    expected = draft_runner.draft_name(job, today)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}\.md", expected):
+        raise _InvalidJob("Draft name too long")
+    client = AivaultClient(args.socket) if args.socket else AivaultClient()
+    job = replace(job, inputs=fetch_inputs(client, job.cls, spec.inputs))
+    path = draft_runner.run(job, ShimModel(args.model_url, key), AivaultDraftWriter(client), today)
+    if path != f"drafts/{expected}":
+        raise _InvalidJob("Unexpected vault draft path")
+    return {"ok": True, "draft": path, "cls": spec.cls}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -196,8 +327,19 @@ def main(argv: list[str] | None = None) -> int:
         The exit status.
     """
     parser = argparse.ArgumentParser(prog="aiplatform.jobs")
-    _ = (parser, argv)
-    _not_written("jr1-job-entry")
+    parser.add_argument("--spec", type=Path, required=True)
+    parser.add_argument("--model-url", required=True)
+    parser.add_argument("--personas", type=Path, default=DEFAULT_PERSONAS)
+    parser.add_argument("--socket", type=Path)
+    try:
+        result = _run(parser.parse_args(argv))
+    except _InvalidJob as exc:
+        result = {"ok": False, "error": str(exc)}
+    except (ValueError, VaultCallError, RuntimeError, OSError):
+        # Services and parser errors can include note text, keys and private paths.
+        result = {"ok": False, "error": "Job failed. Check the persona, inputs and local services."}
+    sys.stdout.write(json.dumps(result) + "\n")
+    return 0 if result["ok"] else 1
 
 
 if __name__ == "__main__":
