@@ -1,17 +1,1 @@
-# Duplicate Ticker Bug
-
-## Problem
-
-The `parse_holdings_csv` function in `src/aiplatform/personal/finance_holdings.py`
-was missing validation to reject duplicate ticker symbols in the CSV input.
-Without this check, a CSV containing two rows with the same ticker (e.g., two
-rows for AAPL) would silently create duplicate holdings instead of raising an
-error.
-
-## How the test catches it
-
-The test `test_duplicate_ticker` in
-`tests/aiplatform/test_personal_holdings_refusals.py::TestParseHoldingsCsvRefusals`
-sends synthetic CSV data with two rows sharing the same ticker symbol. It
-asserts that `parse_holdings_csv` raises a `StatementError` when it encounters
-the duplicate, preventing the creation of duplicate positions.
+The duplicate ticker validation was removed from `parse_holdings_csv`, so CSV rows with repeated ticker symbols no longer raise an error. The regression test `test_duplicate_ticker` in `TestParseHoldingsCsvRefusals` sends synthetic CSV data with two AAPL rows and asserts that `parse_holdings_csv` raises a `StatementError` naming the second row (line 3). This test catches the regression by confirming the check still rejects duplicates.
