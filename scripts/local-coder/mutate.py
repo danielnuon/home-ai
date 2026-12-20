@@ -255,6 +255,8 @@ def mutants(path: str, source: str, lines: set[int]) -> list[Mutant]:
     # identifies exactly one node on a fresh parse, including inside f-strings.
     for index, node in enumerate(ast.walk(tree)):
         if getattr(node, "lineno", None) in lines and node not in docs:
+            if not isinstance(node, (ast.expr, ast.stmt)):
+                continue
             for kind, before, after, position in _edits(node):
                 sites.append(
                     _Site(node.lineno, node.col_offset, kind, before, after, index, position)
@@ -357,7 +359,7 @@ def _run_one(
     repo: Path,
     test_cmd: Sequence[str],
     timeout_s: int,
-) -> tuple[int, bool]:
+) -> tuple[int, int]:
     """Run one mutant and return (killed, timed_out)."""
     original = path.read_bytes()
     env = os.environ.copy()
@@ -378,7 +380,7 @@ def _run_one(
             return 1, 1
         else:
             killed = result.returncode != 0
-            return killed, 0
+            return int(killed), 0
         finally:
             path.write_bytes(original)
 
@@ -405,8 +407,6 @@ def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: 
     Raises:
         FileNotFoundError: If a mutant's file is missing.
     """
-    env = os.environ.copy()
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
     total = 0
     killed = 0
     timed_out = 0
