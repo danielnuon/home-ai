@@ -18,6 +18,7 @@ import { QueryState } from "../components/QueryState";
 import { Reveal } from "../components/Reflow";
 import { Sheet } from "../components/Sheet";
 import { clockTime } from "../design/time";
+import { useToast } from "../components/Toasts";
 
 const STATE_WORDS: Record<InstallStatus["state"], { label: string; status: string }> = {
   queued: { label: "Approved", status: "working" },
@@ -98,6 +99,18 @@ function restarts(update: AvailableUpdate): string {
 
 /** Why an update needs the desk, and the command to run there. */
 function DeskOnly({ update }: { update: AvailableUpdate }) {
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(update.desk_command);
+      toast({ message: "Copied" });
+    } catch {
+      toast({
+        message: "Couldn't copy here. Select the command and copy it.",
+        tone: "problem",
+      });
+    }
+  };
   if (!update.desk_command) {
     return (
       <div className="stack">
@@ -114,6 +127,9 @@ function DeskOnly({ update }: { update: AvailableUpdate }) {
   return (
     <div className="stack">
       <p className="status-attention">This one needs the desk.</p>
+      <button type="button" className="btn compact" onClick={copy}>
+        Copy commands
+      </button>
       <code
         style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
       >
