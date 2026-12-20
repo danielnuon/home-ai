@@ -13,6 +13,7 @@ import { useAction } from "../api/actions";
 import { approveUpdate } from "../api/passkey";
 import { useUpdates } from "../api/queries";
 import type { AvailableUpdate, InstallProgress, InstallStatus, ReleaseVersion } from "../api/types";
+import type { UpdatesOverview } from "../api/types";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { Reveal } from "../components/Reflow";
@@ -127,20 +128,16 @@ function DeskOnly({ update }: { update: AvailableUpdate }) {
   return (
     <div className="stack">
       <p className="status-attention">This one needs the desk.</p>
+      <p className="small">Paste one line in Terminal as {update.desk_account}.</p>
+      <p className="small">
+        Type yes only if the installer shows {update.commit.slice(0, 12)} without -dirty.
+      </p>
       <button type="button" className="btn compact" onClick={copy}>
         Copy commands
       </button>
-      <code
-        style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
-      >
+      <code style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
         {update.desk_command}
       </code>
-      <p className="small">
-        Check the commit prefix {update.commit.slice(0, 12)} before typing yes.
-      </p>
-      <p className="small">
-        {update.desk_account}
-      </p>
       <p className="small">{update.desk_recovery}</p>
       {update.desk_reasons.map((reason) => (
         <p key={reason} className="small">
@@ -252,6 +249,14 @@ function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
   );
 }
 
+/** Return the last checked time or watcher error as a short string. */
+function lastChecked(updates: UpdatesOverview): string {
+  return updates.check_error ??
+    (updates.checked_at
+      ? `Last checked at ${clockTime(updates.checked_at)}.`
+      : "The update watcher has not checked yet.");
+}
+
 /** The Updates page. */
 export default function Updates() {
   const query = useUpdates();
@@ -278,12 +283,7 @@ export default function Updates() {
               <p>You're up to date.</p>
             </div>
           )}
-          <p className="small muted">
-            {updates.check_error ??
-              (updates.checked_at
-                ? `Last checked at ${clockTime(updates.checked_at)}.`
-                : "The update watcher has not checked yet.")}
-          </p>
+          <p className="small muted">{lastChecked(updates)}</p>
         </Page>
       )}
     </QueryState>
