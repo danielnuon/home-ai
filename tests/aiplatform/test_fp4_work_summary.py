@@ -160,3 +160,17 @@ def test_another_slice_validated() -> None:
     result = work_summary(histories)
     assert result["total"] == 1
     assert result["validate"] == 1
+
+
+# -- whitespace-only slice id --
+
+
+def test_whitespace_slice_id() -> None:
+    """Whitespace-only slice id raises ValueError."""
+
+    def gen():
+        yield ("s1", ["interface_merged"])
+        yield ("   ", [])
+
+    with pytest.raises(ValueError, match="blank"):
+        work_summary(gen())

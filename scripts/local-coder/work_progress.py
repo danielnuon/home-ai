@@ -117,7 +117,7 @@ def work_summary(
     seen_ids: set[str] = set()
 
     for slice_id, events in histories:
-        if not slice_id:
+        if not slice_id or slice_id.isspace():
             raise ValueError("blank slice id")
         if slice_id in seen_ids:
             raise ValueError(f"duplicate slice id {slice_id!r}")
@@ -163,7 +163,7 @@ def review_summary(
     seen_ids: set[str] = set()
 
     for slice_id, events in histories:
-        if not slice_id:
+        if not slice_id or slice_id.isspace():
             raise ValueError("blank slice id")
         if slice_id in seen_ids:
             raise ValueError(f"duplicate slice id {slice_id!r}")

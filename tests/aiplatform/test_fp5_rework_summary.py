@@ -126,3 +126,17 @@ def test_no_labels_from_input_ids() -> None:
     result = work_progress.review_summary(histories)
     for key in result:
         assert "my_slice_id" not in key
+
+
+# -- whitespace-only slice id --
+
+
+def test_whitespace_slice_id() -> None:
+    """Whitespace-only slice id raises ValueError."""
+
+    def gen():
+        yield ("s1", ["interface_merged", "tests_red", "code_ready", "checks_passed"])
+        yield ("   ", [])
+
+    with pytest.raises(ValueError, match="blank"):
+        work_progress.review_summary(gen())
