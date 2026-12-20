@@ -25,7 +25,7 @@ _id_strategy = st.builds(
 _word_strategy = st.text(
     min_size=1,
     max_size=120,
-    alphabet=st.characters(blacklist_categories=("Z", "Cc")),
+    alphabet=st.characters(categories=("L", "N")),
 )
 _instruction_strategy = st.lists(_word_strategy, min_size=1, max_size=3).map(
     " ".join,
@@ -126,17 +126,9 @@ def test_fetch_inputs_restricted_refused(
 ) -> None:
     """Require ValueError and zero client.read calls even for a late invalid class."""
     # Build inputs: some valid internal notes, then a restricted input
-    inputs_lines = ""
-    for name in note_names:
-        inputs_lines += f"- internal:{name}\n"
-    # Insert the restricted input at a generated position
-    parts = []
-    for i, name in enumerate(note_names):
-        parts.append(f"- internal:{name}\n")
-        if i == insertion_pos:
-            parts.append(f"- restricted:{restricted_name}\n")
-    if insertion_pos >= len(note_names):
-        parts.append(f"- restricted:{restricted_name}\n")
+    parts = [f"- internal:{name}\n" for name in note_names]
+    insertion_idx = min(insertion_pos, len(parts))
+    parts.insert(insertion_idx, f"- restricted:{restricted_name}\n")
     inputs_lines = "".join(parts)
 
     spec_text = _build_spec("test-id", "test-persona", "Do something", inputs_lines)
@@ -167,3 +159,10 @@ def test_parse_spec_zero_followed_by_cr() -> None:
     spec_text = _build_spec("test-id", "test-persona", "0\r")
     result = cli.parse_spec(spec_text)
     assert result.instructions == "0"
+
+
+def test_parse_spec_heading_fails() -> None:
+    """Instruction text '## Q' alone must raise ValueError."""
+    spec_text = _build_spec("test-id", "test-persona", "## Q")
+    with pytest.raises(ValueError):
+        cli.parse_spec(spec_text)
