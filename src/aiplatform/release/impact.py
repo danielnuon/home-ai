@@ -70,9 +70,29 @@ DESK_ONLY: tuple[tuple[str, str], ...] = (
 )
 """Path prefixes a release may not change from Brain, and what each one is, for the Owner."""
 
-DESK_COMMAND = "sudo /Users/owner/home-ai/repo/scripts/install/install.sh"
-"""What the Owner runs from deskadmin when a release needs the
-desk, after `git pull --ff-only` in that clone as the Owner (scripts/install/RUNBOOK.md)."""
+DESK_ACCOUNT = "deskadmin with the owner account also logged in"
+"""The deskadmin account and that the owner account is also logged in."""
+
+DESK_COMMAND = (
+    "sudo -u owner /bin/sh -ec '"
+    "cd /Users/owner/home-ai/repo; "
+    'test "$(git branch --show-current)" = main; '
+    "changes=$(git status --porcelain); "
+    'test -z "$changes"; '
+    'test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; '
+    "git fetch origin main; "
+    "git merge --ff-only FETCH_HEAD; "
+    'test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"; '
+    "git log -1 --oneline' "
+    "&& sudo /Users/owner/home-ai/repo/scripts/install/install.sh"
+)
+"""What the Owner runs from deskadmin when a release needs the desk."""
+
+DESK_RECOVERY = (
+    "If the update stops, keep your local work. "
+    "Inspect git status as owner and resolve any differences before retrying."
+)
+"""What to do if the update stops: keep local work and resolve differences."""
 
 RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/control_center/web/", ("com.aiplatform.brain",)),
