@@ -242,3 +242,135 @@ def repeated(
                 match_found = True
 
     return match_found
+
+
+def _validate_case_id(
+    case_id: str,
+    seen_ids: set[str],
+    row: tuple[str, str, int, int | None],
+) -> None:
+    """Validate case_id is non-blank and not duplicated."""
+    if not case_id or not case_id.strip():
+        raise ValueError(f"Blank case_id in row: {row}")
+    if case_id in seen_ids:
+        raise ValueError(f"Duplicate case_id: {case_id}")
+    seen_ids.add(case_id)
+
+
+def _validate_attempts(
+    attempts: int,
+    row: tuple[str, str, int, int | None],
+) -> None:
+    """Validate attempts is a plain non-negative int."""
+    if isinstance(attempts, bool) or not isinstance(attempts, int):
+        raise ValueError(f"Invalid attempts in row: {row}")
+    if attempts < 0:
+        raise ValueError(f"Negative attempts in row: {row}")
+
+
+def _validate_seconds(
+    state: str,
+    seconds_to_green: int | None,
+    row: tuple[str, str, int, int | None],
+) -> None:
+    """Validate seconds_to_green matches the state."""
+    if state == "healed":
+        if seconds_to_green is None:
+            raise ValueError(f"Healed row missing seconds_to_green: {row}")
+        if not isinstance(seconds_to_green, int):
+            raise ValueError(f"Invalid seconds_to_green in row: {row}")
+        if seconds_to_green < 0:
+            raise ValueError(f"Negative seconds_to_green in row: {row}")
+    elif seconds_to_green is not None:
+        raise ValueError(f"Non-healed row with seconds_to_green: {row}")
+
+
+def _validate_row(
+    row: tuple[str, str, int, int | None],
+    seen_ids: set[str],
+) -> tuple[str, str, int, int | None]:
+    """Validate a single row and return it unpacked."""
+    case_id, state, attempts, seconds_to_green = row
+    _validate_case_id(case_id, seen_ids, row)
+    if state not in _VALID_STATES:
+        raise ValueError(f"Unknown state '{state}' in row: {row}")
+    _validate_attempts(attempts, row)
+    _validate_seconds(state, seconds_to_green, row)
+    return case_id, state, attempts, seconds_to_green
+
+
+_VALID_STATES = frozenset(
+    {
+        "open",
+        "awaiting_install",
+        "healed",
+        "flaky",
+        "parked",
+        "not_reproduced",
+    }
+)
+
+
+def heal_metrics(
+    rows: Iterable[tuple[str, str, int, int | None]],
+) -> dict[str, int | float | None]:
+    """Compute healing metrics from case rows.
+
+    Each row is ``(case_id, state, attempts, seconds_to_green)``.
+    Validates that case_id is non-blank (rejects whitespace-only).
+
+    Args:
+        rows: An iterable of case rows.
+
+    Returns:
+        A dict with counts per state, total attempts, healed_share,
+        and median_s.
+
+    Raises:
+        ValueError: If any case_id is blank, attempts is invalid,
+            seconds_to_green is invalid, or duplicate case_ids exist.
+    """
+    from statistics import median as _median
+
+    counts: dict[str, int] = {
+        "open": 0,
+        "awaiting_install": 0,
+        "healed": 0,
+        "flaky": 0,
+        "parked": 0,
+        "not_reproduced": 0,
+    }
+    total_attempts = 0
+    seen_ids: set[str] = set()
+    healed_durations: list[int] = []
+
+    for row in rows:
+        _case_id, state, attempts, seconds_to_green = _validate_row(row, seen_ids)
+
+        if state == "healed":
+            healed_durations.append(seconds_to_green)
+
+        counts[state] += 1
+        total_attempts += attempts
+
+    healed_count = counts["healed"]
+
+    healed_share: float | None = None
+    if healed_count > 0:
+        healed_share = healed_count / (healed_count + counts["flaky"] + counts["parked"])
+
+    median_s: int | float | None = None
+    if healed_durations:
+        median_s = _median(healed_durations)
+
+    return {
+        "open": counts["open"],
+        "awaiting_install": counts["awaiting_install"],
+        "healed": healed_count,
+        "flaky": counts["flaky"],
+        "parked": counts["parked"],
+        "not_reproduced": counts["not_reproduced"],
+        "attempts": total_attempts,
+        "healed_share": healed_share,
+        "median_s": median_s,
+    }

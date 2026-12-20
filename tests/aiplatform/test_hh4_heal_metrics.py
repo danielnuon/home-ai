@@ -154,3 +154,17 @@ def test_negative_elapsed() -> None:
     rows = [("n1", "healed", 1, -1)]
     with pytest.raises(ValueError):
         heal_metrics(rows)
+
+
+def test_space_case_id_after_valid() -> None:
+    """Space-only case_id raises ValueError after a valid record."""
+    rows = [("v1", "open", 1, None), ("   ", "healed", 2, 5)]
+    with pytest.raises(ValueError):
+        heal_metrics(rows)
+
+
+def test_tab_case_id_after_valid() -> None:
+    """Tab-only case_id raises ValueError after a valid record."""
+    rows = [("v1", "open", 1, None), ("\t", "healed", 2, 5)]
+    with pytest.raises(ValueError):
+        heal_metrics(rows)
