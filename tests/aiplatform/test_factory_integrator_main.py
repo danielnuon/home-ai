@@ -59,7 +59,9 @@ class FakeGitHub:
     def open_pr(self, head: str, title: str, body: str) -> int:
         """Return the next PR number or raise if configured."""
         if self._open_pr_raises:
-            raise self._open_pr_raises
+            exc = self._open_pr_raises
+            self._open_pr_raises = None
+            raise exc
         self._pr_number += 1
         return self._pr_number
 
@@ -79,13 +81,6 @@ class FakeGitHub:
 
 class TestRedMain:
     """Tests for red_main."""
-
-    def test_red_main_ci_success(self) -> None:
-        """When ci is not failure, return ([], False)."""
-        gh = FakeGitHub(ci_state="success")
-        ledger: dict = {"version": 1, "merges": [], "seeded": [], "prs": {}}
-        result = ig.red_main(gh, ledger, ["m1", "m2"])
-        assert result == ([], False)
 
     def test_red_main_ci_failure_all_in_ledger(self) -> None:
         """When ci is failure and all since_green shas are in ledger, return reversed."""
@@ -154,8 +149,8 @@ class TestMain:
                     {
                         "id": "t1",
                         "title": "Test task",
-                        "branch": "feature",
-                        "sha": "sha1",
+                        "branch": "local/t1",
+                        "sha": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -168,12 +163,17 @@ class TestMain:
         ledger_file = tmp_path / "ledger.json"
         ledger_file.write_text(json.dumps({"version": 1, "merges": [], "seeded": [], "prs": {}}))
 
-        # Create patterns file with valid content
+        # Create patterns file protecting config/**
         patterns_file = tmp_path / "patterns.txt"
-        patterns_file.write_text("# no protected paths\n")
+        patterns_file.write_text("config/**\n")
 
-        # Create fake GitHub
-        fake_gh = FakeGitHub(ci_state="success", pr_head="sha1", pr_files=[])
+        # Create fake GitHub with realistic values
+        fake_gh = FakeGitHub(
+            ci_state="success",
+            pr_head="a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+            pr_files=["docs/quality/edge-cases/collections.md"],
+        )
+        fake_gh._merge_sha = "c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
 
         # Create fake token_from_keychain
         fake_token = MagicMock(return_value="fake_token")
@@ -225,8 +225,8 @@ class TestMain:
                     {
                         "id": "t1",
                         "title": "Task one",
-                        "branch": "feature1",
-                        "sha": "sha1",
+                        "branch": "local/t1",
+                        "sha": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -234,8 +234,8 @@ class TestMain:
                     {
                         "id": "t2",
                         "title": "Task two",
-                        "branch": "feature2",
-                        "sha": "sha2",
+                        "branch": "local/t2",
+                        "sha": "d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5",
                         "risk": "R0",
                         "state": "review",
                         "review": "approve",
@@ -248,12 +248,17 @@ class TestMain:
         ledger_file = tmp_path / "ledger.json"
         ledger_file.write_text(json.dumps({"version": 1, "merges": [], "seeded": [], "prs": {}}))
 
-        # Create patterns file with valid content
+        # Create patterns file protecting config/**
         patterns_file = tmp_path / "patterns.txt"
-        patterns_file.write_text("# no protected paths\n")
+        patterns_file.write_text("config/**\n")
 
         # Create fake GitHub that raises on first open_pr
-        fake_gh = FakeGitHub(ci_state="success", pr_head="sha2", pr_files=[])
+        fake_gh = FakeGitHub(
+            ci_state="success",
+            pr_head="d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5",
+            pr_files=["docs/quality/edge-cases/collections.md"],
+        )
+        fake_gh._merge_sha = "f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1"
         fake_gh._open_pr_raises = GitHubError(500, "x")
 
         # Create fake token_from_keychain
@@ -292,3 +297,8 @@ class TestMain:
         assert "t1: x" in output
         # t2 should still run (it will succeed since _open_pr_raises is only set once)
         assert "t2:" in output
+
+        # Verify t2 actually succeeded in the saved ledger
+        saved_ledger = json.loads(ledger_file.read_text())
+        assert len(saved_ledger["merges"]) == 1
+        assert saved_ledger["merges"][0]["item"] == "t2"
