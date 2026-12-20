@@ -53,6 +53,7 @@ def test_help_displays_flags(capsys: pytest.CaptureFixture[str]) -> None:
     assert "--batch-streams" in out
     assert "concurrent" in out.lower()
     assert "lock" in out.lower()
+    assert "default: the lock's plan" in " ".join(out.lower().split())
 
 
 def test_main_with_batch_flags(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

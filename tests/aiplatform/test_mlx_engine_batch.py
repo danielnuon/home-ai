@@ -66,6 +66,18 @@ def setup_engine(batch: bool = True) -> tuple:
     return engine, lm
 
 
+def test_engine_default_is_unbatched() -> None:
+    """Default engine is unbatched: batch=False, stream generate, no batch calls."""
+    lm = BatchLm()
+    engine = MlxLmEngine({"m": "m"}, mlx=fake_mx(), mlx_lm=lm)
+    assert engine.batch is False
+    engine.load("m", 1)
+    tokens = list(engine.generate("m", chat()))
+    joined = "".join(t.text for t in tokens)
+    assert joined == lm.reply
+    assert lm.calls == 0
+
+
 def test_batch_decode() -> None:
     """One end-to-end batch decode: text is 'hi', final eos, one call."""
     engine, lm = setup_engine()
