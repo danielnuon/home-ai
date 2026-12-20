@@ -151,3 +151,75 @@ def test_equal_counts_with_swapped_ids() -> None:
     with pytest.raises(MigrationError) as exc_info:
         verify_readback(expected, observed)
     assert _SENTINEL not in str(exc_info.value)
+
+
+def test_none_digest_raises() -> None:
+    """A None digest raises MigrationError."""
+    expected = [("cases", "r1", "rel-a", None)]
+    observed = [("cases", "r1", "rel-a", None)]
+    with pytest.raises(MigrationError) as exc_info:
+        verify_readback(expected, observed)
+    assert _SENTINEL not in str(exc_info.value)
+
+
+def test_none_digest_observed_raises() -> None:
+    """A None digest in observed raises MigrationError."""
+    expected = [("cases", "r1", "rel-a", "a" * 64)]
+    observed = [("cases", "r1", "rel-a", None)]
+    with pytest.raises(MigrationError) as exc_info:
+        verify_readback(expected, observed)
+    assert _SENTINEL not in str(exc_info.value)
+
+
+def test_bytes_digest_raises() -> None:
+    """A bytes digest raises MigrationError."""
+    expected = [("cases", "r1", "rel-a", b"a" * 64)]
+    observed = [("cases", "r1", "rel-a", b"a" * 64)]
+    with pytest.raises(MigrationError) as exc_info:
+        verify_readback(expected, observed)
+    assert _SENTINEL not in str(exc_info.value)
+
+
+def test_malformed_tuple_too_few_raises() -> None:
+    """A tuple with too few elements raises MigrationError."""
+    expected = [("cases", "r1", "rel-a")]
+    observed = [("cases", "r1", "rel-a")]
+    with pytest.raises(MigrationError) as exc_info:
+        verify_readback(expected, observed)
+    assert _SENTINEL not in str(exc_info.value)
+
+
+def test_malformed_tuple_too_many_raises() -> None:
+    """A tuple with too many elements raises MigrationError."""
+    expected = [("cases", "r1", "rel-a", "a" * 64, "extra")]
+    observed = [("cases", "r1", "rel-a", "a" * 64, "extra")]
+    with pytest.raises(MigrationError) as exc_info:
+        verify_readback(expected, observed)
+    assert _SENTINEL not in str(exc_info.value)
+
+
+def test_whitespace_row_id_raises() -> None:
+    """A whitespace-only row_id raises MigrationError."""
+    expected = [("cases", "   ", "rel-a", "a" * 64)]
+    observed = [("cases", "   ", "rel-a", "a" * 64)]
+    with pytest.raises(MigrationError) as exc_info:
+        verify_readback(expected, observed)
+    assert _SENTINEL not in str(exc_info.value)
+
+
+def test_whitespace_rel_raises() -> None:
+    """A whitespace-only rel raises MigrationError."""
+    expected = [("cases", "r1", "   ", "a" * 64)]
+    observed = [("cases", "r1", "   ", "a" * 64)]
+    with pytest.raises(MigrationError) as exc_info:
+        verify_readback(expected, observed)
+    assert _SENTINEL not in str(exc_info.value)
+
+
+def test_digest_ending_in_newline_raises() -> None:
+    """A digest ending in a newline raises MigrationError."""
+    expected = [("cases", "r1", "rel-a", "a" * 63 + "\n")]
+    observed = [("cases", "r1", "rel-a", "a" * 63 + "\n")]
+    with pytest.raises(MigrationError) as exc_info:
+        verify_readback(expected, observed)
+    assert _SENTINEL not in str(exc_info.value)

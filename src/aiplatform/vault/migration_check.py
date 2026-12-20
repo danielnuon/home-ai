@@ -81,10 +81,19 @@ def verify_readback(
     obs_list = list(observed)
 
     for entry in exp_list + obs_list:
-        if not _HEX64.fullmatch(entry[3]):
+        if not isinstance(entry, tuple) or len(entry) != 4:
+            raise MigrationError(_GENERIC_MESSAGE)
+        table, row_id, rel, digest = entry
+        if not isinstance(table, str) or not isinstance(row_id, str):
+            raise MigrationError(_GENERIC_MESSAGE)
+        if not isinstance(rel, str) or not isinstance(digest, str):
+            raise MigrationError(_GENERIC_MESSAGE)
+        if not row_id.strip() or not rel.strip():
+            raise MigrationError(_GENERIC_MESSAGE)
+        if not _HEX64.fullmatch(digest):
             raise MigrationError(_GENERIC_MESSAGE)
 
-    manifest(exp_list)
+    counts = manifest(exp_list)
     manifest(obs_list)
 
     exp_set = set(exp_list)
@@ -93,7 +102,7 @@ def verify_readback(
     if exp_set != obs_set:
         raise MigrationError(_GENERIC_MESSAGE)
 
-    return manifest(exp_list)
+    return counts
 
 
 def prepare_notes(
