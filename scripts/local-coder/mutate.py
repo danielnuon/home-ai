@@ -397,6 +397,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     diff = Path(args.diff).read_text()
     test_cmd = shlex.split(args.tests)
 
+    _validate_args(test_cmd, args.timeout, args.min)
+
     lines = changed_lines(diff)
     all_mutants: list[Mutant] = []
     for path in sorted(lines):
@@ -404,7 +406,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         all_mutants.extend(mutants(path, source, lines[path]))
     all_mutants = all_mutants[:MAX_MUTANTS]
 
-    report = run(repo, all_mutants, test_cmd, args.timeout)
+    if all_mutants:
+        _run_baseline(repo, test_cmd, args.timeout)
+        report = run(repo, all_mutants, test_cmd, args.timeout)
+    else:
+        report = Report(total=0, killed=0, timed_out=0, survived=())
+
     score_val = score(report.killed, report.total)
     passed = score_val >= args.min
 
@@ -424,6 +431,46 @@ def main(argv: Sequence[str] | None = None) -> int:
     Path(args.out).write_text(json.dumps(report_dict, indent=2))
 
     return 0 if passed else 1
+
+
+def _validate_args(test_cmd: Sequence[str], timeout_s: int, min_score: float) -> None:
+    """Validate preconditions for a mutation run.
+
+    Raises ``ValueError`` when *test_cmd* is empty, *timeout_s* is not positive,
+    or *min_score* is outside ``[0, 1]`` (NaN included).
+    """
+    import math
+
+    if not test_cmd:
+        raise ValueError("test command must not be empty")
+    if timeout_s <= 0:
+        raise ValueError("timeout must be positive")
+    if not (0 <= min_score <= 1) or math.isnan(min_score):
+        raise ValueError("min must be between 0 and 1 inclusive")
+
+
+def _run_baseline(repo: Path, test_cmd: Sequence[str], timeout_s: int) -> None:
+    """Run the original test command once as a baseline check.
+
+    Raises ``ValueError`` with a fixed message when the baseline fails or times out.
+    """
+    import os
+
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        result = subprocess.run(
+            list(test_cmd),
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError("baseline test timed out") from None
+    if result.returncode != 0:
+        raise ValueError("baseline test failed")
 
 
 if __name__ == "__main__":
