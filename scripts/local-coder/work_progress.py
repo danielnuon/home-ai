@@ -128,3 +128,68 @@ def work_summary(
         counts["total"] += 1
 
     return counts
+
+
+def review_summary(
+    histories: Iterable[tuple[str, Iterable[str]]],
+) -> dict[str, int]:
+    """Count rework rounds and review status for each work item.
+
+    For every (slice_id, events) pair in *histories*, counts the total
+    number of *review_changes* events, how many slices are currently at
+    the *review* stage, how many have been revised at least once, the
+    maximum number of review rounds any single slice has gone through,
+    and how many parked slices have had at least one review_changes.
+    Uses :func:`slice_stage` to validate event order.
+
+    Args:
+        histories: An iterable of (slice_id, events) tuples.  *events*
+            is an iterable of event name strings in chronological order.
+
+    Returns:
+        A dict with keys ``slices``, ``pending``, ``findings_rounds``,
+        ``revised``, ``max_rounds``, and ``parked_after_changes``.
+
+    Raises:
+        ValueError: On a duplicate slice_id, a blank slice_id, or any
+            invalid event sequence propagated from :func:`slice_stage`.
+    """
+    total_slices: int = 0
+    pending: int = 0
+    findings_rounds: int = 0
+    revised: int = 0
+    max_rounds: int = 0
+    parked_after_changes: int = 0
+    seen_ids: set[str] = set()
+
+    for slice_id, events in histories:
+        if not slice_id:
+            raise ValueError("blank slice id")
+        if slice_id in seen_ids:
+            raise ValueError(f"duplicate slice id {slice_id!r}")
+        seen_ids.add(slice_id)
+
+        # Count review_changes events for this slice
+        events_list = list(events)
+        rounds = events_list.count("review_changes")
+        findings_rounds += rounds
+        if rounds > 0:
+            revised += 1
+        max_rounds = max(max_rounds, rounds)
+
+        final_stage = slice_stage(events_list)
+        if final_stage == "review":
+            pending += 1
+        if final_stage == "parked" and rounds > 0:
+            parked_after_changes += 1
+
+        total_slices += 1
+
+    return {
+        "slices": total_slices,
+        "pending": pending,
+        "findings_rounds": findings_rounds,
+        "revised": revised,
+        "max_rounds": max_rounds,
+        "parked_after_changes": parked_after_changes,
+    }
