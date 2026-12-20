@@ -26,10 +26,7 @@ def _make_vault(tmp_path: Path, cls: DataClass, notes: dict[str, str]) -> Path:
 
 def _make_index(root: Path, cls: DataClass) -> Index:
     """Create a migrated Index for the given class."""
-    system_dir = root / "_system"
-    system_dir.mkdir(exist_ok=True)
-    db_path = system_dir / f"index-{cls.name.lower()}.sqlite"
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
+    conn = sqlite3.connect(":memory:", isolation_level=None)
     idx = Index(conn)
     idx.migrate()
     return idx
