@@ -178,6 +178,60 @@ def test_observations_inf() -> None:
         comparison.compare(arms, obs)
 
 
+def test_observations_fractional_fixes_lean() -> None:
+    """Fractional fixes count in lean arm raises ValueError."""
+    arms = _make_arms()
+    obs = _make_observations()
+    obs["id-00"]["fixes"] = 0.5
+    with pytest.raises(ValueError, match="nonnegative int"):
+        comparison.compare(arms, obs)
+
+
+def test_observations_fractional_fixes_lifecycle() -> None:
+    """Fractional fixes count in lifecycle arm raises ValueError."""
+    arms = _make_arms()
+    obs = _make_observations()
+    obs["id-10"]["fixes"] = 0.5
+    with pytest.raises(ValueError, match="nonnegative int"):
+        comparison.compare(arms, obs)
+
+
+def test_observations_fractional_survived_lean() -> None:
+    """Fractional survived count in lean arm raises ValueError."""
+    arms = _make_arms()
+    obs = _make_observations()
+    obs["id-00"]["survived"] = 0.5
+    with pytest.raises(ValueError, match="nonnegative int"):
+        comparison.compare(arms, obs)
+
+
+def test_observations_fractional_survived_lifecycle() -> None:
+    """Fractional survived count in lifecycle arm raises ValueError."""
+    arms = _make_arms()
+    obs = _make_observations()
+    obs["id-10"]["survived"] = 0.5
+    with pytest.raises(ValueError, match="nonnegative int"):
+        comparison.compare(arms, obs)
+
+
+def test_fractional_durations_valid() -> None:
+    """Fractional durations in both arms produce correct sums."""
+    arms = _make_arms()
+    obs = _make_observations(blocking=3, fixes=5, survived=1, model_s=100.5, wall_s=200.5)
+    _set_lifecycle_obs(obs, model_s=150.5, wall_s=250.5)
+    result = comparison.compare(arms, obs)
+    assert result["lean"]["blocking"] == 30
+    assert result["lean"]["fixes"] == 50
+    assert result["lean"]["survived"] == 10
+    assert result["lean"]["model_s"] == 1005.0
+    assert result["lean"]["wall_s"] == 2005.0
+    assert result["lifecycle"]["blocking"] == 30
+    assert result["lifecycle"]["fixes"] == 50
+    assert result["lifecycle"]["survived"] == 10
+    assert result["lifecycle"]["model_s"] == 1505.0
+    assert result["lifecycle"]["wall_s"] == 2505.0
+
+
 # ---------------------------------------------------------------------------
 # Aggregation
 # ---------------------------------------------------------------------------
