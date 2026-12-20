@@ -175,6 +175,8 @@ def _validate_source_path(repo: Path, rel_path: str) -> Path:
     """
     if not rel_path:
         raise ValueError("relative path must not be empty")
+    if rel_path.startswith("/"):
+        raise ValueError("relative path must not be absolute")
     if ".." in rel_path.split("/"):
         raise ValueError("relative path must not contain parent components")
     parts = rel_path.split("/")
@@ -348,6 +350,39 @@ def _edits(node: ast.AST) -> Iterator[tuple[str, str, str, int]]:
         yield "return", "return " + ast.unparse(node.value), "return None", 0
 
 
+def _run_one(
+    mutant: Mutant,
+    path: Path,
+    *,
+    repo: Path,
+    test_cmd: Sequence[str],
+    timeout_s: int,
+) -> tuple[int, bool]:
+    """Run one mutant and return (killed, timed_out)."""
+    original = path.read_bytes()
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    with tempfile.TemporaryDirectory() as pycache_dir:
+        env["PYTHONPYCACHEPREFIX"] = pycache_dir
+        try:
+            path.write_bytes(mutant.source.encode())
+            result = subprocess.run(
+                list(test_cmd),
+                cwd=repo,
+                env=env,
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return 1, 1
+        else:
+            killed = result.returncode != 0
+            return killed, 0
+        finally:
+            path.write_bytes(original)
+
+
 def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: int) -> Report:
     """Run ``test_cmd`` once per mutant with the mutant written in place; always restore files.
 
@@ -377,31 +412,20 @@ def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: 
     timed_out = 0
     survived: list[Mutant] = []
 
-    for mutant in todo:  # noqa: PLR1702
-        path = repo / mutant.path
-        _validate_source_path(repo, mutant.path)
-        original = path.read_bytes()
-        with tempfile.TemporaryDirectory() as pycache_dir:
-            env["PYTHONPYCACHEPREFIX"] = pycache_dir
-            try:
-                path.write_bytes(mutant.source.encode())
-                result = subprocess.run(
-                    list(test_cmd),
-                    cwd=repo,
-                    env=env,
-                    capture_output=True,
-                    timeout=timeout_s,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
-                timed_out += 1
-                killed += 1
-            else:
-                killed += result.returncode != 0
-                if result.returncode == 0:
-                    survived.append(mutant)
-            finally:
-                path.write_bytes(original)
+    # Preflight every todo entry before any write, subprocess, or temp cache.
+    checked: list[tuple[Mutant, Path]] = []
+    for mutant in todo:
+        checked_path = _validate_source_path(repo, mutant.path)
+        checked.append((mutant, checked_path))
+
+    for mutant, path in checked:
+        m_killed, m_timed_out = _run_one(
+            mutant, path, repo=repo, test_cmd=test_cmd, timeout_s=timeout_s
+        )
+        killed += m_killed
+        timed_out += m_timed_out
+        if m_killed == 0:
+            survived.append(mutant)
         total += 1
 
     return Report(total=total, killed=killed, timed_out=timed_out, survived=tuple(survived))
@@ -445,8 +469,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     lines = changed_lines(diff)
     all_mutants: list[Mutant] = []
     for path in sorted(lines):
-        _validate_source_path(repo, path)
-        source = (repo / path).read_text()
+        checked_path = _validate_source_path(repo, path)
+        source = checked_path.read_text()
         all_mutants.extend(mutants(path, source, lines[path]))
     all_mutants = all_mutants[:MAX_MUTANTS]
 
