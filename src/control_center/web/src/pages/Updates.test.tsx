@@ -1,7 +1,7 @@
 /**
  * @file Updates: tests desk-only update with copy and non-desk update with install.
  */
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { AvailableUpdate, UpdatesOverview } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
@@ -70,7 +70,11 @@ const overview = (overrides: Partial<UpdatesOverview> = {}): UpdatesOverview => 
 });
 
 test("desk update shows command, copy button, no install, and clipboard works", async () => {
-  const clipboardSpy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const clipboardSpy = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: clipboardSpy },
+  });
 
   try {
     fakeServer({ "GET /api/v1/updates": () => overview() });
@@ -86,22 +90,25 @@ test("desk update shows command, copy button, no install, and clipboard works", 
     const versionNotes = await screen.findByText("2026.1.0");
     const lastInstallEl = await screen.findByText("Previous update installed");
 
-    expect(
-      commandEl.compareDocumentPosition(versionNotes),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(
-      commandEl.compareDocumentPosition(lastInstallEl),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(commandEl.compareDocumentPosition(versionNotes)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(commandEl.compareDocumentPosition(lastInstallEl)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
 
     const copyButton = screen.getByRole("button", { name: "Copy commands" });
-    await vi.waitFor(() => {
-      expect(copyButton).toBeInTheDocument();
-    });
-    copyButton.click();
+    fireEvent.click(copyButton);
+    await screen.findByText("Copied");
 
+    expect(clipboardSpy).toHaveBeenCalledTimes(1);
     expect(clipboardSpy).toHaveBeenCalledWith(command);
   } finally {
-    clipboardSpy.mockRestore();
+    if (clipboardDescriptor) {
+      Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    } else {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
   }
 });
 
@@ -114,9 +121,11 @@ test("non-desk update shows Install, no command or copy button", async () => {
   });
   renderPage(<Updates />);
 
+  expect(
+    await screen.findByRole("button", { name: "Install" }),
+  ).toBeInTheDocument();
   expect(screen.queryByText("example command one && example command two")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Copy commands" }),
   ).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Install" })).toBeInTheDocument();
 });
