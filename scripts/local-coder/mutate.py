@@ -18,7 +18,6 @@ import subprocess
 from collections.abc import Iterator, Sequence
 from itertools import islice
 from pathlib import Path
-from typing import NoReturn
 
 KINDS = ("compare", "bool", "arith", "const", "return")
 """Mutant kinds, in the order :func:`mutants` emits them for one node position."""
@@ -78,18 +77,6 @@ class Report:
     killed: int
     timed_out: int
     survived: tuple[Mutant, ...]
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _process_hunk_line(
@@ -393,8 +380,50 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0 when ``score >= min``, else 1.
     """
-    _ = argv
-    _not_written("mu4-main")
+    import argparse
+    import json
+    import shlex
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--diff", required=True)
+    parser.add_argument("--tests", required=True)
+    parser.add_argument("--min", type=float, default=DEFAULT_MIN_SCORE)
+    parser.add_argument("--timeout", type=int, default=MUTANT_TIMEOUT_S)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args(argv)
+
+    repo = Path(args.repo)
+    diff = Path(args.diff).read_text()
+    test_cmd = shlex.split(args.tests)
+
+    lines = changed_lines(diff)
+    all_mutants: list[Mutant] = []
+    for path in sorted(lines):
+        source = (repo / path).read_text()
+        all_mutants.extend(mutants(path, source, lines[path]))
+    all_mutants = all_mutants[:MAX_MUTANTS]
+
+    report = run(repo, all_mutants, test_cmd, args.timeout)
+    score_val = score(report.killed, report.total)
+    passed = score_val >= args.min
+
+    report_dict = {
+        "total": report.total,
+        "killed": report.killed,
+        "timed_out": report.timed_out,
+        "score": score_val,
+        "min": args.min,
+        "passed": passed,
+        "survived": [
+            {"path": m.path, "line": m.line, "kind": m.kind, "before": m.before, "after": m.after}
+            for m in report.survived
+        ],
+    }
+
+    Path(args.out).write_text(json.dumps(report_dict, indent=2))
+
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
