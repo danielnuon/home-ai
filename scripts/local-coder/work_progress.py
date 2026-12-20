@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 
-# Ordered milestones: each event name maps to the stage it advances to.
+# Ordered milestones: each event name maps to the next stage.
 _MILESTONES: list[tuple[str, str]] = [
     ("interface_merged", "tests"),
     ("tests_red", "code"),
@@ -29,6 +29,9 @@ _STAGES: list[str] = [
     "validate",
     "done",
 ]
+
+# All possible stages including parked
+_ALL_STAGES: list[str] = [*_STAGES, "parked"]
 
 
 def slice_stage(events: Iterable[str]) -> str:
@@ -84,3 +87,44 @@ def slice_stage(events: Iterable[str]) -> str:
         stage = _EVENT_TO_STAGE[event]
 
     return stage
+
+
+def work_summary(
+    histories: Iterable[tuple[str, Iterable[str]]],
+) -> dict[str, int]:
+    """Count confirmed slice milestones for each work item.
+
+    For every (slice_id, events) pair in *histories*, calls
+    :func:`slice_stage` to determine the final stage, then counts how
+    many slices landed in each stage.  Always returns a dict with a
+    ``total`` key and one key per stage in ``_ALL_STAGES``, even when
+    the count is zero.
+
+    Args:
+        histories: An iterable of (slice_id, events) tuples.  *events*
+            is an iterable of event name strings in chronological order.
+
+    Returns:
+        A dict mapping each stage name (plus ``total``) to the count of
+        slices that ended in that stage.
+
+    Raises:
+        ValueError: On a duplicate slice_id, a blank slice_id, or any
+            invalid event sequence propagated from :func:`slice_stage`.
+    """
+    counts: dict[str, int] = {stage: 0 for stage in _ALL_STAGES}
+    counts["total"] = 0
+    seen_ids: set[str] = set()
+
+    for slice_id, events in histories:
+        if not slice_id:
+            raise ValueError("blank slice id")
+        if slice_id in seen_ids:
+            raise ValueError(f"duplicate slice id {slice_id!r}")
+        seen_ids.add(slice_id)
+
+        final_stage = slice_stage(events)
+        counts[final_stage] += 1
+        counts["total"] += 1
+
+    return counts
