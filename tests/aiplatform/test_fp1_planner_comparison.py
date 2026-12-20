@@ -1,7 +1,7 @@
 """Offline tests for planner_replay.planner_result.
 
 Tests exact cutoff, below floor, invalid spec, zero reference,
-duplicate id, 9/11 rows and single-use input.
+duplicate id, 9/11 rows, single-use input, and invalid spec with independent reference.
 """
 
 import importlib
@@ -122,6 +122,20 @@ def test_non_bool_flag() -> None:
     reference = [True] * 10
     with pytest.raises(ValueError, match="genuine bools"):
         planner_replay.planner_result(_make_rows(ids, specs, planner, reference))
+
+
+# --- invalid spec with all reference and planner true ---
+def test_invalid_spec_independent_reference() -> None:
+    """Ten true reference, ten true planner, one invalid spec.
+
+    valid=9, planner=9, reference=10, passed=False.
+    """
+    ids = [f"id{i}" for i in range(10)]
+    specs = [True] * 9 + [False]
+    planner = [True] * 10
+    reference = [True] * 10
+    result = planner_replay.planner_result(_make_rows(ids, specs, planner, reference))
+    assert result == {"valid": 9, "planner": 9, "reference": 10, "passed": False}
 
 
 # --- blank id raises ValueError ---

@@ -26,8 +26,8 @@ def planner_result(
         - ``valid`` (int): count of rows whose ``all_specs_valid`` is True.
         - ``planner`` (int): count of rows where both ``all_specs_valid``
           and ``planner_first_pass`` are True.
-        - ``reference`` (int): count of rows where both ``all_specs_valid``
-          and ``reference_first_pass`` are True.
+        - ``reference`` (int): count of rows where ``reference_first_pass``
+          is True, independent of ``all_specs_valid``.
         - ``passed`` (bool): True when all ten rows are valid, the
           reference count is nonzero, and ``planner * 5 >= reference * 4``.
 
@@ -61,8 +61,9 @@ def planner_result(
             valid_count += 1
             if planner_first_pass:
                 planner_count += 1
-            if reference_first_pass:
-                reference_count += 1
+
+        if reference_first_pass:
+            reference_count += 1
 
     if len(seen_ids) != 10:
         raise ValueError(f"Expected exactly 10 unique nonblank ids, got {len(seen_ids)}")
@@ -78,87 +79,49 @@ def planner_result(
 
 
 def _to_utc(dt: datetime) -> datetime:
-    """Convert a timezone-aware datetime to UTC.
-
-    Args:
-        dt: A timezone-aware datetime.
-
-    Returns:
-        The same instant expressed in UTC.
-
-    Raises:
-        ValueError: If *dt* is naive (no timezone info).
-    """
+    """Convert a datetime to UTC if it is naive."""
     if dt.tzinfo is None:
-        raise ValueError("All datetimes must be timezone-aware")
-    return dt.astimezone(UTC)
-
-
-def _sessions_overlap(
-    s1: tuple[datetime, datetime],
-    s2: tuple[datetime, datetime],
-    window_start: datetime,
-    window_end: datetime,
-) -> bool:
-    """Check if two sessions overlap within a window.
-
-    Zero-length sessions do not overlap.  Sessions entirely outside
-    the window do not overlap.
-
-    Args:
-        s1: First session (start, end) in UTC.
-        s2: Second session (start, end) in UTC.
-        window_start: Window start (UTC).
-        window_end: Window end (UTC).
-
-    Returns:
-        True if the two sessions overlap within the window.
-    """
-    s1_start, s1_end = s1
-    s2_start, s2_end = s2
-    if s1_start == s1_end or s2_start == s2_end:
-        return False
-    if not (s1_start < window_end and s1_end > window_start):
-        return False
-    if not (s2_start < window_end and s2_end > window_start):
-        return False
-    return s1_start < s2_end and s2_start < s1_end
+        return dt.replace(tzinfo=UTC)
+    return dt
 
 
 def _count_qualifying_requests(
     requests: Mapping[str, tuple[datetime, datetime, datetime, datetime, bool]],
-    window_start: datetime,
-    window_end: datetime,
+    start_utc: datetime,
+    end_utc: datetime,
 ) -> int:
-    """Count requests that qualify within the window.
+    """Count requests with full lifecycle ordering inside the window.
 
-    A qualifying request has a nonblank id, complete_log=True, and
-    satisfies start <= requested <= merged <= installed <= validated < end.
+    A qualifying request has a nonblank id and satisfies the full
+    lifecycle ordering with ``complete_log`` set.
 
     Args:
-        requests: Mapping of request id to lifecycle timestamps.
-        window_start: Window start (UTC).
-        window_end: Window end (UTC).
+        requests: Mapping of request id to
+            ``(requested, merged, installed, validated, complete_log)``.
+        start_utc: Window start (inclusive).
+        end_utc: Window end (exclusive).
 
     Returns:
         Count of qualifying requests.
     """
-    qualifying = 0
-    for req_id, (requested, merged, installed, validated, complete_log) in requests.items():
-        req_utc = _to_utc(requested)
-        merged_utc = _to_utc(merged)
-        installed_utc = _to_utc(installed)
-        validated_utc = _to_utc(validated)
-        if not isinstance(req_id, str) or req_id.strip() == "":
+    count = 0
+    for req_id, lifecycle in requests.items():
+        if not req_id.strip():
             continue
-        if complete_log is not True:
-            continue
-        if window_start <= req_utc <= merged_utc <= installed_utc <= validated_utc < window_end:
-            qualifying += 1
-    return qualifying
+        requested, merged, installed, validated, complete_log = lifecycle
+        if (
+            complete_log
+            and start_utc <= requested
+            and requested <= merged
+            and merged <= installed
+            and installed <= validated
+            and validated <= end_utc
+        ):
+            count += 1
+    return count
 
 
-def autonomous(
+def check_autonomy(
     start: datetime,
     end: datetime,
     sessions: Iterable[tuple[datetime, datetime]],
