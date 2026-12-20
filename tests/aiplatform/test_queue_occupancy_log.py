@@ -48,19 +48,26 @@ def test_pre_dispatch_occupancy_snapshot(tmp_path: Path) -> None:
 
     record = json.loads(lines[0])
 
-    assert "time" in record
-    assert "running" in record
-    assert "ready" in record
-    assert "eligible" in record
+    assert set(record.keys()) == {"time", "running", "ready", "eligible"}
 
     assert record["running"] == 0
     assert record["ready"] == 2
     assert record["eligible"] == 0
 
-    assert "id" not in record
-    assert "paths" not in record
-    assert "title" not in record
-
     time_str = record["time"]
     assert "T" in time_str
     assert "+" in time_str or time_str.endswith("Z")
+
+    assert len(calls) == 2, "Both runnable jobs should have been dispatched"
+
+
+def test_occupancy_jsonl_is_directory(tmp_path: Path) -> None:
+    """When occupancy.jsonl is a directory, logging fails silently and both jobs still run."""
+    q = make(tmp_path, a="", b="", c="gates: [missing_gate]\n")
+    occupancy_path = q.root / "occupancy.jsonl"
+    occupancy_path.mkdir()
+
+    calls: list[tuple[str, str, int]] = []
+    tq.supervise(q, 1, fake_runner(set(), calls), idle_poll_s=0.01)
+
+    assert len(calls) == 2, "Both runnable jobs should have been dispatched despite directory"

@@ -71,6 +71,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import occupancy
 import run_export
 import spec_check
 
@@ -1067,16 +1068,32 @@ def collect(q: Queue, running: dict[str, Future[Outcome]]) -> None:
             del running[task_id]
 
 
+def _log_occupancy(q: Queue, running: int, ready: list[Task]) -> None:
+    """Append one JSON line to occupancy.jsonl, best effort on OSError."""
+    try:
+        line = json.dumps(occupancy.sample(now(), running, ready))
+        with open(q.root / "occupancy.jsonl", "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
 def supervise(q: Queue, workers: int, runner: Runner, idle_poll_s: float = 10) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
     running: dict[str, Future[Outcome]] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
+        last_sample = 0.0
         while True:
             q.ingest()
             q.apply_controls()
             collect(q, running)
-            for task in q.eligible()[: workers - len(running)]:
+            ready = q.eligible()
+            now_mono = time.monotonic()
+            if last_sample == 0.0 or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
+                last_sample = now_mono
+                _log_occupancy(q, len(running), ready)
+            for task in ready[: workers - len(running)]:
                 base = q.base_for(task)
                 running[task["id"]] = pool.submit(runner, q.claim(task), base, q)
             if not running:
