@@ -1,9 +1,1 @@
-A regression in the cash flow figure builder caused a FigureError when money-in rows
-had identifiers that sorted after money-out row identifiers. The function
-`_cash_flow_row` in `src/aiplatform/personal/finance_view.py` wrapped the combined
-sources list with `tuple(sorted(...))`, which raised an error when the in-row id
-(e.g. "z1") sorted after the out-row id (e.g. "b2"). The fix removes the
-`tuple(sorted(...))` wrapper so that sources are returned in their natural
-insertion order, preserving the original money-in-then-money-out sequence.
-The regression is reproduced by the test
-`tests/aiplatform/test_personal_finance_view_d.py::test_cash_rows_when_money_in_ids_sort_after_money_out`.
+A regression in `_resolve_cash` caused cash rows to appear in the wrong order in Figure. The function sorted combined source ids on main, so when money-in ids sort after money-out ids, the sorted order reverses the natural sequence. Removing the sort passes the wrong order to Figure, violating the ordered sources invariant. The test `test_cash_rows_when_money_in_ids_sort_after_money_out` catches this by creating money-in and money-out rows where the in-row id sorts after the out-row id, verifying that sources preserve their insertion order rather than alphabetical order.
