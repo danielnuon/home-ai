@@ -14,6 +14,7 @@ import codecs
 import dataclasses
 import os
 import re
+import stat
 import subprocess
 import tempfile
 from collections.abc import Iterator, Sequence
@@ -150,6 +151,45 @@ def _python_path(header: str) -> str | None:
     if set(path.split("/")) & {"", ".", "..", ".git"}:
         raise ValueError("unsafe diff path")
     return path
+
+
+def _validate_source_path(repo: Path, rel_path: str) -> Path:
+    """Resolve and validate a repo-relative source path.
+
+    Requires a nonempty relative path with no parent component (no ``..`` or ``/``),
+    no symlink anywhere in the path from the first component under *repo* through the
+    file itself, a regular file (``stat.S_ISREG``), and exactly one hard link
+    (``st_nlink == 1``).  Uses ``lstat`` for every component.
+
+    Args:
+        repo: The repository root.
+        rel_path: A repo-relative path string.
+
+    Returns:
+        The resolved, existing source path.
+
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        ValueError: If the name is unsuitable (empty, contains ``..`` or ``/``,
+            is a symlink, is not a regular file, or has ``st_nlink != 1``).
+    """
+    if not rel_path:
+        raise ValueError("relative path must not be empty")
+    if ".." in rel_path.split("/"):
+        raise ValueError("relative path must not contain parent components")
+    parts = rel_path.split("/")
+    current = repo
+    for part in parts:
+        candidate = current / part
+        st = candidate.lstat()
+        if stat.S_ISLNK(st.st_mode):
+            raise ValueError("path component must not be a symlink")
+        current = candidate
+    if not stat.S_ISREG(current.stat().st_mode):
+        raise ValueError("path must be a regular file")
+    if current.stat().st_nlink != 1:
+        raise ValueError("file must have exactly one hard link")
+    return current
 
 
 def score(killed: int, total: int) -> float:
@@ -339,6 +379,7 @@ def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: 
 
     for mutant in todo:  # noqa: PLR1702
         path = repo / mutant.path
+        _validate_source_path(repo, mutant.path)
         original = path.read_bytes()
         with tempfile.TemporaryDirectory() as pycache_dir:
             env["PYTHONPYCACHEPREFIX"] = pycache_dir
@@ -404,6 +445,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     lines = changed_lines(diff)
     all_mutants: list[Mutant] = []
     for path in sorted(lines):
+        _validate_source_path(repo, path)
         source = (repo / path).read_text()
         all_mutants.extend(mutants(path, source, lines[path]))
     all_mutants = all_mutants[:MAX_MUTANTS]
