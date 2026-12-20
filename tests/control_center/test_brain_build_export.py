@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from control_center.app import create_app
-from control_center.build import AREAS, build_status
+from control_center.build import build_status
 from control_center.config import load_config
 
 OWNER_LOGIN = "owner@example.com"
@@ -64,12 +64,8 @@ def test_live_build_export_content(live_client: TestClient, tmp_path: Path) -> N
     assert data["commit"] == COMMIT_SHA
 
     expected_areas = [
-        {"path": area.path, "status": status}
-        for area, status in zip(
-            AREAS,
-            (s.status for s in build_status(True, live_client.app.state.page_states).areas),
-            strict=False,
-        )
+        {"path": area.path, "status": area.status}
+        for area in build_status(True, live_client.app.state.page_states).areas
     ]
     assert data["areas"] == expected_areas
 
@@ -85,10 +81,12 @@ def test_mock_build_export_file_absent(mock_client: TestClient, tmp_path: Path) 
     assert not export_path.exists(), "build export file should not exist in mock mode"
 
 
-def test_mock_build_export_preserves_sentinel(mock_client: TestClient, tmp_path: Path) -> None:
+def test_mock_build_export_preserves_sentinel(tmp_path: Path) -> None:
     """An existing sentinel file is not overwritten in mock mode."""
+    env = _make_env(tmp_path, "mock")
+    sentinel_bytes = b"original content"
     export_path = tmp_path / "build.json"
-    sentinel = tmp_path / "sentinel"
-    sentinel.write_text("original content")
-    assert sentinel.read_text() == "original content"
-    assert not export_path.exists(), "build export file should not exist in mock mode"
+    export_path.write_bytes(sentinel_bytes)
+    with TestClient(create_app(load_config(env))) as _client:
+        assert export_path.read_bytes() == sentinel_bytes
+    assert export_path.read_bytes() == sentinel_bytes
