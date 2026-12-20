@@ -69,14 +69,22 @@ def _launch(
         text=True,
         check=False,
     )
+    if out.returncode != 0:
+        return {"exit_status": "no result", "task_dir": None}
     m = re.search(r'"task_dir": "([^"]+)"', out.stdout)
     if m is None:
         return {"exit_status": "no result", "task_dir": None}
     task_dir = Path(m.group(1))
-    with open(task_dir / "result.json") as f:
-        result = json.load(f)
-        result["task_dir"] = str(task_dir)
-        return result
+    result_path = task_dir / "result.json"
+    try:
+        with open(result_path) as f:
+            result = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {"exit_status": "no result", "task_dir": None}
+    if not isinstance(result, dict):
+        return {"exit_status": "no result", "task_dir": None}
+    result["task_dir"] = str(task_dir)
+    return result
 
 
 def _rss(pid: int) -> int:
