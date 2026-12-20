@@ -129,3 +129,47 @@ test("non-desk update shows Install, no command or copy button", async () => {
     screen.queryByRole("button", { name: "Copy commands" }),
   ).not.toBeInTheDocument();
 });
+
+test("desk update with empty command shows unavailable message", async () => {
+  fakeServer({
+    "GET /api/v1/updates": () => overview({ available: deskUpdate({ desk_command: "" }) }),
+  });
+  renderPage(<Updates />);
+
+  expect(
+    await screen.findByText("Desk instructions are not available for this release."),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Copy commands" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+  expect(screen.getByText("Desk files changed")).toBeInTheDocument();
+});
+
+test("clipboard unavailable shows fallback message", async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    value: undefined,
+    configurable: true,
+  });
+
+  try {
+    fakeServer({ "GET /api/v1/updates": () => overview() });
+    renderPage(<Updates />);
+
+    const command = "example command one && example command two";
+    expect(await screen.findByText(command)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy commands" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Copy commands" }));
+    expect(await screen.findByText(/Select the command/)).toBeInTheDocument();
+    expect(await screen.findByText(command)).toBeInTheDocument();
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(navigator, "clipboard", descriptor);
+    } else {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  }
+});
