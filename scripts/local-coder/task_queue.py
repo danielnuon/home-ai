@@ -570,6 +570,11 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
         "replaced_by": [],
         "created": old["created"] if old else now(),
         "history": old.get("history", []) if old else [],
+        "burst": "allowed"
+        if meta.get("burst") == "allowed"
+        and meta.get("job", "code") == "code"
+        and meta.get("data_class", "public") == "public"
+        else None,
     }
 
 
