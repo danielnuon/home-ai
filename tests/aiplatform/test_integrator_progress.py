@@ -359,3 +359,127 @@ class TestLedgerPerTask:
         saved_ledger = json.loads(ledger_file.read_text())
         assert len(saved_ledger["merges"]) == 1
         assert saved_ledger["merges"][0]["item"] == "t2"
+
+    def test_first_saved_result_survives_interrupted_pass(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """First task saves ledger; second task reads it then raises RuntimeError."""
+        # Create status file with two tasks
+        status_file = tmp_path / "status.json"
+        status_file.write_text(
+            json.dumps(
+                [
+                    {
+                        "id": "t1",
+                        "title": "First task",
+                        "branch": "local/t1",
+                        "sha": "a" * 40,
+                        "risk": "R0",
+                        "state": "review",
+                        "review": "approve",
+                    },
+                    {
+                        "id": "t2",
+                        "title": "Second task",
+                        "branch": "local/t2",
+                        "sha": "c" * 40,
+                        "risk": "R0",
+                        "state": "review",
+                        "review": "approve",
+                    },
+                ]
+            )
+        )
+
+        # Create ledger file
+        ledger_file = tmp_path / "ledger.json"
+        ledger_file.write_text(json.dumps({"version": 1, "merges": [], "seeded": [], "prs": {}}))
+
+        # Create patterns file
+        patterns_file = tmp_path / "patterns.txt"
+        patterns_file.write_text("config/**\n")
+
+        # Create fake GitHub
+        fake_gh = FakeGitHub(
+            ci_state="success",
+            pr_head="a" * 40,
+            pr_files=["docs/example.md"],
+        )
+        fake_gh._pr_heads[2] = "a" * 40
+        fake_gh._pr_heads[3] = "c" * 40
+
+        # Create fake token_from_keychain
+        fake_token = MagicMock(return_value="fake_token")
+
+        # Create fake urllib_transport
+        fake_transport = MagicMock(return_value=(200, {"sha": "b" * 40, "merged": True}))
+
+        # Patch the module
+        monkeypatch.setattr(ig, "GitHub", lambda *a, **k: fake_gh)
+        monkeypatch.setattr(sys.modules["github_client"], "token_from_keychain", fake_token)
+        monkeypatch.setattr(sys.modules["github_client"], "urllib_transport", fake_transport)
+
+        # Track call order
+        call_order: list[str] = []
+
+        # Create a fake step function
+        from merge_policy import Decision
+
+        def fake_step(task, gh, ledger, patterns, today, allow_r1):  # noqa: PLR0913,PLR0917
+            """Fake step that tracks calls and simulates interruption."""
+            call_order.append(task.id)
+            if task.id == "t1":
+                ledger["prs"]["t1"] = 17
+                ledger["merges"].append(
+                    {
+                        "sha": "b" * 40,
+                        "item": "t1",
+                        "risk": "R0",
+                        "owner_tapped": False,
+                        "reverted": False,
+                        "escape": False,
+                        "date": today.isoformat(),
+                    }
+                )
+                return Decision("merge", "all checks passed")
+            # For t2: read the actual ledger file and assert persistence
+            saved = json.loads(ledger_file.read_text())
+            assert saved["merges"][0]["item"] == "t1"
+            assert saved["merges"][0]["sha"] == "b" * 40
+            assert saved["prs"]["t1"] == 17
+            raise RuntimeError("synthetic interruption")
+
+        monkeypatch.setattr(ig, "step", fake_step)
+
+        # Capture stdout
+        import io
+        from contextlib import redirect_stdout
+
+        f = io.StringIO()
+        with redirect_stdout(f), pytest.raises(RuntimeError, match="synthetic interruption"):
+            ig.main(
+                [
+                    "--repo",
+                    "owner/repo",
+                    "--status",
+                    str(status_file),
+                    "--ledger",
+                    str(ledger_file),
+                    "--patterns",
+                    str(patterns_file),
+                ]
+            )
+
+        output = f.getvalue()
+
+        # Verify call order was t1 then t2
+        assert call_order == ["t1", "t2"]
+
+        # Verify t1 output was printed
+        assert "t1: merge (all checks passed)" in output
+
+        # Verify a fresh disk read still contains exactly the first record
+        fresh = json.loads(ledger_file.read_text())
+        assert len(fresh["merges"]) == 1
+        assert fresh["merges"][0]["item"] == "t1"
+        assert fresh["prs"]["t1"] == 17
