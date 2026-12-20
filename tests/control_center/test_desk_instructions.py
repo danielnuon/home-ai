@@ -9,7 +9,7 @@ from control_center.backends.mock.releases import _waiting
 
 def _make_data(
     *,
-    commit: str = "a" * 40,
+    commit: object = "a" * 40,
     desk_only: list[str] | None = None,
     desk_command: str = "untrusted-command",
     desk_account: str = "untrusted-account",
