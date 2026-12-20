@@ -335,6 +335,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         except github_client.GitHubError as exc:
             print(f"{task.id}: {exc}")  # noqa
             raised = True
+        save_ledger(args.ledger, ledger)
 
-    save_ledger(args.ledger, ledger)
     return 1 if raised else 0
