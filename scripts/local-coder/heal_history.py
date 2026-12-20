@@ -1,6 +1,7 @@
 """Count unique automatic interventions per root task."""
 
 from collections.abc import Iterable
+from datetime import datetime
 
 _VALID_KINDS = frozenset({"repair_spec", "split", "retry", "backoff"})
 
@@ -86,3 +87,56 @@ def _compute_counts(
                 count += 1
         result[root_id] = count
     return result
+
+
+def repeated(
+    history: Iterable[tuple[str, datetime]],
+    current_sig: str,
+    failed_at: datetime,
+) -> bool:
+    """Check if a matching signature appeared within the last 7 days.
+
+    Normalizes *failed_at* and *closed_at* to UTC before subtraction.
+    Validates every history entry even after a match.  Rejects
+    whitespace-only signatures and any naive timestamp.
+
+    Args:
+        history: An iterable of ``(signature, closed_at)`` tuples.
+        current_sig: The signature to look for in history.
+        failed_at: The timestamp when the current failure occurred.
+
+    Returns:
+        True if a matching signature was found with
+        ``failed_at - closed_at <= 7 days`` (inclusive).
+
+    Raises:
+        ValueError: If *current_sig* is whitespace-only, *failed_at*
+            is naive, or any *closed_at* in history is naive.
+    """
+    from datetime import UTC as _UTC
+    from datetime import timedelta as _td
+
+    if not current_sig or not current_sig.strip():
+        raise ValueError("Blank signature is not allowed")
+
+    if failed_at.tzinfo is None:
+        raise ValueError("failed_at must be an aware datetime")
+
+    failed_utc = failed_at.astimezone(_UTC)
+    threshold = _td(days=7)
+    match_found = False
+
+    for sig, closed_at in history:
+        if not sig or not sig.strip():
+            raise ValueError("Blank signature is not allowed")
+
+        if closed_at.tzinfo is None:
+            raise ValueError("closed_at must be an aware datetime")
+
+        if sig == current_sig:
+            closed_utc = closed_at.astimezone(_UTC)
+            delta = failed_utc - closed_utc
+            if delta >= _td(0) and delta <= threshold:
+                match_found = True
+
+    return match_found

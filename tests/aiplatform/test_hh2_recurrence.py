@@ -111,3 +111,19 @@ class TestRepeatedBasic:
         closed = _utc(2026, 1, 1)
         history = iter([(sig, closed)])
         assert heal_history.repeated(history, sig, closed) is True
+
+    def test_fall_back_one_extra_hour(self) -> None:
+        """2026-10-31 noon and 2026-11-07 noon LA must be False (7d+1h)."""
+        from zoneinfo import ZoneInfo
+
+        la = ZoneInfo("America/Los_Angeles")
+        sig = "sig-a"
+        closed = datetime(2026, 10, 31, 12, 0, tzinfo=la)
+        failed = datetime(2026, 11, 7, 12, 0, tzinfo=la)
+        history: list[tuple[str, datetime]] = [(sig, closed)]
+        assert heal_history.repeated(history, sig, failed) is False
+
+    def test_space_only_signature_raises(self) -> None:
+        """A whitespace-only current signature raises ValueError."""
+        with pytest.raises(ValueError, match="Blank signature is not allowed"):
+            heal_history.repeated([], "   ", _utc(2026, 1, 1))
