@@ -263,12 +263,12 @@ def run_set(
         peak memory in bytes.
 
     Raises:
-        ValueError: ``streams`` is under 1 or ``every_s`` is not positive finite.
+        ValueError: ``streams`` is under 1.
     """
     if streams < 1:
         raise ValueError("streams must be at least 1")
 
-    if not (every_s > 0 and math.isfinite(every_s)):
+    if not (every_s > 0 and math.isfinite(every_s)):  # every_s interval guard
         raise ValueError("every_s must be a positive finite number")
 
     start = time.monotonic()
