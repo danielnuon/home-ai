@@ -74,6 +74,7 @@ test("desk update shows command, copy button, no install, and clipboard works", 
   const clipboardSpy = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: clipboardSpy },
+    configurable: true,
   });
 
   try {
@@ -90,12 +91,8 @@ test("desk update shows command, copy button, no install, and clipboard works", 
     const versionNotes = await screen.findByText("2026.1.0");
     const lastInstallEl = await screen.findByText("Previous update installed");
 
-    expect(commandEl.compareDocumentPosition(versionNotes)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    expect(commandEl.compareDocumentPosition(lastInstallEl)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    expect(commandEl.compareDocumentPosition(versionNotes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(commandEl.compareDocumentPosition(lastInstallEl)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     const copyButton = screen.getByRole("button", { name: "Copy commands" });
     fireEvent.click(copyButton);
@@ -121,13 +118,9 @@ test("non-desk update shows Install, no command or copy button", async () => {
   });
   renderPage(<Updates />);
 
-  expect(
-    await screen.findByRole("button", { name: "Install" }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Install" })).toBeInTheDocument();
   expect(screen.queryByText("example command one && example command two")).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Copy commands" }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Copy commands" })).not.toBeInTheDocument();
 });
 
 test("desk update with empty command shows unavailable message", async () => {
@@ -139,9 +132,7 @@ test("desk update with empty command shows unavailable message", async () => {
   expect(
     await screen.findByText("Desk instructions are not available for this release."),
   ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Copy commands" }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Copy commands" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
   expect(screen.getByText("Desk files changed")).toBeInTheDocument();
 });
