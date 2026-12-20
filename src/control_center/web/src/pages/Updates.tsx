@@ -98,17 +98,39 @@ function restarts(update: AvailableUpdate): string {
 
 /** Why an update needs the desk, and the command to run there. */
 function DeskOnly({ update }: { update: AvailableUpdate }) {
+  if (!update.desk_command) {
+    return (
+      <div className="stack">
+        <p className="status-attention">This one needs the desk.</p>
+        <p className="small">Desk instructions are not available for this release.</p>
+        {update.desk_reasons.map((reason) => (
+          <p key={reason} className="small">
+            {reason}
+          </p>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="stack">
       <p className="status-attention">This one needs the desk.</p>
+      <code
+        style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+      >
+        {update.desk_command}
+      </code>
+      <p className="small">
+        Check the commit prefix {update.commit.slice(0, 12)} before typing yes.
+      </p>
+      <p className="small">
+        {update.desk_account}
+      </p>
+      <p className="small">{update.desk_recovery}</p>
       {update.desk_reasons.map((reason) => (
         <p key={reason} className="small">
           {reason}
         </p>
       ))}
-      <p className="small">From {update.desk_account}, paste this line. Check the commit before typing yes.</p>
-      <code>{update.desk_command}</code>
-      <p className="small">{update.desk_recovery}</p>
     </div>
   );
 }
@@ -176,15 +198,14 @@ function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
   return (
     <Section title={update.version ? `Update ready: ${update.version}` : "Update ready"}>
       <div className="card stack">
+        {update.needs_desk && <DeskOnly update={update} />}
         <p>
           {update.behind === 1 ? "1 change" : `${update.behind} changes`} since the installed
           release, {update.files} files. {restarts(update)}
         </p>
         <WhatChanged update={update} />
         <p className="small muted">Commit {update.short}</p>
-        {update.needs_desk ? (
-          <DeskOnly update={update} />
-        ) : (
+        {!update.needs_desk && (
           <button
             type="button"
             className="btn primary"
@@ -229,10 +250,14 @@ export default function Updates() {
               : "The installed release is not recorded yet."
           }
         >
-          {updates.last_install && <LastInstall status={updates.last_install} />}
-          {updates.available ? (
+          {updates.available && updates.available.needs_desk && (
             <Waiting update={updates.available} busy={updates.busy} />
-          ) : (
+          )}
+          {updates.last_install && <LastInstall status={updates.last_install} />}
+          {updates.available && !updates.available.needs_desk && (
+            <Waiting update={updates.available} busy={updates.busy} />
+          )}
+          {!updates.available && (
             <div className="card">
               <p>You're up to date.</p>
             </div>
