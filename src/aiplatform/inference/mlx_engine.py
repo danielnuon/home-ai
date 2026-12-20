@@ -75,7 +75,7 @@ class MlxLmEngine:
     name = "mlx-lm"
 
     def __init__(
-        self, paths: dict[str, str], mlx: Any = None, mlx_lm: Any = None, batch=False
+        self, paths: dict[str, str], mlx: Any = None, mlx_lm: Any = None, batch: bool = False
     ) -> None:
         """Bind catalog names to model folders; ``mlx`` and ``mlx_lm`` default to the real ones.
 
@@ -240,8 +240,14 @@ class MlxLmEngine:
         )
         return steps, cached
 
-    def _batched(self, loaded: _Loaded, request: EngineRequest, prompt: list[int],
-                 cache: list[Any], max_tokens: int) -> "_BatchSteps":  # fmt: skip
+    def _batched(
+        self,
+        loaded: _Loaded,
+        request: EngineRequest,
+        prompt: list[int],
+        cache: list[Any],
+        max_tokens: int,
+    ) -> "_BatchSteps":
         """On the MLX thread: add the stream to the model's batch (R-64).
 
         Greedy streams share one sampler object, so the batch samples them in one call.
