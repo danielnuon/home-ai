@@ -43,7 +43,9 @@ def test_write_failure_restores_original(tmp_path: Path) -> None:
         nonlocal call_count
         call_count += 1
         if call_count == 1:
-            # First call: partial write then raise OSError
+            # First call: write truncated bytes then raise OSError
+            truncated = data[: len(data) // 2]
+            _original_write_bytes(self, truncated)
             raise OSError("partial write failure")
         # Second call (restoration): succeed
         return _original_write_bytes(self, data)
@@ -54,7 +56,7 @@ def test_write_failure_restores_original(tmp_path: Path) -> None:
     ):
         mut.run(repo, mutants, cmd, timeout_s=30)
 
-    # Original bytes must be exactly restored
+    # Truncated bytes existed at failure time, then original bytes restored
     assert (repo / "m.py").read_bytes() == original
 
 
@@ -71,12 +73,16 @@ def test_write_failure_no_subprocess_started(tmp_path: Path) -> None:
         nonlocal call_count
         call_count += 1
         if call_count == 1:
+            # First call: write truncated bytes then raise OSError
+            truncated = data[: len(data) // 2]
+            _original_write_bytes(self, truncated)
             raise OSError("write failed")
         # Second call (restoration): succeed
         return _original_write_bytes(self, data)
 
     with (
         patch("pathlib.Path.write_bytes", failing_write),
+        patch("subprocess.run") as mock_run,
         pytest.raises(OSError, match="write failed"),
     ):
         mut.run(repo, mutants, cmd, timeout_s=30)
@@ -84,3 +90,4 @@ def test_write_failure_no_subprocess_started(tmp_path: Path) -> None:
     # No subprocess should have been started (only 2 write_bytes calls:
     # one failed mutant write + one restore)
     assert call_count == 2
+    mock_run.assert_not_called()

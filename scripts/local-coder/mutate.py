@@ -383,8 +383,8 @@ def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: 
         original = path.read_bytes()
         with tempfile.TemporaryDirectory() as pycache_dir:
             env["PYTHONPYCACHEPREFIX"] = pycache_dir
-            path.write_bytes(mutant.source.encode())
             try:
+                path.write_bytes(mutant.source.encode())
                 result = subprocess.run(
                     list(test_cmd),
                     cwd=repo,
