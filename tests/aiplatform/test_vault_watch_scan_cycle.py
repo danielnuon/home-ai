@@ -175,10 +175,25 @@ class TestRenameAndRemove:
         # Verify initial state
         assert len(index.search("rename-term-abc")) == 1
 
-        # Rename: remove old file, create new file with different content length
+        # Rename: use rename instead of unlink+write, keep unchanged content
         old_path = root / "internal" / "notes" / "old-name.md"
         new_path = root / "internal" / "notes" / "new-name.md"
-        old_path.unlink()
+        old_path.rename(new_path)
+
+        # Advance the directory timestamp so the scan detects the change
+        notes_dir = root / "internal" / "notes"
+        current = os.path.getmtime(notes_dir)
+        os.utime(notes_dir, (current + 2, current + 2))
+
+        # Scan again
+        scan_class(root, DataClass.INTERNAL, index)
+
+        # The original term should have exactly one hit at the new rel, no old rel
+        hits = index.search("rename-term-abc")
+        assert len(hits) == 1
+        assert hits[0].rel == "notes/new-name.md"
+
+        # Now change the text at the new path
         new_content = _note_content("New Name", "new-rename-term-xyz-extra")
         new_path.write_text(new_content, encoding="utf-8")
 
