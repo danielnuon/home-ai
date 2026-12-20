@@ -145,14 +145,14 @@ def _count_qualifying_requests(
     """
     qualifying = 0
     for req_id, (requested, merged, installed, validated, complete_log) in requests.items():
-        if not isinstance(req_id, str) or req_id.strip() == "":
-            continue
-        if not complete_log:
-            continue
         req_utc = _to_utc(requested)
         merged_utc = _to_utc(merged)
         installed_utc = _to_utc(installed)
         validated_utc = _to_utc(validated)
+        if not isinstance(req_id, str) or req_id.strip() == "":
+            continue
+        if complete_log is not True:
+            continue
         if window_start <= req_utc <= merged_utc <= installed_utc <= validated_utc < window_end:
             qualifying += 1
     return qualifying

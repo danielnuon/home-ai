@@ -605,3 +605,108 @@ class TestDifferentTimezones:
         }
         # 05:00+05:00 = 00:00 UTC, so these map to the window
         assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is True
+
+
+class TestTimestampValidation:
+    """Validate that timestamps are checked before id/log filtering."""
+
+    def test_complete_log_int_one_excluded(self) -> None:
+        """complete_log=1 (not True) is excluded, leaving only 4 qualifying."""
+        requests = {
+            f"req-{i}": _make_request(
+                requested=BASE_START + timedelta(hours=i),
+                merged=BASE_START + timedelta(hours=i + 1),
+                installed=BASE_START + timedelta(hours=i + 2),
+                validated=BASE_START + timedelta(hours=i + 3),
+            )
+            for i in range(4)
+        }
+        # req-4 has complete_log=1 (int, not bool True)
+        requests["req-4"] = _make_request(
+            requested=BASE_START + timedelta(hours=4),
+            merged=BASE_START + timedelta(hours=5),
+            installed=BASE_START + timedelta(hours=6),
+            validated=BASE_START + timedelta(hours=7),
+            complete_log=1,
+        )
+        # Only 4 qualify because req-4 has complete_log=1, not True
+        assert planner_replay.autonomous(BASE_START, BASE_END, [], requests) is False
+
+    def test_naive_time_on_incomplete_record_raises(self) -> None:
+        """A naive datetime on an incomplete record raises ValueError."""
+        naive_dt = datetime(2026, 1, 1, 1)
+        requests = {
+            "req-1": _make_request(
+                requested=BASE_START,
+                merged=BASE_START + timedelta(hours=1),
+                installed=BASE_START + timedelta(hours=2),
+                validated=BASE_START + timedelta(hours=3),
+            ),
+            "req-2": _make_request(
+                requested=BASE_START + timedelta(hours=1),
+                merged=BASE_START + timedelta(hours=2),
+                installed=BASE_START + timedelta(hours=3),
+                validated=BASE_START + timedelta(hours=4),
+            ),
+            "req-3": _make_request(
+                requested=BASE_START + timedelta(hours=2),
+                merged=BASE_START + timedelta(hours=3),
+                installed=BASE_START + timedelta(hours=4),
+                validated=BASE_START + timedelta(hours=5),
+            ),
+            "req-4": _make_request(
+                requested=BASE_START + timedelta(hours=3),
+                merged=BASE_START + timedelta(hours=4),
+                installed=BASE_START + timedelta(hours=5),
+                validated=BASE_START + timedelta(hours=6),
+            ),
+            # Incomplete record with naive datetime
+            "req-5": _make_request(
+                requested=naive_dt,
+                merged=BASE_START + timedelta(hours=5),
+                installed=BASE_START + timedelta(hours=6),
+                validated=BASE_START + timedelta(hours=7),
+                complete_log=False,
+            ),
+        }
+        with pytest.raises(ValueError, match="timezone-aware"):
+            planner_replay.autonomous(BASE_START, BASE_END, [], requests)
+
+    def test_naive_time_on_blank_id_record_raises(self) -> None:
+        """A naive datetime on a blank-id record raises ValueError."""
+        naive_dt = datetime(2026, 1, 1, 1)
+        requests = {
+            "req-1": _make_request(
+                requested=BASE_START,
+                merged=BASE_START + timedelta(hours=1),
+                installed=BASE_START + timedelta(hours=2),
+                validated=BASE_START + timedelta(hours=3),
+            ),
+            "req-2": _make_request(
+                requested=BASE_START + timedelta(hours=1),
+                merged=BASE_START + timedelta(hours=2),
+                installed=BASE_START + timedelta(hours=3),
+                validated=BASE_START + timedelta(hours=4),
+            ),
+            "req-3": _make_request(
+                requested=BASE_START + timedelta(hours=2),
+                merged=BASE_START + timedelta(hours=3),
+                installed=BASE_START + timedelta(hours=4),
+                validated=BASE_START + timedelta(hours=5),
+            ),
+            "req-4": _make_request(
+                requested=BASE_START + timedelta(hours=3),
+                merged=BASE_START + timedelta(hours=4),
+                installed=BASE_START + timedelta(hours=5),
+                validated=BASE_START + timedelta(hours=6),
+            ),
+            # Blank id with naive datetime
+            "": _make_request(
+                requested=naive_dt,
+                merged=BASE_START + timedelta(hours=4),
+                installed=BASE_START + timedelta(hours=5),
+                validated=BASE_START + timedelta(hours=6),
+            ),
+        }
+        with pytest.raises(ValueError, match="timezone-aware"):
+            planner_replay.autonomous(BASE_START, BASE_END, [], requests)
