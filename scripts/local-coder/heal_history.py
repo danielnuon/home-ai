@@ -123,3 +123,111 @@ def repeated(
                 return True
 
     return False
+
+
+_TERMINAL = frozenset({"flaky", "healed", "parked", "not_reproduced"})
+
+
+def _check_rerun(event: str, seen_rerun_red: bool, seen_rerun_green: bool) -> tuple[bool, bool]:
+    """Validate rerun events and return updated flags.
+
+    Args:
+        event: The event string.
+        seen_rerun_red: Whether a rerun_red has been seen.
+        seen_rerun_green: Whether a rerun_green has been seen.
+
+    Returns:
+        Tuple of (seen_rerun_red, seen_rerun_green).
+
+    Raises:
+        ValueError: On duplicate or invalid rerun.
+    """
+    if event == "rerun_green":
+        if seen_rerun_green:
+            raise ValueError("Duplicate rerun_green")
+        if seen_rerun_red:
+            raise ValueError("rerun_green after rerun_red is invalid")
+        return seen_rerun_red, True
+    if event == "rerun_red":
+        if seen_rerun_red:
+            raise ValueError("Duplicate rerun_red")
+        return True, seen_rerun_green
+    return seen_rerun_red, seen_rerun_green
+
+
+def _apply_event(event: str, state: str, source: str) -> str:
+    """Apply a non-rerun event and return the new state.
+
+    Args:
+        event: The event string.
+        state: The current state.
+        source: The failure source (ci, queue, install).
+
+    Returns:
+        The new state string.
+
+    Raises:
+        ValueError: On invalid transition or unknown event.
+    """
+    if event == "reviewed":
+        return state
+    if event == "fix_merged":
+        return "awaiting_install" if source == "install" else "healed"
+    if event == "install_ok":
+        if state != "awaiting_install":
+            raise ValueError("install_ok without awaiting_install")
+        return "healed"
+    if event == "install_failed":
+        if state != "awaiting_install":
+            raise ValueError("install_failed without awaiting_install")
+        return "open"
+    if event == "park":
+        return "parked"
+    if event == "not_reproduced":
+        return "not_reproduced"
+    raise ValueError(f"Unknown event: {event}")
+
+
+def case_state(source: str, events: Iterable[str]) -> str:
+    """Track the source-specific closing event for a recovery case.
+
+    Processes *events* in order starting from ``open``.  Source must be one
+    of ``ci``, ``queue``, or ``install``.
+
+    Args:
+        source: The failure source – ``ci``, ``queue``, or ``install``.
+        events: An iterable of event strings in chronological order.
+
+    Returns:
+        The final state string: one of ``open``, ``flaky``, ``healed``,
+        ``awaiting_install``, ``parked``, or ``not_reproduced``.
+
+    Raises:
+        ValueError: If *source* is unknown.
+        ValueError: If an event is unknown.
+        ValueError: If a duplicate rerun event is seen.
+        ValueError: If ``install_ok`` occurs without ``awaiting_install``.
+        ValueError: If an event occurs after a terminal state.
+        ValueError: If an invalid transition is attempted.
+    """
+    if source not in {"ci", "queue", "install"}:
+        raise ValueError(f"Unknown source: {source}")
+
+    state: str = "open"
+    seen_rerun_red = False
+    seen_rerun_green = False
+
+    for event in events:
+        if state in _TERMINAL:
+            raise ValueError(f"Event '{event}' after terminal state '{state}'")
+        if event in ("rerun_green", "rerun_red"):
+            seen_rerun_red, seen_rerun_green = _check_rerun(
+                event,
+                seen_rerun_red,
+                seen_rerun_green,
+            )
+            state = "flaky" if event == "rerun_green" else "open"
+        else:
+            state = _apply_event(event, state, source)
+
+    return state
