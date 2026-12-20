@@ -18,6 +18,11 @@ ig = __import__("importlib.util").util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = ig
 _SPEC.loader.exec_module(ig)
 
+# Canonical synthetic values matching the branch under review.
+MAIN_SHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+PR_HEAD = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+MERGE_SHA = "cccccccccccccccccccccccccccccccccccccccc"
+
 
 class FakeGitHub:
     """Minimal fake GitHub for testing."""
@@ -25,8 +30,8 @@ class FakeGitHub:
     def __init__(
         self,
         ci_state: str = "success",
-        main_sha: str = "main_sha",
-        pr_head: str = "sha1",
+        main_sha: str = MAIN_SHA,
+        pr_head: str = PR_HEAD,
         pr_files: list[str] | None = None,
     ) -> None:
         """Initialize the fake GitHub client.
@@ -43,7 +48,7 @@ class FakeGitHub:
         self._pr_head = pr_head
         self._pr_files = pr_files or []
         self._merged = False
-        self._merge_sha = "merged_sha"
+        self._merge_sha = MERGE_SHA
         self._open_pr_raises: Exception | None = None
 
     def check_state(self, sha: str, name: str = "ci") -> str:
@@ -92,7 +97,7 @@ def _make_ledger_file(tmp_path: Path) -> Path:
 def _make_patterns_file(tmp_path: Path) -> Path:
     """Write a patterns file to *tmp_path*."""
     patterns_file = tmp_path / "patterns.txt"
-    patterns_file.write_text("# no protected paths\n")
+    patterns_file.write_text("config/**\n")
     return patterns_file
 
 
@@ -100,13 +105,13 @@ class TestReadyEnvelope:
     """Tests for ready() with envelope and list inputs."""
 
     def test_ready_plain_list(self) -> None:
-        """A plain list of task dicts works as before."""
+        """A plain list of task dicts is returned as ready tasks."""
         tasks = [
             {
                 "id": "t1",
                 "title": "Test task",
-                "branch": "feature",
-                "sha": "sha1",
+                "branch": "local/t1",
+                "sha": PR_HEAD,
                 "risk": "R0",
                 "state": "review",
                 "review": "approve",
@@ -125,8 +130,8 @@ class TestReadyEnvelope:
                 {
                     "id": "t1",
                     "title": "Test task",
-                    "branch": "feature",
-                    "sha": "sha1",
+                    "branch": "local/t1",
+                    "sha": PR_HEAD,
                     "risk": "R0",
                     "state": "review",
                     "review": "approve",
@@ -175,9 +180,10 @@ class TestMainEnvelope:
         # Patch GitHub to raise if it is ever constructed
         sentinel = MagicMock(side_effect=RuntimeError("GitHub should not be created"))
         monkeypatch.setattr(ig, "GitHub", sentinel)
-        monkeypatch.setattr(
-            sys.modules["github_client"], "token_from_keychain", MagicMock(return_value="x")
-        )
+
+        # Also use a raising sentinel for token_from_keychain to verify zero calls.
+        token_sentinel = MagicMock(side_effect=RuntimeError("token should not be looked up"))
+        monkeypatch.setattr(sys.modules["github_client"], "token_from_keychain", token_sentinel)
         monkeypatch.setattr(
             sys.modules["github_client"], "urllib_transport", MagicMock(return_value=(200, {}))
         )
@@ -197,6 +203,7 @@ class TestMainEnvelope:
 
         assert result == 0
         sentinel.assert_not_called()
+        token_sentinel.assert_not_called()
 
     def test_main_envelope_with_ready_jobs(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -209,8 +216,8 @@ class TestMainEnvelope:
                 {
                     "id": "t1",
                     "title": "Test task",
-                    "branch": "feature",
-                    "sha": "sha1",
+                    "branch": "local/t1",
+                    "sha": PR_HEAD,
                     "risk": "R0",
                     "state": "review",
                     "review": "approve",
@@ -221,10 +228,10 @@ class TestMainEnvelope:
         _make_ledger_file(tmp_path)
         _make_patterns_file(tmp_path)
 
-        fake_gh = FakeGitHub(ci_state="success", pr_head="sha1", pr_files=[])
+        fake_gh = FakeGitHub(ci_state="success", pr_head=PR_HEAD, pr_files=["docs/example.md"])
 
         fake_token = MagicMock(return_value="fake_token")
-        fake_transport = MagicMock(return_value=(200, {"sha": "merged_sha", "merged": True}))
+        fake_transport = MagicMock(return_value=(200, {"sha": MERGE_SHA, "merged": True}))
 
         monkeypatch.setattr(ig, "GitHub", lambda *a, **k: fake_gh)
         monkeypatch.setattr(sys.modules["github_client"], "token_from_keychain", fake_token)
@@ -264,8 +271,8 @@ class TestMainEnvelope:
                 {
                     "id": "t1",
                     "title": "Test task",
-                    "branch": "feature",
-                    "sha": "sha1",
+                    "branch": "local/t1",
+                    "sha": PR_HEAD,
                     "risk": "R0",
                     "state": "review",
                     "review": "approve",
@@ -275,10 +282,10 @@ class TestMainEnvelope:
         _make_ledger_file(tmp_path)
         _make_patterns_file(tmp_path)
 
-        fake_gh = FakeGitHub(ci_state="success", pr_head="sha1", pr_files=[])
+        fake_gh = FakeGitHub(ci_state="success", pr_head=PR_HEAD, pr_files=["docs/example.md"])
 
         fake_token = MagicMock(return_value="fake_token")
-        fake_transport = MagicMock(return_value=(200, {"sha": "merged_sha", "merged": True}))
+        fake_transport = MagicMock(return_value=(200, {"sha": MERGE_SHA, "merged": True}))
 
         monkeypatch.setattr(ig, "GitHub", lambda *a, **k: fake_gh)
         monkeypatch.setattr(sys.modules["github_client"], "token_from_keychain", fake_token)
