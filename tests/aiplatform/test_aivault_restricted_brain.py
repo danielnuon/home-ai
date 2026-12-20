@@ -1,7 +1,7 @@
 """Restricted areas and notes reach Brain only through self.stepped_up."""
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from aiplatform.aivault.service import VIEW_GRANT_S, VaultService
@@ -131,6 +131,14 @@ def test_brain_areas_unlocked_with_grant(tmp_path: Path) -> None:
     finances = next(a for a in answer["areas"] if a["slug"] == "finances")
     assert finances["locked"] is False
     assert finances["open_projects"] == 1
+    # last_activity reflects the synthetic file's mtime
+    mtime = (tmp_path / "restricted" / "projects" / "taxes.md").stat().st_mtime
+    assert finances["last_activity"] == datetime.fromtimestamp(mtime, UTC).isoformat()
+    # A missing restricted area has zero counts and no last_activity
+    rental = next(a for a in answer["areas"] if a["slug"] == "rental")
+    for name in ("open_projects", "overdue", "due_soon", "waiting", "obligations"):
+        assert rental[name] == 0
+    assert rental["last_activity"] is None
 
 
 def test_brain_today_no_secret(tmp_path: Path) -> None:

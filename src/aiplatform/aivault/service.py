@@ -391,8 +391,12 @@ class VaultService:
             if granted:
                 area_lists = areas.get(area)
                 if isinstance(area_lists, dict):
-                    counts = {name: len(area_lists.get(name, [])) for name in LISTS}
-                    last = max((t["t"] for t in area_lists.get("_last", [])), default=None)
+                    populated: dict[str, list[dict[str, Any]]] = {
+                        name: [] for name in (*LISTS, "_last")
+                    }
+                    _add(populated, areas[area], DataClass.RESTRICTED, area)
+                    counts = {name: len(populated[name]) for name in LISTS}
+                    last = max((t["t"] for t in populated["_last"]), default=None)
                     last_activity = (
                         datetime.fromtimestamp(last, UTC).isoformat() if last is not None else None
                     )
