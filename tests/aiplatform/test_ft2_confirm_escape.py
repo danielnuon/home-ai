@@ -1,7 +1,6 @@
 """Tests for merge_trace.mark_escapes — regression-test escape confirmation."""
 
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
@@ -65,6 +64,32 @@ class TestExactOneZero:
         assert result[0].escape is False
 
 
+class TestIntSubclass:
+    """int subclasses are rejected by type(...) is int."""
+
+    def test_old_is_int_subclass(self) -> None:
+        """old_code as int subclass does not mark escape."""
+
+        class MyInt(int):
+            pass
+
+        history = [_record("abc123")]
+        probes = {"abc123": (MyInt(1), 0)}
+        result = merge_trace.mark_escapes(history, probes)
+        assert result[0].escape is False
+
+    def test_new_is_int_subclass(self) -> None:
+        """new_code as int subclass does not mark escape."""
+
+        class MyInt(int):
+            pass
+
+        history = [_record("abc123")]
+        probes = {"abc123": (1, MyInt(0))}
+        result = merge_trace.mark_escapes(history, probes)
+        assert result[0].escape is False
+
+
 class TestNonIntProbes:
     """Non-int probe values are ignored."""
 
@@ -72,6 +97,20 @@ class TestNonIntProbes:
         """True->False (bool) does not mark escape."""
         history = [_record("abc123")]
         probes = {"abc123": (True, False)}
+        result = merge_trace.mark_escapes(history, probes)
+        assert result[0].escape is False
+
+    def test_true_to_zero_no_escape(self) -> None:
+        """True->0 (bool old) does not mark escape."""
+        history = [_record("abc123")]
+        probes = {"abc123": (True, 0)}
+        result = merge_trace.mark_escapes(history, probes)
+        assert result[0].escape is False
+
+    def test_one_to_false_no_escape(self) -> None:
+        """1->False (bool new) does not mark escape."""
+        history = [_record("abc123")]
+        probes = {"abc123": (1, False)}
         result = merge_trace.mark_escapes(history, probes)
         assert result[0].escape is False
 
@@ -181,8 +220,33 @@ class TestBrakeRegression:
             _record("sss", risk="R1", owner_tapped=True),
             _record("ttt", risk="R1", owner_tapped=True),
         ]
-        # Mark ttt as escape
-        recs = [replace(r, escape=True) if r.sha == "ttt" else r for r in recs]
+        # Mark ttt as escape via mark_escapes
+        probes = {"ttt": (1, 0)}
+        original = [
+            _record("aaa", risk="R1", owner_tapped=True),
+            _record("bbb", risk="R1", owner_tapped=True),
+            _record("ccc", risk="R1", owner_tapped=True),
+            _record("ddd", risk="R1", owner_tapped=True),
+            _record("eee", risk="R1", owner_tapped=True),
+            _record("fff", risk="R1", owner_tapped=True),
+            _record("ggg", risk="R1", owner_tapped=True),
+            _record("hhh", risk="R1", owner_tapped=True),
+            _record("iii", risk="R1", owner_tapped=True),
+            _record("jjj", risk="R1", owner_tapped=True),
+            _record("kkk", risk="R1", owner_tapped=True),
+            _record("lll", risk="R1", owner_tapped=True),
+            _record("mmm", risk="R1", owner_tapped=True),
+            _record("nnn", risk="R1", owner_tapped=True),
+            _record("ooo", risk="R1", owner_tapped=True),
+            _record("ppp", risk="R1", owner_tapped=True),
+            _record("qqq", risk="R1", owner_tapped=True),
+            _record("rrr", risk="R1", owner_tapped=True),
+            _record("sss", risk="R1", owner_tapped=True),
+            _record("ttt", risk="R1", owner_tapped=True),
+        ]
+        recs = merge_trace.mark_escapes(original, probes)
+        # Confirm original remains unchanged
+        assert original[-1].escape is False
 
         # All seeded True (caught)
         seeded = [True] * 30

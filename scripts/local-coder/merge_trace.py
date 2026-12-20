@@ -96,14 +96,7 @@ def mark_escapes(
         probe = probes.get(record.sha)
         if probe is not None:
             old_code, new_code = probe
-            if (
-                isinstance(old_code, int)
-                and not isinstance(old_code, bool)
-                and isinstance(new_code, int)
-                and not isinstance(new_code, bool)
-                and old_code == 1
-                and new_code == 0
-            ):
+            if type(old_code) is int and type(new_code) is int and old_code == 1 and new_code == 0:
                 record = replace(record, escape=True)
         result.append(record)
     return result
