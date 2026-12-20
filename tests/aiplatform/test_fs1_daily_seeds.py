@@ -84,3 +84,15 @@ def test_too_few_distinct_ids_raises() -> None:
     """Fewer than three distinct ids raises ValueError."""
     with pytest.raises(ValueError, match="need at least 3"):
         seed_schedule.select_seeds(["a", "b"], date(2025, 1, 1))
+
+
+def test_whitespace_only_name_raises_value_error() -> None:
+    """Whitespace-only seed name raises ValueError matching blank."""
+    with pytest.raises(ValueError, match="blank"):
+        seed_schedule.select_seeds(["a", "b", "c", "   "], date(2025, 1, 1))
+
+
+def test_generator_too_few_distinct_ids_raises() -> None:
+    """Generator with three total entries but only two distinct ids raises ValueError."""
+    with pytest.raises(ValueError, match="need at least 3"):
+        seed_schedule.select_seeds(iter(["a", "b", "a"]), date(2025, 1, 1))
