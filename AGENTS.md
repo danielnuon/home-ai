@@ -45,7 +45,7 @@ the private spec; the ones that shape v2 are summarized in the v2 spec §12.
 
 ## How work gets done
 
-1. **Specs, then code.** A Claude session writes the interface and a task spec
+1. **Specs, then code.** Codex or Claude plans the interface and writes a task spec
    (`scripts/local-coder/TASK_TEMPLATE.md`): one function or about 10 tests, 1 to 3 allowed files,
    checks that run offline, files to read given as line ranges.
 2. **The local queue builds it.** Specs dropped in the Mac's `queue/inbox/` run without any chat
@@ -54,16 +54,25 @@ the private spec; the ones that shape v2 are summarized in the v2 spec §12.
    and pushes a `local/<id>` branch. `depends_on` chains tasks; `replaces:` splits a failed spec.
    Control files `done|retry|block|cancel|split` steer it. See
    [scripts/local-coder/README.md](scripts/local-coder/README.md).
-3. **Review in batches.** A reviewer merges a batch of `local/*` branches into one PR, runs the
-   full `pytest tests/aiplatform tests/control_center`, mutation-checks the logic, fixes what's
-   weak, and marks each task done after the merge.
-4. **Merge after green CI**, then install on the Mac from Brain and check the feature in the
-   running Brain.
+3. **Return findings to the mini.** Codex and Claude plan and independently review. Send
+   corrections to the Mac queue, including small fixes, lint failures, missing regression
+   tests and surviving mutations. Keep the original task open. Give the new task a fresh id,
+   the right branch dependency, the failing case and a check that proves the fix. Split work
+   that exceeds the local model's limits. Do not patch and approve your own correction.
+4. **Verify and merge in batches.** Review the actual returned diff against refreshed
+   `origin/main`. Run the spec checks, `make lint`, `pytest tests/aiplatform tests/control_center`
+   and mutation checks for changed logic. Merge only with Owner authorization and green
+   GitHub `ci`. Verify the merge and main CI before marking each included task done.
+   Installation and live verification are separate steps.
 
-Who writes what: the local model writes tests, docs, CRUD over a fixed schema, and page
-components against a fixed API. The security-critical parts are written and reviewed by a
-stronger model: the approval gate, secrets broker, isolation, egress, scrubber, burst adapter,
-vault access control, and anything that parses outside input.
+Keep design, security-sensitive implementation and final review with Codex. This includes
+approval, secrets, isolation, egress, scrubber, burst, vault access and outside-input parsing.
+For these boundaries, delegate synthetic tests and record any unresolved decision for Codex.
+The mini handles ordinary implementation, tests, documentation and rework.
+
+On the Mac, check the private `../HANDOFF.md`, `../queue/STATUS.md` and active controls when
+taking over. Follow the [review procedure](scripts/local-coder/README.md#review-and-rework)
+and update the handoff before switching between Codex and Claude.
 
 ## Review rules
 
