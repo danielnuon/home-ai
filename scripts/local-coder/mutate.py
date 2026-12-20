@@ -526,19 +526,21 @@ def _run_baseline(repo: Path, test_cmd: Sequence[str], timeout_s: int) -> None:
 
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    try:
-        result = subprocess.run(
-            list(test_cmd),
-            cwd=repo,
-            env=env,
-            capture_output=True,
-            timeout=timeout_s,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        raise ValueError("baseline test timed out") from None
-    if result.returncode != 0:
-        raise ValueError("baseline test failed")
+    with tempfile.TemporaryDirectory() as pycache_dir:
+        env["PYTHONPYCACHEPREFIX"] = pycache_dir
+        try:
+            result = subprocess.run(
+                list(test_cmd),
+                cwd=repo,
+                env=env,
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise ValueError("baseline test timed out") from None
+        if result.returncode != 0:
+            raise ValueError("baseline test failed")
 
 
 if __name__ == "__main__":
