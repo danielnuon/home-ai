@@ -15,6 +15,7 @@ import dataclasses
 import os
 import re
 import subprocess
+import tempfile
 from collections.abc import Iterator, Sequence
 from itertools import islice
 from pathlib import Path
@@ -336,29 +337,30 @@ def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: 
     timed_out = 0
     survived: list[Mutant] = []
 
-    for mutant in todo:
+    for mutant in todo:  # noqa: PLR1702
         path = repo / mutant.path
         original = path.read_bytes()
-        try:
+        with tempfile.TemporaryDirectory() as pycache_dir:
+            env["PYTHONPYCACHEPREFIX"] = pycache_dir
             path.write_bytes(mutant.source.encode())
-            result = subprocess.run(
-                list(test_cmd),
-                cwd=repo,
-                env=env,
-                capture_output=True,
-                timeout=timeout_s,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            timed_out += 1
-            killed += 1
-        else:
-            if result.returncode != 0:
+            try:
+                result = subprocess.run(
+                    list(test_cmd),
+                    cwd=repo,
+                    env=env,
+                    capture_output=True,
+                    timeout=timeout_s,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                timed_out += 1
                 killed += 1
             else:
-                survived.append(mutant)
-        finally:
-            path.write_bytes(original)
+                killed += result.returncode != 0
+                if result.returncode == 0:
+                    survived.append(mutant)
+            finally:
+                path.write_bytes(original)
         total += 1
 
     return Report(total=total, killed=killed, timed_out=timed_out, survived=tuple(survived))
