@@ -242,11 +242,14 @@ def serve(service: WorkerService, port: int = PORT) -> ThreadingHTTPServer:
     return server
 
 
-def build_worker(lock: lockfile.ModelsLock, engine: Engine) -> Worker:
-    """The arbiter in mode L on ``engine``, and the worker over it."""
+def build_worker(lock: lockfile.ModelsLock, engine: Engine, streams: int | None = None) -> Worker:
+    """The arbiter in mode L on ``engine``, and the worker over it.
+
+    ``streams`` overrides the plan's batch stream count (R-64).
+    """
     arbiter = Arbiter(lock, engine, ArbiterSettings())
     arbiter.start()
-    return Worker(arbiter, batch_streams=lock.plan.batch_streams)
+    return Worker(arbiter, batch_streams=streams or lock.plan.batch_streams)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -255,12 +258,29 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--lock", type=Path, default=Path("/etc/aiplatform/models.lock"))
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument(
+        "--batch-decode", action="store_true", help="decode concurrent streams in one batch (R-64)"
+    )
+    parser.add_argument(
+        "--batch-streams",
+        type=int,
+        default=None,
+        help="batch streams at once; default: the lock's plan",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     lock = lockfile.load(args.lock)
-    engine = MlxLmEngine({name: entry.path for name, entry in lock.catalog.items()})
-    worker = build_worker(lock, engine)
-    log.info("mode %s, loaded %s", worker.arbiter.mode, sorted(worker.arbiter.state.loaded))
+    engine = MlxLmEngine(
+        {name: entry.path for name, entry in lock.catalog.items()}, batch=args.batch_decode
+    )
+    worker = build_worker(lock, engine, args.batch_streams)
+    log.info(
+        "mode %s, loaded %s, batch decode %s, streams %s",
+        worker.arbiter.mode,
+        sorted(worker.arbiter.state.loaded),
+        args.batch_decode,
+        args.batch_streams,
+    )
     service = WorkerService(worker, args.token_file.read_text().strip())
     _Server(("127.0.0.1", args.port), service).serve_forever()
 
