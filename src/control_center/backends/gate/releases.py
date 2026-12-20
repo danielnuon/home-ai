@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from aiplatform.approval_gate.client import GateClient, GateRefusedError
-from aiplatform.release.impact import BY_LABEL, DESK_COMMAND, SERVICES
+from aiplatform.release.impact import BY_LABEL, DESK_ACCOUNT, DESK_COMMAND, DESK_RECOVERY, SERVICES
 from control_center.backends.errors import NotFoundError, RefusedError, StepUpRequiredError
 from control_center.contract.release import (
     AvailableUpdate,
@@ -84,6 +84,8 @@ def available_update(data: dict[str, Any]) -> AvailableUpdate | None:
         needs_desk=bool(reasons),
         desk_reasons=reasons,
         desk_command=DESK_COMMAND,
+        desk_account=DESK_ACCOUNT,
+        desk_recovery=DESK_RECOVERY,
     )
 
 
