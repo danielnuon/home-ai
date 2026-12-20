@@ -16,6 +16,7 @@ and appends its figures as a JSON line, because the worker is restarted with
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -262,10 +263,13 @@ def run_set(
         peak memory in bytes.
 
     Raises:
-        ValueError: ``streams`` is under 1.
+        ValueError: ``streams`` is under 1 or ``every_s`` is not positive finite.
     """
     if streams < 1:
         raise ValueError("streams must be at least 1")
+
+    if not (every_s > 0 and math.isfinite(every_s)):
+        raise ValueError("every_s must be a positive finite number")
 
     start = time.monotonic()
     peak = rss()
@@ -281,11 +285,12 @@ def run_set(
     thread = threading.Thread(target=_sample, daemon=True)
     thread.start()
 
-    with ThreadPoolExecutor(max_workers=streams) as pool:
-        results = pool.map(launch, specs)
-
-    done.set()
-    thread.join()
+    try:
+        with ThreadPoolExecutor(max_workers=streams) as pool:
+            results = pool.map(launch, specs)
+    finally:
+        done.set()
+        thread.join()
 
     last_rss = rss()
     with lock:
