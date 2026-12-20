@@ -36,10 +36,12 @@ Tailscale is already installed by Phase 0. Record the versions in `INFRASTRUCTUR
 The checkout on the mini is `/Users/owner/home-ai/repo` (the spec sits beside it in `~/home-ai`).
 
 ```sh
-sudo -u owner /bin/sh -ec 'cd /Users/owner/home-ai/repo; test "$(git branch --show-current)" = main; changes=$(git status --porcelain); test -z "$changes"; test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; git fetch origin main; git merge --ff-only FETCH_HEAD; test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"; git log -1 --oneline' && sudo /Users/owner/home-ai/repo/scripts/install/install.sh
+/bin/sh -ec 'cd /Users/owner/home-ai/repo; test "$(git branch --show-current)" = main; changes=$(git status --porcelain); test -z "$changes"; test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; git fetch origin main; target=$(git rev-parse FETCH_HEAD); git merge-base --is-ancestor "$target" FETCH_HEAD; git merge --ff-only "$target"; test "$(git rev-parse HEAD)" = "$target"; git log -1 --oneline'
 ```
 
 If the update stops, keep your local work. Inspect git status as owner and resolve any differences before retrying.
+
+Keep owner logged in.
 
 ## 3. Dry run (any account, no sudo)
 
@@ -47,15 +49,15 @@ If the update stops, keep your local work. Inspect git status as owner and resol
 /Users/owner/home-ai/repo/scripts/install/install.sh --dry-run      # or: make install-dry-run
 ```
 
-It prints every command it would run (`would ...`) and ends with `Phase N: planned` for 1 to 5.
+It prints every command it would run (`would ...`) and ends with `Phase N: planned` for 1 to 8.
 
 ## 4. Install (deskadmin)
 
 ```sh
-sudo /Users/owner/home-ai/repo/scripts/install/install.sh
+sudo -H -u owner /bin/sh -ec 'cd /Users/owner/home-ai/repo; test "$(git branch --show-current)" = main; changes=$(git status --porcelain); test -z "$changes"; test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; git fetch origin main; target=$(git rev-parse FETCH_HEAD); git merge-base --is-ancestor "$target" FETCH_HEAD; git merge --ff-only "$target"; test "$(git rev-parse HEAD)" = "$target"; git log -1 --oneline' && sudo /Users/owner/home-ai/repo/scripts/install/install.sh
 ```
 
-Type `yes` at the prompt. The full log is kept in `/var/log/aiplatform/install/`.
+Recommend using Copy commands in Brain > Updates when available because that pins the reviewed release. This fallback follows latest main, updating the owner checkout then starting the installer from deskadmin. Type `yes` only if the installer shows the first 12 commit characters of the expected release without `-dirty`. The full log is kept in `/var/log/aiplatform/install/`.
 
 What it does, in order:
 
