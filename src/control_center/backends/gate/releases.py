@@ -89,7 +89,7 @@ def available_update(data: dict[str, Any]) -> AvailableUpdate | None:
         services=[BY_LABEL[label].name for label in labels if label in BY_LABEL],
         needs_desk=bool(reasons),
         desk_reasons=reasons,
-        desk_command=desk_command_for(commit),
+        desk_command=desk_command_for(commit) if isinstance(update.get("commit"), str) else "",
         desk_account=DESK_ACCOUNT,
         desk_recovery=DESK_RECOVERY,
     )

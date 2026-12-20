@@ -153,3 +153,44 @@ def test_mock_waiting_uses_same_fields() -> None:
     assert waiting.desk_command == aiplatform.release.impact.DESK_COMMAND
     assert waiting.desk_account == aiplatform.release.impact.DESK_ACCOUNT
     assert waiting.desk_recovery == aiplatform.release.impact.DESK_RECOVERY
+
+
+def test_desk_command_none_commit() -> None:
+    """A None commit value produces no desk command."""
+    data = _make_data(commit=None)
+    result = available_update(data)
+    assert result is not None
+    assert result.desk_command == ""
+
+
+def test_desk_command_list_commit() -> None:
+    """A list commit value produces no desk command."""
+    data = _make_data(commit=["a"] * 40)
+    result = available_update(data)
+    assert result is not None
+    assert result.desk_command == ""
+
+
+def test_desk_command_dict_commit() -> None:
+    """A dict commit value produces no desk command."""
+    data = _make_data(commit={"ref": "a" * 40})
+    result = available_update(data)
+    assert result is not None
+    assert result.desk_command == ""
+
+
+def test_desk_command_forty_digit_string() -> None:
+    """A real forty-character string of digits is a valid control and produces a command."""
+    data = _make_data(commit="1" * 40)
+    result = available_update(data)
+    assert result is not None
+    assert result.desk_command == aiplatform.release.impact.desk_command_for("1" * 40)
+    assert "1" * 40 in result.desk_command
+
+
+def test_desk_command_forty_digit_int() -> None:
+    """A 40-digit integer commit produces no desk command."""
+    data = _make_data(commit=int("3" * 40))
+    result = available_update(data)
+    assert result is not None
+    assert result.desk_command == ""
