@@ -48,13 +48,6 @@ def _make_patterns_file(tmp_path: Path, content: str) -> Path:
     return patterns_file
 
 
-def _make_ledger_file(tmp_path: Path) -> Path:
-    """Write an empty ledger to *tmp_path*."""
-    ledger_file = tmp_path / "ledger.json"
-    ledger_file.write_text(json.dumps({"version": 1, "merges": [], "seeded": [], "prs": {}}))
-    return ledger_file
-
-
 def _patch_sentinels(monkeypatch: pytest.MonkeyPatch) -> tuple[MagicMock, MagicMock, MagicMock]:
     """Patch GitHub, token_from_keychain, and urllib_transport with raising sentinels.
 
@@ -142,8 +135,7 @@ class TestPreflightRejections:
         """A single invalid row raises ValueError before any client call."""
         envelope = {"tasks": [row]}
         status_file = _make_status_file(tmp_path, envelope)
-        _make_ledger_file(tmp_path)
-        _make_patterns_file(tmp_path, "# no protected paths\n")
+        _make_patterns_file(tmp_path, "config/**\n")
 
         sentinel_gh, sentinel_token, sentinel_transport = _patch_sentinels(monkeypatch)
 
@@ -165,16 +157,12 @@ class TestPreflightRejections:
         sentinel_token.assert_not_called()
         sentinel_transport.assert_not_called()
 
-        ledger_path = tmp_path / "ledger.json"
-        assert not ledger_path.exists() or ledger_path.read_text() == json.dumps(
-            {"version": 1, "merges": [], "seeded": [], "prs": {}}
-        )
+        assert not (tmp_path / "ledger.json").exists()
 
     def test_rejects_empty_patterns(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """An empty patterns file raises ValueError before any client call."""
         envelope = {"tasks": [GOOD_ROW]}
         status_file = _make_status_file(tmp_path, envelope)
-        _make_ledger_file(tmp_path)
         _make_patterns_file(tmp_path, "")
 
         sentinel_gh, sentinel_token, sentinel_transport = _patch_sentinels(monkeypatch)
@@ -203,7 +191,6 @@ class TestPreflightRejections:
         """A comments-only patterns file raises ValueError before any client call."""
         envelope = {"tasks": [GOOD_ROW]}
         status_file = _make_status_file(tmp_path, envelope)
-        _make_ledger_file(tmp_path)
         _make_patterns_file(tmp_path, "# just a comment\n# another comment\n")
 
         sentinel_gh, sentinel_token, sentinel_transport = _patch_sentinels(monkeypatch)
@@ -245,8 +232,7 @@ class TestPreflightRejections:
             ]
         }
         status_file = _make_status_file(tmp_path, envelope)
-        _make_ledger_file(tmp_path)
-        _make_patterns_file(tmp_path, "# no protected paths\n")
+        _make_patterns_file(tmp_path, "config/**\n")
 
         sentinel_gh, sentinel_token, sentinel_transport = _patch_sentinels(monkeypatch)
 
@@ -272,11 +258,10 @@ class TestPreflightRejections:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A valid first row followed by an invalid second row raises ValueError."""
-        second_row = {**GOOD_ROW, "id": "t2", "sha": "b" * 39}
+        second_row = {**GOOD_ROW, "id": "t2", "branch": "local/t2", "sha": "b" * 39}
         envelope = {"tasks": [GOOD_ROW, second_row]}
         status_file = _make_status_file(tmp_path, envelope)
-        _make_ledger_file(tmp_path)
-        _make_patterns_file(tmp_path, "# no protected paths\n")
+        _make_patterns_file(tmp_path, "config/**\n")
 
         sentinel_gh, sentinel_token, sentinel_transport = _patch_sentinels(monkeypatch)
 
@@ -303,8 +288,7 @@ class TestPreflightRejections:
     ) -> None:
         """A plain string as the status root raises ValueError even if empty."""
         status_file = _make_status_file(tmp_path, "")
-        _make_ledger_file(tmp_path)
-        _make_patterns_file(tmp_path, "# no protected paths\n")
+        _make_patterns_file(tmp_path, "config/**\n")
 
         sentinel_gh, sentinel_token, sentinel_transport = _patch_sentinels(monkeypatch)
 
