@@ -1,5 +1,6 @@
 """Tests for the vault watch/scan cycle: class isolation, re-scan, rename and remove."""
 
+import os
 import sqlite3
 from pathlib import Path
 
@@ -37,9 +38,10 @@ def _note_content(title: str, body: str) -> str:
     return f"---\ntype: note\ntitle: {title}\n---\n\n{body}\n"
 
 
-def _advance_dir_mtime(dir_path: Path) -> None:
-    """Advance the mtime of a directory so stamp() sees a change on coarse filesystems."""
-    dir_path.touch()
+def _advance_file_mtime(file_path: Path) -> None:
+    """Advance the mtime of a file by at least two seconds using os.utime."""
+    current = os.path.getmtime(file_path)
+    os.utime(file_path, (current + 2, current + 2))
 
 
 class TestClassIsolation:
@@ -101,7 +103,7 @@ class TestRescanChangedClass:
         )
         new_content = _note_content(
             "New Title",
-            "new-term-uvw",
+            "new-term-uvw-extra-long-body-text",
         )
 
         root = _make_vault(
@@ -126,13 +128,17 @@ class TestRescanChangedClass:
         assert len(internal_index.search("old-term-xyz")) == 1
         assert len(restricted_index.search("restricted-term-xyz")) == 1
 
-        # Rewrite the internal note with different content and later mtime
+        # Record the previous file timestamp before replacing its contents
         notes_dir = root / "internal" / "notes"
         notes_dir.mkdir(parents=True, exist_ok=True)
-        notes_dir.joinpath("doc.md").write_text(new_content, encoding="utf-8")
+        file_path = notes_dir / "doc.md"
+        previous_mtime = os.path.getmtime(file_path)
 
-        # Advance directory mtime for coarse filesystems
-        _advance_dir_mtime(notes_dir)
+        # Rewrite the internal note with different content length
+        file_path.write_text(new_content, encoding="utf-8")
+
+        # Advance the file mtime by at least two seconds over the previous stamp
+        os.utime(file_path, (previous_mtime + 2, previous_mtime + 2))
 
         # Use changed() to detect the changed class
         previous: dict[DataClass, tuple[int, int, int]] = {}
@@ -144,7 +150,7 @@ class TestRescanChangedClass:
 
         # Old term should disappear, new term should appear
         assert internal_index.search("old-term-xyz") == []
-        assert len(internal_index.search("new-term-uvw")) == 1
+        assert len(internal_index.search("new-term-uvw-extra-long-body-text")) == 1
 
         # The other index should be intact
         assert len(restricted_index.search("restricted-term-xyz")) == 1
@@ -169,22 +175,22 @@ class TestRenameAndRemove:
         # Verify initial state
         assert len(index.search("rename-term-abc")) == 1
 
-        # Rename: remove old file, create new file with different content
+        # Rename: remove old file, create new file with different content length
         old_path = root / "internal" / "notes" / "old-name.md"
         new_path = root / "internal" / "notes" / "new-name.md"
         old_path.unlink()
-        new_content = _note_content("New Name", "new-rename-term-xyz")
+        new_content = _note_content("New Name", "new-rename-term-xyz-extra")
         new_path.write_text(new_content, encoding="utf-8")
 
-        # Advance directory mtime
-        _advance_dir_mtime(root / "internal" / "notes")
+        # Advance the new file mtime by at least two seconds
+        _advance_file_mtime(new_path)
 
         # Scan again
         scan_class(root, DataClass.INTERNAL, index)
 
         # Old rel should be gone, new rel should exist
         assert index.search("rename-term-abc") == []
-        assert len(index.search("new-rename-term-xyz")) == 1
+        assert len(index.search("new-rename-term-xyz-extra")) == 1
 
     def test_remove_note(self, tmp_path: Path) -> None:
         """Remove a note: the rel disappears from the index."""
@@ -205,9 +211,6 @@ class TestRenameAndRemove:
         # Remove the file
         notes_dir = root / "internal" / "notes"
         notes_dir.joinpath("to-remove.md").unlink()
-
-        # Advance directory mtime
-        _advance_dir_mtime(notes_dir)
 
         # Scan again
         scan_class(root, DataClass.INTERNAL, index)
@@ -258,11 +261,18 @@ class TestWatchScanCycle:
 
         # Third cycle: modify internal note
         notes_dir = root / "internal" / "notes"
-        notes_dir.joinpath("doc.md").write_text(
+        file_path = notes_dir / "doc.md"
+
+        # Record the previous file timestamp before replacing its contents
+        previous_mtime = os.path.getmtime(file_path)
+
+        file_path.write_text(
             _note_content("Updated Doc", "new-synthetic-term-3"),
             encoding="utf-8",
         )
-        _advance_dir_mtime(notes_dir)
+
+        # Advance the file mtime by at least two seconds over the previous stamp
+        os.utime(file_path, (previous_mtime + 2, previous_mtime + 2))
 
         changed_classes3, _new_stamps3 = changed(root, new_stamps)
         assert DataClass.INTERNAL in changed_classes3
