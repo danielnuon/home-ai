@@ -12,7 +12,9 @@ file's docstrings and constants are the contract (pinned in ``test_factory_contr
 import ast
 import codecs
 import dataclasses
+import os
 import re
+import subprocess
 from collections.abc import Iterator, Sequence
 from itertools import islice
 from pathlib import Path
@@ -340,8 +342,39 @@ def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: 
     Raises:
         FileNotFoundError: If a mutant's file is missing.
     """
-    _ = (repo, todo, test_cmd, timeout_s)
-    _not_written("mu3-run")
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    total = 0
+    killed = 0
+    timed_out = 0
+    survived: list[Mutant] = []
+
+    for mutant in todo:
+        path = repo / mutant.path
+        original = path.read_bytes()
+        path.write_bytes(mutant.source.encode())
+        try:
+            result = subprocess.run(
+                list(test_cmd),
+                cwd=repo,
+                env=env,
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            timed_out += 1
+            killed += 1
+        else:
+            if result.returncode != 0:
+                killed += 1
+            else:
+                survived.append(mutant)
+        finally:
+            path.write_bytes(original)
+        total += 1
+
+    return Report(total=total, killed=killed, timed_out=timed_out, survived=tuple(survived))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
