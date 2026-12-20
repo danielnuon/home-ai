@@ -19,6 +19,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, NoReturn
 
+import diffcheck
+import merge_policy
 from github_client import GitHub
 from merge_policy import Decision
 
@@ -215,8 +217,51 @@ def step(  # noqa: PLR0913,PLR0917
     Returns:
         The decision.
     """
-    _ = (task, gh, ledger, patterns, today, allow_r1)
-    _not_written("ig5-step")
+    n = gh.open_pr(task.branch, *pr_text(task))
+    ledger["prs"][task.id] = n
+
+    if gh.pr_head(n) != task.sha:
+        return Decision("hold", "branch changed after review")
+
+    protected = bool(diffcheck.protected_hits(gh.pr_files(n), patterns))
+    ci_green = gh.check_state(task.sha) == "success"
+
+    merge_records = [
+        merge_policy.MergeRecord(
+            sha=m["sha"],
+            item=m["item"],
+            risk=m["risk"],
+            owner_tapped=m["owner_tapped"],
+            reverted=m["reverted"],
+            escape=m["escape"],
+        )
+        for m in ledger["merges"]
+    ]
+    braked, _ = merge_policy.brake(merge_records, ledger["seeded"])
+    merges_today = sum(1 for m in ledger["merges"] if m.get("date") == today.isoformat())
+
+    decision = merge_policy.decide(
+        merge_policy.Item(task.risk, protected, True, ci_green),
+        braked,
+        merges_today,
+        allow_r1,
+    )
+
+    if decision.action == "merge":
+        merge_sha = gh.merge(n, task.sha)
+        ledger["merges"].append(
+            {
+                "sha": merge_sha,
+                "item": task.id,
+                "risk": task.risk,
+                "owner_tapped": False,
+                "reverted": False,
+                "escape": False,
+                "date": today.isoformat(),
+            }
+        )
+
+    return decision
 
 
 def red_main(
