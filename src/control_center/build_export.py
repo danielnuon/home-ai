@@ -12,7 +12,7 @@ from pathlib import Path
 
 from control_center.build import BuildStatus
 
-_COMMIT_RE = re.compile(r"^[0-9a-f]{40}\n?$")
+_COMMIT_RE = re.compile(rb"[0-9a-f]{40}\n?")
 
 
 def publish_build(path: Path, commit_file: Path, status: BuildStatus) -> None:
@@ -25,14 +25,12 @@ def publish_build(path: Path, commit_file: Path, status: BuildStatus) -> None:
     if not status.live:
         return
 
-    raw = commit_file.read_bytes()
-    if len(raw) > 43:
-        raw = raw[:43]
-    text = raw.decode("utf-8")
-    if not _COMMIT_RE.match(text):
+    with commit_file.open("rb") as stream:
+        raw = stream.read(43)
+    if not _COMMIT_RE.fullmatch(raw):
         raise ValueError("invalid commit id")
 
-    commit = text.rstrip("\n")
+    commit = raw.rstrip(b"\n").decode("ascii")
 
     areas = [{"path": a.path, "status": a.status} for a in status.areas]
 
