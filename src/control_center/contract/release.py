@@ -43,6 +43,8 @@ class AvailableUpdate(ContractModel):
     needs_desk: bool
     desk_reasons: list[str]
     desk_command: str
+    desk_account: str
+    desk_recovery: str
     version: str | None = None
     """The release's version, such as `2026.12.3`; None before `main` had release tags."""
     versions: list[ReleaseVersion] = Field(default_factory=list)

@@ -70,9 +70,55 @@ DESK_ONLY: tuple[tuple[str, str], ...] = (
 )
 """Path prefixes a release may not change from Brain, and what each one is, for the Owner."""
 
-DESK_COMMAND = "sudo /Users/owner/home-ai/repo/scripts/install/install.sh"
-"""What the Owner runs from deskadmin when a release needs the
-desk, after `git pull --ff-only` in that clone as the Owner (scripts/install/RUNBOOK.md)."""
+DESK_ACCOUNT = "deskadmin with the owner account also logged in"
+"""The deskadmin account and that the owner account is also logged in."""
+
+# The start of the desk command, up to and including target=
+_DESK_START = (
+    "sudo -H -u owner /bin/sh -ec '"
+    "cd /Users/owner/home-ai/repo; "
+    'test "$(git branch --show-current)" = main; '
+    "changes=$(git status --porcelain); "
+    'test -z "$changes"; '
+    'test "$(git remote get-url origin)" = https://github.com/danielnuon/home-ai.git; '
+    "git fetch origin main; "
+    "target="
+)
+# The end of the desk command, starting with the semicolon before git merge-base
+_DESK_END = (
+    "; git merge-base --is-ancestor "
+    '"$target" FETCH_HEAD; '
+    'git merge --ff-only "$target"; '
+    'test "$(git rev-parse HEAD)" = "$target"; '
+    "git log -1 --oneline' "
+    "&& sudo /Users/owner/home-ai/repo/scripts/install/install.sh"
+)
+# The fetched main commit is substituted at use time, not baked in.
+DESK_COMMAND = _DESK_START + "$(git rev-parse FETCH_HEAD)" + _DESK_END
+"""What the Owner runs from deskadmin when a release needs the desk."""
+
+DESK_RECOVERY = (
+    "If the update stops, keep your local work. "
+    "Inspect git status as owner and resolve any differences before retrying."
+)
+"""What to do if the update stops: keep local work and resolve differences."""
+
+
+def desk_command_for(commit: str) -> str:
+    """Return the desk command with the commit pinned, or empty string.
+
+    Args:
+        commit: A 40-character hex commit id to pin in the command.
+
+    Returns:
+        The desk command with the commit id substituted, or "" if invalid.
+    """
+    from aiplatform.release.descriptor import COMMIT
+
+    if not COMMIT.fullmatch(commit):
+        return ""
+    return _DESK_START + commit + _DESK_END
+
 
 RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/control_center/web/", ("com.aiplatform.brain",)),

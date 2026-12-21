@@ -3755,6 +3755,10 @@ export interface components {
       desk_reasons: string[];
       /** Desk Command */
       desk_command: string;
+      /** Desk Account */
+      desk_account: string;
+      /** Desk Recovery */
+      desk_recovery: string;
       /** Version */
       version: string | null;
       /** Versions */
