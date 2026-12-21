@@ -30,7 +30,7 @@ group() {  # name gid members...
   for member in "$@"; do
     if dseditgroup -o checkmember -m "$member" "$name" >/dev/null 2>&1; then ok "$member in $name"
     elif dseditgroup -o edit -a "$member" -t user "$name"; then did "$member added to $name"
-    else warn "could not add $member to $name here; run sudo /Users/owner/home-ai/repo/scripts/install/install.sh --phases 3 at the desk"; fi
+    else warn "could not add $member to $name here; run install.sh --phases 3 at the desk"; fi
   done
 }
 
