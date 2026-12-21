@@ -73,8 +73,9 @@ def gate_report(lines: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     A line is *active* when ``running + ready > 0`` and *busy* when it is active and
     ``eligible >= MIN_ELIGIBLE``. Lines missing a key or holding a non-int (bool counts as
     non-int) are skipped and counted in ``skipped``. Returns ``{"active": n, "busy": n,
-    "share": busy / active rounded to 3 places (0.0 when active is 0), "passes": share >=
-    GATE_SHARE and active > 0, "skipped": n}``.
+    "share": busy / active rounded to 3 places (0.0 when active is 0), "passes": raw_share >=
+    GATE_SHARE and active > 0, "skipped": n}``. The ``share`` field is a display value rounded
+    to 3 decimal places; the gate decision uses the unrounded raw share.
 
     Args:
         lines: Decoded ``occupancy.jsonl`` lines.
@@ -95,12 +96,17 @@ def gate_report(lines: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             skipped += 1
             continue
 
+        assert isinstance(running, int)
+        assert isinstance(ready, int)
+        assert isinstance(eligible_val, int)
+
         if running + ready > 0:
             active += 1
             if eligible_val >= MIN_ELIGIBLE:
                 busy += 1
 
-    share = round(busy / active, 3) if active > 0 else 0.0
-    passes = share >= GATE_SHARE and active > 0
+    raw_share = busy / active if active > 0 else 0.0
+    share = round(raw_share, 3)
+    passes = raw_share >= GATE_SHARE and active > 0
 
     return {"active": active, "busy": busy, "share": share, "passes": passes, "skipped": skipped}
