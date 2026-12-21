@@ -138,7 +138,11 @@ def _validate_metric(key: str, val: int | float, sid: str) -> None:
             raise ValueError(f"{key} must be finite nonnegative number for {sid!r}")
         if val < 0:
             raise ValueError(f"{key} must be nonnegative for {sid!r}")
-        if math.isnan(val) or math.isinf(val):
+        try:
+            finite = math.isfinite(val)
+        except OverflowError:
+            raise ValueError(f"{key} must be finite for {sid!r}") from None
+        if not finite:
             raise ValueError(f"{key} must be finite for {sid!r}")
 
 
@@ -155,6 +159,10 @@ def _compute_sums(
         arm = arms[sid]
         for m in _METRICS:
             sums[arm][m] += obs[m]
+    for arm_name in sums:
+        for m in _METRICS:
+            if not math.isfinite(sums[arm_name][m]):
+                raise ValueError(f"sum for {m!r} in {arm_name!r} is not finite")
     return sums
 
 
