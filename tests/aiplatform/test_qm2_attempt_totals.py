@@ -223,3 +223,26 @@ class TestNoUnrelatedKeys:
         result = attempt_totals([_good_result("review", 1.0)])
         for key, value in result.items():
             assert not isinstance(value, str), f"Unexpected string value for {key}"
+
+
+class TestUnexpectedDispositionSkipped:
+    """Regression: unrecognized result strings are treated as skipped."""
+
+    def test_unrecognized_result_strings_are_skipped(self) -> None:
+        """Four edge-case rows with valid wall_s but bad result are skipped."""
+        rows = [
+            {"result": "merge", "wall_s": 10.0},
+            {"result": "", "wall_s": 20.0},
+            {"result": "REVIEW", "wall_s": 30.0},
+            {"result": 42, "wall_s": 40.0},
+            _good_result("review", 5.0),
+        ]
+        result = attempt_totals(rows)
+        assert result == {
+            "attempts": 1,
+            "review": 1,
+            "failed": 0,
+            "infra": 0,
+            "skipped": 4,
+            "wall_s": 5.0,
+        }
