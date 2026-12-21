@@ -3,6 +3,8 @@
 Verifies that omitting --repo or --status causes argparse to exit with code 2.
 """
 
+from pathlib import Path
+
 import pytest
 
 from tests.aiplatform.test_integrator_cli_rejections import (
@@ -14,7 +16,7 @@ from tests.aiplatform.test_integrator_cli_rejections import (
 @pytest.mark.parametrize("omitted", ["--repo", "--status"])
 def test_required_source_missing(
     omitted: str,
-    tmp_path: pytest.TempPathFactory,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
