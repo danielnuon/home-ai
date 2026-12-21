@@ -55,7 +55,7 @@ def test_tenth_merge_succeeds() -> None:
     """Test: 9 merges today + 2 yesterday -> 10th merge succeeds, reverted and escape are False."""
     ledger = _build_ledger_with_merges(today_merges=9, yesterday_merges=2)
     gh = FakeGitHub()
-    task = _make_task(risk="R0", task_id="t1", sha="a" * 40)
+    task = _make_task(risk="R0", task_id="t1", sha="a" * 40, branch="local/t1")
 
     result = ig.step(
         task,
@@ -84,7 +84,7 @@ def test_eleventh_merge_held() -> None:
     """Test: 10 merges today + 2 yesterday -> 11th merge is held for daily cap."""
     ledger = _build_ledger_with_merges(today_merges=10, yesterday_merges=2)
     gh = FakeGitHub(pr_head_val="b" * 40)
-    task = _make_task(risk="R0", task_id="t2", sha="b" * 40)
+    task = _make_task(risk="R0", task_id="t2", sha="b" * 40, branch="local/t2")
 
     result = ig.step(
         task,
