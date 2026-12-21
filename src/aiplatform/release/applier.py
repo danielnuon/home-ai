@@ -31,7 +31,14 @@ from typing import Any, Literal, Protocol
 from aiplatform.audit_logger.client import AuditSink
 from aiplatform.control_records import ControlRecord, RecordError, verify_record
 from aiplatform.release.descriptor import COMMIT, ReleaseDescriptor
-from aiplatform.release.impact import BY_LABEL, DESK_COMMAND, Impact, assess
+from aiplatform.release.impact import (
+    BY_LABEL,
+    DESK_ACCOUNT,
+    DESK_COMMAND,
+    DESK_RECOVERY,
+    Impact,
+    assess,
+)
 from aiplatform.release.passkeys import ApprovalError, load_pinned, verify_approval
 
 APPLIER_ACTIONS = frozenset({"install_release"})
@@ -395,7 +402,7 @@ class Applier:
             raise Refused(
                 "This update needs the desk. "
                 + " ".join(impact.desk_only)
-                + f" From deskadmin: {DESK_COMMAND}"
+                + f" From {DESK_ACCOUNT}: {DESK_COMMAND}. {DESK_RECOVERY}"
             )
 
     def _roll_back(

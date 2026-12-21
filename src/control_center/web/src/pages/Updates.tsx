@@ -13,11 +13,13 @@ import { useAction } from "../api/actions";
 import { approveUpdate } from "../api/passkey";
 import { useUpdates } from "../api/queries";
 import type { AvailableUpdate, InstallProgress, InstallStatus, ReleaseVersion } from "../api/types";
+import type { UpdatesOverview } from "../api/types";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { Reveal } from "../components/Reflow";
 import { Sheet } from "../components/Sheet";
 import { clockTime } from "../design/time";
+import { useToast } from "../components/Toasts";
 
 const STATE_WORDS: Record<InstallStatus["state"], { label: string; status: string }> = {
   queued: { label: "Approved", status: "working" },
@@ -98,16 +100,50 @@ function restarts(update: AvailableUpdate): string {
 
 /** Why an update needs the desk, and the command to run there. */
 function DeskOnly({ update }: { update: AvailableUpdate }) {
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(update.desk_command);
+      toast({ message: "Copied" });
+    } catch {
+      toast({
+        message: "Couldn't copy here. Select the command and copy it.",
+        tone: "problem",
+      });
+    }
+  };
+  if (!update.desk_command) {
+    return (
+      <div className="stack">
+        <p className="status-attention">This one needs the desk.</p>
+        <p className="small">Desk instructions are not available for this release.</p>
+        {update.desk_reasons.map((reason) => (
+          <p key={reason} className="small">
+            {reason}
+          </p>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="stack">
       <p className="status-attention">This one needs the desk.</p>
+      <p className="small">Paste one line in Terminal as {update.desk_account}.</p>
+      <p className="small">
+        Type yes only if the installer shows {update.commit.slice(0, 12)} without -dirty.
+      </p>
+      <button type="button" className="btn compact" onClick={copy}>
+        Copy commands
+      </button>
+      <code style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+        {update.desk_command}
+      </code>
+      <p className="small">{update.desk_recovery}</p>
       {update.desk_reasons.map((reason) => (
         <p key={reason} className="small">
           {reason}
         </p>
       ))}
-      <p className="small">From deskadmin, after pulling the clone:</p>
-      <code>{update.desk_command}</code>
     </div>
   );
 }
@@ -175,15 +211,14 @@ function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
   return (
     <Section title={update.version ? `Update ready: ${update.version}` : "Update ready"}>
       <div className="card stack">
+        {update.needs_desk && <DeskOnly update={update} />}
         <p>
           {update.behind === 1 ? "1 change" : `${update.behind} changes`} since the installed
           release, {update.files} files. {restarts(update)}
         </p>
         <WhatChanged update={update} />
         <p className="small muted">Commit {update.short}</p>
-        {update.needs_desk ? (
-          <DeskOnly update={update} />
-        ) : (
+        {!update.needs_desk && (
           <button
             type="button"
             className="btn primary"
@@ -214,6 +249,16 @@ function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
   );
 }
 
+/** Return the last checked time or watcher error as a short string. */
+function lastChecked(updates: UpdatesOverview): string {
+  return (
+    updates.check_error ??
+    (updates.checked_at
+      ? `Last checked at ${clockTime(updates.checked_at)}.`
+      : "The update watcher has not checked yet.")
+  );
+}
+
 /** The Updates page. */
 export default function Updates() {
   const query = useUpdates();
@@ -228,20 +273,19 @@ export default function Updates() {
               : "The installed release is not recorded yet."
           }
         >
-          {updates.last_install && <LastInstall status={updates.last_install} />}
-          {updates.available ? (
+          {updates.available && updates.available.needs_desk && (
             <Waiting update={updates.available} busy={updates.busy} />
-          ) : (
+          )}
+          {updates.last_install && <LastInstall status={updates.last_install} />}
+          {updates.available && !updates.available.needs_desk && (
+            <Waiting update={updates.available} busy={updates.busy} />
+          )}
+          {!updates.available && (
             <div className="card">
               <p>You're up to date.</p>
             </div>
           )}
-          <p className="small muted">
-            {updates.check_error ??
-              (updates.checked_at
-                ? `Last checked at ${clockTime(updates.checked_at)}.`
-                : "The update watcher has not checked yet.")}
-          </p>
+          <p className="small muted">{lastChecked(updates)}</p>
         </Page>
       )}
     </QueryState>
