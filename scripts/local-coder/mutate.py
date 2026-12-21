@@ -382,6 +382,7 @@ def _run_one(
             killed = result.returncode != 0
             return int(killed), 0
         finally:
+            _validate_source_path(repo, mutant.path)
             path.write_bytes(original)
 
 
@@ -419,6 +420,8 @@ def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: 
         checked.append((mutant, checked_path))
 
     for mutant, path in checked:
+        for m, _p in checked:
+            _validate_source_path(repo, m.path)
         m_killed, m_timed_out = _run_one(
             mutant, path, repo=repo, test_cmd=test_cmd, timeout_s=timeout_s
         )
