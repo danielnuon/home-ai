@@ -1,0 +1,12 @@
+diff --git a/src/aiplatform/personal/finance_csv.py b/src/aiplatform/personal/finance_csv.py
+--- a/src/aiplatform/personal/finance_csv.py
++++ b/src/aiplatform/personal/finance_csv.py
+@@ -77,8 +77,6 @@
+         raise StatementError(f"invalid amount: {text!r}")
+ 
+     # Validate: no sign + parens together, and parentheses come in pairs
+-    if bool(m.group("parens")) != bool(m.group("parens_close")):
+-        raise StatementError(f"invalid amount: {text!r}")
+     if m.group("sign") and m.group("parens"):
+         raise StatementError(f"invalid amount: {text!r}")
+ 

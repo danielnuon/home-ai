@@ -1,0 +1,1 @@
+{"id": "basis-sign", "path": "src/aiplatform/personal/finance_holdings.py", "commit_fixed": "07ad43a0773669515be0695a208c8fea0cba916a", "test": "tests/aiplatform/test_personal_holdings_refusals.py::TestParseHoldingsCsvRefusals::test_negative_cost_basis"}

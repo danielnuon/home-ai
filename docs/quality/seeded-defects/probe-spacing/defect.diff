@@ -1,0 +1,12 @@
+diff --git a/scripts/local-coder/verdict.py b/scripts/local-coder/verdict.py
+--- a/scripts/local-coder/verdict.py
++++ b/scripts/local-coder/verdict.py
+@@ -287,7 +287,7 @@
+     stripped = [p.code.strip("\n").rstrip() for p in probes]
+     if not stripped:
+         return PROBE_HEADER + "\n"
+-    return PROBE_HEADER + "\n\n" + "\n\n\n".join(stripped) + "\n"
++    return PROBE_HEADER + "\n\n" + "\n\n".join(stripped) + "\n"
+ 
+ 
+ def blocks(verdict: Verdict, probe_failures: int) -> bool:

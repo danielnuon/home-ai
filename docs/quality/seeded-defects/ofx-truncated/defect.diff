@@ -1,0 +1,13 @@
+diff --git a/src/aiplatform/personal/finance_ofx.py b/src/aiplatform/personal/finance_ofx.py
+--- a/src/aiplatform/personal/finance_ofx.py
++++ b/src/aiplatform/personal/finance_ofx.py
+@@ -107,9 +107,6 @@
+         raise StatementError("no <OFX> tag found")
+ 
+     blocks = _blocks(text, "STMTTRN")
+-    opened = len(re.findall(r"<STMTTRN>", text, re.IGNORECASE))
+-    if opened != len(blocks):
+-        raise StatementError(f"{opened - len(blocks)} STMTTRN block(s) are not closed")
+     rows: list[ParsedRow] = []
+     for i, block in enumerate(blocks, start=1):
+         row = _make_row(block, i)

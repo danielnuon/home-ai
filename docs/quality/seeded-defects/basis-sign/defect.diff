@@ -1,0 +1,12 @@
+diff --git a/src/aiplatform/personal/finance_holdings.py b/src/aiplatform/personal/finance_holdings.py
+--- a/src/aiplatform/personal/finance_holdings.py
++++ b/src/aiplatform/personal/finance_holdings.py
+@@ -149,8 +149,6 @@
+             cost = parse_amount(row[columns.cost_basis])
+     except StatementError as exc:
+         raise StatementError(f"line {line}: {exc}") from exc
+-    if cost is not None and cost < 0:
+-        raise StatementError(f"line {line}: negative cost basis")
+     return ParsedHolding(ticker, quantity, cost, line)
+ 
+ 

@@ -1,0 +1,14 @@
+diff --git a/src/aiplatform/personal/finance_ofx.py b/src/aiplatform/personal/finance_ofx.py
+--- a/src/aiplatform/personal/finance_ofx.py
++++ b/src/aiplatform/personal/finance_ofx.py
+@@ -20,7 +20,9 @@
+ 
+ 
+ def _unescape(text: str) -> str:
+-    return re.sub(r"&(?:amp|lt|gt|quot|apos);", lambda m: _ENTITIES[m.group(0)], text)
++    for entity, char in _ENTITIES.items():
++        text = text.replace(entity, char)
++    return text
+ 
+ 
+ _DECIMAL = re.compile(r"-?(?:\d+(?:\.\d*)?|\.\d+)")

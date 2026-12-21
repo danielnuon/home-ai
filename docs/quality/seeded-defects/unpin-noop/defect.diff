@@ -1,0 +1,12 @@
+diff --git a/src/aiplatform/personal/memory.py b/src/aiplatform/personal/memory.py
+--- a/src/aiplatform/personal/memory.py
++++ b/src/aiplatform/personal/memory.py
+@@ -338,7 +338,7 @@
+             raise MemoryError(GONE_REASON)
+         if pinned and row["status"] != "active":
+             raise MemoryError("Only active notes can be pinned.")
+-        if bool(row["pinned"]) == pinned:
++        if pinned and row["pinned"]:
+             return
+         if pinned:
+             # Count currently pinned active items with same scope and scope_id
