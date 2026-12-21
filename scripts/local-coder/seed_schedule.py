@@ -21,7 +21,7 @@ def select_seeds(ids: Iterable[str], day: date) -> tuple[str, str, str]:
         day: The date to select seeds for.
 
     Returns:
-        A 3-tuple of distinct, sorted, non-blank ids.
+        Three distinct nonblank ids in cyclic order from the sorted pool.
 
     Raises:
         ValueError: If any entry is blank or fewer than three distinct
