@@ -28,7 +28,14 @@ from aiplatform.inference.arbiter import Arbiter, ArbiterSettings
 from aiplatform.inference.engine import Engine, Token
 from aiplatform.inference.families import Family
 from aiplatform.inference.mlx_engine import MlxLmEngine
-from aiplatform.inference.worker import Call, ContextTooLong, NotLoaded, Priority, Worker
+from aiplatform.inference.worker import (
+    LOCAL_CONCURRENCY_LIMIT,
+    Call,
+    ContextTooLong,
+    NotLoaded,
+    Priority,
+    Worker,
+)
 
 PORT = 8402
 """The worker's port (5.3 table): loopback only, the router its only caller."""
@@ -242,14 +249,19 @@ def serve(service: WorkerService, port: int = PORT) -> ThreadingHTTPServer:
     return server
 
 
-def build_worker(lock: lockfile.ModelsLock, engine: Engine, streams: int | None = None) -> Worker:
+def build_worker(
+    lock: lockfile.ModelsLock, engine: Engine, batch_streams: int | None = None
+) -> Worker:
     """The arbiter in mode L on ``engine``, and the worker over it.
 
     ``streams`` overrides the plan's batch stream count (R-64).
     """
+    count = batch_streams if batch_streams is not None else lock.plan.batch_streams
+    if type(count) is not int or not (1 <= count <= LOCAL_CONCURRENCY_LIMIT):
+        raise ValueError("batch_streams must be 1 to limits.local_concurrency")
     arbiter = Arbiter(lock, engine, ArbiterSettings())
     arbiter.start()
-    return Worker(arbiter, batch_streams=streams or lock.plan.batch_streams)
+    return Worker(arbiter, batch_streams=count)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -266,6 +278,7 @@ def main(argv: list[str] | None = None) -> None:
         type=int,
         default=None,
         help="batch streams at once; default: the lock's plan",
+        choices=range(1, LOCAL_CONCURRENCY_LIMIT + 1),
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
