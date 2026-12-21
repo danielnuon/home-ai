@@ -73,3 +73,97 @@ def persona_totals(
             bucket["tokens_out"] += tokens_out
 
     return dict(sorted(totals.items()))
+
+
+def compare_windows(
+    before: Iterable[Mapping[str, object]],
+    after: Iterable[Mapping[str, object]],
+) -> list[dict[str, str | int | float | None]]:
+    """Compare before/after persona totals for queue tuning.
+
+    Calls persona_totals once on each input, then builds a row for every
+    persona in the sorted union of keys.  Each row contains the persona
+    name, attempt counts, pass percentages, and token totals.
+
+    Args:
+        before: Iterable of attempt mappings from the "before" window.
+        after: Iterable of attempt mappings from the "after" window.
+
+    Returns:
+        A list of dicts keyed by persona with the following keys:
+        ``persona``, ``before_attempts``, ``after_attempts``,
+        ``before_pass_pct``, ``after_pass_pct``, ``before_tokens``,
+        ``after_tokens``.
+
+    Raises:
+        ValueError: If *before* or *after* is not iterable.
+    """
+    before_totals = persona_totals(before)
+    after_totals = persona_totals(after)
+
+    all_personas = sorted(set(before_totals) | set(after_totals))
+
+    rows: list[dict[str, str | int | float | None]] = []
+    for persona in all_personas:
+        b = before_totals.get(
+            persona,
+            {
+                "attempts": 0,
+                "review": 0,
+                "failed": 0,
+                "infra": 0,
+                "measured": 0,
+                "tokens_in": 0,
+                "tokens_out": 0,
+            },
+        )
+        a = after_totals.get(
+            persona,
+            {
+                "attempts": 0,
+                "review": 0,
+                "failed": 0,
+                "infra": 0,
+                "measured": 0,
+                "tokens_in": 0,
+                "tokens_out": 0,
+            },
+        )
+
+        # Pass percent: review / (review + failed) * 100, None when no non-infra result
+        b_non_infra = b["review"] + b["failed"]
+        a_non_infra = a["review"] + a["failed"]
+
+        b_pass_pct: float | None = (
+            round(b["review"] / b_non_infra * 100, 2) if b_non_infra else None
+        )
+        a_pass_pct: float | None = (
+            round(a["review"] / a_non_infra * 100, 2) if a_non_infra else None
+        )
+
+        # Token total: input + output only if every attempt is measured
+        # and at least one exists in that group, else None
+        b_tokens: int | None = (
+            b["tokens_in"] + b["tokens_out"]
+            if b["measured"] == b["attempts"] and b["attempts"] > 0
+            else None
+        )
+        a_tokens: int | None = (
+            a["tokens_in"] + a["tokens_out"]
+            if a["measured"] == a["attempts"] and a["attempts"] > 0
+            else None
+        )
+
+        rows.append(
+            {
+                "persona": persona,
+                "before_attempts": b["attempts"],
+                "after_attempts": a["attempts"],
+                "before_pass_pct": b_pass_pct,
+                "after_pass_pct": a_pass_pct,
+                "before_tokens": b_tokens,
+                "after_tokens": a_tokens,
+            }
+        )
+
+    return rows
