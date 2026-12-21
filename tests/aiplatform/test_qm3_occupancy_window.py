@@ -2,7 +2,7 @@
 
 import importlib
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -569,5 +569,104 @@ class TestActiveZeroReady:
         result = week_report(samples, started=started, now=now)
         assert result["active"] == 1
         assert result["busy"] == 0
+        assert result["share"] == 0.0
+        assert result["passes"] is False
+
+
+class _NoOffsetTzInfo(tzinfo):
+    """Synthetic tzinfo whose utcoffset and dst return None."""
+
+    def utcoffset(self, dt):
+        return None
+
+    def dst(self, dt):
+        return None
+
+    def tzname(self, dt):
+        return "NOOFFSET"
+
+
+class TestNoOffsetTzInfo:
+    """Reject timestamps whose tzinfo has a None utcoffset."""
+
+    def test_naive_utcoffset_started_raises(self) -> None:
+        """Started with tzinfo whose utcoffset is None raises ValueError."""
+        no_offset = _NoOffsetTzInfo()
+        started = datetime(2026, 1, 1, tzinfo=no_offset)
+        now = _aware_dt(2026, 1, 8)
+        with pytest.raises(ValueError, match="timezone-aware"):
+            week_report([], started=started, now=now)
+
+    def test_naive_utcoffset_now_raises(self) -> None:
+        """Now with tzinfo whose utcoffset is None raises ValueError."""
+        no_offset = _NoOffsetTzInfo()
+        started = _aware_dt(2026, 1, 1)
+        now = datetime(2026, 1, 8, tzinfo=no_offset)
+        with pytest.raises(ValueError, match="timezone-aware"):
+            week_report([], started=started, now=now)
+
+
+class TestTenDayLookback:
+    """started is ten days before now: window_start = now - 7 days."""
+
+    def test_ten_day_lookback(self) -> None:
+        """Ten-day span: window_start is now-7d, not started."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 11)
+        samples = [
+            _sample("2026-01-05T12:00:00+00:00", running=1, ready=3, eligible=3),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["active"] == 1
+        assert result["skipped"] == 0
+
+
+class TestSevenDaysOneMinuteOutside:
+    """A fully active sample seven days and one minute ago must be outside."""
+
+    def test_seven_days_one_minute_excluded(self) -> None:
+        """Sample 7d1m ago is outside the window."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 10)
+        # window_start = now - 7d = Jan 3 00:00
+        # 7d1m ago = Jan 2 23:59 < window_start
+        samples = [
+            _sample("2026-01-02T23:59:00+00:00", running=1, ready=3, eligible=3),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["active"] == 0
+        assert result["skipped"] == 0
+
+
+class TestExactlySevenDaysAgo:
+    """A fully active one exactly seven days ago must count."""
+
+    def test_exactly_seven_days_included(self) -> None:
+        """Sample exactly 7d ago is at window_start and counts."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 10)
+        # window_start = now - 7d = Jan 3 00:00
+        samples = [
+            _sample("2026-01-03T00:00:00+00:00", running=1, ready=3, eligible=3),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["active"] == 1
+        assert result["skipped"] == 0
+
+
+class TestInactiveZeroRunning:
+    """An inactive zero running minute immediately after is valid."""
+
+    def test_inactive_zero_running(self) -> None:
+        """Inactive sample (running=0, ready=0) is valid and skipped stays zero."""
+        started = _aware_dt(2026, 1, 1)
+        now = _aware_dt(2026, 1, 8)
+        samples = [
+            _sample("2026-01-02T12:00:00+00:00", running=0, ready=0, eligible=0),
+        ]
+        result = week_report(samples, started=started, now=now)
+        assert result["active"] == 0
+        assert result["busy"] == 0
+        assert result["skipped"] == 0
         assert result["share"] == 0.0
         assert result["passes"] is False
