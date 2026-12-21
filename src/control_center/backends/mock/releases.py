@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+from aiplatform.release.impact import DESK_ACCOUNT, DESK_COMMAND, DESK_RECOVERY
 from control_center.backends.errors import NotFoundError, StepUpRequiredError
 from control_center.backends.gate.releases import install_progress, phase_names
 from control_center.backends.mock.gate_step_up import MOCK_ASSERTION_PREFIX
@@ -59,7 +60,9 @@ def _waiting() -> AvailableUpdate:
         services=["Approval gate", "Brain"],
         needs_desk=False,
         desk_reasons=[],
-        desk_command="sudo /Users/owner/home-ai/repo/scripts/install/install.sh",
+        desk_command=DESK_COMMAND,
+        desk_account=DESK_ACCOUNT,
+        desk_recovery=DESK_RECOVERY,
     )
 
 

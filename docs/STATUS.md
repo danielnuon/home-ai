@@ -6,7 +6,7 @@ status: approved
 owner_role: KNW-1
 approver: owner
 created: 2026-12-17
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-21
 review_cadence_days: 7
 risk_class: R1
 work_item: null
@@ -17,7 +17,7 @@ data_class: public
 
 # Build status
 
-Build snapshot for 2026-12-19. The installed version can lag the merged code.
+Build snapshot for 2026-12-21. The installed version can lag the merged code.
 
 The current state of the build: what is built and installed, what is queued, what is blocked and
 what comes next. Every pull request that changes code, config, scripts or personas updates this
@@ -44,6 +44,17 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 | 1. Glue | In progress | Scrubber, burst adapter (off, not wired) and persona loader merged (PR 166); 55 persona files (PR 171); CLI config generation and check, and the draft-job class check (PR 186); scrubber positions fixed for normalized hits (PR 190). Open: CLI config check wired into the runner, scrubber wired into the router, draft/triage/summarize bodies (queued) |
 | 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183); note parser, rollup, migration render, scanner, memory note export, draft-job runner and the Brain Areas, Area, Note and Capture pages on a mock vault (PR 191). Navigation trimmed to the v2 page set (PR 167); Live folded into Jobs as Now running plus per-job step timelines (decision 257, PR 189). Personas page (read-only, from the persona files) and Decisions view (agents' stated reasons from job timelines) restored (decision 258, PR 193). The `aivault` vault service (its own no-network user; the only process that opens vault files; restricted notes never reach Brain; audit line per job op) with install, verify checks and the Brain client, so Areas and Capture are built; the change watcher (wt1). Its install changes launchd and Phase 0/3 scripts, so it needs a desk install. The vault client and its tests are in place. The tool server offers class-limited note reads, lists, searches and new drafts through `aivault`. They require an explicit persona grant and an eligible personal-assistant profile (P01, P16 or P17). Updating the policy ceiling needs a desk install. The restricted-view proof and locked area cards are implemented. The Brain read path still needs review. Container mount rules and the migration run remain open. The Owner's queue runner is limited to public and internal job operations. Its non-code entry point and dispatch still need integration. |
 | 3. Tune and remove | Not started | Needs `queue/metrics.jsonl` data from Phases 1 and 2 |
+
+## Brain updates
+
+When an update needs the desk, Brain puts the account, expected release id and **Copy commands**
+above the release notes and the previous install. The single line checks the checkout and
+fetches main as the Owner, then starts the installer from deskadmin only after reaching the
+displayed commit. Keep the Owner logged in. Confirm only when the first 12 characters match
+and the installer shows no `-dirty` suffix. If copying fails, select the visible line.
+Brain withholds the command when the release id is invalid. The
+[desk runbook](../scripts/install/RUNBOOK.md) also covers a manual update to the latest main.
+Live verification of the new card follows installation.
 
 ## Installed and running on the Mac
 
