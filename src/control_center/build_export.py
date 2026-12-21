@@ -4,7 +4,6 @@ Writes a JSON file containing format version, commit SHA, live flag and per-page
 area status.  Mock builds are silently skipped.
 """
 
-import contextlib
 import json
 import re
 import tempfile
@@ -45,21 +44,9 @@ def publish_build(path: Path, commit_file: Path, status: BuildStatus) -> None:
     if parent.is_symlink():
         raise ValueError("parent is a symlink")
 
-    # Use NamedTemporaryFile with delete_on_close=False so we can
-    # Path.replace it after the context manager exits.
-    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115
-        mode="w",
-        dir=str(parent),
-        suffix=".tmp",
-        delete_on_close=False,
-    )
-    try:
-        json.dump(payload, tmp)
-        tmp.flush()
-        tmp_path = Path(tmp.name)
-        tmp_path.replace(path)
-    except Exception:
-        # On failed replace leave the previous bytes and remove the temp file.
-        with contextlib.suppress(OSError):
-            tmp_path.unlink(missing_ok=True)
-        raise
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=parent, suffix=".tmp", delete_on_close=False
+    ) as staged:
+        json.dump(payload, staged)
+        staged.close()
+        Path(staged.name).replace(path)
