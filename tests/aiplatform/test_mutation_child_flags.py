@@ -52,11 +52,12 @@ def _write_diff(repo: Path, tmp_path: Path) -> Path:
 class TestChildEnvAndFlags:
     """Verify PYTHONDONTWRITEBYTECODE, capture_output, and timeout in child calls."""
 
-    def test_baseline_and_mutants_get_correct_env(self, tmp_path: Path) -> None:
+    def test_baseline_and_mutants_get_correct_env(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Baseline and each mutant call get env with PYTHONDONTWRITEBYTECODE='1'."""
         # Remove PYTHONDONTWRITEBYTECODE from parent so inherited settings
         # cannot mask the defect.
-        monkeypatch = pytest.MonkeyPatch()
         monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
 
         repo = _make_repo(tmp_path)
@@ -115,9 +116,10 @@ class TestChildEnvAndFlags:
         # Source bytes unchanged
         assert (repo / "src" / "m.py").read_bytes() == original_bytes
 
-    def test_baseline_timeout_raises_value_error(self, tmp_path: Path) -> None:
+    def test_baseline_timeout_raises_value_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """TimeoutExpired on baseline raises ValueError with exact message."""
-        monkeypatch = pytest.MonkeyPatch()
         monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
 
         repo = _make_repo(tmp_path)
