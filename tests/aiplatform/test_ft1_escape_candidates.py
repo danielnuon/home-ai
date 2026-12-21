@@ -1,7 +1,7 @@
 """Tests for merge_trace.candidates — factory merge escape selection."""
 
 import sys
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import pytest
@@ -162,3 +162,49 @@ class TestNonFactory:
         merges = {"sha": _dt(2026, 1, 10)}
         result = merge_trace.candidates(["sha"], merges, fixed)
         assert result == ["sha"]
+
+
+class TestNaiveOffset:
+    """Regression: tzinfo exists but utcoffset() returns None."""
+
+    def test_fixed_at_with_none_utcoffset_raises(self) -> None:
+        """fixed_at with tzinfo but utcoffset() None raises ValueError."""
+
+        class FakeTz(tzinfo):
+            """tzinfo whose utcoffset and dst always return None."""
+
+            def utcoffset(self, dt):
+                return None
+
+            def dst(self, dt):
+                return None
+
+            def tzname(self, dt):
+                return "fake"
+
+        fixed = datetime(2026, 1, 15, tzinfo=FakeTz())
+        merges = {"sha": _dt(2026, 1, 10)}
+        with pytest.raises(ValueError, match="fixed_at must be timezone-aware"):
+            merge_trace.candidates(["sha"], merges, fixed)
+
+    def test_merge_time_with_none_utcoffset_raises(self) -> None:
+        """Merge timestamp with tzinfo but utcoffset() None raises ValueError."""
+
+        class FakeTz(tzinfo):
+            """tzinfo whose utcoffset and dst always return None."""
+
+            def utcoffset(self, dt):
+                return None
+
+            def dst(self, dt):
+                return None
+
+            def tzname(self, dt):
+                return "fake"
+
+        fixed = _dt(2026, 1, 15)
+        merges = {"abc123def456": datetime(2026, 1, 10, tzinfo=FakeTz())}
+        with pytest.raises(
+            ValueError, match="merge timestamp for abc123def456 must be timezone-aware"
+        ):
+            merge_trace.candidates(["abc123def456"], merges, fixed)

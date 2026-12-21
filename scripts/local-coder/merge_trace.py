@@ -35,7 +35,7 @@ def candidates(
     Raises:
         ValueError: If *fixed_at* is naive or a matched merge timestamp is naive.
     """
-    if fixed_at.tzinfo is None:
+    if fixed_at.tzinfo is None or fixed_at.utcoffset() is None:
         raise ValueError("fixed_at must be timezone-aware")
 
     fixed_utc = fixed_at.astimezone(UTC)
@@ -51,7 +51,7 @@ def candidates(
             continue
 
         merge_time = merges[sha]
-        if merge_time.tzinfo is None:
+        if merge_time.tzinfo is None or merge_time.utcoffset() is None:
             raise ValueError(f"merge timestamp for {sha} must be timezone-aware")
 
         merge_utc = merge_time.astimezone(UTC)
