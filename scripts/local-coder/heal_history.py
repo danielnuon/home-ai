@@ -347,7 +347,7 @@ def heal_metrics(
     for row in rows:
         _case_id, state, attempts, seconds_to_green = _validate_row(row, seen_ids)
 
-        if state == "healed":
+        if state == "healed" and seconds_to_green is not None:
             healed_durations.append(seconds_to_green)
 
         counts[state] += 1
