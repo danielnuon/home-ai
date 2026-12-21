@@ -76,7 +76,7 @@ class TestAmbiguousReviewData:
                 '{"tasks": [{"id": "t1", "title": "Test", "branch": "local/t1", '
                 '"sha": "' + GOOD_SHA + '", "risk": "R2", "risk": "R0", '
                 '"state": "review", "review": "approve"}]}',
-                "risk",
+                "^duplicate integration field$",
                 id="duplicate_risk_key",
             ),
             pytest.param(
@@ -84,7 +84,7 @@ class TestAmbiguousReviewData:
                 '{"tasks": [{"id": "t1", "title": "Test", "branch": "local/t1", '
                 '"sha": "' + GOOD_SHA + '", "risk": "R0", '
                 '"state": "review", "review": "reject", "review": "approve"}]}',
-                "review",
+                "^duplicate integration field$",
                 id="duplicate_review_key",
             ),
             pytest.param(
@@ -95,14 +95,14 @@ class TestAmbiguousReviewData:
                 '"tasks": [{"id": "t2", "title": "Test2", "branch": "local/t2", '
                 '"sha": "' + GOOD_SHA + '", "risk": "R0", '
                 '"state": "review", "review": "approve"}]}',
-                "tasks",
+                "^duplicate integration field$",
                 id="duplicate_tasks_key",
             ),
             pytest.param(
                 # Fully approved row missing sha
                 '{"tasks": [{"id": "t1", "title": "Test", "branch": "local/t1", '
                 '"risk": "R0", "state": "review", "review": "approve"}]}',
-                "sha",
+                "^incomplete approved task$",
                 id="missing_sha",
             ),
             pytest.param(
@@ -110,7 +110,7 @@ class TestAmbiguousReviewData:
                 '{"tasks": [{"id": "t1", "title": "", "branch": "local/t1", '
                 '"sha": "' + GOOD_SHA + '", "risk": "R0", '
                 '"state": "review", "review": "approve"}]}',
-                "title",
+                "^incomplete approved task$",
                 id="empty_title",
             ),
             pytest.param(
@@ -118,7 +118,7 @@ class TestAmbiguousReviewData:
                 '{"tasks": [{"id": "t1", "title": "Test", "branch": "local/t1", '
                 '"sha": "' + GOOD_SHA + '", "risk": 0, '
                 '"state": "review", "review": "approve"}]}',
-                "risk",
+                "^incomplete approved task$",
                 id="nonstring_risk",
             ),
             pytest.param(
@@ -129,7 +129,7 @@ class TestAmbiguousReviewData:
                 '{"id": null, "title": "Test2", "branch": "local/t2", '
                 '"sha": "' + GOOD_SHA + '", "risk": "R0", '
                 '"state": "review", "review": "approve"}]}',
-                "id",
+                "^incomplete approved task$",
                 id="null_id_second_row",
             ),
             pytest.param(
@@ -137,7 +137,7 @@ class TestAmbiguousReviewData:
                 '{"tasks": [{"id": "t\\n1", "title": "Test", "branch": "local/t1", '
                 '"sha": "' + GOOD_SHA + '", "risk": "R0", '
                 '"state": "review", "review": "approve"}]}',
-                "id",
+                "^invalid approved task id$",
                 id="newline_in_id",
             ),
         ],
