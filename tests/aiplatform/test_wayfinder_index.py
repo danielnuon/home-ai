@@ -4,7 +4,7 @@ from aiplatform.wayfinder import build_index
 
 
 def test_simple_file(tmp_path):
-    """A file /tmp/test_a.txt containing 'hello world' produces the expected entry."""
+    """A file under tmp_path containing 'hello world' produces the expected entry."""
     f = tmp_path / "test_a.txt"
     f.write_text("hello world")
     result = build_index([str(f)])
@@ -26,9 +26,9 @@ def test_content_truncated_at_500(tmp_path):
     assert len(result[0]["content"]) == 500
 
 
-def test_nonexistent_path_skipped():
+def test_nonexistent_path_skipped(tmp_path):
     """A non-existent path is silently skipped (no entry in the result)."""
-    result = build_index(["/tmp/does_not_exist_xyz.txt"])
+    result = build_index([str(tmp_path / "does_not_exist_xyz.txt")])
     assert result == []
 
 
@@ -72,3 +72,14 @@ def test_invalid_utf8_then_valid(tmp_path):
     assert result[0]["title"] == "good"
     assert len(result[0]["content"]) == 500
     assert result[0]["content"] == "a" * 500
+
+
+def test_unicode_500_chars(tmp_path):
+    """A file with 500 non-ASCII chars and a distinct suffix verifies exactly 500 chars."""
+    suffix = "_unicodé_500"
+    f = tmp_path / f"unicode{suffix}"
+    f.write_text("é" * 500)
+    result = build_index([str(f)])
+    assert len(result) == 1
+    assert result[0]["content"] == "é" * 500
+    assert len(result[0]["content"]) == 500
