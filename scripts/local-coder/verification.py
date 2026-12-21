@@ -10,6 +10,8 @@ from collections.abc import Iterable, Mapping
 
 from mutate import DEFAULT_MIN_SCORE
 
+_RoleEntry = tuple[str, tuple[str, ...]]
+
 
 def improves(
     base: Mapping[str, bool],
@@ -98,7 +100,7 @@ def split_errors(
     if not rows_list:
         return ["empty"]
 
-    slice_roles: dict[str, dict[str, tuple[str, ...]]] = {}
+    slice_roles: dict[str, dict[str, _RoleEntry]] = {}
     all_task_ids: dict[str, str] = {}
 
     for row in rows_list:
@@ -114,7 +116,7 @@ def _collect_row(
     row: tuple[str, str, str, tuple[str, ...]],
     valid_roles: frozenset[str],
     errors: set[str],
-    slice_roles: dict[str, dict[str, tuple[str, ...]]],
+    slice_roles: dict[str, dict[str, _RoleEntry]],
     all_task_ids: dict[str, str],
 ) -> None:
     """Parse one row and record errors for invalid fields."""
@@ -147,7 +149,7 @@ def _collect_row(
 
 
 def _check_missing(
-    slice_roles: dict[str, dict[str, tuple[str, ...]]],
+    slice_roles: dict[str, dict[str, _RoleEntry]],
     errors: set[str],
 ) -> None:
     """Add ``missing`` for any slice lacking a required role."""
@@ -158,7 +160,7 @@ def _check_missing(
 
 
 def _check_deps(
-    slice_roles: dict[str, dict[str, tuple[str, ...]]],
+    slice_roles: dict[str, dict[str, _RoleEntry]],
     errors: set[str],
 ) -> None:
     """Add ``dependency`` for self-deps and wrong cross-deps."""
@@ -172,7 +174,7 @@ def _bad_dep(
     task_id: str,
     deps: tuple[str, ...],
     role: str,
-    roles: dict[str, tuple[str, ...]],
+    roles: dict[str, _RoleEntry],
 ) -> bool:
     """Return True when *task_id* has a dependency problem."""
     if task_id in deps:
