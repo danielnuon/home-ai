@@ -361,6 +361,7 @@ def _run_one(
     timeout_s: int,
 ) -> tuple[int, int]:
     """Run one mutant and return (killed, timed_out)."""
+    path = _validate_source_path(repo, mutant.path)
     original = path.read_bytes()
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -382,6 +383,7 @@ def _run_one(
             killed = result.returncode != 0
             return int(killed), 0
         finally:
+            path = _validate_source_path(repo, mutant.path)
             path.write_bytes(original)
 
 
