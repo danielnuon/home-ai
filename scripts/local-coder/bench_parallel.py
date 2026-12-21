@@ -276,7 +276,7 @@ def run_set(
     done = threading.Event()
     lock = threading.Lock()
 
-    def _sample():
+    def _sample() -> None:
         nonlocal peak
         while not done.wait(every_s):
             with lock:
