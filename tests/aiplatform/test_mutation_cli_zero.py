@@ -61,14 +61,10 @@ class TestMissingOptions:
             str(tmp_path / "report.json"),
         ]
         # Remove the flag and its value
-        if flag == "--repo":
-            cmd = cmd[2:]
-        elif flag == "--diff":
-            cmd = cmd[4:]
-        elif flag == "--tests":
-            cmd = cmd[6:]
-        elif flag == "--out":
-            cmd = cmd[8:]
+        index = cmd.index(flag)
+        del cmd[index : index + 2]
+        assert len(cmd) == 6
+        assert flag not in cmd
 
         stderr = ""
         with patch("sys.stderr", new_callable=lambda: _StderrCapture()) as mock_stderr:
@@ -103,14 +99,10 @@ class TestMissingOptions:
             "--out",
             str(tmp_path / "report.json"),
         ]
-        if flag == "--repo":
-            cmd = cmd[2:]
-        elif flag == "--diff":
-            cmd = cmd[4:]
-        elif flag == "--tests":
-            cmd = cmd[6:]
-        elif flag == "--out":
-            cmd = cmd[8:]
+        index = cmd.index(flag)
+        del cmd[index : index + 2]
+        assert len(cmd) == 6
+        assert flag not in cmd
 
         stderr = ""
         with patch("sys.stderr", new_callable=lambda: _StderrCapture()) as mock_stderr:
