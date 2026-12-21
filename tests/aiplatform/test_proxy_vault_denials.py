@@ -346,18 +346,16 @@ class TestVaultMountRefusals:
             root,
             vault_root,
             [
-                ("myvolume", "/vault"),
+                ("sampledata", "/vault"),
             ],
         )
-        self._assert_refused(problems, "volume")
+        self._assert_refused(problems, "mount of type bind (sampledata) is refused")
 
     def test_volume_mount(self, root: DataRoot, vault_root: Path) -> None:
         """A named volume via structured Mount is refused."""
-        problems = _check_vault_mounts_structured(
-            root,
-            vault_root,
-            [
-                ("myvolume", "/vault"),
-            ],
-        )
-        self._assert_refused(problems, "volume")
+        body = good_body(root)
+        body["HostConfig"]["Mounts"] = [
+            {"Type": "volume", "Source": "sampledata", "Target": "/vault", "ReadOnly": True}
+        ]
+        problems = rules.check_create(body, POLICY, root)
+        self._assert_refused(problems, "mount of type volume (sampledata) is refused")
