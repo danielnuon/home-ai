@@ -202,3 +202,17 @@ def test_compare_nonstring_key_rejected() -> None:
     }
     with pytest.raises(ValueError, match="all arm keys must be strings"):
         comparison.compare(bad_arms, observations)
+
+
+def test_exact_assignment_per_half(twenty_ids: list[str]) -> None:
+    """Each shuffled half maps to the correct arm label with seed=37."""
+    shuffled = sorted(twenty_ids)
+    rng = random.Random(37)
+    rng.shuffle(shuffled)
+    lean_ids = shuffled[:10]
+    lifecycle_ids = shuffled[10:]
+    result = comparison.assign_arms(twenty_ids, seed=37)
+    for sid in lean_ids:
+        assert result[sid] == "lean"
+    for sid in lifecycle_ids:
+        assert result[sid] == "lifecycle"
