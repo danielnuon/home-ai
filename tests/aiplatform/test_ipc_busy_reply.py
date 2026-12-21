@@ -68,7 +68,9 @@ class TestEarlyCloseRace:
 
     def test_three_fragments(self, tmp_path: Path) -> None:
         """Three fragments with newline alone last should return busy."""
-        with _fake_socket([b'{"ok":false,"error":"', b"busy", b'"\n']) as mock:
+        chunks: list[bytes] = [b'{"ok":false,"error":"', b'busy"}', b"\n"]
+        assert b"".join(chunks) == b'{"ok":false,"error":"busy"}\n'
+        with _fake_socket(list(chunks)) as mock:
             result = call(tmp_path / "example", {"op": "x"})
         assert result == {"ok": False, "error": "busy"}
         mock.assert_called_once()
