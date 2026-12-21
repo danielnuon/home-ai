@@ -3,6 +3,8 @@
 Verifies that omitting --ledger or --patterns causes argparse to exit with code 2.
 """
 
+from pathlib import Path
+
 import pytest
 
 from tests.aiplatform.test_integrator_cli_rejections import (
@@ -12,7 +14,12 @@ from tests.aiplatform.test_integrator_cli_rejections import (
 
 
 @pytest.mark.parametrize("omitted", ["--ledger", "--patterns"])
-def test_required_args_missing(omitted, tmp_path, monkeypatch, capsys):
+def test_required_args_missing(
+    omitted: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Omitting --ledger or --patterns should cause SystemExit(2)."""
     sentinels = _patch_sentinels(monkeypatch)
     status_file = str(tmp_path / "status.json")
@@ -29,8 +36,9 @@ def test_required_args_missing(omitted, tmp_path, monkeypatch, capsys):
     for k, v in args.items():
         argv.append(k)
         argv.append(v)
-    with pytest.raises(SystemExit, match="2"):
+    with pytest.raises(SystemExit, match="2") as exc_info:
         ig.main(argv)
+    assert exc_info.value.code == 2
     _, err = capsys.readouterr()
     assert omitted in err
     for s in sentinels:
