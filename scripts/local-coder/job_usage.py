@@ -1,6 +1,7 @@
 """Aggregate local token usage from synthetic shim lines."""
 
 from collections.abc import Iterable
+from pathlib import Path
 
 from bench_parallel import parse_shim_line
 
@@ -61,3 +62,36 @@ def local_usage(lines: Iterable[str]) -> dict[str, int | None]:
         "cached_tokens": cached_tokens,
         "tokens_out": tokens_out,
     }
+
+
+def usage_for_run(log_path: Path) -> dict[str, int | None]:
+    """Attach safe totals from the isolated model record to a run result.
+
+    Opens only the provided attempt log in read-only binary mode, reading
+    at most 4_000_001 bytes.  Decodes as UTF-8 with errors replaced and
+    feeds the lines to ``local_usage``.  On ``OSError`` or when the file
+    exceeds 4_000_000 bytes returns ``local_usage(())`` without a partial
+    count.  Does not log, propagate, or return any raw strings.
+
+    Args:
+        log_path: Path to the synthetic shim log file.
+
+    Returns:
+        A dict with keys ``calls``, ``tokens_in``, ``cached_tokens``,
+        and ``tokens_out`` from ``local_usage``.
+
+    Raises:
+        OSError: When the file cannot be opened or read.
+    """
+    try:
+        with open(log_path, "rb") as fh:
+            data = fh.read(4_000_001)
+    except OSError:
+        return local_usage(())
+
+    if len(data) > 4_000_000:
+        return local_usage(())
+
+    text = data.decode("utf-8", errors="replace")
+    lines = text.splitlines()
+    return local_usage(lines)
