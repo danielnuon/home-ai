@@ -23,7 +23,9 @@ def make(tmp_path: Path, **specs: str) -> Any:
     """A queue under tmp_path with one task per keyword (id -> extra front matter lines)."""
     q = tq.Queue(tmp_path / "q")
     for task_id, extra in specs.items():
-        text = f"---\nid: {task_id}\n{extra}---\n# Task {task_id}\n"
+        text = (
+            f"---\nid: {task_id}\n{extra}---\n# Task {task_id}\n## Instructions\nWrite a sample.\n"
+        )
         (q.root / "inbox" / f"{task_id}.md").write_text(text)
     q.ingest()
     return q
@@ -50,6 +52,7 @@ def _completed_process(
         result["error"] = error
     if ok:
         result["draft"] = draft
+        result["cls"] = "internal"
     return subprocess.CompletedProcess(
         args=[],
         returncode=returncode,
@@ -60,7 +63,7 @@ def _completed_process(
 
 def _make_task(tmp_path: Path) -> tuple[Any, Any, Path]:
     """Build a draft task and return (task, queue, log)."""
-    q = make(tmp_path, a="job: draft\ndata_class: internal\nminutes: 5\n")
+    q = make(tmp_path, a="persona: reviewer\njob: draft\ndata_class: internal\nminutes: 5\n")
     task = q.load("a")
     log = tmp_path / "log"
     return task, q, log
@@ -156,7 +159,7 @@ class TestDraftResultContract:
 
     def test_wrong_data_class_uses_task_class(self, tmp_path: Path) -> None:
         """data_class in task is used for the note path."""
-        q = make(tmp_path, a="job: draft\ndata_class: internal\nminutes: 5\n")
+        q = make(tmp_path, a="persona: reviewer\njob: draft\ndata_class: internal\nminutes: 5\n")
         task = q.load("a")
         log = tmp_path / "log"
         proc = _completed_process(
