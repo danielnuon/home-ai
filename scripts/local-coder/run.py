@@ -44,6 +44,7 @@ from minisweagent.environments.docker import DockerEnvironment
 from minisweagent.models.litellm_model import LitellmModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from job_usage import usage_for_run
 from timeline import Timeline, stated_reason
 
 litellm.suppress_debug_info = True  # its cost-lookup notices for an unpriced local model
@@ -420,6 +421,7 @@ def main() -> None:
         "files_touched": touched,
         "outside_allowed_paths": outside,
         "submission": (outcome.get("submission") or "")[-2000:],
+        "usage": usage_for_run(task_dir / "model-server.log"),
     }
     (task_dir / "result.json").write_text(json.dumps(result, indent=2))
     with (TASKS / "runs.jsonl").open("a") as ledger:
