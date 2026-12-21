@@ -137,7 +137,7 @@ def _areas(installed: str) -> list[dict[str, Any]]:
         return []
     # Versioned export: if format or commit key exists, all must be valid.
     if ("format" in export or "commit" in export) and not (
-        isinstance(export.get("format"), int)
+        type(export.get("format")) is int
         and export.get("format") == 1
         and export.get("live") is True
         and installed

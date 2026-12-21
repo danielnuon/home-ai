@@ -137,3 +137,48 @@ def test_legacy_without_format_and_commit_is_accepted(tmp_path: Path) -> None:
     assert len(result) == 1
     assert result[0]["path"] == "/page1"
     assert result[0]["status"] == "built"
+
+
+def test_bool_format_true_yields_no_rows(tmp_path: Path) -> None:
+    """JSON true as format is rejected even though bool is subclass of int."""
+    installed = "a" * 40
+    _load_module(tmp_path, commit=installed, build_export=None)
+    _make_export(
+        tmp_path,
+        format_val=True,
+        live=True,
+        commit=installed,
+        areas=[{"path": "/page1", "status": "built"}],
+    )
+    result = vl._areas(installed)
+    assert result == []
+
+
+def test_float_format_1_0_yields_no_rows(tmp_path: Path) -> None:
+    """JSON 1.0 as format is rejected because it is float, not int."""
+    installed = "a" * 40
+    _load_module(tmp_path, commit=installed, build_export=None)
+    _make_export(
+        tmp_path,
+        format_val=1.0,
+        live=True,
+        commit=installed,
+        areas=[{"path": "/page1", "status": "built"}],
+    )
+    result = vl._areas(installed)
+    assert result == []
+
+
+def test_string_format_1_yields_no_rows(tmp_path: Path) -> None:
+    """JSON string "1" as format is rejected because it is not int."""
+    installed = "a" * 40
+    _load_module(tmp_path, commit=installed, build_export=None)
+    _make_export(
+        tmp_path,
+        format_val="1",
+        live=True,
+        commit=installed,
+        areas=[{"path": "/page1", "status": "built"}],
+    )
+    result = vl._areas(installed)
+    assert result == []
