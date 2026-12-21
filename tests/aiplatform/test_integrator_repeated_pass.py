@@ -136,7 +136,7 @@ def test_identical_task_after_successful_merge() -> None:
 def test_unrelated_item_in_merges() -> None:
     """Test: an unrelated item in merges does not block the current task."""
     gh = FakeGitHub()
-    task = _make_task(task_id="t2")
+    task = _make_task(task_id="t2", branch="local/t2")
     ledger = _empty_ledger()
     ledger["seeded"] = SEED[:]
     # Add a merge record for a different task
@@ -167,7 +167,7 @@ def test_unrelated_item_in_merges() -> None:
 def test_pr_only_record_no_merge() -> None:
     """Test: a PR-only record (task.id in prs but not in merges) does not block."""
     gh = FakeGitHub()
-    task = _make_task(task_id="t3")
+    task = _make_task(task_id="t3", branch="local/t3")
     ledger = _empty_ledger()
     ledger["seeded"] = SEED[:]
     # Record a PR but no merge
@@ -188,7 +188,7 @@ def test_pr_only_record_no_merge() -> None:
 def test_reverted_record_blocks_new_id() -> None:
     """Test: a reverted merge record blocks the same task id (requires new review)."""
     gh = FakeGitHub()
-    task = _make_task(task_id="t4")
+    task = _make_task(task_id="t4", branch="local/t4")
     ledger = _empty_ledger()
     ledger["seeded"] = SEED[:]
     # Add a reverted merge record for the same task id
