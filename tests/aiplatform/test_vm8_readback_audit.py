@@ -177,3 +177,97 @@ def test_bad_type_zero_callback_calls() -> None:
         check_notes(notes, counting_reader)
     assert exc_info.value.args[0] == "invalid migration entry"
     assert call_count == 0
+
+
+def test_callback_returns_none_raises() -> None:
+    """A callback returning None raises MigrationError, not AttributeError."""
+    call_count = 0
+
+    def none_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return None  # type: ignore[return-value]
+
+    notes = [("cases", "r1", "rel-a", "hello")]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, none_reader)
+    assert exc_info.value.args[0] == "invalid migration entry"
+    assert call_count == 1
+
+
+def test_callback_returns_int_raises() -> None:
+    """A callback returning an int raises MigrationError."""
+    call_count = 0
+
+    def int_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return 42  # type: ignore[return-value]
+
+    notes = [("cases", "r1", "rel-a", "hello")]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, int_reader)
+    assert exc_info.value.args[0] == "invalid migration entry"
+    assert call_count == 1
+
+
+def test_callback_raises_unicode_error_propagates() -> None:
+    """A UnicodeError raised by the callback propagates unchanged."""
+    call_count = 0
+
+    def unicode_error_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        raise UnicodeError("callback unicode error")
+
+    notes = [("cases", "r1", "rel-a", "hello")]
+    with pytest.raises(UnicodeError):
+        check_notes(notes, unicode_error_reader)
+    assert call_count == 1
+
+
+def test_callback_raises_value_error_propagates() -> None:
+    """A ValueError raised by the callback propagates unchanged."""
+    call_count = 0
+
+    def value_error_reader(rel: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        raise ValueError("callback value error")
+
+    notes = [("cases", "r1", "rel-a", "hello")]
+    with pytest.raises(ValueError):
+        check_notes(notes, value_error_reader)
+    assert call_count == 1
+
+
+def test_surrogate_in_expected_text_raises() -> None:
+    """A surrogate in the expected text raises MigrationError."""
+    notes = [("cases", "r1", "rel-a", "hello\udc00world")]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, _reader({}))
+    assert exc_info.value.args[0] == "invalid migration entry"
+
+
+def test_surrogate_in_readback_raises() -> None:
+    """A surrogate in the readback text raises MigrationError."""
+    mapping = {"rel-a": "hello\udc00world"}
+    notes = [("cases", "r1", "rel-a", "hello")]
+    with pytest.raises(MigrationError) as exc_info:
+        check_notes(notes, _reader(mapping))
+    assert exc_info.value.args[0] == "invalid migration entry"
+
+
+def test_verify_readback_called_exactly_once() -> None:
+    """Spy on verify_readback to assert exactly one call."""
+    from unittest.mock import patch
+
+    import aiplatform.vault.migration_check as mc
+
+    mapping = {"rel-a": "hello"}
+    notes = [("cases", "r1", "rel-a", "hello")]
+
+    with patch.object(mc, "verify_readback", wraps=mc.verify_readback) as mock_verify:
+        result = check_notes(notes, _reader(mapping))
+        assert result["cases"] == 1
+        assert mock_verify.call_count == 1

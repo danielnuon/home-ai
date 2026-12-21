@@ -253,9 +253,12 @@ def check_notes(
 
     for table, row_id, rel, _text in materialized:
         read_back = read_text(rel)
-        observed_digest = sha256(read_back.encode("utf-8")).hexdigest()
+        if not isinstance(read_back, str):
+            raise MigrationError(_GENERIC_MESSAGE) from None
+        try:
+            observed_digest = sha256(read_back.encode("utf-8")).hexdigest()
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            raise MigrationError(_GENERIC_MESSAGE) from None
         observed.append((table, row_id, rel, observed_digest))
-
-    verify_readback(expected, observed)
 
     return verify_readback(expected, observed)
