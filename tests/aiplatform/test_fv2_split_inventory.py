@@ -268,7 +268,7 @@ def test_forward_reference_in_deps() -> None:
     """Forward-referenced deps are allowed as external deps."""
     rows = [
         _row("s1", "interface", "t1"),
-        _row("s1", "tests", "t2", ("t1", "t3")),
+        _row("s1", "tests", "t2", ("t1", "external-build")),
         _row("s1", "code", "t3", ("t2",)),
     ]
     assert split_errors(rows) == []
