@@ -6,6 +6,7 @@ values, a strictly higher kill count, and a kill rate meeting the gate
 threshold.
 """
 
+import graphlib
 from collections.abc import Iterable, Mapping
 
 from mutate import DEFAULT_MIN_SCORE
@@ -108,6 +109,16 @@ def split_errors(
 
     _check_missing(slice_roles, errors)
     _check_deps(slice_roles, errors)
+
+    if not errors:
+        task_deps: dict[str, tuple[str, ...]] = {}
+        for _sid, _role, task_id, deps in rows_list:
+            task_deps[task_id] = deps
+        ts = graphlib.TopologicalSorter(task_deps)
+        try:
+            ts.prepare()
+        except graphlib.CycleError:
+            errors.add("dependency")
 
     return sorted(errors)
 
