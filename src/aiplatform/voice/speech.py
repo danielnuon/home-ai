@@ -8,7 +8,7 @@ Tests use fakes; no network is called.
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 
 def transcribe(audio_path: str, runner: Callable[..., Any]) -> str:
@@ -29,7 +29,7 @@ def transcribe(audio_path: str, runner: Callable[..., Any]) -> str:
     """
     if not Path(audio_path).is_file():
         raise FileNotFoundError(audio_path)
-    return runner("transcribe", audio_path)
+    return cast(str, runner("transcribe", audio_path))
 
 
 def speak(text: str, voice: str, runner: Callable[..., Any]) -> bytes:
@@ -54,4 +54,4 @@ def speak(text: str, voice: str, runner: Callable[..., Any]) -> bytes:
         raise ValueError("text must not be empty")
     if not voice:
         raise ValueError("voice must not be empty")
-    return runner("speak", text, voice)
+    return cast(bytes, runner("speak", text, voice))
