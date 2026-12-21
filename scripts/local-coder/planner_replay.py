@@ -26,8 +26,8 @@ def planner_result(
         - ``valid`` (int): count of rows whose ``all_specs_valid`` is True.
         - ``planner`` (int): count of rows where both ``all_specs_valid``
           and ``planner_first_pass`` are True.
-        - ``reference`` (int): count of rows where both ``all_specs_valid``
-          and ``reference_first_pass`` are True.
+        - ``reference`` (int): count of rows where ``reference_first_pass``
+          is True, regardless of ``all_specs_valid``.
         - ``passed`` (bool): True when all ten rows are valid, the
           reference count is nonzero, and ``planner * 5 >= reference * 4``.
 
@@ -61,8 +61,8 @@ def planner_result(
             valid_count += 1
             if planner_first_pass:
                 planner_count += 1
-            if reference_first_pass:
-                reference_count += 1
+        if reference_first_pass:
+            reference_count += 1
 
     if len(seen_ids) != 10:
         raise ValueError(f"Expected exactly 10 unique nonblank ids, got {len(seen_ids)}")
