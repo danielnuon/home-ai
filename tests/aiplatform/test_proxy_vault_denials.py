@@ -60,7 +60,7 @@ def _add_vault_mount(body: dict[str, Any], source: str, target: str) -> None:
 
 
 def _check_vault_mounts(
-    root: DataRoot, vault_root: Path, mounts: list[tuple[str, str]]
+    root: DataRoot, vault_root: Path, mounts: list[tuple[Path | str, str]]
 ) -> list[str]:
     """Build a body with the given vault mounts and run check_create."""
     body = good_body(root)
@@ -70,7 +70,7 @@ def _check_vault_mounts(
 
 
 def _check_vault_mounts_structured(
-    root: DataRoot, vault_root: Path, mounts: list[tuple[str, str]]
+    root: DataRoot, vault_root: Path, mounts: list[tuple[Path | str, str]]
 ) -> list[str]:
     """Build a body with structured Mounts and run check_create."""
     body = good_body(root)
