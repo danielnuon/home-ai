@@ -112,32 +112,32 @@ class TestLedgerGuard:
             ),
             pytest.param(
                 {**VALID_MERGE, "owner_tapped": 0},
-                "owner_tapped",
+                "^invalid merge flags$",
                 id="non_bool_owner_tapped_zero",
             ),
             pytest.param(
                 {**VALID_MERGE, "owner_tapped": None},
-                "owner_tapped",
+                "^invalid merge flags$",
                 id="null_owner_tapped",
             ),
             pytest.param(
                 {**VALID_MERGE, "reverted": 0},
-                "reverted",
+                "^invalid merge flags$",
                 id="non_bool_reverted_zero",
             ),
             pytest.param(
                 {**VALID_MERGE, "reverted": None},
-                "reverted",
+                "^invalid merge flags$",
                 id="null_reverted",
             ),
             pytest.param(
                 {**VALID_MERGE, "escape": 0},
-                "escape",
+                "^invalid merge flags$",
                 id="non_bool_escape_zero",
             ),
             pytest.param(
                 {**VALID_MERGE, "escape": None},
-                "escape",
+                "^invalid merge flags$",
                 id="null_escape",
             ),
             pytest.param(
