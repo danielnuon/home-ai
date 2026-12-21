@@ -49,6 +49,17 @@ class AreaCard(ContractModel):
     """A restricted area shown by name only: its counts are 0 until the passkey opens it."""
 
 
+class CaptureDestination(ContractModel):
+    """A destination for captures: an area slug and name, with its class.
+
+    The area need not contain a note.
+    """
+
+    slug: str
+    name: str
+    cls: CaptureClass
+
+
 class AreasOverview(ContractModel):
     """Every area the vault has notes for, by name, and how many notes failed to parse."""
 
@@ -57,6 +68,7 @@ class AreasOverview(ContractModel):
     """Notes with bad front matter; they are left out of every rollup until fixed."""
     updated: datetime | None
     """When the rollups were last written; None before the first run."""
+    destinations: list[CaptureDestination] = Field(default_factory=list)
 
 
 class AreaDetail(ContractModel):
