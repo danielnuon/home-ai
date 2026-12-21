@@ -12,11 +12,14 @@ file's docstrings and constants are the contract (pinned in ``test_factory_contr
 import ast
 import codecs
 import dataclasses
+import os
 import re
+import stat
+import subprocess
+import tempfile
 from collections.abc import Iterator, Sequence
 from itertools import islice
 from pathlib import Path
-from typing import NoReturn
 
 KINDS = ("compare", "bool", "arith", "const", "return")
 """Mutant kinds, in the order :func:`mutants` emits them for one node position."""
@@ -76,18 +79,6 @@ class Report:
     killed: int
     timed_out: int
     survived: tuple[Mutant, ...]
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _process_hunk_line(
@@ -162,6 +153,47 @@ def _python_path(header: str) -> str | None:
     return path
 
 
+def _validate_source_path(repo: Path, rel_path: str) -> Path:
+    """Resolve and validate a repo-relative source path.
+
+    Requires a nonempty relative path with no parent component (no ``..`` or ``/``),
+    no symlink anywhere in the path from the first component under *repo* through the
+    file itself, a regular file (``stat.S_ISREG``), and exactly one hard link
+    (``st_nlink == 1``).  Uses ``lstat`` for every component.
+
+    Args:
+        repo: The repository root.
+        rel_path: A repo-relative path string.
+
+    Returns:
+        The resolved, existing source path.
+
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        ValueError: If the name is unsuitable (empty, contains ``..`` or ``/``,
+            is a symlink, is not a regular file, or has ``st_nlink != 1``).
+    """
+    if not rel_path:
+        raise ValueError("relative path must not be empty")
+    if rel_path.startswith("/"):
+        raise ValueError("relative path must not be absolute")
+    if ".." in rel_path.split("/"):
+        raise ValueError("relative path must not contain parent components")
+    parts = rel_path.split("/")
+    current = repo
+    for part in parts:
+        candidate = current / part
+        st = candidate.lstat()
+        if stat.S_ISLNK(st.st_mode):
+            raise ValueError("path component must not be a symlink")
+        current = candidate
+    if not stat.S_ISREG(current.stat().st_mode):
+        raise ValueError("path must be a regular file")
+    if current.stat().st_nlink != 1:
+        raise ValueError("file must have exactly one hard link")
+    return current
+
+
 def score(killed: int, total: int) -> float:
     """Killed share rounded to 3 places; 1.0 when ``total`` is 0 (nothing to mutate).
 
@@ -223,6 +255,8 @@ def mutants(path: str, source: str, lines: set[int]) -> list[Mutant]:
     # identifies exactly one node on a fresh parse, including inside f-strings.
     for index, node in enumerate(ast.walk(tree)):
         if getattr(node, "lineno", None) in lines and node not in docs:
+            if not isinstance(node, (ast.expr, ast.stmt)):
+                continue
             for kind, before, after, position in _edits(node):
                 sites.append(
                     _Site(node.lineno, node.col_offset, kind, before, after, index, position)
@@ -318,6 +352,41 @@ def _edits(node: ast.AST) -> Iterator[tuple[str, str, str, int]]:
         yield "return", "return " + ast.unparse(node.value), "return None", 0
 
 
+def _run_one(
+    mutant: Mutant,
+    path: Path,
+    *,
+    repo: Path,
+    test_cmd: Sequence[str],
+    timeout_s: int,
+) -> tuple[int, int]:
+    """Run one mutant and return (killed, timed_out)."""
+    path = _validate_source_path(repo, mutant.path)
+    original = path.read_bytes()
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    with tempfile.TemporaryDirectory() as pycache_dir:
+        env["PYTHONPYCACHEPREFIX"] = pycache_dir
+        try:
+            path.write_bytes(mutant.source.encode())
+            result = subprocess.run(
+                list(test_cmd),
+                cwd=repo,
+                env=env,
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return 1, 1
+        else:
+            killed = result.returncode != 0
+            return int(killed), 0
+        finally:
+            path = _validate_source_path(repo, mutant.path)
+            path.write_bytes(original)
+
+
 def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: int) -> Report:
     """Run ``test_cmd`` once per mutant with the mutant written in place; always restore files.
 
@@ -340,8 +409,28 @@ def run(repo: Path, todo: Sequence[Mutant], test_cmd: Sequence[str], timeout_s: 
     Raises:
         FileNotFoundError: If a mutant's file is missing.
     """
-    _ = (repo, todo, test_cmd, timeout_s)
-    _not_written("mu3-run")
+    total = 0
+    killed = 0
+    timed_out = 0
+    survived: list[Mutant] = []
+
+    # Preflight every todo entry before any write, subprocess, or temp cache.
+    checked: list[tuple[Mutant, Path]] = []
+    for mutant in todo:
+        checked_path = _validate_source_path(repo, mutant.path)
+        checked.append((mutant, checked_path))
+
+    for mutant, path in checked:
+        m_killed, m_timed_out = _run_one(
+            mutant, path, repo=repo, test_cmd=test_cmd, timeout_s=timeout_s
+        )
+        killed += m_killed
+        timed_out += m_timed_out
+        if m_killed == 0:
+            survived.append(mutant)
+        total += 1
+
+    return Report(total=total, killed=killed, timed_out=timed_out, survived=tuple(survived))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -360,8 +449,100 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0 when ``score >= min``, else 1.
     """
-    _ = argv
-    _not_written("mu4-main")
+    import argparse
+    import json
+    import shlex
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--diff", required=True)
+    parser.add_argument("--tests", required=True)
+    parser.add_argument("--min", type=float, default=DEFAULT_MIN_SCORE)
+    parser.add_argument("--timeout", type=int, default=MUTANT_TIMEOUT_S)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args(argv)
+
+    repo = Path(args.repo)
+    diff = Path(args.diff).read_text()
+    test_cmd = shlex.split(args.tests)
+
+    _validate_args(test_cmd, args.timeout, args.min)
+
+    lines = changed_lines(diff)
+    all_mutants: list[Mutant] = []
+    for path in sorted(lines):
+        checked_path = _validate_source_path(repo, path)
+        source = checked_path.read_text()
+        all_mutants.extend(mutants(path, source, lines[path]))
+    all_mutants = all_mutants[:MAX_MUTANTS]
+
+    if all_mutants:
+        _run_baseline(repo, test_cmd, args.timeout)
+        report = run(repo, all_mutants, test_cmd, args.timeout)
+    else:
+        report = Report(total=0, killed=0, timed_out=0, survived=())
+
+    score_val = score(report.killed, report.total)
+    passed = score_val >= args.min
+
+    report_dict = {
+        "total": report.total,
+        "killed": report.killed,
+        "timed_out": report.timed_out,
+        "score": score_val,
+        "min": args.min,
+        "passed": passed,
+        "survived": [
+            {"path": m.path, "line": m.line, "kind": m.kind, "before": m.before, "after": m.after}
+            for m in report.survived
+        ],
+    }
+
+    Path(args.out).write_text(json.dumps(report_dict, indent=2))
+
+    return 0 if passed else 1
+
+
+def _validate_args(test_cmd: Sequence[str], timeout_s: int, min_score: float) -> None:
+    """Validate preconditions for a mutation run.
+
+    Raises ``ValueError`` when *test_cmd* is empty, *timeout_s* is not positive,
+    or *min_score* is outside ``[0, 1]`` (NaN included).
+    """
+    import math
+
+    if not test_cmd:
+        raise ValueError("test command must not be empty")
+    if timeout_s <= 0:
+        raise ValueError("timeout must be positive")
+    if not (0 <= min_score <= 1) or math.isnan(min_score):
+        raise ValueError("min must be between 0 and 1 inclusive")
+
+
+def _run_baseline(repo: Path, test_cmd: Sequence[str], timeout_s: int) -> None:
+    """Run the original test command once as a baseline check.
+
+    Raises ``ValueError`` with a fixed message when the baseline fails or times out.
+    """
+    import os
+
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    with tempfile.TemporaryDirectory() as pycache_dir:
+        env["PYTHONPYCACHEPREFIX"] = pycache_dir
+        try:
+            result = subprocess.run(
+                list(test_cmd),
+                cwd=repo,
+                env=env,
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise ValueError("baseline test timed out") from None
+        if result.returncode != 0:
+            raise ValueError("baseline test failed")
 
 
 if __name__ == "__main__":

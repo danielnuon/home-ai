@@ -126,7 +126,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 
 ## Next
 
-1. Finish the integrator decision loop and sandbox mutation runner. Verify the protected path list before enabling any automatic integration.
+1. Finish the integrator decision loop and connect the sandbox checks to the queue. Verify the protected path list before enabling any automatic integration.
 2. Wire CLI verification into the runner and measure the Phase 0 CLI comparison.
 3. Complete non-code jobs and verify the vault socket and tool grants after the desk install.
 4. Validate the migration and the vault-backed Brain pages before opening any cleanup gate.
@@ -134,7 +134,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
    The F1 contracts are pinned by `tests/aiplatform/test_factory_contracts.py`.
    - Written and reviewed: `verdict.py`, `merge_policy.py` and `diffcheck.py` (diff parsing, test weakening, protected paths and the red check). Queue enforcement still needs the integration step.
    - [Seeded review fixtures](quality/seeded-defects/) cover 15 regressions. Each fixture includes a patch, the test that detects it and the commit that fixed it. In an isolated checkout the test passed, failed with the patch applied and passed again after restoring the file. Scheduling the daily sample and measuring the reviewer’s catch rate remain open.
-   - Mutation checks cover changed lines, scores and the generator (mu1–mu2). Each mutation targets a single syntax node, including nested operators at the same source position. The sandbox runner and command line remain queued (mu3–mu4).
+   - Mutation checks cover changed lines, scores and the generator (mu1–mu2). Each mutation targets a single syntax node, including nested operators at the same source position. The sandbox runner and command line (mu3–mu4) check the unmodified tests before running mutations, use a fresh Python cache per trial and restore source bytes after each run. Run them only in a disposable sandbox. Queue enforcement is still pending.
    - The integrator has a GitHub client, credential lookup, ledger and ready-task filter (ig1–ig4). Its check for the approved head includes the PR target, both rename paths and complete file counts. The decision loop (ig5–ig6) remains queued. No automatic merges are enabled.
    - The post-install validator compares full commit ids and checks the supplied Brain page states. It publishes one timestamp per pass and replaces each evidence file atomically. Producing a live build export, checking rendered pages and connecting the installer still need integration.
    - Voice and Wayfinder search have reviewed interfaces and queued specs (v1–v2 and w1–w2). Wayfinder's persona has platform grants only. Media and models plans were sent back for rework.
