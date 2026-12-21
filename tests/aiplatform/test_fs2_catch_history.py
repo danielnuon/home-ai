@@ -200,3 +200,15 @@ def test_none_caught_raises() -> None:
     rows = _make_rows([date(2025, 1, 1)], ["id1"], [None])
     with pytest.raises(ValueError, match="bool"):
         seed_schedule.catch_history(rows)
+
+
+def test_conflicting_duplicate_raises_exact_message() -> None:
+    """Conflicting booleans on same date and id raise ValueError with exact message."""
+    rows = _make_rows(
+        [date(2025, 1, 1), date(2025, 1, 1)],
+        ["id1", "id1"],
+        [True, False],
+    )
+    with pytest.raises(ValueError) as exc_info:
+        seed_schedule.catch_history(rows)
+    assert str(exc_info.value) == "conflicting duplicate for (2025-01-01, id1)"
