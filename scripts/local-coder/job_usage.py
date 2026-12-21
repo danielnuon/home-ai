@@ -1,0 +1,63 @@
+"""Aggregate local token usage from synthetic shim lines."""
+
+from collections.abc import Iterable
+
+from bench_parallel import parse_shim_line
+
+
+def local_usage(lines: Iterable[str]) -> dict[str, int | None]:
+    """Sum token usage from shim call lines.
+
+    Consumes a one-shot stream of synthetic shim lines, ignoring unrelated
+    lines and handling ValueError from excessive digits without copying
+    any input.  Counts every valid worker call including retries.
+
+    Args:
+        lines: An iterable of shim output lines.
+
+    Returns:
+        A dict with keys ``calls``, ``tokens_in``, ``cached_tokens``,
+        and ``tokens_out``.  When no valid line is found, ``calls`` is
+        ``0`` and the three token values are ``None``.
+
+    Raises:
+        ValueError: When a line contains excessive digits that overflow
+            during ``int()`` conversion.
+    """
+    calls = 0
+    tokens_in: int | None = None
+    cached_tokens: int | None = None
+    tokens_out: int | None = None
+
+    for line in lines:
+        record = parse_shim_line(line)
+        if record is None:
+            continue
+        calls += 1
+        prompt = record["prompt"]
+        cached = record["cached"]
+        think = record["think"]
+        answer = record["answer"]
+        if tokens_in is None:
+            tokens_in = prompt
+            cached_tokens = cached
+            tokens_out = think + answer
+        else:
+            tokens_in += prompt
+            cached_tokens += cached
+            tokens_out += think + answer
+
+    if calls == 0:
+        return {
+            "calls": 0,
+            "tokens_in": None,
+            "cached_tokens": None,
+            "tokens_out": None,
+        }
+
+    return {
+        "calls": calls,
+        "tokens_in": tokens_in,
+        "cached_tokens": cached_tokens,
+        "tokens_out": tokens_out,
+    }
