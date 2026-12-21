@@ -1,8 +1,9 @@
 """Tests for the early-close race after a failed send in aiplatform.ipc.call."""
 
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -10,7 +11,7 @@ from aiplatform.ipc import call
 
 
 @contextmanager
-def _fake_socket(recv_chunks: list[bytes]):
+def _fake_socket(recv_chunks: list[bytes | OSError]) -> Iterator[MagicMock]:
     """Yield a fake socket context manager with configured side effects."""
     with patch("aiplatform.ipc.socket.socket") as mock:
         mock.return_value.__enter__ = lambda s: s
@@ -30,9 +31,9 @@ class TestEarlyCloseRace:
             [b'{"ok":false,"error":"', b'busy"}\n'],
         ],
     )
-    def test_one(self, tmp_path: Path, chunks: list[bytes]) -> None:
+    def test_one(self, tmp_path: Path, chunks: Sequence[bytes]) -> None:
         """Busy response should be returned even when send fails."""
-        with _fake_socket(chunks) as mock:
+        with _fake_socket(list(chunks)) as mock:
             result = call(tmp_path / "example", {"op": "x"})
         assert result == {"ok": False, "error": "busy"}
         mock.assert_called_once()
@@ -49,12 +50,27 @@ class TestEarlyCloseRace:
             [b'{"ok":false,"error":"other"}\n'],
             [b'{"ok":false,"error":"busy","extra":1}\n'],
             [b'{"ok":0}\n'],
+            [b'{"ok":false,"error":"busy"}'],
+            [b'{"ok":false,"error":"busy"}\ntrailing'],
+            [b'{"ok":0,"error":"busy"}\n'],
+            [b'{"ok":false,"error":"bus', ConnectionResetError("reset")],
+            [b'{"ok":false,"error":"bus', BlockingIOError("would block")],
         ],
     )
-    def test_two(self, tmp_path: Path, chunks: list[bytes]) -> None:
+    def test_two(self, tmp_path: Path, chunks: Sequence[bytes | OSError]) -> None:
         """Non-busy responses should raise BrokenPipeError."""
-        with _fake_socket(chunks) as mock, pytest.raises(BrokenPipeError):
+        with _fake_socket(list(chunks)) as mock, pytest.raises(BrokenPipeError) as exc_info:
             call(tmp_path / "example", {"op": "x"})
+        assert exc_info.value is mock.return_value.sendall.side_effect
+        mock.assert_called_once()
+        mock.return_value.connect.assert_called_once()
+        mock.return_value.sendall.assert_called_once()
+
+    def test_three_fragments(self, tmp_path: Path) -> None:
+        """Three fragments with newline alone last should return busy."""
+        with _fake_socket([b'{"ok":false,"error":"', b"busy", b'"\n']) as mock:
+            result = call(tmp_path / "example", {"op": "x"})
+        assert result == {"ok": False, "error": "busy"}
         mock.assert_called_once()
         mock.return_value.connect.assert_called_once()
         mock.return_value.sendall.assert_called_once()
