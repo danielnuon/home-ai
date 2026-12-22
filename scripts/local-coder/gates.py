@@ -51,9 +51,27 @@ def gate_problems(patch: str, risk: str, protected_text: str) -> list[str]:
     Raises:
         ValueError: ``protected_text`` has a refused pattern (from ``load_patterns``); the queue
             treats that as a failed gate, never as a pass.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = patch, risk, protected_text
-    _not_written("qg1-gate-problems")
+    """
+    import diffcheck
+
+    files = diffcheck.parse_diff(patch)
+    problems: list[str] = []
+
+    if risk != "R2":
+        for detail in diffcheck.weakened_tests(files):
+            problems.append(f"weakens tests: {detail}")
+
+        try:
+            patterns = diffcheck.load_patterns(protected_text)
+        except ValueError:
+            raise
+
+        paths = [fd.path for fd in files]
+        hits = diffcheck.protected_hits(paths, patterns)
+        if hits:
+            problems.append(f"touches protected paths: {', '.join(hits)}")
+
+    return problems
 
 
 def mutation_args(
