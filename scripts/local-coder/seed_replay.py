@@ -8,7 +8,7 @@ of the expected defect lines and penalises each distinct false-positive line.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from aiplatform.inference.selector.suites import Item
 
@@ -117,3 +117,49 @@ def review_item(number: int, patch: str, targets: frozenset[int]) -> Item:
     scorer = _make_scorer(targets)
 
     return Item(id=f"review-{number}", prompt=prompt, score=scorer)
+
+
+def review_suite(
+    cases: Iterable[tuple[str, str, frozenset[int]]],
+) -> tuple[list[Item], dict[str, str]]:
+    """Build a suite of review items from seeded regression cases.
+
+    Args:
+        cases: An iterable of (fixture_id, patch_text, target_line_numbers)
+            tuples. Each fixture_id must be a non-blank string, each patch
+            must be non-empty, and target_line_numbers must be a valid
+            frozenset of positive ints.
+
+    Returns:
+        A tuple of (items, mapping) where *items* is the list of built
+        ``Item`` objects in the supplied order, and *mapping* is a private
+        dict mapping each opaque ``Item.id`` to its original fixture_id.
+
+    Raises:
+        ValueError: If *cases* is empty, any fixture_id is blank, any
+            fixture_id is repeated, or any patch text is duplicated exactly.
+    """
+    cases_list = list(cases)
+    if not cases_list:
+        raise ValueError("suite must not be empty")
+
+    seen_ids: set[str] = set()
+    seen_patches: set[str] = set()
+    items: list[Item] = []
+    mapping: dict[str, str] = {}
+
+    for idx, (fixture_id, patch, targets) in enumerate(cases_list, start=1):
+        if not fixture_id:
+            raise ValueError("fixture_id must not be blank")
+        if fixture_id in seen_ids:
+            raise ValueError(f"duplicate fixture_id: {fixture_id}")
+        seen_ids.add(fixture_id)
+        if patch in seen_patches:
+            raise ValueError(f"duplicate patch text for fixture_id: {fixture_id}")
+        seen_patches.add(patch)
+
+        item = review_item(idx, patch, targets)
+        items.append(item)
+        mapping[item.id] = fixture_id
+
+    return items, mapping
