@@ -80,6 +80,8 @@ HOME_AI = Path.home() / "home-ai"
 ROOT = HOME_AI / "queue"
 REPO = HOME_AI / "repo"
 PYTHON = HOME_AI / "local-coder" / ".venv" / "bin" / "python"
+FETCH_GAP_S = 60
+"""Least time between two fetches of main that ``Queue.path_exists`` makes for missing paths."""
 VERBS = ("done", "retry", "block", "cancel", "split")
 REPLACEABLE = ("pending", "blocked", "cancelled", "review", "superseded")
 """States a task may be superseded from: never while it runs, and never once merged."""
@@ -183,12 +185,25 @@ class Queue:
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
         self._mutex = threading.Lock()
+        self._main_fetched = -math.inf  # monotonic time of path_exists's last fetch
 
     def path_exists(self, path: str) -> bool:
         """Whether ``path`` is on ``origin/main`` in the queue's clone; True when it can't tell."""
         if not (REPO / ".git").exists():
             return True  # no clone (tests, first start): never block a spec on a guess
         probe = ["git", "-C", str(REPO), "cat-file", "-e", f"origin/main:{path.rstrip('/')}"]
+        if subprocess.run(probe, capture_output=True, timeout=30).returncode == 0:
+            return True
+        # The clone's main only moves when an attempt fetches, so a spec for a file merged
+        # minutes ago would be refused: fetch once (at most every FETCH_GAP_S) and look again.
+        moment = time.monotonic()
+        if moment - self._main_fetched < FETCH_GAP_S:
+            return False
+        self._main_fetched = moment
+        fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
+                 "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
+        if subprocess.run(fetch, capture_output=True, timeout=120).returncode:
+            return True  # can't tell: never block a spec on a failed fetch
         return subprocess.run(probe, capture_output=True, timeout=30).returncode == 0
 
     def line_count(self, path: str) -> int | None:
