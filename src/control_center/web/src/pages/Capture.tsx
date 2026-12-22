@@ -49,16 +49,29 @@ function AreaAndClass({ areas, area, setArea, cls, setCls }: PickerProps) {
 }
 
 function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations"]> }) {
-  const [area, setArea] = useState(areas[0]?.slug ?? "");
   const [cls, setCls] = useState<CaptureClass>("internal");
+  const [area, setArea] = useState(
+    areas.filter((item) => item.cls === "internal")[0]?.slug ?? ""
+  );
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const save = useAction<CaptureResult>({
     done: (result) => `Saved to ${result.cls}/${result.rel}`,
   });
 
+  const options = areas.filter((item) => item.cls === cls);
+
+  const handleClassChange = (newCls: CaptureClass) => {
+    setCls(newCls);
+    const first = areas.filter((item) => item.cls === newCls)[0]?.slug ?? "";
+    setArea(first);
+  };
+
+  const valid = options.some((item) => item.slug === area) && area !== "";
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!valid) return;
     const body: CaptureRequest = { area, cls, title, text };
     const saved = await save.run((proof) => send("POST", "/capture", body, proof));
     if (saved) {
@@ -69,9 +82,9 @@ function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations
 
   return (
     <form className="card stack" onSubmit={(event) => void submit(event)}>
-      {areas.length === 0 && <p className="list empty">The vault has no areas yet.</p>}
-      {areas.length > 0 && (
-        <AreaAndClass areas={areas} area={area} setArea={setArea} cls={cls} setCls={setCls} />
+      {options.length === 0 && <p className="list empty">No areas match the selected class.</p>}
+      {options.length > 0 && (
+        <AreaAndClass areas={options} area={area} setArea={setArea} cls={cls} setCls={handleClassChange} />
       )}
       <input
         className="field"
@@ -91,7 +104,7 @@ function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      <button type="submit" className="btn primary" disabled={save.busy || !text.trim() || !area}>
+      <button type="submit" className="btn primary" disabled={save.busy || !text.trim() || !valid}>
         Save capture
       </button>
     </form>
