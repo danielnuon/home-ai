@@ -6,14 +6,14 @@ import { useState, type FormEvent } from "react";
 import { useAction } from "../api/actions";
 import { send } from "../api/client";
 import { useAreas } from "../api/queries";
-import type { AreaCard, CaptureRequest, CaptureResult } from "../api/types";
+import type { AreasOverview, CaptureRequest, CaptureResult } from "../api/types";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 
 type CaptureClass = CaptureRequest["cls"];
 
 interface PickerProps {
-  areas: AreaCard[];
+  areas: NonNullable<AreasOverview["destinations"]>;
   area: string;
   setArea: (area: string) => void;
   cls: CaptureClass;
@@ -48,7 +48,7 @@ function AreaAndClass({ areas, area, setArea, cls, setCls }: PickerProps) {
   );
 }
 
-function CaptureForm({ areas }: { areas: AreaCard[] }) {
+function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations"]> }) {
   const [area, setArea] = useState(areas[0]?.slug ?? "");
   const [cls, setCls] = useState<CaptureClass>("internal");
   const [title, setTitle] = useState("");
@@ -67,10 +67,12 @@ function CaptureForm({ areas }: { areas: AreaCard[] }) {
     }
   };
 
-  if (areas.length === 0) return <p className="list empty">The vault has no areas yet.</p>;
   return (
     <form className="card stack" onSubmit={(event) => void submit(event)}>
-      <AreaAndClass areas={areas} area={area} setArea={setArea} cls={cls} setCls={setCls} />
+      {areas.length === 0 && <p className="list empty">The vault has no areas yet.</p>}
+      {areas.length > 0 && (
+        <AreaAndClass areas={areas} area={area} setArea={setArea} cls={cls} setCls={setCls} />
+      )}
       <input
         className="field"
         aria-label="Title"
@@ -104,7 +106,7 @@ export default function Capture() {
       title="Capture"
       subtitle="Saved as a new note in the vault's captures folder. A triage job can suggest where to file it."
     >
-      <QueryState query={areas}>{(overview) => <CaptureForm areas={overview.areas} />}</QueryState>
+      <QueryState query={areas}>{(overview) => <CaptureForm areas={overview.destinations ?? []} />}</QueryState>
     </Page>
   );
 }
