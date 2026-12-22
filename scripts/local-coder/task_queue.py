@@ -1018,6 +1018,20 @@ def _draft_note(stdout: str, returncode: int, data_class: str) -> str:
     return f"draft {data_class}/{draft}"
 
 
+def _check_draft_spec(task: Task, spec: Path) -> None:
+    """Verify the saved spec file matches the task record before running."""
+    job = task.get("job")
+    if job not in ("draft", "triage", "summarize"):
+        raise AttemptFailed("unknown job kind", final=True)
+    try:
+        front = parse_front(spec.read_text())
+    except (OSError, UnicodeDecodeError):
+        raise AttemptFailed("the saved job spec can't be read", final=True) from None
+    for key in ("id", "job", "persona", "data_class"):
+        if front.get(key) != task.get(key):
+            raise AttemptFailed(f"the saved job spec does not match the task: {key}", final=True)
+
+
 def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
     """Run a non-code job (draft, triage, summarize) via the shim.
 
@@ -1027,6 +1041,8 @@ def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
     data_class = task.get("data_class", "public")
     if data_class not in ("public", "internal"):
         raise AttemptFailed("restricted jobs are not run by the queue yet", final=True)
+
+    _check_draft_spec(task, q.root / "tasks" / f"{task['id']}.md")
 
     if not shim.worker_up():
         raise AttemptFailed("the MLX worker is not up", infra=True)
