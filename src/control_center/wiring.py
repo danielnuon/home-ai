@@ -18,6 +18,7 @@ from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.chat import MockLeadChat
 from control_center.backends.mock.engine import MockPipelineEngine
 from control_center.backends.mock.gate import MockApprovalGate
+from control_center.backends.mock.ideas import MockIdeas
 from control_center.backends.mock.local_queue import MockLocalQueue
 from control_center.backends.mock.memory import MockMemory
 from control_center.backends.mock.releases import MockReleases
@@ -119,5 +120,6 @@ def build_mock_backends(
         local_queue=FileJobs() if live else MockLocalQueue(),
         personas=FilePersonas(),
         vault=AivaultVault() if live else MockVault(),  # spec v2 7.1
+        ideas=MockIdeas(),  # live wiring after is6 (SessionIdeas over the local planner)
     )
     return backends, world
