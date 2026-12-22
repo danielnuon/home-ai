@@ -27,22 +27,80 @@ def test_below_limit() -> None:
     assert prompt_budget.within_budget(spec, excerpts, cap, _fake_tokenizer) is True
 
 
-def test_at_limit() -> None:
-    """Total equals exactly 60 % of cap → False."""
+def test_below_limit_small() -> None:
+    """Spec tokens = 15, 60% of 50 = 30, 15 < 30 → True."""
     spec = "hello"
     excerpts: list[str] = []
     cap = 50
-    # spec tokens = 15, 60% of 50 = 30, 15 < 30 → True
     assert prompt_budget.within_budget(spec, excerpts, cap, _fake_tokenizer) is True
+
+
+def test_below_limit_medium() -> None:
+    """Spec tokens = 33, 60% of 100 = 60, 33 < 60 → True."""
+    spec = "hello world"
+    excerpts: list[str] = []
+    cap = 100
+    assert prompt_budget.within_budget(spec, excerpts, cap, _fake_tokenizer) is True
+
+
+def test_at_limit() -> None:
+    """Total equals exactly 60 % of cap → False."""
+    spec = "x"
+    excerpts: list[str] = ["a"]
+    cap = 10
+    # spec=3, excerpt=3, total=6, 60% of 10=6, 6*100=600, 10*60=600, 600<600 → False
+    assert prompt_budget.within_budget(spec, excerpts, cap, _fake_tokenizer) is False
 
 
 def test_over_limit() -> None:
     """Total exceeds 60 % of cap → False."""
-    spec = "hello world"
+    spec = "x"
+    excerpts: list[str] = ["a", "a"]
+    cap = 10
+    # spec=3, excerpts=3+3=6, total=9, 60% of 10=6, 9*100=900, 10*60=600, 900<600 → False
+    assert prompt_budget.within_budget(spec, excerpts, cap, _fake_tokenizer) is False
+
+
+def test_at_limit_cap_15() -> None:
+    """cap=15, 60% of 15=9, spec=3+excerpts=6, total=9, 9*100=900, 15*60=900 → False."""
+    spec = "x"
+    excerpts: list[str] = ["a", "a"]
+    cap = 15
+    assert prompt_budget.within_budget(spec, excerpts, cap, _fake_tokenizer) is False
+
+
+def test_over_limit_cap_15() -> None:
+    """cap=15, 60% of 15=9, spec=3+excerpts=9, total=12, 12*100=1200, 15*60=900 → False."""
+    spec = "x"
+    excerpts: list[str] = ["a", "a", "a"]
+    cap = 15
+    assert prompt_budget.within_budget(spec, excerpts, cap, _fake_tokenizer) is False
+
+
+def test_boundary_precision_huge_cap() -> None:
+    """cap=10000 (multiple of 5), 60%=6000, test threshold-1, threshold, threshold+1."""
+    spec = "x"
     excerpts: list[str] = []
-    cap = 100
-    # spec tokens = 30, 60% of 100 = 60, 30 < 60 → True
-    assert prompt_budget.within_budget(spec, excerpts, cap, _fake_tokenizer) is True
+    cap = 10000
+    threshold = cap * 60 // 100  # 6000
+
+    # threshold - 1: should be True
+    def counting_tokenizer(text: str) -> int:
+        return threshold - 1
+
+    assert prompt_budget.within_budget(spec, excerpts, cap, counting_tokenizer) is True
+
+    # threshold: should be False (exactly at 60%)
+    def counting_tokenizer2(text: str) -> int:
+        return threshold
+
+    assert prompt_budget.within_budget(spec, excerpts, cap, counting_tokenizer2) is False
+
+    # threshold + 1: should be False
+    def counting_tokenizer3(text: str) -> int:
+        return threshold + 1
+
+    assert prompt_budget.within_budget(spec, excerpts, cap, counting_tokenizer3) is False
 
 
 def test_very_large_cap() -> None:
