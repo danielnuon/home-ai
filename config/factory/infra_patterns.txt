@@ -1,0 +1,9 @@
+network unreachable
+connection refused
+connection timed out
+package mirror error
+404 Not Found
+429 Too Many Requests
+runner lost
+timeout with no test output
+no space left on device
