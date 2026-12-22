@@ -27,7 +27,7 @@ CONTRACTS = {
     "merge_policy": "edbc3e1a327bbf08",
     "spec_check": "cc4b94310b1148fd",
     "github_client": "0e8e337e64138e4c",
-    "integrator": "4e3fe25bd5e7559f",
+    "integrator": "86fd0a34314429ac",
     "validator": "d63d1f357ab7ba44",
     "gates": "6a86426711d553db",
     "heal": "1e31b1d08283613a",
