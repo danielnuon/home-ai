@@ -18,7 +18,7 @@ interface SampleNote {
   body: string;
 }
 
-const AREAS: { slug: string; name: string; cls: Cls }[] = [
+const AREAS: S["CaptureDestination"][] = [
   { slug: "home-yard", name: "Home and yard", cls: "internal" },
   { slug: "side-projects", name: "Side projects", cls: "public" },
 ];
@@ -103,7 +103,7 @@ export function areasOverview(): S["AreasOverview"] {
       locked: false,
     };
   });
-  return { areas, problems: 0, updated: "2026-12-17T08:00:00Z" };
+  return { areas, destinations: AREAS, problems: 0, updated: "2026-12-17T08:00:00Z" };
 }
 
 /** GET /areas/:slug. */
@@ -140,6 +140,8 @@ export function capture(body: Record<string, unknown>): S["CaptureResult"] {
   const text = typeof body.text === "string" ? body.text : "";
   const cls = body.cls === "public" ? "public" : "internal";
   if (!AREAS.some((a) => a.slug === area)) throw refused("No such area.");
+  const areaInfo = AREAS.find((a) => a.slug === area);
+  if (areaInfo && areaInfo.cls !== cls) throw refused("Area class mismatch.");
   if (!text.trim()) throw refused("Write the note first.");
   const title =
     (typeof body.title === "string" && body.title) ||
