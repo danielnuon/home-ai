@@ -27,6 +27,7 @@ const deskUpdate = (overrides: Partial<AvailableUpdate> = {}): AvailableUpdate =
       notes: "**Warning: breaking change**\n### Features\n- New feature",
     },
   ],
+  factory_items: [],
   ...overrides,
 });
 
@@ -44,6 +45,7 @@ const nonDeskUpdate = (overrides: Partial<AvailableUpdate> = {}): AvailableUpdat
   desk_recovery: "",
   version: "2026.2.0",
   versions: [],
+  factory_items: [],
   ...overrides,
 });
 
@@ -163,4 +165,80 @@ test("clipboard unavailable shows fallback message", async () => {
       Reflect.deleteProperty(navigator, "clipboard");
     }
   }
+});
+
+test("desktop-only release with two factory items shows both and their audit sentences", async () => {
+  const item1Commit = "1".repeat(40);
+  const item2Commit = "2".repeat(40);
+  fakeServer({
+    "GET /api/v1/updates": () =>
+      overview({
+        available: deskUpdate({
+          factory_items: [
+            { item: "alpha-module", risk: "R0", audited: false, commit: item1Commit },
+            { item: "beta-module", risk: "R1", audited: true, commit: item2Commit },
+          ],
+        }),
+      }),
+  });
+  renderPage(<Updates />);
+
+  expect(await screen.findByText("alpha-module")).toBeInTheDocument();
+  expect(await screen.findByText("beta-module")).toBeInTheDocument();
+  expect(await screen.findByText("R0")).toBeInTheDocument();
+  expect(await screen.findByText("R1")).toBeInTheDocument();
+  expect(await screen.findByText(item1Commit.slice(0, 7))).toBeInTheDocument();
+  expect(await screen.findByText(item2Commit.slice(0, 7))).toBeInTheDocument();
+
+  const command = "example command one && example command two";
+  expect(await screen.findByText(command)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+
+  const reviewText = "Reviewed by the local reviewer only.";
+  const auditText = "Also audited by Claude.";
+  const reviewItem = await screen.findByText(reviewText);
+  const auditItem = await screen.findByText(auditText);
+
+  const reviewLi = reviewItem.closest("li");
+  const auditLi = auditItem.closest("li");
+
+  expect(reviewLi).not.toBeNull();
+  expect(auditLi).not.toBeNull();
+
+  const reviewWithin = reviewItem.compareDocumentPosition(auditItem);
+  expect(reviewWithin).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+test("empty factory items list hides the heading after content resolves", async () => {
+  fakeServer({
+    "GET /api/v1/updates": () =>
+      overview({
+        available: deskUpdate({
+          factory_items: [],
+        }),
+      }),
+  });
+  renderPage(<Updates />);
+
+  expect(await screen.findByText("Local factory changes")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy commands" })).toBeInTheDocument();
+});
+
+test("non-desk release with one R2 item shows it along with Install and no Copy commands", async () => {
+  const itemCommit = "3".repeat(40);
+  fakeServer({
+    "GET /api/v1/updates": () =>
+      overview({
+        available: nonDeskUpdate({
+          factory_items: [{ item: "gamma-module", risk: "R2", audited: false, commit: itemCommit }],
+        }),
+      }),
+  });
+  renderPage(<Updates />);
+
+  expect(await screen.findByText("gamma-module")).toBeInTheDocument();
+  expect(await screen.findByText("R2")).toBeInTheDocument();
+  expect(await screen.findByText(itemCommit.slice(0, 7))).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Install" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Copy commands" })).not.toBeInTheDocument();
 });
