@@ -13,10 +13,10 @@ from pathlib import Path
 def build_index(paths: Sequence[str]) -> list[dict[str, str]]:
     """Build a search index from the files at *paths*.
 
-    Each entry in the returned list is a dict with keys ``path``, ``title``,
-    ``title`` (the file name without its extension) and ``content`` (the first 500
-    characters of the file), in the order of *paths*.  Files that
-    cannot be read are silently skipped.
+    Each entry in the returned list is a dict with keys ``path``,
+    ``title`` (the file name without its extension) and ``content``
+    (the first 500 characters of the file), in the order of *paths*.
+    Files that cannot be read are silently skipped.
 
     Args:
         paths: Filesystem paths to index.
