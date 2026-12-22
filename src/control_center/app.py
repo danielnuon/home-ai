@@ -141,11 +141,20 @@ def create_app(config: Config) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Nothing is simulated on the installed Brain (decision 222); updates are watched there.
-        task = asyncio.create_task(watch_updates(backends) if live else simulate_activity(world))
-        yield
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        tasks: list[asyncio.Task[None]] = []
+        try:
+            if live:
+                tasks.append(asyncio.create_task(watch_updates(backends)))
+                tasks.append(asyncio.create_task(watch_vault(backends)))
+            else:
+                tasks.append(asyncio.create_task(simulate_activity(world)))
+            yield
+        finally:
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                with suppress(asyncio.CancelledError):
+                    await task
 
     app = FastAPI(
         title="Brain",
