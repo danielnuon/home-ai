@@ -5,6 +5,7 @@ sensitive email addresses, absent payloads, empty Payloads, and whitespace-only
 messages while keeping ledger records free of any real content.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ EMAIL = "tester@mailbox.test"
 
 
 @pytest.fixture
-def ledger(tmp_path: Path) -> Ledger:
+def ledger(tmp_path: Path) -> Iterator[Ledger]:
     """A fresh ledger.db."""
     led = Ledger(tmp_path / "ledger.db")
     yield led
@@ -220,3 +221,67 @@ def test_clean_tools_yields_rule_none_and_local(ledger: Ledger) -> None:
     calls = ledger.calls()
     assert len(calls) == 1
     assert EMAIL not in str(calls[0])
+
+
+def test_card_number_as_json_number(ledger: Ledger) -> None:
+    """A card number sent as a JSON integer yields rule 5 and serves locally."""
+    router = _router(ledger)
+    request = Request(
+        "Atlas",
+        prompt_tokens=300,
+        cloud=CloudContext(True, False, True, True, True),
+    )
+    payload = Payload(
+        messages=({"role": "user", "content": "pay with card"},),
+        tools=(
+            {
+                "type": "function",
+                "function": {
+                    "name": "charge",
+                    "description": "Process a payment",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "card": {"type": "integer", "default": 4111111111111111},
+                        },
+                    },
+                },
+            },
+        ),
+    )
+    records = router.route(request, payload)
+    assert len(records) == 1
+    rec = records[0]
+    assert rec.cloud_refused_rule == 5
+    assert rec.local_or_cloud == "local"
+    calls = ledger.calls()
+    assert len(calls) == 1
+    assert EMAIL not in str(calls[0])
+
+    # Second case: default is the bool True, with clean words elsewhere
+    payload2 = Payload(
+        messages=({"role": "user", "content": "pay with card"},),
+        tools=(
+            {
+                "type": "function",
+                "function": {
+                    "name": "charge",
+                    "description": "Process a payment",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "card": {"type": "boolean", "default": True},
+                        },
+                    },
+                },
+            },
+        ),
+    )
+    records2 = router.route(request, payload2)
+    assert len(records2) == 1
+    rec2 = records2[0]
+    assert rec2.cloud_refused_rule is None
+    assert rec2.local_or_cloud == "local"
+    calls2 = ledger.calls()
+    assert len(calls2) == 2
+    assert EMAIL not in str(calls2[1])
