@@ -69,9 +69,10 @@ def usage_for_run(log_path: Path) -> dict[str, int | None]:
 
     Opens only the provided attempt log in read-only binary mode, reading
     at most 4_000_001 bytes.  Decodes as UTF-8 with errors replaced and
-    feeds the lines to ``local_usage``.  On ``OSError`` or when the file
-    exceeds 4_000_000 bytes returns ``local_usage(())`` without a partial
-    count.  Does not log, propagate, or return any raw strings.
+    feeds the lines to ``local_usage``.  On ``OSError``, when the file
+    exceeds 4_000_000 bytes, or when ``local_usage`` raises ``ValueError``,
+    returns ``local_usage(())`` without a partial count.  Does not log,
+    propagate, or return any raw strings.  This function never raises.
 
     Args:
         log_path: Path to the synthetic shim log file.
@@ -79,9 +80,6 @@ def usage_for_run(log_path: Path) -> dict[str, int | None]:
     Returns:
         A dict with keys ``calls``, ``tokens_in``, ``cached_tokens``,
         and ``tokens_out`` from ``local_usage``.
-
-    Raises:
-        OSError: When the file cannot be opened or read.
     """
     try:
         with open(log_path, "rb") as fh:
@@ -94,4 +92,7 @@ def usage_for_run(log_path: Path) -> dict[str, int | None]:
 
     text = data.decode("utf-8", errors="replace")
     lines = text.splitlines()
-    return local_usage(lines)
+    try:
+        return local_usage(lines)
+    except ValueError:
+        return local_usage(())
