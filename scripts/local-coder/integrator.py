@@ -415,7 +415,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             decision = step(task, gh, ledger, patterns, today, args.allow_r1)
             print(f"{task.id}: {decision.action} ({decision.reason})")  # noqa
-        except github_client.GitHubError as exc:
+        except (github_client.GitHubError, OSError) as exc:
             print(f"{task.id}: {exc}")  # noqa
             raised = True
         save_ledger(args.ledger, ledger)
