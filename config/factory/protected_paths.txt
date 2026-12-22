@@ -1,0 +1,23 @@
+approval gate
+tool server
+policy engine
+secrets broker
+audit logger
+egress proxy
+Docker API proxy
+mount wrapper
+isolation
+aivault
+scrubber
+burst adapter
+persona grants
+release applier
+Control Center auth
+scripts/local-coder/
+integrator
+validator
+.github/
+Makefile
+policy.yaml
+personas/
+docs/quality/seeded-defects/
