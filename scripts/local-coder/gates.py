@@ -8,7 +8,6 @@ for an independent review; its note says so.
 """
 
 from collections.abc import Sequence
-from typing import NoReturn
 
 CODE_KINDS = ("feature", "fix")
 """Task kinds whose changed source lines get the mutation gate."""
@@ -16,18 +15,6 @@ MIN_MUTATION_SCORE = 0.8
 """Share of mutants on changed lines the tests must kill (spec v2 §9.3.1 step 7)."""
 MUTANT_TIMEOUT_S = 120
 """Seconds one mutant's test run may take."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def gate_problems(patch: str, risk: str, protected_text: str) -> list[str]:
@@ -94,5 +81,38 @@ def mutation_args(
         "--min", str(MIN_MUTATION_SCORE), "--timeout", str(MUTANT_TIMEOUT_S), "--out", out]``,
         where ``<tests>`` is the allowed test files, sorted and space-separated.
     """
-    _ = kind, patch, allowed_paths, out
-    _not_written("qg2-mutation-args")
+    import diffcheck
+
+    if kind not in CODE_KINDS:
+        return None
+
+    files = diffcheck.parse_diff(patch)
+
+    # Check at least one .py file under src/ or scripts/
+    has_py_in_src_or_scripts = any(
+        fd.path.endswith(".py") and (fd.path.startswith("src/") or fd.path.startswith("scripts/"))
+        for fd in files
+    )
+    if not has_py_in_src_or_scripts:
+        return None
+
+    # Check at least one test file in allowed_paths
+    test_files = [p for p in allowed_paths if diffcheck.is_test_file(p)]
+    if not test_files:
+        return None
+
+    tests = " ".join(sorted(test_files))
+    return [
+        "--repo",
+        ".",
+        "--diff",
+        "patch.diff",
+        "--tests",
+        f"python -m pytest -q -x {tests}",
+        "--min",
+        str(MIN_MUTATION_SCORE),
+        "--timeout",
+        str(MUTANT_TIMEOUT_S),
+        "--out",
+        out,
+    ]
