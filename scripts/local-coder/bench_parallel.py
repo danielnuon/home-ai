@@ -14,9 +14,18 @@ and appends its figures as a JSON line, because the worker is restarted with
     bench_parallel.py choose --out bench.jsonl
 """
 
+import argparse
+import json
+import math
 import re
+import subprocess
+import sys
+import threading
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, NoReturn
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
 
 SHIM_LINE = re.compile(
     r"shim: call (?P<run>\S+) prompt (?P<prompt>\d+) cached (?P<cached>\d+)"
@@ -29,16 +38,93 @@ GAIN = 1.15
 """A stream count must beat the count below it by this factor in aggregate tok/s (8.8.5)."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _launch(
+    python: Path,
+    repo: str,
+    base: str,
+    spec: str,
+) -> dict[str, Any]:
+    """Run ``run.py`` for one spec and return its result.json dict.
 
     Args:
-        task: The queue task id.
+        python: Path to the Python interpreter.
+        repo: Repository name.
+        base: Base branch.
+        spec: Spec file path.
 
-    Raises:
-        NotImplementedError: Always.
+    Returns:
+        dict[str, Any]: The result.json contents, or a fallback dict when no task_dir is found.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    out = subprocess.run(
+        [
+            str(python),
+            str(Path(__file__).with_name("run.py")),
+            "--repo",
+            repo,
+            "--base",
+            base,
+            "--spec",
+            spec,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if out.returncode != 0:
+        return {"exit_status": "no result", "task_dir": None}
+    m = re.search(r'"task_dir": "([^"]+)"', out.stdout)
+    if m is None:
+        return {"exit_status": "no result", "task_dir": None}
+    task_dir = Path(m.group(1))
+    result_path = task_dir / "result.json"
+    try:
+        with open(result_path) as f:
+            result = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {"exit_status": "no result", "task_dir": None}
+    if not isinstance(result, dict):
+        return {"exit_status": "no result", "task_dir": None}
+    result["task_dir"] = str(task_dir)
+    return result
+
+
+def _rss(pid: int) -> int:
+    """Return the worker's resident memory in bytes for *pid*.
+
+    Args:
+        pid: The worker process id.
+
+    Returns:
+        int: RSS in bytes.
+    """
+    result = subprocess.run(
+        ["ps", "-o", "rss=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return int(result.stdout.strip() or 0) * 1024
+
+
+def _calls(task_dir: Path) -> list[dict[str, Any]]:
+    """Parse every shim line from *task_dir*/model-server.log.
+
+    Args:
+        task_dir: The task directory.
+
+    Returns:
+        list[dict[str, Any]]: Parsed shim call dicts.
+    """
+    log_path = task_dir / "model-server.log"
+    if not log_path.exists():
+        return []
+    calls: list[dict[str, Any]] = []
+    with open(log_path) as f:
+        for line in f:
+            parsed = parse_shim_line(line)
+            if parsed is not None:
+                calls.append(parsed)
+    return calls
 
 
 def parse_shim_line(line: str) -> dict[str, Any] | None:
@@ -179,8 +265,38 @@ def run_set(
     Raises:
         ValueError: ``streams`` is under 1.
     """
-    _ = (specs, streams, launch, rss, every_s)
-    _not_written("bp3")
+    if streams < 1:
+        raise ValueError("streams must be at least 1")
+
+    if not (every_s > 0 and math.isfinite(every_s)):  # every_s interval guard
+        raise ValueError("every_s must be a positive finite number")
+
+    start = time.monotonic()
+    peak = rss()
+    done = threading.Event()
+    lock = threading.Lock()
+
+    def _sample():
+        nonlocal peak
+        while not done.wait(every_s):
+            with lock:
+                peak = max(peak, rss())
+
+    thread = threading.Thread(target=_sample, daemon=True)
+    thread.start()
+
+    try:
+        with ThreadPoolExecutor(max_workers=streams) as pool:
+            results = pool.map(launch, specs)
+    finally:
+        done.set()
+        thread.join()
+
+    last_rss = rss()
+    with lock:
+        peak = max(peak, last_rss)
+
+    return (list(results), time.monotonic() - start, peak)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -196,5 +312,71 @@ def main(argv: list[str] | None = None) -> None:
     Args:
         argv: Command-line arguments; ``sys.argv[1:]`` when None.
     """
-    _ = argv
-    _not_written("bp3")
+    if argv is None:
+        argv = sys.argv[1:]
+
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="cmd")
+
+    run_p = sub.add_parser("run")
+    run_p.add_argument("--streams", type=int, required=True)
+    run_p.add_argument("--repo", required=True)
+    run_p.add_argument("--base", default="origin/main")
+    run_p.add_argument("--worker-pid", type=int, required=True)
+    run_p.add_argument("--out", type=Path, required=True)
+    run_p.add_argument(
+        "--python",
+        default=Path.home() / "home-ai/local-coder/.venv/bin/python",
+    )
+    run_p.add_argument("specs", nargs="+")
+
+    choose_p = sub.add_parser("choose")
+    choose_p.add_argument("--out", type=Path, required=True)
+
+    args = parser.parse_args(argv)
+
+    if args.cmd == "run":
+        python = Path(args.python)
+        repo = args.repo
+        base = args.base
+        worker_pid = args.worker_pid
+        out_path = args.out
+        specs = args.specs
+
+        def _run_launch(spec: str) -> dict[str, Any]:
+            return _launch(python, repo, base, spec)
+
+        def _run_rss() -> int:
+            return _rss(worker_pid)
+
+        results, wall_s, peak = run_set(
+            specs,
+            streams=args.streams,
+            launch=_run_launch,
+            rss=_run_rss,
+        )
+
+        all_calls: list[dict[str, Any]] = []
+        for r in results:
+            task_dir = r.get("task_dir")
+            if task_dir is not None:
+                all_calls.extend(_calls(Path(task_dir)))
+
+        summary = summarize(results, all_calls, wall_s, peak)
+        line = json.dumps({"streams": args.streams, **summary})
+
+        with open(out_path, "a") as f:
+            f.write(line + "\n")
+        print(line)  # noqa: T201
+
+    elif args.cmd == "choose":
+        by_count: dict[int, dict[str, Any]] = {}
+        with open(args.out) as f:
+            for line in f:
+                entry = json.loads(line)
+                by_count[entry["streams"]] = entry
+        print(choose_streams(by_count))  # noqa: T201
+
+
+if __name__ == "__main__":
+    main()
