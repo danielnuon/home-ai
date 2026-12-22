@@ -17,6 +17,10 @@ src/aiplatform/inference/scrubber.py
 src/aiplatform/inference/burst.py
 src/aiplatform/inference/router.py
 src/aiplatform/personas.py
+src/aiplatform/vault/scan.py
+# Loaded by every privileged process, and the socket between them
+src/aiplatform/__init__.py
+src/aiplatform/ipc.py
 src/aiplatform/release/
 src/control_center/security.py
 src/control_center/config.py
@@ -35,4 +39,7 @@ scripts/local-coder/
 Makefile
 tests/aiplatform/test_pivot_contracts.py
 tests/aiplatform/test_factory_contracts.py
+tests/aiplatform/test_factory_protection_list.py
+tests/aiplatform/test_phase11_interfaces.py
+tests/aiplatform/test_vault_interfaces.py
 docs/quality/seeded-defects/
