@@ -30,6 +30,7 @@ MODULE_CONTRACTS = {
     "aiplatform.aivault.service": "3d411319bf0850a0",
     "aiplatform.jobs.__main__": "547af982ee2ef605",
     "aiplatform.inference.mlx_batch": "0b220a5d59062478",
+    "aiplatform.jobs.idea_chat": "0ea5529fb8e095df",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""
