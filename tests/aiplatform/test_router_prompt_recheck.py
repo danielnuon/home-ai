@@ -26,7 +26,7 @@ def ledger(tmp_path: Path) -> Iterator[Ledger]:
 HARMLESS = "The sky is blue and the grass is green."
 
 # Email address (rule 5)
-EMAIL = "sample@example.org"
+EMAIL = "sample@mailbox.test"
 
 # Ordinary sentence (first message)
 SENTENCE = "Hello, how are you today?"
@@ -76,7 +76,9 @@ def test_dirty_payload_cloud_context_allows_rule_1(ledger: Ledger) -> None:
         prompt_tokens=300,
         cloud=CloudContext(),
     )
-    payload = Payload(messages=({"role": "user", "content": "test"},))
+    payload = Payload(
+        messages=({"role": "user", "content": "Hello, my api_key=sk-test-0123456789abcdef0123"},)
+    )
     router.route(request, payload)
     last = ledger.calls()[-1]
     assert last["cloud_refused_rule"] == 1
@@ -91,7 +93,9 @@ def test_dirty_payload_cloud_context_all_true_rule_2(ledger: Ledger) -> None:
         prompt_tokens=300,
         cloud=CloudContext(True, True, True, True, True),
     )
-    payload = Payload(messages=({"role": "user", "content": "test"},))
+    payload = Payload(
+        messages=({"role": "user", "content": "Hello, my api_key=sk-test-0123456789abcdef0123"},)
+    )
     router.route(request, payload)
     last = ledger.calls()[-1]
     assert last["cloud_refused_rule"] == 2
