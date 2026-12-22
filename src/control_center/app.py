@@ -31,6 +31,7 @@ from control_center.routes import (
     accounts,
     build_progress,
     gate,
+    ideas,
     local_queue,
     memory,
     ops,
@@ -168,6 +169,7 @@ def create_app(config: Config) -> FastAPI:
         build_progress,
         vault,
         personas,
+        ideas,
     ):
         api.include_router(module.router)
     api.add_api_route(

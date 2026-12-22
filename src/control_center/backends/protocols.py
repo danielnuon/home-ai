@@ -58,6 +58,7 @@ from control_center.contract.gate import (
     StepUpChallenge,
     StepUpProof,
 )
+from control_center.contract.ideas import IdeaView
 from control_center.contract.local_queue import LocalQueueOverview, QueueDecisions, QueueRun
 from control_center.contract.memory import MemoryKind, MemoryOverview
 from control_center.contract.people import (
@@ -945,6 +946,35 @@ class Vault(Protocol):
         ...
 
 
+class Ideas(Protocol):
+    """The idea chat (spec v2 §14): one conversation per idea, from questions to a request.
+
+    `NotFoundError` for an unknown idea; `ConflictError` for an action the idea's state doesn't
+    allow (answering a framed idea, confirming twice); `RefusedError` for a planner reply that
+    can't be read (the idea is left as it was).
+    """
+
+    def start(self, text: str) -> IdeaView:
+        """Open a conversation and return it with the planner's first questions."""
+        ...
+
+    def get(self, idea_id: str) -> IdeaView:
+        """One conversation."""
+        ...
+
+    def answer(self, idea_id: str, text: str) -> IdeaView:
+        """Add the Owner's answer; ask again, or frame after the last round or on "frame it"."""
+        ...
+
+    def frame(self, idea_id: str) -> IdeaView:
+        """Frame the idea now and save its note."""
+        ...
+
+    def confirm(self, idea_id: str) -> IdeaView:
+        """Write the factory request for a framed idea."""
+        ...
+
+
 @dataclass(frozen=True)
 class Backends:
     """The services every route can reach, plus the event bus they publish to."""
@@ -959,3 +989,4 @@ class Backends:
     local_queue: LocalQueue
     personas: Personas
     vault: Vault
+    ideas: Ideas
