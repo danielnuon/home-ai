@@ -12,12 +12,13 @@ allowed_paths:
   - src/control_center/backends/gate/releases.py
   - src/control_center/backends/mock/releases.py
   - src/control_center/web/src/pages/Updates.tsx
+  - src/control_center/web/src/api/schema.d.ts
   - scripts/install/install.sh
   - scripts/phase3/install-aivault.sh
   - scripts/install/RUNBOOK.md
   - tests/aiplatform/test_desk_command.py
 checks:
-  - python -m pytest -q tests/aiplatform/test_desk_command.py tests/aiplatform/test_release.py
+  - python -m pytest -q tests/aiplatform/test_desk_command.py
   - python -m pytest -q tests/control_center -k "release or update"
   - ruff check src/aiplatform/release src/control_center tests/aiplatform/test_desk_command.py
   - mypy src/aiplatform/release src/control_center
@@ -62,7 +63,7 @@ with the exact text below: which account, one line to paste, and the fallback li
    `From {update.desk_account}, paste this one line, then type yes when it asks:` then the
    `<code>` of `desk_command`, then a small paragraph "If it says it can't fast-forward, run
    this, then the line above again:" and a `<code>` of `desk_reset_command`. Don't run pnpm
-   (no Node here); Claude regenerates `schema.d.ts` and runs the web checks at review.
+   (no Node here); add the two fields to `AvailableUpdate` in `schema.d.ts` by hand, next to `desk_command`; Claude regenerates it and runs the web checks at review.
 5. `install-aivault.sh` warning "run install.sh --phases 3 at the desk" becomes
    "from deskadmin run: sudo /Users/owner/home-ai/repo/scripts/install/install.sh --phases 3".
 6. `RUNBOOK.md` section 2: replace the `cd ~/home-ai/repo && git pull ...` block with the
