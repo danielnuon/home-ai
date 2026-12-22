@@ -7,19 +7,7 @@ ranking.
 """
 
 from collections.abc import Sequence
-from typing import NoReturn
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+from pathlib import Path
 
 
 def build_index(paths: Sequence[str]) -> list[dict[str, str]]:
@@ -36,8 +24,22 @@ def build_index(paths: Sequence[str]) -> list[dict[str, str]]:
     Returns:
         A list of index entry dicts.
     """
-    _ = paths
-    _not_written("w1-wayfinder-index")
+    index: list[dict[str, str]] = []
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                file_content = fh.read(500)
+        except (OSError, UnicodeDecodeError):
+            continue
+        title = Path(path).stem
+        index.append(
+            {
+                "path": path,
+                "title": title,
+                "content": file_content,
+            }
+        )
+    return index
 
 
 def search(index: list[dict[str, str]], query: str, k: int) -> list[dict[str, str]]:
@@ -56,5 +58,13 @@ def search(index: list[dict[str, str]], query: str, k: int) -> list[dict[str, st
     Returns:
         The top *k* matching index entry dicts.
     """
-    _ = index, query, k
-    _not_written("w2-wayfinder-search")
+    tokens = query.lower().split()
+    scored = []
+    for i, entry in enumerate(index):
+        score = sum(1 for t in tokens if t in entry["content"].lower())
+        if score > 0:
+            scored.append((score, i, entry))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    if k <= 0:
+        return []
+    return [entry for _, _, entry in scored[:k]]

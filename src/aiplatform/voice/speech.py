@@ -7,19 +7,8 @@ Tests use fakes; no network is called.
 """
 
 from collections.abc import Callable
-from typing import Any, NoReturn
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+from pathlib import Path
+from typing import Any, cast
 
 
 def transcribe(audio_path: str, runner: Callable[..., Any]) -> str:
@@ -37,9 +26,10 @@ def transcribe(audio_path: str, runner: Callable[..., Any]) -> str:
 
     Raises:
         FileNotFoundError: If *audio_path* does not exist.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = audio_path, runner
-    _not_written("v1-voice-speech")
+    """
+    if not Path(audio_path).is_file():
+        raise FileNotFoundError(audio_path)
+    return cast(str, runner("transcribe", audio_path))
 
 
 def speak(text: str, voice: str, runner: Callable[..., Any]) -> bytes:
@@ -59,6 +49,9 @@ def speak(text: str, voice: str, runner: Callable[..., Any]) -> bytes:
 
     Raises:
         ValueError: If *text* or *voice* is empty.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text, voice, runner
-    _not_written("v2-voice-speech")
+    """
+    if not text:
+        raise ValueError("text must not be empty")
+    if not voice:
+        raise ValueError("voice must not be empty")
+    return cast(bytes, runner("speak", text, voice))
