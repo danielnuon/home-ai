@@ -34,6 +34,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python mini-swe
   --dest image/wheels --only-binary=:all: --python-version 3.12 --implementation cp \
   --platform manylinux_2_28_aarch64 --platform manylinux2014_aarch64 --platform manylinux_2_17_aarch64
 cp <repo>/scripts/local-coder/image/Dockerfile image/
+python3 <repo>/scripts/local-coder/image/write_cli_config.py image/cli-config.json
 docker build --network none -t aip-coder:py312 image
 ```
 

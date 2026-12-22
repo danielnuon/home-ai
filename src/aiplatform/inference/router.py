@@ -11,7 +11,10 @@ sets for itself is ignored and counted. T2 uses the family's strong model only w
 chat then falls back to T1 at once, and batch work waits for that model's window.
 
 The 9.3 rules are all here, and with cloud off the first one refuses every call, so every call
-runs locally and the platform stays at $0.
+runs locally and the platform stays at $0. Rule 5 is never taken on trust: a caller's
+``pii_clear`` can only narrow it. The router itself scans every string in the payload it would
+send, message text, tool names, descriptions and parameter names alike, and a call with no
+payload or only blank messages has nothing proven clear, so it stays local (spec v2 §4.3).
 """
 
 import threading
@@ -23,6 +26,7 @@ from aiplatform.inference.arbiter import Mode, ModeState
 from aiplatform.inference.families import SPECS, Family
 from aiplatform.inference.ledger import CallRecord, Ledger
 from aiplatform.inference.lock import ModelsLock
+from aiplatform.inference.scrubber import scan
 from aiplatform.inference.worker import Call, NotLoaded, Priority, TokenSink
 
 ROUTER_VERSION = "rules-1"
@@ -61,6 +65,38 @@ def cloud_refusal(ctx: CloudContext) -> int | None:
         if not ok:
             return rule
     return None
+
+
+def _strings(value: object) -> list[str]:
+    """Every string in a JSON-like value, dictionary keys and numbers included, depth first."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return [str(value)]  # a card or account number can arrive as a JSON number
+    if isinstance(value, dict):
+        return [s for k, v in value.items() for s in (*_strings(k), *_strings(v))]
+    if isinstance(value, (list, tuple)):
+        return [s for item in value for s in _strings(item)]
+    return []
+
+
+def payload_clear(payload: "Payload | None") -> bool:
+    """Whether the scrubber finds nothing in what the call would send (9.3 rule 5).
+
+    Args:
+        payload: The messages and tools for the model, or None when the caller sent none.
+
+    Returns:
+        True only when some message content holds non-blank text and the scrubber finds nothing in
+        any string of the messages or the tools. No payload, or only blank messages, is False:
+        an unscanned call is never treated as clean.
+    """
+    if payload is None:
+        return False
+    content = [m.get("content") if isinstance(m, dict) else m for m in payload.messages]
+    if not "".join(_strings(content)).strip():
+        return False
+    return scan("\n".join(_strings(payload.messages) + _strings(payload.tools))).clear
 
 
 @dataclass(frozen=True)
@@ -204,6 +240,8 @@ class Router:
         family = self.family_of(request.role)
         nomination = self.nominate(request.signals)
         refused = cloud_refusal(request.cloud)
+        if refused is None and not payload_clear(payload):
+            refused = 5
         served, call = self._serve(family, nomination.tier, request)
         if payload is not None:
             call.messages, call.tools = payload.messages, payload.tools
