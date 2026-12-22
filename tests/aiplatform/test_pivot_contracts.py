@@ -31,6 +31,7 @@ MODULE_CONTRACTS = {
     "aiplatform.jobs.__main__": "547af982ee2ef605",
     "aiplatform.inference.mlx_batch": "0b220a5d59062478",
     "aiplatform.jobs.idea_chat": "0ea5529fb8e095df",
+    "aiplatform.jobs.idea_sessions": "97f0579dbfc2d4fd",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""
