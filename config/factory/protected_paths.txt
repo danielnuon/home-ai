@@ -1,0 +1,38 @@
+# Protected paths (spec v2 §9.3.3). A change touching any of these never merges on local review
+# alone: it is R2 and waits for an independent review. One pattern per line; a pattern ending in
+# "/" covers everything under it. This file protects itself.
+config/factory/
+# Security glue (v1 §15.4 R3 list as it applies to v2)
+src/aiplatform/approval_gate/
+src/aiplatform/tool_server/
+src/aiplatform/policy/
+src/aiplatform/secrets_broker/
+src/aiplatform/audit_logger/
+src/aiplatform/egress_proxy/
+src/aiplatform/docker_api_proxy/
+src/aiplatform/mount_wrapper/
+src/aiplatform/isolation/
+src/aiplatform/aivault/
+src/aiplatform/inference/scrubber.py
+src/aiplatform/inference/burst.py
+src/aiplatform/inference/router.py
+src/aiplatform/personas.py
+src/aiplatform/release/
+src/control_center/security.py
+src/control_center/config.py
+src/control_center/routes/session.py
+config/policy.yaml
+config/colima.yaml
+personas/
+launchd/
+scripts/install/
+scripts/phase0/
+scripts/phase3/
+scripts/release/
+# The factory itself
+scripts/local-coder/
+.github/
+Makefile
+tests/aiplatform/test_pivot_contracts.py
+tests/aiplatform/test_factory_contracts.py
+docs/quality/seeded-defects/
