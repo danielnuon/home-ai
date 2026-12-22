@@ -73,6 +73,34 @@ boundaries, delegate synthetic tests to the mini. Claim the work and record any 
 decision in the private handoff so the next session can pick it up. The mini handles
 ordinary implementation, tests, documentation and rework.
 
+### Working split (agreed 2026-12-22)
+
+Review, not the local model, is the bottleneck: finished branches pile up and their dependents
+wait. So the split moves the first review pass to the mini, in two stages.
+
+**Now (until the Owner accepts the local reviewer's results):**
+- The frontier session (Codex or Claude) writes a short design and the interface stub for each
+  feature; the mini's planner turns it into task specs; the frontier session checks those specs
+  before they are queued. Planner drafts are reviewed like code: several were rejected so far.
+- First priority on the mini: the queue's automatic gates (`scripts/local-coder/gates.py`, red
+  check, test-weakening and protected-path checks from `config/factory/protected_paths.txt`,
+  mutation gate) wired into `verify()`, then the local reviewer job (`review_job.py`, a different
+  model from the coder) running in **advisory mode** on waiting branches. Record its verdict next
+  to the frontier verdict for every reviewed task so its catches and misses can be counted.
+- The frontier session still does the full review of every branch.
+
+**After the Owner accepts the numbers (not before):**
+- Security, private or restricted data, outside-input parsing, protected paths: full frontier
+  review, always.
+- Ordinary features: one frontier review per finished feature, not per task.
+- Tests and docs: a frontier sample of about one in five; the local gates and reviewer carry the
+  rest.
+
+**Codex and Claude:** one leads at a time; the other takes over when a usage limit hits, from the
+private handoff alone. Both review the same change only for security work. The lead updates the
+handoff at the end of every work batch, not only when switching, because a limit can stop a
+session without warning.
+
 On the Mac, check the private `../HANDOFF.md`, `../queue/STATUS.md` and active controls when
 taking over. Follow the [review procedure](scripts/local-coder/README.md#review-and-rework)
 and update the handoff before switching sessions.
