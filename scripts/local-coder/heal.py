@@ -60,8 +60,29 @@ def normalize(line: str) -> str:
     Returns:
         The normalized line.
     """
-    _ = line
-    _not_written("hl1-signature")
+    import re
+
+    line = line.strip()
+    # ISO times
+    line = re.sub(
+        r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?",
+        "<time>",
+        line,
+    )
+    # /tmp/ and /private/var/folders/ paths
+    line = re.sub(r"/tmp/\S*|/private/var/folders/\S*", "<tmp>", line)
+
+    # hex runs with at least one digit
+    def _hex_repl(m: re.Match[str]) -> str:
+        s = m.group(0)
+        if any(c.isdigit() for c in s):
+            return "<hex>"
+        return s
+
+    line = re.sub(r"\b[0-9a-fA-F]{7,}\b", _hex_repl, line)
+    # remaining digit runs
+    line = re.sub(r"\d+", "<n>", line)
+    return line
 
 
 def signature(check: str, first_error: str) -> str:
@@ -76,8 +97,9 @@ def signature(check: str, first_error: str) -> str:
     Returns:
         16 lowercase hex characters.
     """
-    _ = check, first_error
-    _not_written("hl1-signature")
+    import hashlib
+
+    return hashlib.sha256((check + "\n" + normalize(first_error)).encode()).hexdigest()[:16]
 
 
 def evidence(  # noqa: PLR0913 one record's fields
