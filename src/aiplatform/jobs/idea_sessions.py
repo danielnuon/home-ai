@@ -214,9 +214,58 @@ def frame_messages(idea: str, turns: Sequence[IdeaTurn]) -> list[dict[str, str]]
 
     Raises:
         ValueError: ``idea`` is blank.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = idea, turns
-    _not_written("is2-frame-parse")
+    """
+    if not idea.strip():
+        raise ValueError("idea is blank")
+    turns_list = [{"role": t.role, "text": t.text} for t in turns]
+    user_content = json.dumps(
+        {"idea": idea, "turns": turns_list},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return [
+        {"role": "system", "content": FRAME_PROMPT},
+        {"role": "user", "content": user_content},
+    ]
+
+
+def _split_assumption(rest: str) -> tuple[str, str] | None:
+    """Split an assumption line on its first ``| TEST:``.
+
+    Returns ``(assumption, test)`` or ``None`` if no valid split.
+    """
+    lower = rest.lower()
+    # Find the first '|' then look for 'test:' after optional whitespace
+    idx = lower.find("|")
+    if idx == -1:
+        return None
+    after_pipe = lower[idx + 1 :]
+    test_idx = after_pipe.find("test:")
+    if test_idx == -1:
+        return None
+    # Absolute position of 'test:' in rest
+    abs_idx = idx + 1 + test_idx
+    assumption = rest[:idx].strip()
+    test = rest[abs_idx + len("test:") :].strip()
+    if assumption and test:
+        return (assumption, test)
+    return None
+
+
+def _parse_line(stripped: str) -> tuple[str | None, str | None, tuple[str, str] | None]:
+    """Parse one stripped line. Returns (problem, recommendation, assumption)."""
+    lower = stripped.lower()
+    if lower.startswith("problem:"):
+        val = stripped[len("problem:") :].strip()
+        if val:
+            return (val, None, None)
+    elif lower.startswith("recommendation:"):
+        return (None, stripped[len("recommendation:") :].strip(), None)
+    elif lower.startswith("assumption:"):
+        result = _split_assumption(stripped[len("assumption:") :].strip())
+        if result is not None:
+            return (None, None, result)
+    return (None, None, None)
 
 
 def parse_frame(reply: str) -> tuple[str, list[tuple[str, str]], str]:
@@ -237,9 +286,28 @@ def parse_frame(reply: str) -> tuple[str, list[tuple[str, str]], str]:
     Raises:
         ValueError: No PROBLEM, no RECOMMENDATION, no complete assumption pair, or a blank
             part.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = reply
-    _not_written("is2-frame-parse")
+    """
+    problem: str | None = None
+    recommendations: list[str] = []
+    assumptions: list[tuple[str, str]] = []
+    for line in reply.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        p, r, a = _parse_line(stripped)
+        if p is not None and problem is None:
+            problem = p
+        if r is not None:
+            recommendations.append(r)
+        if a is not None:
+            assumptions.append(a)
+    if not problem:
+        raise ValueError("no PROBLEM")
+    if not recommendations:
+        raise ValueError("no RECOMMENDATION")
+    if not assumptions:
+        raise ValueError("no assumption")
+    return (problem, assumptions[:MAX_ASSUMPTIONS], recommendations[0])
 
 
 def note_text(session: IdeaSession, framed: str, now: datetime) -> str:
@@ -257,8 +325,15 @@ def note_text(session: IdeaSession, framed: str, now: datetime) -> str:
     Returns:
         The note text, ending with one newline.
     """
-    _ = session, framed, now
-    _not_written("is2-frame-parse")
+    lines = session.idea.splitlines()
+    title = ""
+    for line in lines:
+        stripped = line.strip()
+        if stripped:
+            title = stripped[:80]
+            break
+    front = f"---\ntype: idea\nid: {session.id}\ncreated: {now.isoformat()}\n---\n# {title}\n\n"
+    return front + framed
 
 
 class IdeaSessions:
