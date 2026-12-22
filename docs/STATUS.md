@@ -127,7 +127,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 
 ## Next
 
-1. Finish the integrator decision loop and connect the sandbox checks to the queue. The protected path list is `config/factory/protected_paths.txt` (path patterns); `scripts/local-coder/gates.py` holds the gate contract (test weakening, protected paths, mutation arguments) that queue tasks qg1 and qg2 fill in before `verify()` calls it. `scripts/local-coder/heal.py` holds the self-healing helpers (failure signature, evidence record, infra triage against `config/factory/infra_patterns.txt`, next action, heal limits) for queue tasks hl1 to hl5.
+1. Finish the integrator decision loop and connect the sandbox checks to the queue. The protected path list is `config/factory/protected_paths.txt` (path patterns); `scripts/local-coder/gates.py` holds the gate contract (test weakening, protected paths, mutation arguments) that queue tasks qg1 and qg2 fill in before `verify()` calls it. `scripts/local-coder/heal.py` holds the self-healing helpers (failure signature, evidence record, infra triage against `config/factory/infra_patterns.txt`, next action, heal limits) for queue tasks hl1 to hl5. Working split (AGENTS.md): wire these gates and an advisory local reviewer first; frontier review stays full until the Owner accepts the reviewer's measured results.
 2. CLI config verification is wired into the runner (live once the queue supervisor restarts); measure the Phase 0 CLI comparison.
 3. Complete non-code jobs and verify the vault socket and tool grants after the desk install.
 4. Validate the migration and the vault-backed Brain pages before opening any cleanup gate.
