@@ -54,6 +54,7 @@ MODEL = "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit"
 injected instructions in the Phase 0a probe."""
 PORT = int(os.environ.get("LOCAL_CODER_PORT", "8420"))
 IMAGE = "aip-coder:py312"
+CLI_CONFIG_PATH = "/etc/aiplatform/cli-config.json"
 DATA_ROOT = (
     Path("/Volumes/Data") if Path("/Volumes/Data/work").is_dir() else Path("/var/aiplatform/data")
 )
@@ -179,6 +180,11 @@ class CheckedDockerEnvironment(DockerEnvironment):
             subprocess.run(["docker", "rm", "-f", self.container_id], capture_output=True)
             self.container_id = None
             sys.exit("container refused by the containment rules:\n- " + "\n- ".join(problems))
+        refusal = cli_config_refusal(self.container_id)
+        if refusal:
+            subprocess.run(["docker", "rm", "-f", self.container_id], capture_output=True)
+            self.container_id = None
+            sys.exit(refusal)
 
 
 def proxy_problems(container_id: str) -> list[str]:
@@ -208,6 +214,30 @@ def proxy_problems(container_id: str) -> list[str]:
         check=True,
     ).stdout
     return json.loads(out)
+
+
+def cli_config_refusal(container_id: str) -> str | None:
+    """Compare the image's CLI config with the one generated from policy (spec v2 §4.6).
+
+    Args:
+        container_id: The started sandbox container.
+
+    Returns:
+        None when the two match byte for byte, else why the job must not start. A missing or
+        unreadable file is a mismatch.
+    """
+    found = subprocess.run(
+        ["docker", "exec", container_id, "cat", CLI_CONFIG_PATH], capture_output=True, text=True
+    )
+    want = subprocess.run(
+        [PLATFORM_PY, "-I", str(HERE / "image" / "write_cli_config.py"), "--model", MODEL],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    if found.returncode != 0 or found.stdout != want:
+        return f"the CLI config in {IMAGE} differs from policy; rebuild the image (README)"
+    return None
 
 
 def run_args(task_dir: Path, cls: str) -> list[str]:
