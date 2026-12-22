@@ -21,7 +21,8 @@ candidate. Merging requires the Owner's authorization and successful independent
 
 Give the mini one function, a small component or about ten tests per task, with one to
 three allowed files and offline checks. Split larger changes at reviewed interfaces.
-Keep security-sensitive code and decisions with Codex as described in [AGENTS.md](../../AGENTS.md).
+Keep security-sensitive code and decisions with a frontier session (Codex or Claude, whichever
+claimed it) as described in [AGENTS.md](../../AGENTS.md).
 
 ## One-time setup (as `owner`, no sudo)
 
@@ -99,7 +100,7 @@ The LaunchAgent runs the supervisor from `~/home-ai/wt-queue`, a detached worktr
 4. Verify the returned patch and rerun the spec checks, lint, both full Python suites
    and mutation checks for changed logic. A test written against a stub must fail for
    the intended reason and then pass with the implementation. Send new findings through
-   the same queue. Keep security-sensitive implementation with Codex and use synthetic
+   the same queue. Keep security-sensitive implementation with a frontier session and use synthetic
    fixtures for local tests of those boundaries.
 5. Credit local work in the PR. Confirm Owner authorization and green GitHub `ci` on
    the reviewed head. After merging, verify the resulting tree on `origin/main` and

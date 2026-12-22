@@ -2,13 +2,13 @@
 id: vs2b-vault-restricted-brain
 kind: feature
 priority: 31
-depends_on: [vs2a-vault-step-up]
 steps: 100
 minutes: 45
 data_class: public
 allowed_paths:
   - src/aiplatform/aivault/service.py
   - tests/aiplatform/test_aivault_restricted_brain.py
+  - tests/aiplatform/test_aivault_service.py
 checks:
   - python -m pytest -q tests/aiplatform/test_aivault_restricted_brain.py tests/aiplatform/test_aivault_service.py tests/aiplatform/test_aivault_step_up.py tests/aiplatform/test_pivot_contracts.py
   - ruff check src/aiplatform/aivault/service.py tests/aiplatform/test_aivault_restricted_brain.py
@@ -21,6 +21,11 @@ checks:
 Change three Brain handlers in `src/aiplatform/aivault/service.py` so restricted areas and
 notes reach Brain only through `self.stepped_up(...)`. Change nothing else in the file. Create
 `tests/aiplatform/test_aivault_restricted_brain.py` with about 9 tests.
+
+In `tests/aiplatform/test_aivault_service.py`, change only `test_brain_never_sees_restricted`
+(it predates this task): it must now check that restricted areas show in `brain.areas` as
+locked cards with no counts, titles or text, and that no restricted note title or text ("Secret"
+content) appears anywhere in the JSON without a step-up. Don't touch any other test there.
 
 ## Read only these
 - `sed -n 40,70p src/aiplatform/aivault/service.py` (AREAS, BRAIN_CLASSES, LISTS).
