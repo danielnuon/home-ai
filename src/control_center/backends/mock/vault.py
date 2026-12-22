@@ -13,6 +13,7 @@ from control_center.contract.vault import (
     AreaCard,
     AreaDetail,
     AreasOverview,
+    CaptureDestination,
     CaptureRequest,
     CaptureResult,
     NoteView,
@@ -126,7 +127,14 @@ class MockVault:
             card = {"slug": slug, "name": name, "cls": cls, "last_activity": self._updated}
             cards.append(AreaCard.model_validate(card | counts))
         cards.sort(key=lambda c: c.name)
-        return AreasOverview(areas=cards, problems=0, updated=self._updated)
+        destinations = [
+            CaptureDestination(slug=slug, name=name, cls=cls)
+            for slug, (name, cls) in sorted(AREAS.items(), key=lambda item: item[1][0])
+            if cls == "internal" or cls == "public"  # noqa: PLR1714
+        ]
+        return AreasOverview(
+            areas=cards, problems=0, updated=self._updated, destinations=destinations
+        )
 
     def area(self, slug: str, proof: str | None = None) -> AreaDetail:
         """One area's lists (the mock has no restricted areas, so `proof` is unused)."""
@@ -167,6 +175,10 @@ class MockVault:
         """Add a capture note."""
         if request.area not in AREAS:
             raise RefusedError(f"No area {request.area!r}.")
+        if AREAS[request.area][1] != request.cls:
+            raise RefusedError(
+                f"Area {request.area!r} is {AREAS[request.area][1]!r}, not {request.cls!r}."
+            )
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         words = re.sub(r"[^a-z0-9]+", "-", (request.title or request.text[:40]).lower())
         rel = f"captures/{stamp}-{words.strip('-') or 'capture'}.md"
