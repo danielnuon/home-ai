@@ -10,7 +10,6 @@ collects its output and always removes it.
 """
 
 import json
-import re
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -29,7 +28,6 @@ from aiplatform.isolation.colima import (
     lane_slice,
 )
 from aiplatform.policy import Policy
-from aiplatform.tool_server.identity import DataClass
 from aiplatform.tool_server.lanes import Lanes
 
 CONTAINER_USER = "65532:65532"
@@ -68,49 +66,6 @@ def git_guard_mounts(worktree: Path, target: str = "/work") -> list[Mount]:
         return []
     guards = [m for m in ("hooks", "config") if (git / m).exists()]
     return [Mount(git / m, f"{target}/.git/{m}", read_only=True) for m in guards]
-
-
-VAULT_TARGET = "/vault"
-VAULT_DRAFTS_TARGET = "/vault-drafts"
-JOB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
-
-
-def vault_mounts(root: Path, cls: DataClass, job: str) -> list[Mount]:
-    """The read-only class folder and the job's own drafts folder for a container job.
-
-    Args:
-        root: The vault root (normally ``aiplatform.vault.layout.VAULT_ROOT``).
-        cls: The job's class; only PUBLIC and INTERNAL jobs get vault mounts.
-        job: The job id; its drafts go to ``<class>/drafts/<job>/``.
-
-    Returns:
-        ``[Mount(<root>/<class dir>, VAULT_TARGET, read_only=True),
-        Mount(<root>/<class dir>/drafts/<job>, VAULT_DRAFTS_TARGET, read_only=False)]``.
-
-    Raises:
-        ValueError: A restricted class, a job id that doesn't match ``JOB_NAME_RE``, or a
-            class with no ``drafts`` sub-folder (public has none: then return only the
-            read-only mount, do not raise).
-    """
-    from aiplatform.vault.layout import CLASS_DIRS, SUBDIRS
-
-    if cls == DataClass.RESTRICTED:
-        raise ValueError(f"restricted class {cls} does not get vault mounts")
-
-    if not JOB_NAME_RE.fullmatch(job):  # match() would let a trailing newline through
-        raise ValueError(f"invalid job id: {job!r}")
-
-    class_dir = CLASS_DIRS[cls]
-    mounts: list[Mount] = [
-        Mount(root / class_dir, VAULT_TARGET, read_only=True),
-    ]
-
-    if "drafts" in SUBDIRS[cls]:
-        mounts.append(
-            Mount(root / class_dir / "drafts" / job, VAULT_DRAFTS_TARGET, read_only=False)
-        )
-
-    return mounts
 
 
 def container_body(spec: RunSpec, policy: Policy) -> dict[str, Any]:
