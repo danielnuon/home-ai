@@ -73,6 +73,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import occupancy
 import run_export
+import shim
 import spec_check
 
 HERE = Path(__file__).resolve().parent
@@ -1055,7 +1056,97 @@ class AttemptFailed(Exception):
         self.feedback = feedback
 
 
-def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
+DRAFT_PATH = re.compile(r"drafts/[a-z0-9][a-z0-9-]*\.md")
+"""Regex matching valid draft paths like drafts/2026-01-02-draft-a.md."""
+
+
+def _draft_note(stdout: str, returncode: int, data_class: str) -> str:
+    """Parse stdout JSON and validate the draft reply."""
+    try:
+        value = json.loads(stdout)
+    except (ValueError, RecursionError):
+        raise AttemptFailed("job gave no result") from None
+    if not isinstance(value, dict):
+        raise AttemptFailed("job gave no result")
+    reply = value
+    if returncode != 0 or reply.get("ok") is not True:
+        raise AttemptFailed("job reported an error")
+    if reply.get("cls") != data_class:
+        raise AttemptFailed("job gave an invalid result")
+    draft = reply.get("draft")
+    if not isinstance(draft, str) or DRAFT_PATH.fullmatch(draft) is None:
+        raise AttemptFailed("job gave an invalid result")
+    return f"draft {data_class}/{draft}"
+
+
+def _check_draft_spec(task: Task, spec: Path) -> None:
+    """Verify the saved spec file matches the task record before running."""
+    job = task.get("job")
+    if job not in ("draft", "triage", "summarize"):
+        raise AttemptFailed("unknown job kind", final=True)
+    try:
+        front = parse_front(spec.read_text())
+    except (OSError, UnicodeDecodeError):
+        raise AttemptFailed("the saved job spec can't be read", final=True) from None
+    for key in ("id", "job", "persona", "data_class"):
+        if front.get(key) != task.get(key):
+            raise AttemptFailed(f"the saved job spec does not match the task: {key}", final=True)
+
+
+def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
+    """Run a non-code job (draft, triage, summarize) via the shim.
+
+    Returns an Outcome dict with ok=True, branch=None, and a note describing the draft.
+    Raises AttemptFailed for restricted data classes, infra failures, or job errors.
+    """
+    data_class = task.get("data_class", "public")
+    if data_class not in ("public", "internal"):
+        raise AttemptFailed("restricted jobs are not run by the queue yet", final=True)
+
+    _check_draft_spec(task, q.root / "tasks" / f"{task['id']}.md")
+
+    if not shim.worker_up():
+        raise AttemptFailed("the MLX worker is not up", infra=True)
+
+    proc = None
+    try:
+        proc, key, port = shim.start_shim(Path(os.devnull))
+    except RuntimeError:
+        raise AttemptFailed("the worker shim did not start", infra=True) from None
+
+    try:
+        result = subprocess.run(
+            [
+                shim.PLATFORM_PY,
+                "-I",
+                "-m",
+                "aiplatform.jobs",
+                "--spec",
+                str(q.root / "tasks" / f"{task['id']}.md"),
+                "--model-url",
+                f"http://127.0.0.1:{port}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=task["minutes"] * 60,
+            env={"PATH": os.environ.get("PATH", ""), "AIPLATFORM_SHIM_KEY": key},
+        )
+    except subprocess.TimeoutExpired:
+        raise AttemptFailed("job timed out") from None
+    finally:
+        if proc is not None:
+            proc.terminate()
+
+    log.write_text(f"job finished with exit status {result.returncode}\n")
+
+    return {
+        "ok": True,
+        "branch": None,
+        "note": _draft_note(result.stdout, result.returncode, data_class),
+    }
+
+
+def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
     """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
     fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
              "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
@@ -1097,6 +1188,13 @@ def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -
     if not pushed:
         raise AttemptFailed(where, infra=True)
     return {"ok": True, "branch": where, "note": note}
+
+
+def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
+    """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
+    if task.get("job", "code") != "code":
+        return draft_attempt(task, q, log)
+    return _run_code_path(task, base, q, log, brief)
 
 
 def execute(task: Task, base: str, q: Queue) -> Outcome:
