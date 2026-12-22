@@ -26,6 +26,8 @@ def _valid_source_lines(patch: str) -> set[int]:
         if in_hunk:
             if line.startswith(("+", "-")):
                 result.add(idx)
+            elif line.startswith("\\"):
+                continue
             elif not line.startswith(" "):
                 in_hunk = False
     return result
@@ -66,7 +68,7 @@ def _make_scorer(targets: frozenset[int]) -> Scorer:
 
     def score(output: str) -> float:
         found: set[int] = set()
-        for m in re.finditer(r"line (\d+)", output):
+        for m in re.finditer(r"\bline (\d+)", output, re.IGNORECASE):
             val = m.group(1)
             try:
                 line_num = int(val)
@@ -149,7 +151,7 @@ def review_suite(
     mapping: dict[str, str] = {}
 
     for idx, (fixture_id, patch, targets) in enumerate(cases_list, start=1):
-        if not fixture_id:
+        if not fixture_id.strip():
             raise ValueError("fixture_id must not be blank")
         if fixture_id in seen_ids:
             raise ValueError(f"duplicate fixture_id: {fixture_id}")
