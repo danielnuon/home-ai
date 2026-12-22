@@ -785,10 +785,10 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Submit Idea
-     * @description Capture a new idea for the Ideation Lead.
+     * Start Idea
+     * @description Start a conversation from a loose idea; the planner answers with its first questions.
      */
-    post: operations["submit_idea_api_v1_ideas_post"];
+    post: operations["start_idea_api_v1_ideas_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -802,7 +802,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Idea
+     * @description One idea conversation; 404 when there is none.
+     */
+    get: operations["idea_api_v1_ideas__idea_id__get"];
     /**
      * Edit Idea
      * @description Change an idea's title or description.
@@ -3431,6 +3435,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/ideas/{idea_id}/answer": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Answer Idea
+     * @description The Owner's answer; the planner asks again or, after the last round, frames the idea.
+     */
+    post: operations["answer_idea_api_v1_ideas__idea_id__answer_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{idea_id}/frame": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Frame Idea
+     * @description Frame the idea now and save its note.
+     */
+    post: operations["frame_idea_api_v1_ideas__idea_id__frame_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{idea_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm Idea
+     * @description Send the framed idea to the factory as a request; 409 unless it is framed.
+     */
+    post: operations["confirm_idea_api_v1_ideas__idea_id__confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/build": {
     parameters: {
       query?: never;
@@ -5123,6 +5187,61 @@ export interface components {
        * @default
        */
       summary: string;
+    };
+    /**
+     * IdeaText
+     * @description The Owner's idea, or an answer to the planner (``frame it`` frames at once).
+     */
+    IdeaText: {
+      /** Text */
+      text: string;
+    };
+    /**
+     * IdeaTurnView
+     * @description One turn after the idea.
+     */
+    IdeaTurnView: {
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: "owner" | "planner";
+      /** Text */
+      text: string;
+    };
+    /**
+     * IdeaView
+     * @description One idea conversation as Brain shows it.
+     */
+    IdeaView: {
+      /** Id */
+      id: string;
+      /** Idea */
+      idea: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "asking" | "framed" | "confirmed";
+      /** Turns */
+      turns: components["schemas"]["IdeaTurnView"][];
+      /** Rounds Left */
+      rounds_left: number;
+      /**
+       * Framed
+       * @default
+       */
+      framed: string;
+      /**
+       * Note Rel
+       * @default
+       */
+      note_rel: string;
+      /**
+       * Request Rel
+       * @default
+       */
+      request_rel: string;
     };
     /**
      * ImpactLine
@@ -9744,7 +9863,7 @@ export interface operations {
       };
     };
   };
-  submit_idea_api_v1_ideas_post: {
+  start_idea_api_v1_ideas_post: {
     parameters: {
       query?: never;
       header?: {
@@ -9758,7 +9877,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["IdeaDraft"];
+        "application/json": components["schemas"]["IdeaText"];
       };
     };
     responses: {
@@ -9768,7 +9887,43 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Idea"];
+          "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  idea_api_v1_ideas__idea_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        idea_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
         };
       };
       /** @description Validation Error */
@@ -14744,6 +14899,118 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PersonaDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  answer_idea_api_v1_ideas__idea_id__answer_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        idea_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IdeaText"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  frame_idea_api_v1_ideas__idea_id__frame_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        idea_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_idea_api_v1_ideas__idea_id__confirm_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        idea_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
         };
       };
       /** @description Validation Error */
