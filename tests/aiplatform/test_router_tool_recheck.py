@@ -13,7 +13,7 @@ from aiplatform.inference.ledger import Ledger
 from aiplatform.inference.router import CloudContext, Payload, Request
 from tests.aiplatform.test_inference_worker_router import _router
 
-EMAIL = "tester@example.org"
+EMAIL = "tester@mailbox.test"
 
 
 @pytest.fixture
@@ -95,6 +95,42 @@ def test_tool_email_in_parameter_names_yields_rule_5_and_local(ledger: Ledger) -
     payload = Payload(
         messages=({"role": "user", "content": "hello"},),
         tools=_make_tools_with_email(),
+    )
+    records = router.route(request, payload)
+    assert len(records) == 1
+    rec = records[0]
+    assert rec.cloud_refused_rule == 5
+    assert rec.local_or_cloud == "local"
+    calls = ledger.calls()
+    assert len(calls) == 1
+    assert EMAIL not in str(calls[0])
+
+
+def test_email_only_as_property_key(ledger: Ledger) -> None:
+    """Email only as a property key yields rule 5 and serves locally."""
+    router = _router(ledger)
+    request = Request(
+        "Atlas",
+        prompt_tokens=300,
+        cloud=CloudContext(True, False, True, True, True),
+    )
+    payload = Payload(
+        messages=({"role": "user", "content": "hello"},),
+        tools=(
+            {
+                "type": "function",
+                "function": {
+                    "name": "find",
+                    "description": "Search for items in the database",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            EMAIL: {"type": "string"},
+                        },
+                    },
+                },
+            },
+        ),
     )
     records = router.route(request, payload)
     assert len(records) == 1
