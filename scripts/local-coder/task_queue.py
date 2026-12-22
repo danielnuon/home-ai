@@ -364,7 +364,11 @@ class Queue:
             other = by_id.get(dep)
             if other is None:
                 return f"unknown dependency {dep}"
-            if other["state"] not in READY_DEPS:
+            # Non-code tasks (draft/triage/summarize) have branch=None in review;
+            # they are not ready until they reach done.
+            if other["state"] not in READY_DEPS or (
+                other["state"] == "review" and not other.get("branch")
+            ):
                 return f"waits for {dep} ({other['state']})"
         for gate in task.get("gates", []):
             if not self.gate_open(gate, by_id):
@@ -401,7 +405,7 @@ class Queue:
         by_id = {t["id"]: t for t in self.tasks()}
         for dep in resolved_deps(task, by_id):
             other = by_id[dep]
-            if other["state"] == "review":
+            if other["state"] == "review" and other.get("branch"):
                 return f"refs/heads/{other['branch']}"
         return "origin/main"
 
