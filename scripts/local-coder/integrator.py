@@ -10,15 +10,20 @@ Queue tasks ig3-ig6 write the bodies; the docstrings and constants are the contr
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import argparse
 import dataclasses
 import json
 import os
+import re
 import tempfile
+from collections import Counter
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
+import diffcheck
+import merge_policy
 from github_client import GitHub
 from merge_policy import Decision
 
@@ -45,16 +50,14 @@ class Task:
     risk: str
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous JSON before the decoder can discard a review or risk value."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate integration field")
+        result[key] = value
+    return result
 
 
 def load_ledger(path: str) -> dict[str, Any]:
@@ -78,7 +81,7 @@ def load_ledger(path: str) -> dict[str, Any]:
     """
     try:
         with Path(path).open(encoding="utf-8") as f:
-            data = json.load(f)
+            data = json.load(f, object_pairs_hook=_unique_fields)
     except FileNotFoundError:
         if Path(path).is_symlink():
             raise ValueError("dangling ledger link") from None
@@ -124,7 +127,7 @@ def save_ledger(path: str, ledger: dict[str, Any]) -> None:
             tmp.unlink(missing_ok=True)
 
 
-def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
+def ready(status: Sequence[dict[str, Any]] | dict[str, Any]) -> list[Task]:
     """The tasks in the queue's ``status.json`` list that the integrator should handle, in order.
 
     A task is ready when its ``state`` is ``"review"``, its ``review`` is ``"approve"`` and
@@ -136,8 +139,19 @@ def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
     Returns:
         The ready tasks.
     """
+    if isinstance(status, dict):
+        if "tasks" not in status:
+            raise ValueError("status envelope missing 'tasks' key")
+        tasks = status["tasks"]
+        if not isinstance(tasks, list):
+            raise ValueError("'tasks' must be a list")
+    else:
+        tasks = status
+
     result: list[Task] = []
-    for task_dict in status:
+    for task_dict in tasks:
+        if not isinstance(task_dict, dict):
+            raise ValueError("each task must be a dict")
         if task_dict.get("state") != "review":
             continue
         if task_dict.get("review") != "approve":
@@ -159,7 +173,10 @@ def ready(status: Sequence[dict[str, Any]]) -> list[Task]:
 
 
 def pr_text(task: Task) -> tuple[str, str]:
-    """The PR title and body for ``task``.
+    """Format a historical summary after merge for an already public task.
+
+    This includes the original title. Never submit this summary as a proposal. The
+    queue does not attest that a request's text is safe for a public repository.
 
     Title: ``"<id>: <title>"`` cut to :data:`TITLE_MAX` characters. Body, one item per line:
     ``"Factory task <id>, risk <risk>."``, ``"Reviewed head: <sha>."`` and
@@ -191,7 +208,9 @@ def step(  # noqa: PLR0913,PLR0917
 ) -> Decision:
     """Handle one ready task and return what was decided.
 
-    1. ``gh.open_pr(task.branch, *pr_text(task))``; record it in ``ledger["prs"]``.
+    1. Hold an already merged id. Validate the approval before any remote operation.
+       Open or find the PR with just its id, risk and reviewed SHA. Record its number
+       in ``ledger["prs"]``. Never publish the request title or assert a future merge.
     2. When ``gh.pr_head`` is not ``task.sha``: ``Decision("hold", "branch changed after
        review")``, nothing else.
     3. ``protected`` is whether ``diffcheck.protected_hits(gh.pr_files(n), patterns)`` is
@@ -199,7 +218,7 @@ def step(  # noqa: PLR0913,PLR0917
     4. ``braked`` from ``merge_policy.brake`` over the ledger's merges and seeded results;
        ``merges_today`` counts ledger merges whose ``date`` is ``today``.
     5. ``merge_policy.decide(Item(task.risk, protected, True, ci_green), braked,
-       merges_today, allow_r1)``. An unknown risk lets ``decide``'s ``ValueError`` through.
+       merges_today, allow_r1)``.
     6. Only on ``"merge"``: ``gh.merge(n, task.sha)``, then append a merge record (the merge
        sha, ``task.id``, ``task.risk``, not owner-tapped, not reverted, no escape,
        ``today``).
@@ -214,9 +233,62 @@ def step(  # noqa: PLR0913,PLR0917
 
     Returns:
         The decision.
+
+    Raises:
+        ValueError: Invalid approval metadata, including an unknown risk.
     """
-    _ = (task, gh, ledger, patterns, today, allow_r1)
-    _not_written("ig5-step")
+    # Early check: if task.id is already in ledger["merges"], hold immediately.
+    if any(m["item"] == task.id for m in ledger["merges"]):
+        return Decision("hold", "task already merged")
+
+    _check_review(task)
+    title = f"Factory {task.id}"
+    body = f"Factory task {task.id}, risk {task.risk}.\nReviewed head: {task.sha}."
+    n = gh.open_pr(task.branch, title, body)
+    ledger["prs"][task.id] = n
+
+    if gh.pr_head(n) != task.sha:
+        return Decision("hold", "branch changed after review")
+
+    protected = bool(diffcheck.protected_hits(gh.pr_files(n), patterns))
+    ci_green = gh.check_state(task.sha) == "success"
+
+    merge_records = [
+        merge_policy.MergeRecord(
+            sha=m["sha"],
+            item=m["item"],
+            risk=m["risk"],
+            owner_tapped=m["owner_tapped"],
+            reverted=m["reverted"],
+            escape=m["escape"],
+        )
+        for m in ledger["merges"]
+    ]
+    braked, _ = merge_policy.brake(merge_records, ledger["seeded"])
+    merges_today = sum(1 for m in ledger["merges"] if m.get("date") == today.isoformat())
+
+    decision = merge_policy.decide(
+        merge_policy.Item(task.risk, protected, True, ci_green),
+        braked,
+        merges_today,
+        allow_r1,
+    )
+
+    if decision.action == "merge":
+        merge_sha = gh.merge(n, task.sha)
+        ledger["merges"].append(
+            {
+                "sha": merge_sha,
+                "item": task.id,
+                "risk": task.risk,
+                "owner_tapped": False,
+                "reverted": False,
+                "escape": False,
+                "date": today.isoformat(),
+            }
+        )
+
+    return decision
 
 
 def red_main(
@@ -236,8 +308,65 @@ def red_main(
     Returns:
         (shas to revert newest first, alert).
     """
-    _ = (gh, ledger, since_green)
-    _not_written("ig6-main")
+    if gh.check_state(gh.main_sha()) != "failure":
+        return ([], False)
+    factory_shas = {m["sha"] for m in ledger["merges"]}
+    return merge_policy.revert_plan(since_green, factory_shas)
+
+
+def _check_review(task: Task) -> None:
+    """Bind one local approval to its queue id, branch, classification and exact Git head."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", task.id):
+        raise ValueError("invalid approved task id")
+    if not task.title.isprintable():
+        raise ValueError("invalid approved title")
+    if not re.fullmatch(r"[0-9a-f]{40}", task.sha):
+        raise ValueError("invalid approved sha")
+    if task.branch != f"local/{task.id}":
+        raise ValueError("branch does not match approved task")
+    if task.risk not in merge_policy.RISKS:
+        raise ValueError("invalid approved risk")
+
+
+def _review_snapshot(path: Path) -> list[Task]:
+    """Check the whole snapshot before a single approved row can cause a remote action."""
+    status = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
+    rows = status.get("tasks") if isinstance(status, dict) else status
+    if not isinstance(rows, list):
+        raise ValueError("expected a list of tasks")
+    tasks = ready(rows)
+    approvals = sum(row.get("state") == "review" and row.get("review") == "approve" for row in rows)
+    if len(tasks) != approvals:
+        raise ValueError("incomplete approved task")
+    # Include rejected and inactive rows when detecting contradictory reviews.
+    counts = Counter(row["id"] for row in rows if isinstance(row.get("id"), str))
+    for task in tasks:
+        _check_review(task)
+        if counts[task.id] != 1:
+            raise ValueError(f"ambiguous reviews for {task.id}")
+    return tasks
+
+
+def _check_history(merges: list[dict[str, Any]]) -> None:
+    """Protect the daily cap and quality brake from malformed or repeated merge records."""
+    seen: set[str] = set()
+    for row in merges:
+        item = row.get("item")
+        if not isinstance(item, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", item):
+            raise ValueError("invalid merge item")
+        if item in seen:
+            raise ValueError("duplicate merge item")
+        seen.add(item)
+        sha = row.get("sha")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError("invalid merge sha")
+        if row.get("risk") not in merge_policy.RISKS:
+            raise ValueError("invalid merge risk")
+        if any(type(row.get(k)) is not bool for k in ("owner_tapped", "reverted", "escape")):
+            raise ValueError("invalid merge flags")
+        day = row.get("date")
+        if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+            raise ValueError("invalid merge date")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -255,5 +384,40 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0, or 1 when any task raised.
     """
-    _ = argv
-    _not_written("ig6-main")
+    import github_client
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--status", required=True)
+    parser.add_argument("--ledger", required=True)
+    parser.add_argument("--patterns", required=True)
+    parser.add_argument("--allow-r1", action="store_true")
+    args = parser.parse_args(argv)
+
+    ledger = load_ledger(args.ledger)
+    tasks = _review_snapshot(Path(args.status))
+    patterns = diffcheck.load_patterns(Path(args.patterns).read_text(encoding="utf-8"))
+    if not tasks:
+        return 0
+    if not patterns:
+        raise ValueError("empty protected patterns")
+    _check_history(ledger["merges"])
+    today = date.today()
+
+    gh = GitHub(
+        args.repo,
+        github_client.token_from_keychain(),
+        github_client.urllib_transport,
+    )
+
+    raised = False
+    for task in tasks:
+        try:
+            decision = step(task, gh, ledger, patterns, today, args.allow_r1)
+            print(f"{task.id}: {decision.action} ({decision.reason})")  # noqa
+        except github_client.GitHubError as exc:
+            print(f"{task.id}: {exc}")  # noqa
+            raised = True
+        save_ledger(args.ledger, ledger)
+
+    return 1 if raised else 0
