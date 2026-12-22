@@ -1,0 +1,14 @@
+# Infrastructure failures (spec v2 §9.3.7): a failed check whose output contains one of these
+# (case-insensitive substring) gets one rerun instead of a diagnosis. Protected: heals never edit it.
+network is unreachable
+connection refused
+connection timed out
+connection reset by peer
+temporary failure in name resolution
+could not resolve host
+429 too many requests
+503 service unavailable
+no space left on device
+unable to locate package
+runner lost communication
+text file busy
