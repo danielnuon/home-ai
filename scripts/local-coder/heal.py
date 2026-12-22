@@ -134,8 +134,46 @@ def evidence(  # noqa: PLR0913 one record's fields
         ``{"version": 1, "check", "command", "exit_code", "first_error", "head", "tail",
         "commit", "time", "signature"}``.
     """
-    _ = check, command, exit_code, output, commit, now, redact
-    _not_written("hl2-evidence")
+    lines = output.splitlines()
+
+    # Determine head and tail
+    if len(output) > OUTPUT_CAP:
+        head = redact(output[:OUTPUT_CAP])
+        tail = redact(output[-OUTPUT_CAP:])
+    else:
+        head = redact(output)
+        tail = ""
+
+    # Determine first_error (unredacted)
+    first_error_unredacted = ""
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("E ") or "error" in stripped.lower() or "failed" in stripped.lower():
+            first_error_unredacted = stripped
+            break
+    if not first_error_unredacted:
+        for line in lines:
+            stripped = line.strip()
+            if stripped:
+                first_error_unredacted = stripped
+                break
+
+    first_error = redact(first_error_unredacted)
+
+    sig = signature(check, first_error_unredacted)
+
+    return {
+        "version": 1,
+        "check": check,
+        "command": command,
+        "exit_code": exit_code,
+        "first_error": first_error,
+        "head": head,
+        "tail": tail,
+        "commit": commit,
+        "time": now.isoformat(),
+        "signature": sig,
+    }
 
 
 def load_infra_patterns(text: str) -> list[str]:
