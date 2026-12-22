@@ -394,6 +394,45 @@ class Queue:
         self.save(task, "claimed", f"attempt {task['attempts']}")
         return task
 
+    def _usage_fields(self, outcome: Outcome) -> dict[str, Any]:
+        """Return lane, model, calls, tokens_in, cached_tokens, tokens_out from outcome.
+
+        Model is included only when it is a nonempty ASCII string of letters, digits,
+        dots, underscores, slashes or hyphens with length <= 120.  Usage counts come
+        from ``outcome["usage"]`` when it is a dict with non-negative int values;
+        each field is None when the value is missing or invalid.
+        """
+        model = outcome.get("model")
+        if (
+            isinstance(model, str)
+            and model
+            and len(model) <= 120
+            and re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", model)
+        ):
+            model_field: str | None = model
+        else:
+            model_field = None
+
+        usage: dict[str, Any] | None = outcome.get("usage")
+        if not isinstance(usage, dict):
+            usage = None
+
+        def _int_or_none(key: str) -> int | None:
+            if usage is not None:
+                val = usage.get(key)
+                if type(val) is int and val >= 0:
+                    return val
+            return None
+
+        return {
+            "lane": "local",
+            "model": model_field,
+            "calls": _int_or_none("calls"),
+            "tokens_in": _int_or_none("tokens_in"),
+            "cached_tokens": _int_or_none("cached_tokens"),
+            "tokens_out": _int_or_none("tokens_out"),
+        }
+
     def _write_metrics(self, task: Task, outcome: Outcome) -> None:
         """Append one line for this attempt to ``metrics.jsonl`` (spec v2 section 9).
 
@@ -420,6 +459,7 @@ class Queue:
             "steps": outcome.get("steps"),
             "minutes": outcome.get("minutes"),
             "exit_status": outcome.get("exit_status"),
+            **self._usage_fields(outcome),
         }
         try:
             with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
@@ -1009,7 +1049,12 @@ def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -
         if "mapping values are not allowed" in output or "while scanning" in output:
             raise AttemptFailed("spec front matter is not valid YAML; fix the spec", final=True)
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
-    brief.update({k: result.get(k) for k in ("exit_status", "steps", "minutes", "task_dir")})
+    brief.update(
+        {
+            k: result.get(k)
+            for k in ("exit_status", "steps", "minutes", "task_dir", "model", "usage")
+        }
+    )
     if result.get("exit_status") != "Submitted":
         raise AttemptFailed(f"agent ended {result.get('exit_status')}")
     outside = [str(p) for p in result.get("outside_allowed_paths") or []]
