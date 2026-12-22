@@ -10,6 +10,7 @@ JSON file per session under ``store``.
 """
 
 import hashlib
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -90,8 +91,8 @@ def new_id(idea: str, now: datetime) -> str:
     Returns:
         The id; it always matches ``idea_chat``'s id rule.
     """
-    _ = idea, now, hashlib
-    _not_written("is1-session-store")
+    h = hashlib.sha256(idea.encode()).hexdigest()[:6]
+    return f"idea-{now.strftime('%Y%m%d-%H%M%S')}-{h}"
 
 
 def to_json(session: IdeaSession) -> str:
@@ -106,8 +107,17 @@ def to_json(session: IdeaSession) -> str:
     Returns:
         The JSON text.
     """
-    _ = session
-    _not_written("is1-session-store")
+    data = {
+        "version": SESSION_VERSION,
+        "id": session.id,
+        "idea": session.idea,
+        "turns": [{"role": t.role, "text": t.text} for t in session.turns],
+        "state": session.state,
+        "framed": session.framed,
+        "note_rel": session.note_rel,
+        "request_rel": session.request_rel,
+    }
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 
 def from_json(text: str) -> IdeaSession:
@@ -124,8 +134,68 @@ def from_json(text: str) -> IdeaSession:
             missing or non-string field, a turn role outside ``idea_chat.ROLES``, or a state
             outside :data:`STATES`. The message names the field, never its value.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text
-    _not_written("is1-session-store")
+    from aiplatform.jobs.idea_chat import ROLES
+
+    data = json.loads(text)
+    _check_dict(data)
+    _check_version(data)
+    _check_str_fields(data)
+    turns = _check_turns(data, ROLES)
+    _check_state(data)
+    return IdeaSession(
+        id=data["id"],
+        idea=data["idea"],
+        turns=turns,
+        state=data["state"],
+        framed=data["framed"],
+        note_rel=data["note_rel"],
+        request_rel=data["request_rel"],
+    )
+
+
+def _check_dict(data: object) -> None:
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+
+
+def _check_version(data: dict[str, object]) -> None:
+    if data.get("version") != SESSION_VERSION:
+        raise ValueError("version")
+
+
+def _check_str_fields(data: dict[str, object]) -> None:
+    for field_name in ("id", "idea", "state", "framed", "note_rel", "request_rel"):
+        val = data.get(field_name)
+        if val is None:
+            raise ValueError(field_name)
+        if not isinstance(val, str):
+            raise ValueError(field_name)
+
+
+def _check_turns(data: dict[str, object], roles: tuple[str, ...]) -> tuple[IdeaTurn, ...]:
+    turns = data.get("turns")
+    if not isinstance(turns, list):
+        raise ValueError("turns")
+    result: list[IdeaTurn] = []
+    for t in turns:
+        if not isinstance(t, dict):
+            raise ValueError("turn")
+        role = t.get("role")
+        if role is None or not isinstance(role, str):
+            raise ValueError("role")
+        if role not in roles:
+            raise ValueError("role")
+        text_val = t.get("text")
+        if text_val is None or not isinstance(text_val, str):
+            raise ValueError("text")
+        result.append(IdeaTurn(role=role, text=text_val))
+    return tuple(result)
+
+
+def _check_state(data: dict[str, object]) -> None:
+    state = data.get("state")
+    if state not in STATES:
+        raise ValueError("state")
 
 
 def frame_messages(idea: str, turns: Sequence[IdeaTurn]) -> list[dict[str, str]]:
