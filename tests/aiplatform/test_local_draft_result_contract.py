@@ -245,6 +245,7 @@ class TestDraftResultContract:
         proc = _completed_process(
             ok=True,
             draft="drafts/2026-01-02-draft-example.md",
+            stderr=_SENTINEL,
         )
         result, _ = self._run_with_mocks(task, q, log, proc)
         assert _SENTINEL not in json.dumps(result)
@@ -255,14 +256,18 @@ class TestDraftResultContract:
         proc = subprocess.CompletedProcess(
             args=[],
             returncode=0,
-            stdout="not json",
-            stderr="",
+            stdout=json.dumps({"ok": False, "error": _SENTINEL}),
+            stderr=_SENTINEL,
         )
         try:
             self._run_with_mocks(task, q, log, proc)
             pytest.fail("Expected AttemptFailed")
         except tq.AttemptFailed as exc:
             assert _SENTINEL not in str(exc)
+            for p in tmp_path.rglob("*"):
+                if p.is_file():
+                    content = p.read_text()
+                    assert _SENTINEL not in content
 
     def test_sentinel_absent_from_log_files(self, tmp_path: Path) -> None:
         """Sentinel must not appear in any log files under tmp_path."""
@@ -270,6 +275,7 @@ class TestDraftResultContract:
         proc = _completed_process(
             ok=True,
             draft="drafts/2026-01-02-draft-example.md",
+            stderr=_SENTINEL,
         )
         self._run_with_mocks(task, q, log, proc)
         for p in tmp_path.rglob("*"):
