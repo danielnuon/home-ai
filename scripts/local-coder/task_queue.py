@@ -1083,14 +1083,14 @@ def supervise(q: Queue, workers: int, runner: Runner, idle_poll_s: float = 10) -
     q.recover()
     running: dict[str, Future[Outcome]] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        last_sample = 0.0
+        last_sample: float | None = None
         while True:
             q.ingest()
             q.apply_controls()
             collect(q, running)
             ready = q.eligible()
             now_mono = time.monotonic()
-            if last_sample == 0.0 or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
+            if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
             for task in ready[: workers - len(running)]:
