@@ -39,8 +39,7 @@ def test_usage_counts(tmp_path: Path, outcome: dict, expected: dict) -> None:
     """Test that usage counts are None or zero as appropriate."""
     q = queue_with(tmp_path, demo="---\nid: demo\n---\n# A task\n\nBody.\n")
     q._write_metrics({"id": "demo"}, outcome)
-    lines = json.loads((q.root / "metrics.jsonl").read_text())
-    m = lines[0]
+    m = json.loads((q.root / "metrics.jsonl").read_text())
     for key, val in expected.items():
         assert key in m
         assert m[key] == val
@@ -63,7 +62,6 @@ def test_model_handling(tmp_path: Path, model, expected_model) -> None:
         {"id": "demo", "model": model},
         {"ok": True, "branch": "x", "note": "n"},
     )
-    lines = json.loads((q.root / "metrics.jsonl").read_text())
-    m = lines[0]
+    m = json.loads((q.root / "metrics.jsonl").read_text())
     assert "model" in m
     assert m["model"] == expected_model
