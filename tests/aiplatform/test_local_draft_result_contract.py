@@ -125,7 +125,7 @@ class TestDraftResultContract:
         task, q, log = _make_task(tmp_path)
         proc = _completed_process(
             ok=True,
-            draft="drafts/x.md",
+            draft="drafts/2026-01-02-draft-example.md",
             returncode=1,
         )
         with pytest.raises(tq.AttemptFailed):
@@ -134,7 +134,7 @@ class TestDraftResultContract:
     def test_missing_draft_raises(self, tmp_path: Path) -> None:
         """Missing draft field raises AttemptFailed."""
         task, q, log = _make_task(tmp_path)
-        result_json = {"ok": True}
+        result_json = {"ok": True, "cls": "internal"}
         proc = subprocess.CompletedProcess(
             args=[],
             returncode=0,
@@ -193,7 +193,7 @@ class TestDraftResultContract:
     def test_integer_ok_1_raises(self, tmp_path: Path) -> None:
         """Integer ok=1 (truthy but not bool True) raises AttemptFailed."""
         task, q, log = _make_task(tmp_path)
-        result_json = {"ok": 1, "draft": "drafts/x.md"}
+        result_json = {"ok": 1, "draft": "drafts/2026-01-02-draft-example.md", "cls": "internal"}
         proc = subprocess.CompletedProcess(
             args=[],
             returncode=0,
@@ -228,8 +228,12 @@ class TestDraftResultContract:
     def test_two_json_objects_raises(self, tmp_path: Path) -> None:
         """Two JSON objects in stdout raises AttemptFailed."""
         task, q, log = _make_task(tmp_path)
-        first = json.dumps({"ok": True, "draft": "first.md"})
-        second = json.dumps({"ok": True, "draft": "second.md"})
+        first = json.dumps(
+            {"ok": True, "draft": "drafts/2026-01-02-draft-example.md", "cls": "internal"}
+        )
+        second = json.dumps(
+            {"ok": True, "draft": "drafts/2026-01-02-draft-example-batch.md", "cls": "internal"}
+        )
         proc = subprocess.CompletedProcess(
             args=[],
             returncode=0,
