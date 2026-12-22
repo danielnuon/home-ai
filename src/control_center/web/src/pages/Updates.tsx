@@ -200,6 +200,34 @@ function WhatChanged({ update }: { update: AvailableUpdate }) {
   );
 }
 
+/** Factory-merged items with their risk and audit status. */
+function FactoryReviews({ update }: { update: AvailableUpdate }) {
+  const items = update.factory_items;
+  if (!items || items.length === 0) return null;
+  return (
+    <div className="stack">
+      <h3 className="small muted">Local factory changes</h3>
+      <ul className="list">
+        {items.map((item) => (
+          <li key={`${item.item}:${item.commit}`} className="list-row">
+            <span className="grow">{item.item}</span>
+            <span className="small muted">
+              {item.risk} {item.commit.slice(0, 7)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {items.map((item) => (
+        <p key={`audit:${item.item}`} className="small muted">
+          {item.audited
+            ? "Merged by the local factory. Also audited by Claude."
+            : "Merged by the local factory. Reviewed by the local reviewer only."}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** The waiting update: what changed, what it restarts, and Install or the desk command. */
 function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
   const [confirming, setConfirming] = useState(false);
@@ -216,6 +244,7 @@ function Waiting({ update, busy }: { update: AvailableUpdate; busy: boolean }) {
           {update.behind === 1 ? "1 change" : `${update.behind} changes`} since the installed
           release, {update.files} files. {restarts(update)}
         </p>
+        <FactoryReviews update={update} />
         <WhatChanged update={update} />
         <p className="small muted">Commit {update.short}</p>
         {!update.needs_desk && (
