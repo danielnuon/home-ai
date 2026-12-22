@@ -90,7 +90,8 @@ the feature shows and works, and unbuilt parts are flagged as not built.
 Codex and Claude send review findings back to the mini for bounded fixes and regression
 tests. Keep the original task open and record each follow-up id in the private handoff.
 See the [review and rework procedure](../scripts/local-coder/README.md#review-and-rework)
-for dependencies, verification and closure. Keep security-sensitive work with Codex.
+for dependencies, verification and closure. Security-sensitive work stays with a frontier
+session. Codex and Claude are interchangeable, and each claims work in the handoff before starting.
 
 For the current counts and attempts, read the Mac's generated `queue/STATUS.md` and
 `queue/tasks/<id>.json`. A review branch still needs an independent review. Check the last

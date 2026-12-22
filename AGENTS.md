@@ -65,14 +65,17 @@ the private spec; the ones that shape v2 are summarized in the v2 spec §12.
    GitHub `ci`. Verify the merge and main CI before marking each included task done.
    Installation and live verification are separate steps.
 
-Keep design, security-sensitive implementation and final review with Codex. This includes
-approval, secrets, isolation, egress, scrubber, burst, vault access and outside-input parsing.
-For these boundaries, delegate synthetic tests and record any unresolved decision for Codex.
-The mini handles ordinary implementation, tests, documentation and rework.
+Codex and Claude are interchangeable frontier reviewers: whatever one can do, the other can.
+Neither owns any area by name. A frontier session (not the mini) keeps design,
+security-sensitive implementation and final review. This includes approval, secrets,
+isolation, egress, scrubber, burst, vault access and outside-input parsing. For these
+boundaries, delegate synthetic tests to the mini. Claim the work and record any unresolved
+decision in the private handoff so the next session can pick it up. The mini handles
+ordinary implementation, tests, documentation and rework.
 
 On the Mac, check the private `../HANDOFF.md`, `../queue/STATUS.md` and active controls when
 taking over. Follow the [review procedure](scripts/local-coder/README.md#review-and-rework)
-and update the handoff before switching between Codex and Claude.
+and update the handoff before switching sessions.
 
 ## Review rules
 
