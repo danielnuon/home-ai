@@ -112,3 +112,43 @@ def since_last_green(history: Iterable[tuple[str, str, str]], head: str) -> tupl
     if rows[0][2] == "green":
         return ()
     return _collect_reds(rows, green_idx)
+
+
+def response(
+    history: Iterable[tuple[str, str, str]],
+    head: str,
+    factory: set[str],
+) -> tuple[str, tuple[str, ...]]:
+    """Decide what to do with the main branch given CI history and factory ownership.
+
+    Calls :func:`since_last_green` once (including its validation).  When no reliable
+    window exists returns ``("pause", ())``.  When the head is green returns
+    ``("healthy", ())``.  On red, calls the real :func:`merge_policy.revert_plan` and
+    returns ``("pause", ())`` on alert, else ``("propose", tuple(shas))`` in
+    newest-first order.  Always propagates invalid evidence.  Never mutates *history*
+    or *factory*.
+
+    Args:
+        history: Iterable of (commit_id, first_parent_id, ci_state) tuples, newest first.
+        head: The expected head commit SHA.
+        factory: Set of commit SHAs owned by the factory.
+
+    Returns:
+        A tuple of (action, shas) where action is one of ``"pause"``, ``"healthy"``,
+        or ``"propose"`` and *shas* is a tuple of commit SHAs.
+
+    Raises:
+        ValueError: On any validation failure in the history chain.
+    """
+    window = since_last_green(history, head)
+    if window is None:
+        return ("pause", ())
+    if window == ():
+        return ("healthy", ())
+    # window is a tuple of red SHAs (oldest first)
+    import merge_policy
+
+    shas, alert = merge_policy.revert_plan(window, factory)
+    if alert:
+        return ("pause", ())
+    return ("propose", tuple(shas))
