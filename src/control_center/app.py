@@ -102,6 +102,20 @@ async def watch_updates(backends: Backends) -> None:
             backends.bus.changed("local-queue")
 
 
+VAULT_POLL_SECONDS = 3.0
+
+
+async def watch_vault(backends: Backends) -> None:
+    """Poll the vault fingerprint and emit bus events on changes."""
+    last = await asyncio.to_thread(backends.vault.fingerprint)
+    while True:
+        await asyncio.sleep(VAULT_POLL_SECONDS)
+        now = await asyncio.to_thread(backends.vault.fingerprint)
+        if now != last:
+            last = now
+            backends.bus.changed("areas", "notes", "vault-today")
+
+
 def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
