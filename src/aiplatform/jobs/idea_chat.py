@@ -8,6 +8,7 @@ internal ``type: idea`` note through ``aivault``, and shown to the Owner. Confir
 model's messages and parses its replies. Brain's routes call the model and the vault.
 """
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NoReturn
@@ -67,9 +68,26 @@ def question_messages(idea_text: str, turns: Sequence[IdeaTurn]) -> list[dict[st
 
     Raises:
         ValueError: The idea is blank, or a turn's role is not in :data:`ROLES`.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = idea_text, turns
-    _not_written("ic2-question-messages")
+    """
+    if not idea_text.strip():
+        raise ValueError("idea is blank")
+
+    turn_dicts = []
+    for turn in turns:
+        if turn.role not in ROLES:
+            raise ValueError(f"invalid role: {turn.role!r}")
+        turn_dicts.append({"role": turn.role, "text": turn.text})
+
+    data = json.dumps(
+        {"idea": idea_text, "turns": turn_dicts},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    return [
+        {"role": "system", "content": QUESTION_PROMPT},
+        {"role": "user", "content": data},
+    ]
 
 
 def parse_questions(reply: str) -> list[str]:
