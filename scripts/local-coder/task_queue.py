@@ -995,6 +995,29 @@ class AttemptFailed(Exception):
         self.feedback = feedback
 
 
+DRAFT_PATH = re.compile(r"drafts/[a-z0-9][a-z0-9-]*\.md")
+"""Regex matching valid draft paths like drafts/2026-01-02-draft-a.md."""
+
+
+def _draft_note(stdout: str, returncode: int, data_class: str) -> str:
+    """Parse stdout JSON and validate the draft reply."""
+    try:
+        value = json.loads(stdout)
+    except (ValueError, RecursionError):
+        raise AttemptFailed("job gave no result") from None
+    if not isinstance(value, dict):
+        raise AttemptFailed("job gave no result")
+    reply = value
+    if returncode != 0 or reply.get("ok") is not True:
+        raise AttemptFailed("job reported an error")
+    if reply.get("cls") != data_class:
+        raise AttemptFailed("job gave an invalid result")
+    draft = reply.get("draft")
+    if not isinstance(draft, str) or DRAFT_PATH.fullmatch(draft) is None:
+        raise AttemptFailed("job gave an invalid result")
+    return f"draft {data_class}/{draft}"
+
+
 def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
     """Run a non-code job (draft, triage, summarize) via the shim.
 
@@ -1010,9 +1033,9 @@ def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
 
     proc = None
     try:
-        proc, key, port = shim.start_shim(log.with_suffix(".shim.log"))
-    except RuntimeError as err:
-        raise AttemptFailed(str(err), infra=True) from None
+        proc, key, port = shim.start_shim(Path(os.devnull))
+    except RuntimeError:
+        raise AttemptFailed("the worker shim did not start", infra=True) from None
 
     try:
         result = subprocess.run(
@@ -1037,20 +1060,13 @@ def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
         if proc is not None:
             proc.terminate()
 
-    log.write_text(result.stdout)
-    if result.stderr:
-        log.write_text(result.stderr, mode="a")
+    log.write_text(f"job finished with exit status {result.returncode}\n")
 
-    outcome = last_json(result.stdout)
-    if outcome is None:
-        raise AttemptFailed("job gave no result")
-    if not outcome.get("ok"):
-        error = str(outcome.get("error", "unknown error"))
-        raise AttemptFailed(error[:300])
-
-    draft = outcome.get("draft", "x.md")
-    cls = task.get("data_class", "public")
-    return {"ok": True, "branch": None, "note": f"draft {cls}/{draft}"}
+    return {
+        "ok": True,
+        "branch": None,
+        "note": _draft_note(result.stdout, result.returncode, data_class),
+    }
 
 
 def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:

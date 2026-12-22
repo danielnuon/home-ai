@@ -45,7 +45,10 @@ def _fake_proc(terminate_calls: list) -> MagicMock:
 
 
 def _completed_process(
-    ok: bool = True, error: str = "", draft: str = "x.md", cls: str = "public"
+    ok: bool = True,
+    error: str = "",
+    draft: str = "drafts/2026-01-02-draft-example-a.md",
+    cls: str = "public",
 ) -> subprocess.CompletedProcess:
     """A CompletedProcess with a JSON result."""
     import json
