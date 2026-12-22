@@ -103,7 +103,7 @@ Codex or Claude session. Keep that file and the queue's run logs off GitHub.
 | --- | --- |
 | Diff checks | dc2–dc4 and the correction retain the protected-path and pattern functions, including for one-shot iterators. The test fixtures for brief and vault routes now use isolated paths. |
 | Factory | The GitHub client, ledger and review selection are implemented. Review and rework specs and post-install evidence are implemented. The queue integration plan still needs mu4 on main. Review its drafts before dispatching any code. |
-| Measurement | The replay, timing, occupancy and blinded comparison jobs build offline checks. Running the comparisons and recording results is separate. |
+| Measurement | Each queue attempt records its model, calls and tokens in, cached and out in `queue/metrics.jsonl` (empty when unknown). The supervisor samples how busy the queue is once a minute into `queue/occupancy.jsonl`. `metrics_report.py` and `tuning.py` sum both, by week and by persona, but nothing schedules them yet. The replay and blinded comparison helpers are still in review. |
 | Phase 1 and 2 | The vault tool wiring is reviewed. Check the new policy at the desk before using the tools. Draft jobs, scan and rollup tests and migration checks still need review. |
 | Later work | The restored features have bounded tasks behind factory validation. Keep cleanup gated on `phase2-validated` and the Phase 3 tuning review. |
 
