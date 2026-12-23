@@ -102,7 +102,6 @@ def test_nested_split_base(tmp_path: Path) -> None:
     _save(q, c)
 
     task_c = q.load("c")
-    {t["id"]: t for t in q.tasks()}
     assert q.base_for(task_c) == "refs/heads/local/d"
 
 
