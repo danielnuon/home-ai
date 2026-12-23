@@ -111,6 +111,30 @@ The LaunchAgent runs the supervisor from `~/home-ai/wt-queue`, a detached worktr
    project status in `docs/STATUS.md`. The next reviewer should be able to continue
    without reading the preceding chat.
 
+## Advisory local review
+
+A second local model reviews finished branches beside the frontier review, so its catches and
+misses can be counted before anyone relies on it. The contract is `local_review.py`; queue tasks
+lr1 to lr7 write it and connect it to the queue.
+
+- While a reviewer model is loaded, the queue adds `rv-<id>` tasks for public code branches: those
+  in review, and closed ones that already have a frontier verdict. At most two are open at once.
+- The review runs in the same no-network sandbox on the reviewed commit. Its verdict is read from
+  the patch, stored on the reviewed task as `local_review`, and never pushed. It approves, blocks
+  and changes nothing. `review`, the field the integrator reads, is never written.
+- Frontier verdicts go in `queue/frontier-reviews.jsonl`, one JSON object per line: `id`,
+  `verdict` (`as_is`, `fix` or `rejected`), `reviewer`, `time`, `sha`, `defect` and `confirmed`.
+  Write yours before you read the local one. Then add the line again with `confirmed`: true when a
+  blocking local finding names a real defect, false when none does.
+- `local_review.py --root ~/home-ai/queue` prints the report: defects caught, false alarms and one
+  row per task. The last valid line for an id counts.
+
+**No reviewer model can run yet.** The candidate is the 27B, which does not fit in memory
+beside the 35B coder, and the worker has no command to swap them. Until it can, no review task
+is made. The next step is a nightly review window: the queue finishes its coding tasks, the
+worker swaps models, reviews run, and it swaps back. That is a change to the worker, needs an
+install, and leaves Brain's chat on its small fallback model during the window.
+
 ## Limits of this first version
 
 - It runs as `owner`, who can reach Colima's Docker socket directly, so containment is checked
