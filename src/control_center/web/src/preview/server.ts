@@ -9,6 +9,7 @@ import * as engine from "./engine";
 import { MockError } from "./errors";
 import * as gate from "./gate";
 import * as people from "./people";
+import * as queue from "./queue";
 import * as records from "./records";
 import * as chat from "./chat";
 import * as memory from "./memory";
@@ -65,18 +66,9 @@ const GET: Record<string, Handler> = {
     last_install: null,
     busy: false,
   }),
-  // The local coding agents' queue runs on the Mac only (decision 230).
-  "/local-queue": () => ({
-    available: false,
-    problem: "The local agents' queue runs on the Mac; the preview has none.",
-    updated: null,
-    stale: false,
-    counts: {},
-    tasks: [],
-    events: [],
-    activity: [],
-    reviews: [],
-  }),
+  "/local-queue": () => queue.localQueue(),
+  "/local-queue/runs/:id/:attempt": (_world, { params }) =>
+    queue.localQueueRun(params.id ?? "", Number(params.attempt)),
   "/local-queue/decisions": () => ({ decisions: [], jobs_read: 0 }),
   "/personas": () => personas.personasOverview(),
   "/personas/:id": (_w, c) => personas.persona(p(c, "id")),

@@ -6693,6 +6693,8 @@ export interface components {
       route: "local" | "burst";
       /** Model */
       model: string | null;
+      /** Tokens Per Second */
+      tokens_per_second: number | null;
       /** Steps */
       steps: components["schemas"]["QueueRunStep"][];
     };

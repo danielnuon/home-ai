@@ -13,10 +13,10 @@ NEEDS_YOU_SHOWN = 2
 
 TEAM_SHOWN = 4
 
-UNBUILT_WIDGETS = ["live", "agenda", "team", "health", "systems"]
-"""Today's widgets whose sources are still fixtures on the installed Brain (decision 222): live
-sessions and the team (Phase 9 Live, Phase 11 Directory), the agenda (Phase 9 cases), and the
-health and systems tiles, which are not yet read from the watchdog."""
+UNBUILT_WIDGETS = ["agenda", "team", "health", "systems"]
+"""Today's widgets whose sources are still fixtures on the installed Brain (decision 222): the
+team (Phase 11 Directory), the agenda (Phase 9 cases), and the health and systems tiles, which are
+not yet read from the watchdog. The Live widget reads the job queue's own report (decision 263)."""
 
 
 def build_today(backends: Backends, now: datetime, *, live: bool = False) -> TodayOverview:

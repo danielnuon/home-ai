@@ -11,8 +11,9 @@
  * opacity, and with reduced motion the deck holds still.
  */
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { LiveTask } from "../api/types";
-import { Avatar } from "./Avatar";
+import { Avatar, type FaceGroup } from "./Avatar";
 import { Counter } from "./Counter";
 
 /** The filters under the deck, in the order they are listed. */
@@ -43,6 +44,14 @@ export function passes(task: LiveTask, filter: Filter): boolean {
   if (filter === "waiting") return task.session_state === "waiting" && !needsOwner(task);
   if (filter === "running") return task.session_state === "running";
   return task.session_state === "queued" || task.session_state === "paused";
+}
+
+/** What the deck needs to draw one session's face; a whole session has it all. */
+export interface DeckFace extends Pick<
+  LiveTask,
+  "id" | "employee_name" | "item" | "state" | "session_state" | "tokens_per_second"
+> {
+  department: FaceGroup;
 }
 
 const SAMPLES = 32;
@@ -89,14 +98,14 @@ function clear(angle: number, inner: number[]): number {
 }
 
 /** Where each face sits: writers on the inner ring, everyone else spread round the outer one. */
-function orbit(tasks: LiveTask[]): { task: LiveTask; x: number; y: number; inner: boolean }[] {
+function orbit(tasks: DeckFace[]): { task: DeckFace; x: number; y: number; inner: boolean }[] {
   const inner = tasks.filter((task) => task.session_state === "running");
   const outer = tasks.filter((task) => task.session_state !== "running").slice(0, 9);
   const spread = (count: number, start: number) =>
     Array.from({ length: count }, (_, index) => start + (index / Math.max(count, 1)) * Math.PI * 2);
   const innerAngles = spread(inner.length, Math.PI);
   const outerAngles = spread(outer.length, -Math.PI / 2).map((angle) => clear(angle, innerAngles));
-  const at = (task: LiveTask, angle: number, radius: number, isInner: boolean) => ({
+  const at = (task: DeckFace, angle: number, radius: number, isInner: boolean) => ({
     task,
     x: 50 + Math.cos(angle) * radius,
     y: 50 + Math.sin(angle) * radius * 0.82,
@@ -109,7 +118,7 @@ function orbit(tasks: LiveTask[]): { task: LiveTask; x: number; y: number; inner
 }
 
 /** Every session as a face in orbit; writers on the inner ring, with light flowing to the core. */
-function Orbit({ tasks }: { tasks: LiveTask[] }) {
+function Orbit({ tasks, to }: { tasks: DeckFace[]; to?: (task: DeckFace) => string }) {
   const faces = orbit(tasks);
   return (
     <div className="live-orbit">
@@ -149,11 +158,17 @@ function Orbit({ tasks }: { tasks: LiveTask[] }) {
             name={task.employee_name}
             size={inner ? 40 : 26}
             rate={task.tokens_per_second}
+            peek={!to}
           />
           {inner && task.tokens_per_second !== null && (
             <span className="live-node-rate mono">
               <Counter value={task.tokens_per_second} />
             </span>
+          )}
+          {to && (
+            <Link className="live-node-open" to={to(task)}>
+              <span className="visually-hidden">Open {task.item}</span>
+            </Link>
           )}
         </span>
       ))}
@@ -162,31 +177,36 @@ function Orbit({ tasks }: { tasks: LiveTask[] }) {
 }
 
 /**
- * The deck: the rate, the waveform and every session in orbit. With `still`, under memory
+ * The deck: the rate, the waveform and every session in orbit. With `to`, pressing a face opens its
+ * session. A speed nobody reported is a dash, never a zero. With `still`, under memory
  * pressure, the waveform stops sampling and every animation pauses where it is (spec 7.17).
  */
 export function LiveDeck({
   tasks,
   mode,
   still = false,
+  to,
 }: {
-  tasks: LiveTask[];
+  tasks: DeckFace[];
+  /** Where pressing a face goes; without it the faces are only a picture. */
+  to?: (task: DeckFace) => string;
   mode?: string;
   still?: boolean;
 }) {
   const running = tasks.filter((task) => task.session_state === "running");
+  const reported = running.length === 0 || running.some((task) => task.tokens_per_second !== null);
   const total = running.reduce((sum, task) => sum + (task.tokens_per_second ?? 0), 0);
   const history = useRateHistory(total, still);
   return (
     <section className={`live-deck${still ? " still" : ""}`} aria-label="Everything running now">
       <div className="live-deck-head">
-        <span className="live-deck-rate mono">
-          <Counter value={total} />
+        <span className="live-deck-rate mono">{reported ? <Counter value={total} /> : "–"}</span>
+        <span className="live-deck-unit">
+          {reported ? "tok/s right now" : "speed not reported"}
         </span>
-        <span className="live-deck-unit">tok/s right now</span>
         {mode && <span className="live-deck-mode">{mode}</span>}
       </div>
-      <Orbit tasks={tasks} />
+      <Orbit tasks={tasks} to={to} />
       <svg className="live-wave" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true">
         <path d={wavePath(history)} />
       </svg>

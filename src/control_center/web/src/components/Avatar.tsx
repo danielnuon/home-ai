@@ -16,8 +16,11 @@ import type { Department, EmployeeState } from "../api/types";
 import { AgentPeek, HOLD_TIME, usePeek } from "./AgentPeek";
 import { Emblem } from "./emblems";
 
+/** A department, or the ground they all stand on: Bedrock, which was here before the team. */
+export type FaceGroup = Department | "foundation";
+
 interface AvatarProps {
-  department: Department;
+  department: FaceGroup;
   state: EmployeeState;
   name: string;
   size?: number;
@@ -38,10 +41,19 @@ export const STATE_WORDS: Record<EmployeeState, string> = {
 };
 
 /** The antenna for each department, drawn above a head centred at (24, 28). */
-function Antenna({ department }: { department: Department }) {
+function Antenna({ department }: { department: FaceGroup }) {
   switch (department) {
     case "personal":
       return <circle cx="24" cy="6" r="3" />;
+    case "foundation":
+      // Three flat stones, one on another: what stood here before anyone built on it.
+      return (
+        <>
+          <rect x="13" y="9.6" width="22" height="4.4" rx="2.2" />
+          <rect x="17" y="4.6" width="16" height="4.2" rx="2.1" />
+          <rect x="19" y="0.4" width="9" height="3.6" rx="1.8" />
+        </>
+      );
     case "engineering":
       return (
         <>

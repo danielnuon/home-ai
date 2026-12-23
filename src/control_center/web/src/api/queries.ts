@@ -5,7 +5,7 @@
  * events (see `events.ts`), so an event that names "approvals" refetches exactly the queries whose
  * key starts with "approvals". Nothing here polls: data changes arrive as events (spec 7.13).
  */
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { getJson } from "./client";
 import type * as T from "./types";
 
@@ -93,13 +93,18 @@ export const useBackups = () => useResource<T.BackupsOverview>(["backups"], "/ba
 /** Local agents: the local coding agents' task queue, read-only (decision 230). */
 export const useLocalQueue = () =>
   useResource<T.LocalQueueOverview>(["local-queue"], "/local-queue");
+const localQueueRun = (taskId: string | null, attempt: number) => ({
+  queryKey: ["local-queue", "run", taskId, attempt],
+  queryFn: () =>
+    getJson<T.QueueRun>(`/local-queue/runs/${encodeURIComponent(taskId ?? "")}/${attempt}`),
+  enabled: taskId !== null && attempt > 0,
+});
 /** One job attempt's step timeline (decision 257); refetched with the queue while it runs. */
 export const useLocalQueueRun = (taskId: string | null, attempt: number) =>
-  useResource<T.QueueRun>(
-    ["local-queue", "run", taskId, attempt],
-    `/local-queue/runs/${encodeURIComponent(taskId ?? "")}/${attempt}`,
-    taskId !== null && attempt > 0,
-  );
+  useQuery(localQueueRun(taskId, attempt));
+/** Several jobs' timelines at once, in the order asked; a null id is not fetched. */
+export const useLocalQueueRuns = (jobs: { id: string | null; attempt: number }[]) =>
+  useQueries({ queries: jobs.map((job) => localQueueRun(job.id, job.attempt)) });
 /** The agents' stated reasons from recent job timelines, newest first (decision 258). */
 export const useQueueDecisions = () =>
   useResource<T.QueueDecisions>(["local-queue", "decisions"], "/local-queue/decisions");

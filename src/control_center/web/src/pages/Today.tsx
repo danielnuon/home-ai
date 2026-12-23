@@ -16,12 +16,12 @@ import { send } from "../api/client";
 import { ActionCard } from "../components/ActionRow";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { usePlatform, useSettings, useToday } from "../api/queries";
+import { useLocalQueue, usePlatform, useSettings, useToday } from "../api/queries";
 import type { Alert, Tile, TodayOverview } from "../api/types";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { Avatar } from "../components/Avatar";
 import { DecisionCard } from "../components/DecisionCard";
-import { LiveCard } from "../components/LiveCard";
+import { LiveWidget } from "./agents/LiveWidget";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { Reflow, ReflowItem, Swap, REFLOW } from "../components/Reflow";
@@ -71,12 +71,15 @@ const COUNT_WORDS = [
 /** The status chips under the greeting. */
 function StatusChips({ today }: { today: TodayOverview }) {
   const platform = usePlatform().data;
-  const running = today.tasks.filter((task) => task.session_state === "running").length;
+  const queue = useLocalQueue().data;
   return (
     <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
       {platform && <StatusText value={platform.overall} className="chip" />}
-      {!today.unbuilt.includes("live") && (
-        <span className="chip status-in_progress">◐ {running} working</span>
+      {queue?.available && (
+        <Link to="/agents" className="chip link-chip status-in_progress">
+          ◐ {queue.counts.running ?? 0} working
+          <ChevronRight size={14} aria-hidden="true" />
+        </Link>
       )}
       {today.blocked_threads > 0 && (
         <Link to="/work" className="chip link-chip status-problem">
@@ -243,7 +246,7 @@ function PhoneWidgetBody({ id, today }: { id: WidgetId; today: TodayOverview }) 
     case "needs":
       return <CompactNeeds today={today} />;
     case "live":
-      return <LiveCard tasks={today.tasks} />;
+      return <LiveWidget />;
     case "agenda":
       return <CompactAgenda today={today} />;
     case "work":
@@ -269,7 +272,7 @@ function WidgetBody({ id, today }: { id: WidgetId; today: TodayOverview }) {
     case "needs":
       return <NeedsYou today={today} />;
     case "live":
-      return <LiveCard tasks={today.tasks} />;
+      return <LiveWidget />;
     case "agenda":
       return <Agenda today={today} />;
     case "work":
@@ -408,11 +411,7 @@ function Widgets({ today }: { today: TodayOverview }) {
                 onResize={(size) => change(resizeWidget(layout, id, size))}
                 onRemove={() => change(hideWidget(layout, id), `${WIDGETS[id].name} removed`)}
               >
-                {WIDGETS[id].temporary ? (
-                  <TemporaryWidget id={id} />
-                ) : (
-                  <WidgetBody id={id} today={today} />
-                )}
+                {WIDGETS[id].temporary ? <TemporaryWidget /> : <WidgetBody id={id} today={today} />}
               </WidgetFrame>
             ))}
           </AnimatePresence>

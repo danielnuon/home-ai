@@ -150,6 +150,8 @@ class QueueRun(ContractModel):
     route: Literal["local", "burst"]
     """A local worker, or a burst endpoint (spec v2 §4.3)."""
     model: str | None
+    tokens_per_second: float | None = None
+    """How fast the newest step was written; None until the runner reports it."""
     steps: list[QueueRunStep]
 
 

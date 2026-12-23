@@ -1,5 +1,5 @@
 /**
- * @file Personas in the preview: two sample persona files (decision 258). The installed Brain
+ * @file Personas in the preview: sample persona files (decision 258). The installed Brain
  * reads the release's persona folder.
  */
 import type { PersonaDetail, PersonasOverview } from "../api/types";
@@ -16,6 +16,28 @@ const PERSONAS: PersonaDetail[] = [
     context_cap: null,
     grants: ["docs.create", "fs.list", "fs.read", "git.diff"],
     prompt: "You are Blueprint, the Software Architect.\n\nWork only on the task you were given.",
+  },
+  {
+    id: "eng-0-bedrock",
+    name: "Bedrock",
+    profile: "P09",
+    class_max: "internal",
+    model_family: "CODE",
+    burst: false,
+    context_cap: null,
+    grants: ["fs.patch", "fs.read", "git.commit"],
+    prompt: "You are Bedrock, the builder who was here before the system and the rest of the team.",
+  },
+  {
+    id: "qa-3-redline",
+    name: "Redline",
+    profile: "P10",
+    class_max: "internal",
+    model_family: "REASON",
+    burst: false,
+    context_cap: null,
+    grants: ["fs.read", "git.diff"],
+    prompt: "You are Redline, the Code Reviewer.",
   },
   {
     id: "eng-1-bolt",

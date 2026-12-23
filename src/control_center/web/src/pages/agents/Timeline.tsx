@@ -8,11 +8,12 @@
 import type { QueueRun, QueueRunStep, QueueTask } from "../../api/types";
 import { useLocalQueueRun } from "../../api/queries";
 import { ApiError } from "../../api/client";
+import { Section } from "../../components/Page";
+import { StatusText } from "../../design/status";
+import { RowList } from "../../components/Rows";
+import { blockers, jobLink, outcome, SHOWN, titleOf, waitsFor } from "./words";
 import { Sheet } from "../../components/Sheet";
 import { clockTime } from "../../design/time";
-
-/** Only these classes have timelines in the export. */
-export const SHOWN = new Set<QueueTask["data_class"]>(["public", "internal"]);
 
 /** "Local · Qwen3.6-35B-A3B-OptiQ-4bit" or "Burst · <model>": the model without its publisher. */
 export function routeLine(run: QueueRun): string {
@@ -33,97 +34,97 @@ function lastStep(run: QueueRun): number {
   return run.steps.reduce((top, step) => Math.max(top, step.step), 0);
 }
 
-/** "Step 12 of 60", or "Step 12" when the limit is unknown. */
-export function stepLine(run: QueueRun): string {
-  const n = lastStep(run);
-  return run.step_limit ? `Step ${n} of ${run.step_limit}` : `Step ${n}`;
-}
-
-/** The latest `count` commands, newest last. */
-export function latestCommands(run: QueueRun, count = 3) {
-  return run.steps.flatMap((step) => step.commands).slice(-count);
-}
-
 /** "exit 0", "exit 1" or "did not run". */
 const exitWord = (code: number | null) => (code === null ? "did not run" : `exit ${code}`);
 
-/** One step: its reason, then each command with its exit status and output excerpt. */
+/** One step: what the agent said, then its commands folded under one line. */
 function Step({ step }: { step: QueueRunStep }) {
-  if (step.final) {
-    return (
-      <li className="timeline-step final">
-        <span className="row-title">
-          Finished · {step.exit_status ?? "no status"}
-          {step.time && <span className="muted small"> · {clockTime(step.time)}</span>}
-        </span>
-        {step.files.length === 0 ? (
-          <span className="muted small">No files changed.</span>
-        ) : (
-          <ul className="timeline-files small">
-            {step.files.map((file) => (
-              <li key={file.path}>
-                <code>{file.path}</code>{" "}
-                <span className="muted">
-                  {file.added === null ? "binary" : `+${file.added} −${file.removed ?? 0}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </li>
-    );
-  }
+  const failed = step.commands.some((command) => command.exit !== 0);
+  const n = step.commands.length;
   return (
     <li className="timeline-step">
-      <span className="muted small">
-        Step {step.step}
-        {step.time && ` · ${clockTime(step.time)}`}
-      </span>
-      {step.reason && <p className="timeline-reason">{step.reason}</p>}
-      {step.commands.map((command, index) => (
-        <details key={index} className="timeline-command">
-          <summary>
-            <code>{commandLine(command.command) || "(empty command)"}</code>{" "}
-            <span className={`small ${command.exit === 0 ? "muted" : "status-attention"}`}>
-              {exitWord(command.exit)}
-            </span>
+      <p className="timeline-reason">{step.reason || "No reason given."}</p>
+      {n > 0 && (
+        <details className="timeline-command">
+          <summary className="muted small">
+            {step.time && `${clockTime(step.time)} · `}
+            {n === 1 ? "1 command" : `${n} commands`}
+            {failed && <span className="status-attention"> · ▲ hit a problem</span>}
           </summary>
-          {command.excerpt ? (
-            <pre className="timeline-output" tabIndex={0}>
-              {command.excerpt}
-            </pre>
-          ) : (
-            <p className="muted small">No output kept.</p>
-          )}
+          {step.commands.map((command, index) => (
+            <div key={index} className="stack timeline-output-box">
+              <code>{command.command}</code>
+              <span className="muted small">{exitWord(command.exit)}</span>
+              {command.excerpt && (
+                <pre className="timeline-output" tabIndex={0}>
+                  {command.excerpt}
+                </pre>
+              )}
+            </div>
+          ))}
         </details>
-      ))}
+      )}
       {step.approvals.map((approval, index) => (
         <span key={`a${index}`} className="small">
-          Approval: {approval.action} · {approval.outcome}
+          Asked you: {approval.action} · {approval.outcome}
         </span>
       ))}
     </li>
   );
 }
 
-/** The whole timeline, oldest step first. */
-function TimelineBody({ run }: { run: QueueRun }) {
+const minutesOf = (run: QueueRun) =>
+  run.started && run.updated
+    ? Math.max(1, Math.round((Date.parse(run.updated) - Date.parse(run.started)) / 60_000))
+    : null;
+
+/** How it stands, what it changed, then every step, newest first while it works. */
+function TimelineBody({ run, task }: { run: QueueRun; task: QueueTask }) {
+  const steps = run.steps.filter((step) => !step.final);
+  const files = run.steps.flatMap((step) => step.files);
+  const minutes = minutesOf(run);
+  const ordered = run.running ? [...steps].reverse() : steps;
   return (
-    <div className="stack">
-      <p className="muted small">
-        {run.running && <span className="live-dot" aria-hidden="true" />}
-        {run.running ? "Running" : "Finished"} · attempt {run.attempt} · {stepLine(run)} ·{" "}
-        {routeLine(run)}
-      </p>
-      {run.steps.length === 0 ? (
-        <p className="list empty">No steps yet.</p>
-      ) : (
-        <ol className="timeline">
-          {run.steps.map((step) => (
-            <Step key={`${step.step}-${step.final}`} step={step} />
-          ))}
-        </ol>
+    <div className="stack" style={{ ["--gap" as string]: "var(--space-6)" }}>
+      <div className="row wrap small">
+        <StatusText value={outcome(task)} className="chip" />
+        <span className="muted">
+          {!run.running && minutes !== null && `Took ${minutes} min · `}
+          {lastStep(run)} steps · {run.route === "burst" ? "off this Mac" : "on this Mac"}
+        </span>
+      </div>
+      {files.length > 0 && (
+        <Section title="What changed">
+          <ul className="list timeline-files small">
+            {files.map((file) => (
+              <li key={file.path} className="list-row">
+                <span className="grow">{file.path.split("/").pop()}</span>
+                <span className="muted">
+                  {file.added === null ? "changed" : `+${file.added} −${file.removed ?? 0}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
       )}
+      <Section title="What it did and why" aside={run.running ? "Newest first" : undefined}>
+        {ordered.length === 0 ? (
+          <p className="list empty">No steps yet.</p>
+        ) : (
+          <ol className="timeline">
+            {ordered.map((step) => (
+              <Step key={step.step} step={step} />
+            ))}
+          </ol>
+        )}
+      </Section>
+      <details className="muted small">
+        <summary>Technical details</summary>
+        <p>
+          {task.id} · try {run.attempt} of {task.max_attempts} · {routeLine(run)}
+          {task.branch && ` · ${task.branch}`}
+        </p>
+      </details>
     </div>
   );
 }
@@ -149,20 +150,70 @@ function Missing({ task, error }: { task: QueueTask; error: unknown }) {
   return <p className="card muted">The timeline could not be loaded.</p>;
 }
 
+/** A waiting job: what it waits for and what waits on it, each of which opens. */
+function Waiting({ task, tasks }: { task: QueueTask; tasks: QueueTask[] }) {
+  const before = blockers(task, tasks);
+  const after = tasks.filter((t) => t.depends_on.includes(task.id) && t.state === "pending");
+  const row = (t: QueueTask) => ({
+    id: t.id,
+    title: titleOf(t),
+    meta: "",
+    status: outcome(t),
+    href: jobLink(t),
+  });
+  return (
+    <div className="stack" style={{ ["--gap" as string]: "var(--space-6)" }}>
+      <div className="row wrap small">
+        <StatusText value={outcome(task)} className="chip" />
+        <span className="muted">
+          {waitsFor(task, tasks)} · up to {task.minutes} min once it starts
+        </span>
+      </div>
+      {before.length > 0 && (
+        <Section title="Waits for">
+          <RowList rows={before.map(row)} />
+        </Section>
+      )}
+      {after.length > 0 && (
+        <Section title="Waiting on this">
+          <RowList rows={after.map(row)} />
+        </Section>
+      )}
+      <details className="muted small">
+        <summary>Technical details</summary>
+        <p>
+          {/* An id describes its job, so a private job's stays off the page. */}
+          {SHOWN.has(task.data_class) && `${task.id} · `}
+          {task.max_attempts} tries at most
+        </p>
+      </details>
+    </div>
+  );
+}
+
 /** The sheet's body: the timeline once it has loaded, else why there is none. */
-function SheetBody({ task }: { task: QueueTask }) {
+function SheetBody({ task, tasks }: { task: QueueTask; tasks: QueueTask[] }) {
   const shown = SHOWN.has(task.data_class);
-  const query = useLocalQueueRun(shown ? task.id : null, task.attempts);
-  if (shown && query.data) return <TimelineBody run={query.data} />;
+  const query = useLocalQueueRun(shown && task.attempts ? task.id : null, task.attempts);
+  if (task.state === "pending" && task.attempts === 0) return <Waiting task={task} tasks={tasks} />;
+  if (shown && query.data) return <TimelineBody run={query.data} task={task} />;
   if (shown && query.isLoading) return <p className="muted">Loading…</p>;
   return <Missing task={task} error={query.error} />;
 }
 
 /** The timeline sheet for one task's latest attempt; closed when `task` is null. */
-export function TimelineSheet({ task, onClose }: { task: QueueTask | null; onClose: () => void }) {
+export function TimelineSheet({
+  task,
+  tasks,
+  onClose,
+}: {
+  task: QueueTask | null;
+  tasks: QueueTask[];
+  onClose: () => void;
+}) {
   return (
-    <Sheet open={task !== null} title={task?.title ?? "Timeline"} onClose={onClose}>
-      {task && <SheetBody task={task} />}
+    <Sheet open={task !== null} title={task ? titleOf(task) : "Timeline"} onClose={onClose}>
+      {task && <SheetBody task={task} tasks={tasks} />}
     </Sheet>
   );
 }
