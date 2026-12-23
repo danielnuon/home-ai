@@ -36,6 +36,7 @@ EXPECTED = {
     "/decision-log": "not_built",
     "/live": "not_built",
     "/work": "partial",
+    "/idea-chats": "not_built",
     "/chat": "built",
     "/personal": "partial",
     "/areas": "built",
