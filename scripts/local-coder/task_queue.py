@@ -1072,6 +1072,28 @@ def _needs_preflight(task: Task) -> bool:
     return task.get("attempts") == 1 and not task.get("baseline_ok")
 
 
+def _base_sha(base: str) -> str | None:
+    """Return the commit ``base`` names in ``REPO``, or None when it names none."""
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(REPO), "rev-parse", "--verify", f"{base}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode != 0:
+        return None
+    sha = result.stdout.strip()
+    if len(sha) == 40 and all(c in "0123456789abcdef" for c in sha):
+        return sha
+    return None
+
+
 def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
     """Run baseline checks on the unchanged starting code.
 
@@ -1085,10 +1107,13 @@ def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
 
     clone_dir = q.root / "preflight" / task["id"]
     clone = clone_dir / "repo"
+    sha = _base_sha(base)
+    if sha is None:
+        return True, "baseline skipped: base not found"
     try:
         shutil.rmtree(clone_dir, ignore_errors=True)
         sh(["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)], log)
-        if sh(["git", "-C", str(clone), "checkout", "-q", "--detach", base], log):
+        if sh(["git", "-C", str(clone), "checkout", "-q", "--detach", sha], log):
             return True, "baseline skipped: clone failed"
         spec_path = attempt_spec(task, q)
         checks = parse_front(spec_path.read_text()).get("checks") or []

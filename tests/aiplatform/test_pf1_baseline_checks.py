@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 _DIR = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 _SPEC = importlib.util.spec_from_file_location("task_queue", _DIR / "task_queue.py")
 assert _SPEC is not None and _SPEC.loader is not None
@@ -23,6 +25,11 @@ _fake_run = type(
 sys.modules["run"] = _fake_run
 
 _SPEC.loader.exec_module(tq)
+
+
+@pytest.fixture(autouse=True)
+def _patch_base_sha(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tq, "_base_sha", lambda base: "a" * 40)
 
 
 # ---------------------------------------------------------------------------
