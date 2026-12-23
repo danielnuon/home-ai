@@ -10,10 +10,11 @@ depends_on: [lr3b-frontier-id]
 allowed_paths:
   - scripts/local-coder/local_review.py
   - tests/aiplatform/test_lr4a_report_text.py
+  - tests/aiplatform/test_lr4b_report_main.py
 checks:
   - python -m pytest -q tests/aiplatform/test_lr4a_report_text.py tests/aiplatform/test_lr4b_report_main.py tests/aiplatform/test_factory_contracts.py
-  - ruff check scripts/local-coder/local_review.py tests/aiplatform/test_lr4a_report_text.py
-  - ruff format --check scripts/local-coder/local_review.py tests/aiplatform/test_lr4a_report_text.py
+  - ruff check scripts/local-coder/local_review.py tests/aiplatform/test_lr4a_report_text.py tests/aiplatform/test_lr4b_report_main.py
+  - ruff format --check scripts/local-coder/local_review.py tests/aiplatform/test_lr4a_report_text.py tests/aiplatform/test_lr4b_report_main.py
   - mypy --follow-imports=silent scripts/local-coder/local_review.py
 ---
 # Local reviewer: the report must work on real task records
@@ -25,14 +26,17 @@ In scripts/local-coder/local_review.py, `report` breaks two rules of its docstri
 3. The rows call `compare` a second time and sort again. Build them from `results`, which already has the id and the outcome.
 
 ## Tests
-Change only tests/aiplatform/test_lr4a_report_text.py. Each new case must fail without its fix.
+In tests/aiplatform/test_lr4a_report_text.py (each new case must fail without its fix; number 1 of the goal may be fixed already):
 - `lr.report([*TASKS, {"id": "c"}, {"id": "d", "local_review": None}], FRONTIER, []) == EXPECTED`.
 - With `FRONTIER` plus `"c": {"id": "c", "verdict": "fix"}` and a task `{"id": "c"}`: "- no_local: 1" is in the text, and no line starts with "| c |".
 - Two problems, "line 3: not JSON" and "line 5: bad id": the text ends with `"\n## Lines that could not be read\n\n- line 3: not JSON\n- line 5: bad id\n"`.
 - `test_report_empty` asserts the same thing twice: use `result.count("no data yet") == 2`.
 - `lr._share((1, 3)) == "1 of 3 (33%)"` and `lr._share((2, 3)) == "2 of 3 (67%)"`.
 
+In tests/aiplatform/test_lr4b_report_main.py change only `test_report_defect_with_linebreak`. It reads `parts[4]`, which is the Result column, so it never looks at the defect. Use the defect `"a" * 50 + "\n" + "b" * 249`, take the row that starts with "| a |", and assert that `row.split("|")[5].strip()` equals `"a" * 50 + " " + "b" * 69` (120 characters).
+
 ## Read only these
+- `sed -n '/^def test_report_defect/,/^def test_report_to_confirm/p' tests/aiplatform/test_lr4b_report_main.py`
 - `sed -n '/^def _share/,/^def main/p' scripts/local-coder/local_review.py`
 - `cat tests/aiplatform/test_lr4a_report_text.py`
 
