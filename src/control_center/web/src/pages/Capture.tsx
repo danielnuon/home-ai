@@ -1,5 +1,5 @@
 /**
- * @file Capture: a quick text note from the phone into the vault's captures folder, with the
+ * @file Quick notes (the code and the address still say "capture"): a text note from the phone into the vault's captures folder, with the
  * area picked. The only write Brain makes to the vault; restricted notes can't be captured here.
  */
 import { useState, type FormEvent } from "react";
@@ -54,7 +54,7 @@ function CaptureForm({ areas }: { areas: AreaCard[] }) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const save = useAction<CaptureResult>({
-    done: (result) => `Saved to ${result.cls}/${result.rel}`,
+    done: () => "Note saved",
   });
 
   const submit = async (event: FormEvent) => {
@@ -90,19 +90,19 @@ function CaptureForm({ areas }: { areas: AreaCard[] }) {
         onChange={(event) => setText(event.target.value)}
       />
       <button type="submit" className="btn primary" disabled={save.busy || !text.trim() || !area}>
-        Save capture
+        Save note
       </button>
     </form>
   );
 }
 
-/** The Capture page. */
+/** The Quick notes page. */
 export default function Capture() {
   const areas = useAreas();
   return (
     <Page
-      title="Capture"
-      subtitle="Saved as a new note in the vault's captures folder. A triage job can suggest where to file it."
+      title="Quick notes"
+      subtitle="Write something down now. It is saved in your vault, to file later."
     >
       <QueryState query={areas}>{(overview) => <CaptureForm areas={overview.areas} />}</QueryState>
     </Page>

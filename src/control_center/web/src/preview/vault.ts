@@ -1,6 +1,6 @@
 /**
  * @file The preview's vault: two areas and a few notes, so Areas, a note, Today's "Due and
- * waiting" and Capture can be tried without the Mac. Dates are fixed; the preview never reads a
+ * waiting" and Quick notes can be tried without the Mac. Dates are fixed; the preview never reads a
  * real vault. Captures are kept in memory until the page reloads.
  */
 import type { components } from "../api/schema";
@@ -144,7 +144,7 @@ export function capture(body: Record<string, unknown>): S["CaptureResult"] {
   const title =
     (typeof body.title === "string" && body.title) ||
     text.split("\n")[0]?.slice(0, 60) ||
-    "Capture";
+    "Quick note";
   const rel = `captures/preview-${captured.length + 1}.md`;
   captured.push({
     cls,

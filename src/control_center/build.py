@@ -188,10 +188,9 @@ AREAS: tuple[Area, ...] = (
     ),
     Area(
         "/capture",
-        "Capture",
+        "Quick notes",
         "Pivot phase 2 (spec v2 8.1)",
-        "A quick note from the phone into the vault's captures folder, filed later by a triage "
-        "job.",
+        "A note from the phone into the vault's captures folder, filed later by a triage job.",
         ("/capture",),
         private=True,
         cleared=True,  # public and internal captures only; restricted is refused by aivault

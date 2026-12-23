@@ -25,7 +25,7 @@ In src/aiplatform/aivault/filing.py write the body of `file_capture`, exactly as
 ## Tests
 Create tests/aiplatform/test_fc1b_file_capture.py. Build a vault in tmp_path with the folders of `layout.SUBDIRS` for the internal class.
 - A task goes to notes/, a project to projects/; the name stays, the capture is gone, the returned path is right and the content equals `filed_text(...)`.
-- Refused with "Only a capture can be filed.": `notes/x.md`, `captures/sub/x.md`, `captures/x.txt`, `../captures/x.md`, `captures/../notes/x.md`, `/captures/x.md`, a capture that is a symbolic link, a capture with two hard links, and any capture in the public class. Nothing changes on disk.
+- Refused with "Only a quick note can be filed.": `notes/x.md`, `captures/sub/x.md`, `captures/x.txt`, `../captures/x.md`, `captures/../notes/x.md`, `/captures/x.md`, a capture that is a symbolic link, a capture with two hard links, and any capture in the public class. Nothing changes on disk.
 - A missing capture raises FileNotFoundError.
 - A different note already at the target: refused, both files keep their bytes.
 - The same bytes already at the target (a move that was cut off): the capture is removed and the path returned.
