@@ -117,8 +117,7 @@ UPDATE_CHECK_S = 600
 CI_CHECKS_URL = (
     "https://api.github.com/repos/danielnuon/home-ai/commits/{sha}/check-runs?check_name=ci"
 )
-"""GitHub's check runs named ``ci`` for one commit (public repository, no token). Wrap the string
-with implicit concatenation to keep lines under 100 characters, here and in ``CODE_PATHS``."""
+"""GitHub's check runs named ``ci`` for one commit (public repository, no token)."""
 CODE_PATHS = [
     "scripts/local-coder/",
     ":(exclude)scripts/local-coder/tasks/",
@@ -1292,43 +1291,46 @@ def queue_code_update(worktree: Path) -> str | None:
 
     Returns the new sha if the code differs, or None otherwise.
     """
-    result = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(worktree),
-            "fetch",
-            "-q",
-            "origin",
-            "+refs/heads/main:refs/remotes/origin/main",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
-    if result.returncode != 0:
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(worktree),
+                "fetch",
+                "-q",
+                "origin",
+                "+refs/heads/main:refs/remotes/origin/main",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        if result.returncode != 0:
+            return None
+        result = subprocess.run(
+            ["git", "-C", str(worktree), "rev-parse", "refs/remotes/origin/main"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        if result.returncode != 0:
+            return None
+        sha = result.stdout.strip()
+        result = subprocess.run(
+            ["git", "-C", str(worktree), "diff", "--quiet", "HEAD", sha, "--", *CODE_PATHS],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        if result.returncode == 1:
+            return sha
         return None
-    result = subprocess.run(
-        ["git", "-C", str(worktree), "rev-parse", "refs/remotes/origin/main"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
-    if result.returncode != 0:
+    except (subprocess.TimeoutExpired, OSError):
         return None
-    sha = result.stdout.strip()
-    result = subprocess.run(
-        ["git", "-C", str(worktree), "diff", "--quiet", "HEAD", sha, "--", *CODE_PATHS],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
-    if result.returncode == 1:
-        return sha
-    return None
 
 
 def main_ci_green(sha: str, fetch: Callable[[str], bytes] | None = None) -> bool:
@@ -1344,26 +1346,29 @@ def main_ci_green(sha: str, fetch: Callable[[str], bytes] | None = None) -> bool
         import urllib.request
 
         def _fetch(url: str) -> bytes:
-            return urllib.request.urlopen(url, timeout=20).read()  # type: ignore[no-any-return]
+            req = urllib.request.Request(url, headers={"User-Agent": "home-ai-queue"})
+            return urllib.request.urlopen(req, timeout=20).read()  # type: ignore[no-any-return]
 
         fetch = _fetch
     try:
         url = CI_CHECKS_URL.format(sha=sha)
         body = fetch(url)
         data = json.loads(body)
-    except (json.JSONDecodeError, OSError):
+    except Exception:  # noqa: BLE001
+        return False
+    if not isinstance(data, dict):
         return False
     check_runs = data.get("check_runs")
     if not isinstance(check_runs, list):
         return False
-    ci_entries = [cr for cr in check_runs if cr.get("name") == "ci"]
+    ci_entries = [cr for cr in check_runs if isinstance(cr, dict) and cr.get("name") == "ci"]
     if not ci_entries:
         return False
     has_success = any(
         cr.get("status") == "completed" and cr.get("conclusion") == "success" for cr in ci_entries
     )
     has_other = any(
-        cr.get("status") == "completed" and cr.get("conclusion") != "success" for cr in ci_entries
+        cr.get("status") != "completed" or cr.get("conclusion") != "success" for cr in ci_entries
     )
     return has_success and not has_other
 
