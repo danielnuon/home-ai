@@ -198,9 +198,10 @@ def redact(text: str, words: Mapping[str, str]) -> str:
 def redact_lines(text: str, words: Mapping[str, str]) -> str:
     r"""Hand-written prose with every line that names a private word left out.
 
-    A line is dropped when :func:`redact` would change it; the other lines are kept as they
-    are, joined with ``"\n"``. Used for review lists, where a sentence around an id can say
-    as much as the id.
+    A line is dropped when ``redact(line, words) != run_export.plain(line)`` (so folding
+    alone, such as an ellipsis or a non-breaking space, never drops a line); the other lines
+    are kept as they are, joined with ``"\n"``. Used for review lists, where a sentence
+    around an id can say as much as the id.
 
     Args:
         text: The prose.
