@@ -436,8 +436,7 @@ class Queue:
         for gate in task.get("gates", []):
             if not self.gate_open(gate, by_id):
                 return f"gated on {gate}"
-        in_review = [d for d in deps if by_id[d]["state"] == "review"]
-        if len(in_review) > 1:
+        if len(review_tips(deps, by_id)) > 1:
             return "more than one dependency awaits review; merge one first"
         not_before = task.get("not_before")
         if not_before and not_before > now():
@@ -466,9 +465,10 @@ class Queue:
     def base_for(self, task: Task) -> str:
         """The ref a task starts from: its dependency still in review, else ``origin/main``."""
         by_id = {t["id"]: t for t in self.tasks()}
-        for dep in resolved_deps(task, by_id):
-            other = by_id[dep]
-            if other["state"] == "review" and other.get("branch"):
+        tips = review_tips(resolved_deps(task, by_id), by_id)
+        for tip in tips:
+            other = by_id[tip]
+            if other.get("branch"):
                 return f"refs/heads/{other['branch']}"
         return "origin/main"
 
@@ -684,6 +684,23 @@ def replaced_closure(task_id: str, by_id: dict[str, Task]) -> set[str]:
             seen.add(current)
             todo += by_id.get(current, {}).get("replaced_by", [])
     return seen
+
+
+def review_tips(deps: list[str], by_id: dict[str, Task]) -> list[str]:
+    """Return review dependencies that no other waiting review dependency leads to.
+
+    Args:
+        deps: dependency ids to consider.
+        by_id: mapping of task id to task dict.
+
+    Returns:
+        The subset of review deps that are not reachable from any other review dep.
+    """
+    waiting = [d for d in deps if by_id[d]["state"] == "review"]
+    tips = [d for d in waiting if not any(d in reachable(o, by_id) for o in waiting if o != d)]
+    if len(tips) == 0 and len(waiting) > 0:
+        return waiting
+    return tips
 
 
 def known(value: Any, allowed: tuple[str, ...]) -> str:
