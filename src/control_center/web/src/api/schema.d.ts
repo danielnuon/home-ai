@@ -5173,7 +5173,7 @@ export interface components {
     };
     /**
      * FileCaptureResult
-     * @description Where the note is now.
+     * @description Where the note is now, and the recorded change that undo takes back.
      */
     FileCaptureResult: {
       /** Rel */
@@ -5183,6 +5183,8 @@ export interface components {
        * @enum {string}
        */
       cls: "public" | "internal";
+      /** Change */
+      change: string;
     };
     /**
      * FinanceOverview

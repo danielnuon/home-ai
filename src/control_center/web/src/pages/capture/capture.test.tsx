@@ -66,7 +66,11 @@ const answers = {
     note("notes/filter.md", { type: "task", area: "reading", due: "2026-12-18" }),
   [`GET ${API}/notes/public/captures/app.md`]: () =>
     note("captures/app.md", { type: "note", area: "side" }, "public"),
-  [`POST ${API}/capture/file`]: () => ({ rel: "notes/filter.md", cls: "internal" }),
+  [`POST ${API}/capture/file`]: () => ({
+    rel: "notes/filter.md",
+    cls: "internal",
+    change: "chg-1",
+  }),
   [`POST ${API}/capture/jobs`]: () => ({ status: 202, body: { id: "job-1" } }),
 };
 

@@ -210,7 +210,7 @@ AREAS: tuple[Area, ...] = (
         "Filing",
         "Pivot phase 2 (spec v2 8.1)",
         "Moves a quick note to its area as a note, task or project. Waits for queue tasks fc1a "
-        "to fc2.",
+        "to fc2 and uc1 to uc5.",
         ("/capture/file",),
         private=True,
     ),

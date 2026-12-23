@@ -6,6 +6,7 @@ Quick notes pages stay "Not built yet" until the ``aivault`` client replaces it.
 
 import hashlib
 import re
+import secrets
 from datetime import UTC, date, datetime, timedelta
 
 from control_center.backends.errors import NotFoundError, RefusedError, StepUpRequiredError
@@ -220,7 +221,8 @@ class MockVault:
         if request.due:
             note["due"] = request.due.isoformat()
         self._notes[request.cls, rel] = note
-        return FileCaptureResult(rel=rel, cls=request.cls)
+        change = f"chg-20260102-030405-{secrets.token_hex(3)}"
+        return FileCaptureResult(rel=rel, cls=request.cls, change=change)
 
     def fingerprint(self) -> str:
         """Changes when a capture is added."""

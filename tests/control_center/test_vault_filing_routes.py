@@ -140,7 +140,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
         sent.append(request)
         if request["op"] == "brain.recent":
             return {"ok": True, "notes": []}
-        return {"ok": True, "rel": "notes/a.md", "cls": "internal"}
+        return {"ok": True, "rel": "notes/a.md", "cls": "internal", "change": "chg-1"}
 
     monkeypatch.setattr(vault_client, "call", call)
     yield sent

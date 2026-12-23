@@ -10,6 +10,7 @@ bodies; the docstrings, signatures and constants are pinned in
 ``tests/aiplatform/test_factory_contracts.py``.
 """
 
+import shlex
 from collections.abc import Callable, Mapping
 from typing import Any, NoReturn
 
@@ -64,9 +65,17 @@ def red_command(front: Mapping[str, Any], patch: str) -> str | None:
 
     Raises:
         ValueError: ``red`` is true but the patch creates no test file.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = front, patch
-    _not_written("vg1-gate-commands")
+    """
+    import diffcheck
+
+    if str(front.get("red", "")).lower() != "true":
+        return None
+
+    files = diffcheck.parse_diff(patch)
+    test_files = sorted(fd.path for fd in files if fd.created and diffcheck.is_test_file(fd.path))
+    if not test_files:
+        raise ValueError("red check: no new test file")
+    return "python -m pytest -q -p no:cacheprovider " + " ".join(test_files)
 
 
 def mutation_command(front: Mapping[str, Any], patch: str) -> str | None:
@@ -85,11 +94,20 @@ def mutation_command(front: Mapping[str, Any], patch: str) -> str | None:
     Returns:
         The command, or None.
     """
-    _ = front, patch
-    _not_written("vg1-gate-commands")
+    import gates
+
+    kind = str(front.get("kind", ""))
+    allowed_paths = list(front.get("allowed_paths") or [])
+    tests = list(front.get("tests") or [])
+    paths = allowed_paths + tests
+
+    args = gates.mutation_args(kind, patch, paths, MUTATION_REPORT)
+    if args is None:
+        return None
+    return "python " + MUTATE_SCRIPT + " " + shlex.join(args)
 
 
-def run_gates(  # noqa: PLR0913 the gates' inputs and two injected readers
+def run_gates(  # noqa: PLR0913
     front: Mapping[str, Any],
     patch: str,
     protected_text: str,

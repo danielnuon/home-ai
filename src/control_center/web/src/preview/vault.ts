@@ -211,7 +211,7 @@ export function fileCapture(body: S["FileCaptureRequest"]): S["FileCaptureResult
   note.front = { type: body.kind, area: body.area };
   if (body.kind !== "note") note.front.status = "active";
   if (body.due) note.front.due = body.due;
-  return { rel: note.rel, cls: "internal" };
+  return { rel: note.rel, cls: "internal", change: "chg-20261217-080000-000001" };
 }
 
 let jobs = 0;

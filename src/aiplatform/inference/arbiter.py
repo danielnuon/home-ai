@@ -132,9 +132,11 @@ class Arbiter:
                 "switch cap reached for this hour (models.pool.max_switches_per_hour)"
             )
         for name in sorted(self.state.loaded - target):
+            self.state.loaded.discard(name)
             self.engine.unload(name)
         for name in sorted(target - self.state.loaded):
             self.engine.load(name, self._weights(name))
+            self.state.loaded.add(name)
         self.history.append((self.state.mode, mode))
         self.state = ModeState(mode, target, family if mode is Mode.S else None)
 
@@ -189,7 +191,9 @@ class Arbiter:
             return {candidate}
         if family is None:
             raise SwitchRefused("mode S needs a specialist family")
-        specialist = self.lock.model_for(family)
+        assignment = self.lock.assignments[family]
+        strong = assignment.strong_model
+        specialist = strong if strong else self.lock.model_for(family)
         with_resident = {specialist, embed, *self.lock.resident_set}
         if self._bytes(with_resident) <= POOL_BYTES:
             return with_resident

@@ -242,6 +242,12 @@ def step(  # noqa: PLR0913,PLR0917
         return Decision("hold", "task already merged")
 
     _check_review(task)
+    known = ledger["prs"].get(task.id)
+    if known is not None:
+        commit = gh.merged_commit(known, task.branch, task.sha)
+        if commit is not None:
+            _record_merge(ledger, task, commit, today)
+            return Decision("hold", "task already merged")
     title = f"Factory {task.id}"
     body = f"Factory task {task.id}, risk {task.risk}.\nReviewed head: {task.sha}."
     n = gh.open_pr(task.branch, title, body)
@@ -276,17 +282,7 @@ def step(  # noqa: PLR0913,PLR0917
 
     if decision.action == "merge":
         merge_sha = gh.merge(n, task.sha)
-        ledger["merges"].append(
-            {
-                "sha": merge_sha,
-                "item": task.id,
-                "risk": task.risk,
-                "owner_tapped": False,
-                "reverted": False,
-                "escape": False,
-                "date": today.isoformat(),
-            }
-        )
+        _record_merge(ledger, task, merge_sha, today)
 
     return decision
 
@@ -326,6 +322,21 @@ def _check_review(task: Task) -> None:
         raise ValueError("branch does not match approved task")
     if task.risk not in merge_policy.RISKS:
         raise ValueError("invalid approved risk")
+
+
+def _record_merge(ledger: dict[str, Any], task: Task, sha: str, today: date) -> None:
+    """Append a merge record to the ledger."""
+    ledger["merges"].append(
+        {
+            "sha": sha,
+            "item": task.id,
+            "risk": task.risk,
+            "owner_tapped": False,
+            "reverted": False,
+            "escape": False,
+            "date": today.isoformat(),
+        }
+    )
 
 
 def _review_snapshot(path: Path) -> list[Task]:

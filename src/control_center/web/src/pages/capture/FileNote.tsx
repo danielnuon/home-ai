@@ -83,7 +83,7 @@ function FileForm({ note, areas }: { note: NoteView; areas: AreaCard[] }) {
       <button type="submit" className="btn primary" disabled={busy || !area}>
         File as a {kind}
       </button>
-      <p className="muted small">{AFTER[kind]} Filing can&apos;t be undone here.</p>
+      <p className="muted small">{AFTER[kind]}</p>
     </form>
   );
 }
