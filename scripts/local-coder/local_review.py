@@ -23,11 +23,14 @@ lr4 write the bodies; the docstrings, signatures and constants are the contract 
 ``test_factory_contracts.py``).
 """
 
+import re
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, NoReturn
 
+import diffcheck
 import review_job
+import verdict
 
 REVIEWERS = (("qwen3.6-27b", "mlx-community/Qwen3.6-27B-OptiQ-4bit"),)
 """Models that may review, best first: the name in ``models.lock`` and the repository."""
@@ -275,8 +278,44 @@ def verdict_text(patch: str) -> str:
             than once, it has no lines, or its ``new file mode`` is not ``100644`` or
             ``100755`` (a link or a submodule).
     """
-    _ = patch
-    _not_written("lr2-read-review")
+    # Build the regex pattern for the diff header
+    escaped_path = re.escape(review_job.VERDICT_PATH)
+    header_re = re.compile(
+        r"^diff --git a/"
+        + escaped_path
+        + r" b/"
+        + escaped_path
+        + r"\nnew file mode (100644|100755)$",
+        re.MULTILINE,
+    )
+
+    # Find all occurrences of the verdict file in the patch
+    matches = list(header_re.finditer(patch))
+    if not matches:
+        raise ValueError("the review wrote no verdict file")
+    if len(matches) > 1:
+        raise ValueError("the review wrote no verdict file")
+
+    # Check the mode
+    mode = matches[0].group(1)
+    if mode not in ("100644", "100755"):
+        raise ValueError("the verdict is not a plain file")
+
+    # Parse the diff and find the file
+    file_diffs = diffcheck.parse_diff(patch)
+    verdict_file = None
+    for fd in file_diffs:
+        if fd.path == review_job.VERDICT_PATH and fd.created:
+            verdict_file = fd
+            break
+
+    if verdict_file is None:
+        raise ValueError("the review wrote no verdict file")
+
+    if not verdict_file.added:
+        raise ValueError("the review wrote no verdict file")
+
+    return "\n".join(line for _, line in verdict_file.added)
 
 
 def read_review(patch: str, meta: Mapping[str, Any]) -> dict[str, Any]:
@@ -298,8 +337,62 @@ def read_review(patch: str, meta: Mapping[str, Any]) -> dict[str, Any]:
     Returns:
         The record.
     """
-    _ = (patch, meta)
-    _not_written("lr2-read-review")
+    try:
+        text = verdict_text(patch)
+    except ValueError as exc:
+        error_text = str(exc)[:MAX_ERROR]
+        return {
+            "version": RECORD_VERSION,
+            "verdict": "none",
+            "blocks": None,
+            "findings": [],
+            "probes": 0,
+            "error": error_text,
+            "model": meta.get("model"),
+            "sha": meta.get("sha"),
+            "time": meta.get("time"),
+            "minutes": meta.get("minutes"),
+        }
+
+    try:
+        parsed = verdict.parse_verdict(text)
+    except ValueError as exc:
+        error_text = str(exc)[:MAX_ERROR]
+        return {
+            "version": RECORD_VERSION,
+            "verdict": "none",
+            "blocks": None,
+            "findings": [],
+            "probes": 0,
+            "error": error_text,
+            "model": meta.get("model"),
+            "sha": meta.get("sha"),
+            "time": meta.get("time"),
+            "minutes": meta.get("minutes"),
+        }
+
+    is_blocking = verdict.blocks(parsed, 0)
+    verdict_str = parsed.verdict
+    if verdict_str == "approve" and is_blocking:
+        verdict_str = "none"
+
+    findings_dicts = [
+        {"file": f.file, "line": f.line, "severity": f.severity, "why": f.why}
+        for f in parsed.findings
+    ]
+
+    return {
+        "version": RECORD_VERSION,
+        "verdict": verdict_str,
+        "blocks": is_blocking if verdict_str != "none" else None,
+        "findings": findings_dicts,
+        "probes": len(parsed.probes),
+        "error": "",
+        "model": meta.get("model"),
+        "sha": meta.get("sha"),
+        "time": meta.get("time"),
+        "minutes": meta.get("minutes"),
+    }
 
 
 def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
