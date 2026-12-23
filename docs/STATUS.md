@@ -68,8 +68,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`).
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
-  (`weekly_numbers.py`). `ap1` names the check behind a rolled-back install, and `fb1` matches
-  transfers and bills after a statement import.
+  (`weekly_numbers.py`). `ap1` names the check behind a rolled-back install.
+- Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
+  real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),
