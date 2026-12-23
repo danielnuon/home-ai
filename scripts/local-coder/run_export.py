@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -86,6 +87,21 @@ def _int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _speed(value: Any) -> float | None:
+    """A float above 0 and at most 1000, or None for anything else."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 0 < value <= 1000 else None
+    if isinstance(value, float):
+        if math.isnan(value):
+            return None
+        if value == float("inf") or value == float("-inf"):
+            return None
+        return value if 0 < value <= 1000 else None
+    return None
+
+
 def export_step(line: dict[str, Any]) -> dict[str, Any] | None:
     """One timeline line as Brain sees it: an allowlist of fields, every text scrubbed."""
     step = _int(line.get("step"))
@@ -144,6 +160,13 @@ def run_view(
     body = [line for line in lines if not line.get("start")][-MAX_STEPS:]
     steps = [s for s in (export_step(line) for line in body) if s is not None]
     route = start.get("route")
+    # newest non-final line's tokens_per_second
+    newest_step = None
+    for line in reversed(body):
+        if not line.get("final"):
+            newest_step = line
+            break
+    speed = _speed(newest_step.get("tokens_per_second")) if newest_step else None
     return {
         "version": 1,
         "updated": timeline.now(),
@@ -155,6 +178,7 @@ def run_view(
         "route": route if route in ("local", "burst") else "local",
         "model": scrub(start.get("model"), 120) or None,
         "steps": steps,
+        "tokens_per_second": speed,
     }
 
 
