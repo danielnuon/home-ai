@@ -27,6 +27,8 @@ A seeded review is an ordinary review task that also has `seed`, `seed_day`, `se
 
 A review that gives up without an infra failure already calls `store_local_review` with the verdict "none", so it counts as a miss. An infra failure stores nothing. Leave both as they are.
 
+There is no git in this sandbox. Edit existing files in place with small replacements; never rewrite a file you have only partly read.
+
 ## Tests
 Create tests/aiplatform/test_se5_store_seed_result.py. Import the module and build the queue as tests/aiplatform/test_lr6_review_attempt.py does, with its fake `run_agent`. Never run Docker, git or a model. The review task is `rv-daily-20260102-1`, `reviews` "daily-20260102-1", with `seed` "a", `seed_day` "2026-01-02", `seed_path` "src/a.py" and `seed_lines` [10].
 - A blocking finding on "src/a.py" line 10: the task is `done`, the file has one line with `caught` true, and `seeded_review.parse_results` reads it without problems.
