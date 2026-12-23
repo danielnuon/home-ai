@@ -11,6 +11,7 @@ JSON file per session under ``store``.
 
 import hashlib
 import json
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -234,19 +235,12 @@ def _split_assumption(rest: str) -> tuple[str, str] | None:
 
     Returns ``(assumption, test)`` or ``None`` if no valid split.
     """
-    lower = rest.lower()
-    # Find the first '|' then look for 'test:' after optional whitespace
-    idx = lower.find("|")
-    if idx == -1:
+    m = re.search(r"\s*\|\s*test:", rest, re.IGNORECASE)
+    if m is None:
         return None
-    after_pipe = lower[idx + 1 :]
-    test_idx = after_pipe.find("test:")
-    if test_idx == -1:
-        return None
-    # Absolute position of 'test:' in rest
-    abs_idx = idx + 1 + test_idx
-    assumption = rest[:idx].strip()
-    test = rest[abs_idx + len("test:") :].strip()
+    abs_idx = m.start()
+    assumption = rest[:abs_idx].strip()
+    test = rest[m.end() :].strip()
     if assumption and test:
         return (assumption, test)
     return None
@@ -257,8 +251,7 @@ def _parse_line(stripped: str) -> tuple[str | None, str | None, tuple[str, str] 
     lower = stripped.lower()
     if lower.startswith("problem:"):
         val = stripped[len("problem:") :].strip()
-        if val:
-            return (val, None, None)
+        return (val, None, None)
     elif lower.startswith("recommendation:"):
         return (None, stripped[len("recommendation:") :].strip(), None)
     elif lower.startswith("assumption:"):
@@ -288,7 +281,7 @@ def parse_frame(reply: str) -> tuple[str, list[tuple[str, str]], str]:
             part.
     """
     problem: str | None = None
-    recommendations: list[str] = []
+    first_recommendation: str | None = None
     assumptions: list[tuple[str, str]] = []
     for line in reply.splitlines():
         stripped = line.strip()
@@ -297,17 +290,19 @@ def parse_frame(reply: str) -> tuple[str, list[tuple[str, str]], str]:
         p, r, a = _parse_line(stripped)
         if p is not None and problem is None:
             problem = p
-        if r is not None:
-            recommendations.append(r)
+        if r is not None and first_recommendation is None:
+            first_recommendation = r
         if a is not None:
             assumptions.append(a)
     if not problem:
         raise ValueError("no PROBLEM")
-    if not recommendations:
+    if first_recommendation is None:
         raise ValueError("no RECOMMENDATION")
+    if not first_recommendation:
+        raise ValueError("blank RECOMMENDATION")
     if not assumptions:
         raise ValueError("no assumption")
-    return (problem, assumptions[:MAX_ASSUMPTIONS], recommendations[0])
+    return (problem, assumptions[:MAX_ASSUMPTIONS], first_recommendation)
 
 
 def note_text(session: IdeaSession, framed: str, now: datetime) -> str:
