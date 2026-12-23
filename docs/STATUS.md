@@ -132,7 +132,7 @@ Codex or Claude session. Keep that file and the queue's run logs off GitHub.
 | Diff checks | dc2–dc4 and the correction retain the protected-path and pattern functions, including for one-shot iterators. The test fixtures for brief and vault routes now use isolated paths. |
 | Factory | The GitHub client, ledger and review selection are implemented. Review and rework specs and post-install evidence are implemented. The queue integration plan still needs mu4 on main. Review its drafts before dispatching any code. |
 | Measurement | Each queue attempt records its model, calls and tokens in, cached and out in `queue/metrics.jsonl` (empty when unknown). The supervisor samples how busy the queue is once a minute into `queue/occupancy.jsonl`. `metrics_report.py` and `tuning.py` sum both, by week and by persona, but nothing schedules them yet. Checked helpers cover the blinded comparison (`comparison.py`), CLI and reviewer choice (`replay.py`, with ten pinned past tasks in `docs/work/phase-0b/build-replays.json`), daily seeded reviews (`seed_schedule.py`), slice progress and escaped-defect tracing. None has been run on real results yet. |
-| Phase 1 and 2 | The vault tool wiring is reviewed. Check the new policy at the desk before using the tools. Draft jobs, scan and rollup tests and migration checks still need review. |
+| Phase 1 and 2 | The vault tool wiring is reviewed. Check the new policy at the desk before using the tools. Draft jobs, scan and rollup tests still need review. |
 | Later work | The restored features have bounded tasks behind factory validation. Specs `rfi*`, `rfm*`, `rfs*`, `rfv*`, `rfg*`, `rfw*` and `rfb*` fill the gaps between the built parts (ideation, maintenance scans and triage, selector, voice, images and video probe, Wayfinder, browser relay); none is built yet. `aivault/service.py` holds the limits for saving an idea note, and the `brain.idea` op itself comes with `rfi4`. New pages, model files, service installs and turning the relay on are not in these specs. Keep cleanup gated on `phase2-validated` and the Phase 3 tuning review. |
 
 When two consecutive calls in the same coding job hit the reasoning limit without an answer
@@ -162,7 +162,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   file yet: vl15 and vl16 connect it to startup, then the desk creates its folder and sets
   `BRAIN_BUILD_EXPORT`.
 - **Migration of `personal.db` tables to vault notes**: empty optional fields no longer reach a note as
-  `None` (vm9). The batch checks (vm3 to vm13) wait for vm18. After that comes a dry run with a count check, then one
+  `None` (vm9). The batch checks are in
+  (`migration_check.py`: row counts, a summary that names no row, and a readback check; vm3 to vm18).
+  Next come the reader and the desk command (mg1 to mg6), then a dry run with a count check, then one
   Owner tap for the real run.
 - **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
