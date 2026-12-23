@@ -46,6 +46,7 @@ class FakeGitHub:
         self.pr_files_calls: list[int] = []
         self.check_state_calls: list[str] = []
         self.merge_calls: list[tuple[int, str]] = []
+        self.merged_commit_calls: list[tuple[int, str, str]] = []
 
     def open_pr(self, head: str, title: str, body: str) -> int:
         """Open a PR and return its number."""
@@ -70,6 +71,11 @@ class FakeGitHub:
         """Merge the PR and return the merge sha."""
         self.merge_calls.append((number, sha))
         return self.merge_val
+
+    def merged_commit(self, number: int, branch: str, sha: str) -> str | None:
+        """Return None to its FakeGitHub."""
+        self.merged_commit_calls.append((number, branch, sha))
+        return None
 
 
 TODAY = date(2026, 12, 19)
