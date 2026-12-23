@@ -71,6 +71,11 @@ VIEW_GRANT_S = 300.0
 VIEW_PURPOSE = "restricted_view:vault"
 DRAFT_MAX = 200_000
 DRAFT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}\.md")
+IDEA_NAME = re.compile(r"idea-\d{8}-\d{6}-[0-9a-f]{6}\.md")
+"""The note name of a framed idea (``jobs/idea_sessions.py`` makes the id)."""
+IDEA_VERSIONS = 20
+"""Notes one idea may leave: the vault never replaces a note, so framing again adds one."""
+IDEAS_PER_DAY = 50
 LIST_MAX = 2_000
 SEARCH_LIMIT = 50
 QUERY_MAX = 200
@@ -162,7 +167,7 @@ def _clean(text: str) -> str:
 JOBS_CLASSES = (DataClass.PUBLIC, DataClass.INTERNAL)
 """Classes the queue's non-code job runner may read and draft in; restricted jobs are refused."""
 JOB_OPS = ("job.read", "job.list", "job.search", "job.draft")
-AUDITED = ("job.read", "job.list", "job.search", "job.draft", "brain.capture")
+AUDITED = ("job.read", "job.list", "job.search", "job.draft", "brain.capture", "brain.idea")
 """Ops that leave an audit line (design R8); Brain reads are not logged."""
 
 
