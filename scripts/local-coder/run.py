@@ -244,6 +244,25 @@ def reset_git(repo: Path, config: bytes) -> None:
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
 
 
+def staged_changes(repo: Path, base_sha: str) -> tuple[str, list[str], str]:
+    """The staged patch, touched paths and numstat against ``base_sha``, renames split.
+
+    Every call passes ``--no-renames`` so a moved file shows as a deletion of the old path and
+    a creation of the new one, in the patch and in the touched list. Paths come from
+    ``--name-only -z`` (NUL-separated), so a path with spaces stays one entry.
+    """
+    patch = git(repo, "diff", "--cached", "--no-renames", "--binary", base_sha)
+    touched = [
+        p
+        for p in git(repo, "diff", "--cached", "--no-renames", "--name-only", "-z", base_sha).split(
+            "\0"
+        )
+        if p
+    ]
+    numstat = git(repo, "diff", "--cached", "--no-renames", "--numstat", base_sha)
+    return patch, touched, numstat
+
+
 class TimelineAgent(DefaultAgent):
     """The default agent, appending one timeline line per step for Brain (decision 257)."""
 
@@ -376,13 +395,12 @@ def main() -> None:
     # not pick up an fsmonitor, hooks path or filter the agent planted.
     reset_git(repo, git_config)
     git(repo, "add", "-A")
-    patch = git(repo, "diff", "--cached", "--binary", base_sha)
+    patch, touched, numstat = staged_changes(repo, base_sha)
     (task_dir / "patch.diff").write_text(patch)
-    touched = git(repo, "diff", "--cached", "--name-only", base_sha).split()
     timeline.final(
         agent.n_calls,
         outcome.get("exit_status"),
-        git(repo, "diff", "--cached", "--numstat", base_sha),
+        numstat,
     )
     allowed = meta.get("allowed_paths") or []
     outside = (
