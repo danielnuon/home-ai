@@ -61,7 +61,12 @@ leaves no answer anyway and costs about 3 minutes before the no-thinking retry (
 2026-12-09). 6,000 halves that, and the retry still answers."""
 
 
-def to_call(body: dict[str, Any]) -> Call:
+REVIEW_REASONING = 2000
+"""Thinking tokens per step of a review, a third of the coder's, because the reviewer model
+writes about a quarter as fast."""
+
+
+def to_call(body: dict[str, Any], review_model: str = "") -> Call:
     """One worker call from a chat-completions request.
 
     Assistant tool calls carry their arguments as a JSON string in the OpenAI form; the model's
@@ -86,7 +91,7 @@ def to_call(body: dict[str, Any]) -> Call:
         messages.append(message)
     tools = body.get("tools") or []
     size = len(json.dumps(messages)) + len(json.dumps(tools))
-    return Call(
+    call = Call(
         family=Family.CODE,
         role=ROLE,
         prompt_tokens=size // CHARS_PER_TOKEN,
@@ -97,6 +102,11 @@ def to_call(body: dict[str, Any]) -> Call:
         messages=tuple(messages),
         tools=tuple(tools),
     )
+    if review_model:
+        return dataclasses.replace(
+            call, family=Family.REVIEW, model=review_model, reasoning_budget=REVIEW_REASONING
+        )
+    return call
 
 
 def _decoded(call: dict[str, Any]) -> dict[str, Any]:
@@ -165,17 +175,18 @@ _DIRECT_REQUESTS = 3
 class Shim:
     """The worker client and the key callers must present."""
 
-    def __init__(self, worker: RemoteWorker, key: str) -> None:
+    def __init__(self, worker: RemoteWorker, key: str, review_model: str = "") -> None:
         """Serve calls on ``worker`` for callers holding ``key``."""
         self.worker = worker
         self.key = key
+        self.review_model = review_model
         self._state_lock = threading.Lock()
         self._empty_caps = 0
         self._direct_left = 0
 
     def _next_call(self, body: dict[str, Any]) -> Call:
         """Only this run can consume its short direct-response window."""
-        call = to_call(body)
+        call = to_call(body, self.review_model)
         with self._state_lock:
             if self._direct_left:
                 self._direct_left -= 1
@@ -308,13 +319,14 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="worker_shim.py")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--token-file", type=Path, required=True)
+    parser.add_argument("--review-model", default="")
     args = parser.parse_args(argv)
     key = os.environ.get("LOCAL_CODER_SHIM_KEY", "")
     if len(key) < 32:
         sys.exit("LOCAL_CODER_SHIM_KEY must hold a random key of at least 32 characters")
     # The client reads the lock only for the pool report, which the shim never asks for.
     worker = RemoteWorker(cast(ModelsLock, None), args.token_file.read_text().strip())
-    _Server(args.port, Shim(worker, key)).serve_forever()
+    _Server(args.port, Shim(worker, key, args.review_model)).serve_forever()
 
 
 if __name__ == "__main__":

@@ -81,12 +81,19 @@ def server_up() -> bool:
         return False
 
 
-def start_server(log: Path) -> tuple[subprocess.Popen | None, str, int]:
+def start_server(log: Path, review_model: str = "") -> tuple[subprocess.Popen | None, str, int]:
     """The model endpoint for this run: (process to stop or None, API key, port).
 
     An mlx-lm server already up is reused; with the platform's MLX worker up, the shim fronts
     it; otherwise a stock mlx-lm server is started for the run.
     """
+    if review_model:
+        if not worker_up():
+            sys.exit("a review needs the MLX worker, which is not up")
+        try:
+            return start_shim(log, review_model)
+        except RuntimeError as err:
+            sys.exit(str(err))
     if server_up():
         return None, "local", PORT
     if worker_up():
@@ -275,7 +282,7 @@ def make_agent(
 ) -> tuple[TimelineAgent, Timeline]:
     """The agent under the run's limits, and the timeline it writes for Brain."""
     timeline = Timeline(args.timeline, excerpts=not args.no_excerpts)
-    timeline.start(MODEL, args.steps)
+    timeline.start(args.review_model or MODEL, args.steps)
     agent = TimelineAgent(
         model,
         env,
@@ -301,6 +308,11 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--timeline", type=Path, help="append one JSON line per step here")
     ap.add_argument(
         "--no-excerpts", action="store_true", help="keep no command output (restricted jobs)"
+    )
+    ap.add_argument(
+        "--review-model",
+        default="",
+        help="review with this worker model instead of the coder's",
     )
     return ap.parse_args()
 
@@ -341,10 +353,10 @@ def main() -> None:
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
     git_config = (repo / ".git" / "config").read_bytes()
 
-    server, api_key, port = start_server(task_dir / "model-server.log")
+    server, api_key, port = start_server(task_dir / "model-server.log", args.review_model)
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
     model = LitellmModel(
-        model_name=f"openai/{MODEL}",
+        model_name=f"openai/{args.review_model or MODEL}",
         model_kwargs={
             "api_base": f"http://127.0.0.1:{port}/v1",
             "api_key": api_key,
@@ -397,7 +409,7 @@ def main() -> None:
     result = {
         "task_dir": str(task_dir),
         "base": base_sha,
-        "model": MODEL,
+        "model": args.review_model or MODEL,
         "exit_status": outcome.get("exit_status"),
         "steps": agent.n_calls,
         "minutes": round((time.time() - started) / 60, 1),

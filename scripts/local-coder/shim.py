@@ -5,6 +5,7 @@ This module is imported by both run.py (the coding agent) and task_queue.py
 SHIM_PORT, worker_up, free_port and start_shim definitions.
 """
 
+import json
 import os
 import secrets
 import socket
@@ -35,7 +36,7 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def start_shim(log: Path) -> tuple[subprocess.Popen, str, int]:
+def start_shim(log: Path, review_model: str = "") -> tuple[subprocess.Popen, str, int]:
     """Start ``worker_shim.py`` in front of the running MLX worker; returns it and its key.
 
     The worker already holds the resident model, so the agent's calls go to it, at batch
@@ -47,6 +48,8 @@ def start_shim(log: Path) -> tuple[subprocess.Popen, str, int]:
     port = SHIM_PORT or free_port()
     cmd = [PLATFORM_PY, "-I", str(HERE / "worker_shim.py"), "--port", str(port),
            "--token-file", str(WORKER_TOKEN)]  # fmt: skip
+    if review_model:
+        cmd.extend(["--review-model", review_model])
     env = {"PATH": os.environ.get("PATH", ""), "LOCAL_CODER_SHIM_KEY": key}
     proc = subprocess.Popen(cmd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)
     request = urllib.request.Request(
@@ -62,3 +65,29 @@ def start_shim(log: Path) -> tuple[subprocess.Popen, str, int]:
             time.sleep(1)
     proc.terminate()
     raise RuntimeError(f"the worker shim did not start; see {log}")
+
+
+def loaded_models() -> list[str]:
+    """Return the ``loaded`` list from the worker's status endpoint.
+
+    Returns ``[]`` on any error: network failure, non-object reply, missing or
+    non-list ``loaded``, or a missing token file.  Never prints or logs the token.
+    """
+    if not WORKER_TOKEN.is_file():
+        return []
+    try:
+        token = WORKER_TOKEN.read_text().strip()
+        req = urllib.request.Request(
+            "http://127.0.0.1:8402/v1/status",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            data = json.loads(resp.read())
+    except (OSError, ValueError, json.JSONDecodeError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    loaded = data.get("loaded")
+    if not isinstance(loaded, list):
+        return []
+    return [item for item in loaded if isinstance(item, str)]
