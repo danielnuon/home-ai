@@ -190,7 +190,7 @@ def test_queue_export_round_trips_and_leaks_nothing_else(tmp_path: Path) -> None
     q = tq.Queue(tmp_path / "q", out)
     for task_id, extra in (("a", ""), ("b", "depends_on: [a]\n")):
         (q.root / "inbox" / f"{task_id}.md").write_text(
-            f"---\nid: {task_id}\n{extra}---\n# Task {task_id}\n\nSECRET SPEC BODY\n"
+            f"---\nid: {task_id}\ndata_class: public\n{extra}---\n# Task {task_id}\n\nSECRET SPEC BODY\n"
         )
     q.ingest()
     task = q.claim(q.load("a"))
@@ -222,7 +222,7 @@ def test_queue_export_round_trips_and_leaks_nothing_else(tmp_path: Path) -> None
 def test_queue_without_export_folder_writes_nothing(tmp_path: Path) -> None:
     """No export folder (install.sh has not run): the queue goes on and writes nothing there."""
     q = tq.Queue(tmp_path / "q", tmp_path / "missing")
-    (q.root / "inbox" / "a.md").write_text("---\nid: a\n---\n# A\n")
+    (q.root / "inbox" / "a.md").write_text("---\nid: a\ndata_class: public\n---\n# A\n")
     q.ingest()
     assert q.load("a")["state"] == "pending"
     assert not (tmp_path / "missing").exists()
@@ -371,7 +371,7 @@ def test_export_failure_never_stops_the_queue(tmp_path: Path, monkeypatch: Any) 
         raise KeyError("odd history")
 
     monkeypatch.setattr(tq, "export_view", boom)
-    (q.root / "inbox" / "a.md").write_text("---\nid: a\n---\n# A\n")
+    (q.root / "inbox" / "a.md").write_text("---\nid: a\ndata_class: public\n---\n# A\n")
     q.ingest()
     assert q.load("a")["state"] == "pending"
     assert "export to" in (q.root / "logs" / "supervisor.log").read_text()

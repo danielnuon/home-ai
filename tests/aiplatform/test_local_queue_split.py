@@ -15,7 +15,7 @@ _SPEC.loader.exec_module(tq)
 def drop(q: Any, task_id: str, extra: str = "") -> None:
     """Put a spec in the inbox and ingest it."""
     (q.root / "inbox" / f"{task_id}.md").write_text(
-        f"---\nid: {task_id}\n{extra}---\n# {task_id}\n"
+        f"---\nid: {task_id}\ndata_class: public\n{extra}---\n# {task_id}\n"
     )
     q.ingest()
 

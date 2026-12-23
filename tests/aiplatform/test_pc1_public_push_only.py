@@ -85,10 +85,12 @@ def test_code_job_empty_data_class_problem() -> None:
 
 
 def test_code_job_no_data_class_ok() -> None:
-    """A code spec with no data_class line gets no data-class problem."""
+    """A code spec with no data_class line gets the data-class problem."""
     problems = sc.problems(spec("a"), lambda p: True)
     dc_problems = [p for p in problems if "data_class" in p]
-    assert dc_problems == []
+    assert dc_problems == [
+        "a code job must be data_class: public (its branch is pushed to a public repository)"
+    ]
 
 
 def test_draft_job_no_data_class_problem() -> None:
