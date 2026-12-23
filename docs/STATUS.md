@@ -202,6 +202,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   Brain: it leaves a checked file in its own outbox folder and the queue writes the job
   (`scripts/local-coder/job_requests.py`). These stop at the server; the buttons need a picture
   first.
+- The vault service now sends where a quick note may go, also on an empty vault. The page that uses the
+  list waits for fixes (`vc14` to `vc16`). Fixes are also queued for the vault brief (`vb7`) and for
+  chat reading notes (`cn1b`).
 - **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
