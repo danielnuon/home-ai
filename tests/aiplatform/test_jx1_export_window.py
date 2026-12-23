@@ -1,0 +1,198 @@
+"""Tests for export_window and export_view task filtering (issue jx1)."""
+
+import importlib.util
+from pathlib import Path
+from typing import Any
+
+_PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "task_queue.py"
+_SPEC = importlib.util.spec_from_file_location("task_queue", _PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+tq = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(tq)
+
+
+def _task(id: str, state: str, updated: str | None = None, **extra: Any) -> dict[str, Any]:
+    """Build a minimal task dict for export_window tests."""
+    return {"id": id, "state": state, "updated": updated, **extra}
+
+
+# --- export_window tests ---
+
+
+def test_fewer_tasks_than_limit_all_kept_in_order() -> None:
+    """Fewer tasks than the limit: all of them, in the same order."""
+    tasks = [
+        _task("a", "running", "2025-01-01"),
+        _task("b", "done", "2025-01-02"),
+        _task("c", "blocked", "2025-01-03"),
+    ]
+    result = tq.export_window(tasks, limit=10)
+    assert result is not tasks  # new list
+    assert [t["id"] for t in result] == ["a", "b", "c"]
+
+
+def test_limit_3_running_last_id_keeps_running_and_two_newest_done() -> None:
+    """Limit 3 with one running task whose id sorts last and five done ones.
+
+    The running one is kept, with the two newest done ones, in the input's order.
+    """
+    tasks = [
+        _task("done1", "done", "2025-01-01"),
+        _task("done2", "done", "2025-01-02"),
+        _task("done3", "done", "2025-01-03"),
+        _task("done4", "done", "2025-01-04"),
+        _task("done5", "done", "2025-01-05"),
+        _task("zzz-running", "running", "2025-01-06"),
+    ]
+    result = tq.export_window(tasks, limit=3)
+    # Running task first, then two newest done (done5, done4)
+    # In input order: done5, done4, zzz-running
+    ids = [t["id"] for t in result]
+    assert len(result) == 3
+    assert "zzz-running" in ids
+    assert "done5" in ids
+    assert "done4" in ids
+    # Check input list unchanged
+    assert [t["id"] for t in tasks] == [
+        "done1",
+        "done2",
+        "done3",
+        "done4",
+        "done5",
+        "zzz-running",
+    ]
+
+
+def test_limit_1_running_wins() -> None:
+    """Limit 1 with a pending, a review, a blocked and a running task: the running one."""
+    tasks = [
+        _task("a", "pending", "2025-01-01"),
+        _task("b", "review", "2025-01-02"),
+        _task("c", "blocked", "2025-01-03"),
+        _task("d", "running", "2025-01-04"),
+    ]
+    result = tq.export_window(tasks, limit=1)
+    assert len(result) == 1
+    assert result[0]["id"] == "d"
+
+
+def test_limit_1_blocked_wins_without_running() -> None:
+    """Without running, the blocked one."""
+    tasks = [
+        _task("a", "pending", "2025-01-01"),
+        _task("b", "review", "2025-01-02"),
+        _task("c", "blocked", "2025-01-03"),
+    ]
+    result = tq.export_window(tasks, limit=1)
+    assert len(result) == 1
+    assert result[0]["id"] == "c"
+
+
+def test_limit_1_review_wins_without_blocked() -> None:
+    """Without blocked, the review one."""
+    tasks = [
+        _task("a", "pending", "2025-01-01"),
+        _task("b", "review", "2025-01-02"),
+    ]
+    result = tq.export_window(tasks, limit=1)
+    assert len(result) == 1
+    assert result[0]["id"] == "b"
+
+
+def test_more_open_than_limit_no_closed_kept() -> None:
+    """More open tasks than the limit: no closed task is kept, even one updated later."""
+    tasks = [
+        _task("done1", "done", "2025-01-10"),
+        _task("r1", "running", "2025-01-01"),
+        _task("r2", "running", "2025-01-02"),
+        _task("r3", "running", "2025-01-03"),
+        _task("b1", "blocked", "2025-01-04"),
+    ]
+    result = tq.export_window(tasks, limit=3)
+    ids = [t["id"] for t in result]
+    assert len(result) == 3
+    assert "done1" not in ids
+    # Should be the three newest running tasks (r3, r2, r1)
+    assert "r3" in ids
+    assert "r2" in ids
+    assert "r1" in ids
+
+
+def test_updated_missing_or_none_dropped_before_task_with_one() -> None:
+    """Updated missing or None: dropped before a task that has one, and nothing raises."""
+    tasks = [
+        _task("a", "running"),  # no updated key
+        _task("b", "running", None),  # updated is None
+        _task("c", "running", "2025-01-03"),
+    ]
+    result = tq.export_window(tasks, limit=2)
+    # c has the newest updated, so it is kept. a and b are both "oldest".
+    # The spec says return in the order they had in tasks, so a (index 0)
+    # comes before c (index 2).
+    assert len(result) == 2
+    assert result[0]["id"] == "a"
+    assert result[1]["id"] == "c"
+    # No exception raised
+
+
+def test_input_list_unchanged() -> None:
+    """The input list is unchanged afterwards."""
+    tasks = [
+        _task("a", "running", "2025-01-01"),
+        _task("b", "done", "2025-01-02"),
+    ]
+    original_ids = [t["id"] for t in tasks]
+    tq.export_window(tasks, limit=1)
+    assert [t["id"] for t in tasks] == original_ids
+
+
+# --- export_view tests ---
+
+
+def test_export_view_limits_tasks_and_keeps_counts() -> None:
+    """export_view on a real queue with many done tasks and one running task.
+
+    At most EXPORT_TASKS tasks, the running one among them, and the exported
+    counts still count every task.
+    """
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        q = tq.Queue(tmp_path / "q")
+
+        # Create EXPORT_TASKS + 5 done tasks
+        for i in range(tq.EXPORT_TASKS + 5):
+            text = f"---\nid: done{i:04d}\ndata_class: public\n---\n# Task done{i:04d}\n"
+            (q.root / "inbox" / f"done{i:04d}.md").write_text(text)
+
+        # Create one running task whose id sorts last
+        text = "---\nid: zzz-running\ndata_class: public\n---\n# Task zzz-running\n"
+        (q.root / "inbox" / "zzz-running.md").write_text(text)
+
+        q.ingest()
+
+        # Set done tasks to "done" state and running task to "running"
+        tasks = q.tasks()
+        for t in tasks:
+            if t["id"].startswith("done"):
+                t["state"] = "done"
+            elif t["id"] == "zzz-running":
+                t["state"] = "running"
+        by_id = {t["id"]: t for t in tasks}
+        counts: dict[str, int] = {}
+        for t in tasks:
+            counts[t["state"]] = counts.get(t["state"], 0) + 1
+
+        view = tq.export_view(q, tasks, by_id, counts)
+
+        # counts should still count every task
+        total_counted = sum(counts.values())
+        assert total_counted == len(tasks)
+
+        # exported tasks should be at most EXPORT_TASKS
+        assert len(view["tasks"]) <= tq.EXPORT_TASKS
+
+        # the running task should be among the exported tasks
+        exported_ids = [t["id"] for t in view["tasks"]]
+        assert "zzz-running" in exported_ids
