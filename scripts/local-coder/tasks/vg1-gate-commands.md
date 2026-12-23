@@ -29,6 +29,7 @@ Create tests/aiplatform/test_vg1_gate_commands.py. Load the module the way tests
 - `{"red": "true"}` with a patch that creates no test file raises ValueError.
 - `mutation_command({"kind": "feature", "allowed_paths": ["src/aiplatform/x.py", "tests/aiplatform/test_x.py"]}, patch changing src/aiplatform/x.py)` returns a string that starts with `"python " + verify_gates.MUTATE_SCRIPT + " "` and whose `shlex.split` after the first two words equals `gates.mutation_args("feature", patch, [...same list...], verify_gates.MUTATION_REPORT)`.
 - `kind: "test"` and a missing `kind` return None; missing `allowed_paths` returns None.
+- A code task names its tests in `tests`: `{"kind": "feature", "allowed_paths": ["src/aiplatform/x.py"], "tests": ["tests/aiplatform/test_x.py"]}` gives the same command as the two paths in `allowed_paths`; without `tests` it returns None.
 - The test-command argument survives quoting: `shlex.split(cmd)` contains `"python -m pytest -q -x tests/aiplatform/test_x.py"` as one item.
 
 ## Read only these

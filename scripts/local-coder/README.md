@@ -156,6 +156,28 @@ Queue tasks rw1 to rw7 build it; the contract is `review_window.py`.
   first night's window opened, that chat answers during one, and how long a swap takes, which is
   not measured yet.
 
+## Work items: from a request to one branch
+
+The factory's planning steps (spec v2 §9.3.1, steps 1 to 6 and 8). The contract is `work_plan.py`
+(what the planner may write and what becomes of it) and `work_items.py` (the folder of each item).
+Queue tasks wp1 to wp5 connect them; until then nothing calls them.
+
+1. The Owner's request arrives as `queue/work/<id>/request.md`. A planner task (`<id>-req`) turns it
+   into requirements. It counts as internal: its text is never pushed.
+2. The Owner reads `requirements.md` in Brain and approves that exact text (by its sha256). From
+   then on the text is public. The planner step after it never sees the request.
+3. A second planner task (`<id>-plan`) writes up to four slices as JSON: files, interface, steps,
+   test cases. The parser refuses anything else and sends the reason back, three tries in all.
+4. The queue writes the specs from fixed templates: per code slice an interface task, a tests task
+   that must fail first, and a code task that can't touch the tests; then a note in `docs/changes/`.
+   The planner can't choose checks, ids or order, or name a protected file.
+5. Each task builds on the one before, so the last branch holds the whole item. Only that branch is
+   reviewed and merged. Findings become a fix task on top of it, at most twice; then the item parks.
+
+Limits today: Python under `src/`, tests and docs only, no web pages. A task that fails for good
+parks its item instead of being split. A local review decides only while the Owner's
+`queue/reviews.enabled` file exists.
+
 ## Limits of this first version
 
 - It runs as `owner`, who can reach Colima's Docker socket directly, so containment is checked
