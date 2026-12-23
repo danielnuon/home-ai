@@ -497,7 +497,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 - P-2: Contacts: SQLite or vault? Decide in Phase 2 after the area pages land.
 - P-3: Memory export format to the vault (Phase 3).
 - P-4: Discord is dropped (decision 261). A phone-messaging front end other than Brain is out of scope unless the Owner asks again; then the OpenClaw quarantine conditions apply.
-- P-6: Desk steps for the integrator (§9.3.2): branch protection on `main` requiring `ci`, and a fine-grained token for this repository (contents and pull requests) stored in the secrets broker. The Owner does both.
+- P-6: Desk steps for the integrator (§9.3.2): branch protection on `main` requiring `ci`, and a fine-grained token for this repository (contents and pull requests, plus actions, so a failed check can run once more) stored in the secrets broker. The Owner does both.
 - P-7: Which different-family REVIEW model qualifies on this Mac (S1). Until one does, the reviewer runs on a Qwen 27B under the same-family controls.
 - P-8: Whether any local video model qualifies (M0).
 - P-5: R-60 to R-63 (local capability envelope) carry over unchanged.

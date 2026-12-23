@@ -41,9 +41,13 @@ CONTRACTS = {
     "work_plan": "753504c5695e3722",
     "work_items": "734384442461410e",
     "outbox": "6f3ca5de7d78855e",
+    "job_requests": "4a12bb0502f8d800",
     "ci_report": "01e0d083590621e1",
     "factory_pass": "fadefdabdb967c27",
     "seeded_review": "5aa84409984b2db1",
+    "main_heal": "da04efb10c070174",
+    "attention": "643ced45f7cffde4",
+    "weekly_numbers": "f262b100ebaa7861",
 }
 SRC_CONTRACTS = {
     "aiplatform.voice.speech": "6f8955f634cfd068",
