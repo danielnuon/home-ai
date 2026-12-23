@@ -22,6 +22,7 @@ from control_center.backends.mock.ideas import MockIdeas
 from control_center.backends.mock.local_queue import MockLocalQueue
 from control_center.backends.mock.memory import MockMemory
 from control_center.backends.mock.releases import MockReleases
+from control_center.backends.mock.requests import MockRequests
 from control_center.backends.mock.status import MockStatusAggregator
 from control_center.backends.mock.vault import MockVault
 from control_center.backends.mock.world import MockWorld, build_world
@@ -117,6 +118,7 @@ def build_mock_backends(
         memory=memory,
         releases=releases,
         bus=bus,
+        requests=MockRequests(),  # FileRequests on live data after rq6
         local_queue=FileJobs() if live else MockLocalQueue(),
         personas=FilePersonas(),
         vault=AivaultVault() if live else MockVault(),  # spec v2 7.1

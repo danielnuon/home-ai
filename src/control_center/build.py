@@ -132,7 +132,7 @@ AREAS: tuple[Area, ...] = (
         "Stage I1 (spec v2 14)",
         "Turn a loose idea into a request: the planner asks a few questions, frames the idea as "
         "a note, and your confirmation sends it to be built.",
-        ("/idea-chats",),
+        ("/idea-chats", "/requests"),
         private=True,
     ),
     Area(
