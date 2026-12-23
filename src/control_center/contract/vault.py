@@ -7,7 +7,7 @@ Brain is in no vault group. On the installed Brain every read and write here goe
 """
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -131,6 +131,47 @@ class FileCaptureResult(ContractModel):
     rel: str
     cls: CaptureClass
     change: str
+
+
+ChangeId = Annotated[str, Field(pattern=r"^chg-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")]
+
+
+class ChangedNote(ContractModel):
+    """What one recorded change did to one note; never the note's text."""
+
+    rel: str
+    change: Literal["added", "changed", "removed"]
+
+
+class VaultChange(ContractModel):
+    """One recorded change to the notes, which the Owner can take back."""
+
+    id: ChangeId
+    at: datetime
+    actor: Literal["owner", "atlas", "job"]
+    kind: Literal["capture", "draft", "note", "file", "edit", "undo"]
+    cls: CaptureClass
+    state: Literal["started", "done", "undone"]
+    """``started``: cut off part way; undo puts back whatever was changed."""
+    action: str
+    """The approved action's id, or empty."""
+    undoes: str
+    """The change this one took back, or empty."""
+    notes: list[ChangedNote]
+
+
+class VaultChanges(ContractModel):
+    """The newest changes to public and internal notes, newest first, at most 50."""
+
+    changes: list[VaultChange]
+
+
+class UndoResult(ContractModel):
+    """What undo did, itself a change that can be undone."""
+
+    change: ChangeId
+    cls: VaultClass
+    notes: list[ChangedNote]
 
 
 class JobNote(ContractModel):

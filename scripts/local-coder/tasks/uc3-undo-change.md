@@ -17,10 +17,10 @@ checks:
   - mypy --follow-imports=silent src/aiplatform/aivault/changes.py
   - pydoclint src/aiplatform/aivault/changes.py
 ---
-# Change journal: undo
+# Change journal: undo and forget
 
 ## Goal
-In src/aiplatform/aivault/changes.py write the body of `undo`, exactly as its docstring says, holding the module's lock for all of it. Delete its `_ = ...` and `_not_written(...)` lines and its `# noqa: DOC502 ...` comment, and then `_not_written` and its import, which nothing uses any more.
+In src/aiplatform/aivault/changes.py write the bodies of `undo` and `forget`, exactly as their docstrings say, each holding the module's lock for all of it. Delete their `_ = ...` and `_not_written(...)` lines and their `# noqa: DOC502 ...` comments, and then `_not_written` and its import, which nothing uses any more.
 
 ## Tests
 Create tests/aiplatform/test_uc3_undo_change.py. Build a vault in tmp_path with `_system` and the folders of `layout.SUBDIRS` for all three classes.
@@ -33,6 +33,8 @@ Create tests/aiplatform/test_uc3_undo_change.py. Build a vault in tmp_path with 
 - A `started` record of a move with only the new note made: undo removes it and the capture is untouched. With no edit made: the record becomes `undone` and no other record exists.
 - An unknown id and `../x`: "That change isn't recorded."
 - A restricted change is undone in its own class folder.
+- Undoing an undo whose first change was forgotten works and raises nothing.
+- `forget` removes the record and no note; `load` then says it isn't recorded. A broken record is removed too. An unknown id, `../x`, and a symbolic link named like a record: "That change isn't recorded.", and the link's target stays. `os.unlink` raising OSError: the fixed sentence with no `__cause__`.
 
 ## Read only these
 - `cat src/aiplatform/aivault/changes.py`

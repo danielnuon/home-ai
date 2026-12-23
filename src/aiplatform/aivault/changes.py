@@ -8,8 +8,8 @@ and can itself be undone.
 
 Records live in ``_system/changes/``, one JSON file each. They hold note text of every class, so
 only aivault can open the folder (mode 0o700), and no answer or log may carry a record's text.
-Records are never removed by the platform. ``_system`` is not in the backup, so after a disk loss
-the notes come back and the records do not.
+Records stay until the Owner removes one with :func:`forget`. They are in the backup, unlike the
+rest of ``_system``, so undo survives a disk loss (queue task bk2).
 
 The callers decide who may change or undo what; nothing here checks a user, an approval or a
 passkey. Queue tasks uc1 to uc3 write the bodies; the docstrings and constants are the contract
@@ -233,7 +233,7 @@ def undo(root: Path, change_id: str, *, actor: str, now: datetime) -> Change:
     left out. When nothing is left the record becomes ``undone`` and no new one is written.
 
     Afterwards the change is saved as ``undone``. If it was itself an undo, the change it had taken
-    back is ``done`` again, so that one can be undone once more.
+    back is ``done`` again, so that one can be undone once more (skipped when that record is gone).
 
     Args:
         root: The vault root.
@@ -250,4 +250,22 @@ def undo(root: Path, change_id: str, *, actor: str, now: datetime) -> Change:
         OSError: The disk refused.
     """  # noqa: DOC502 the queue task writing the body raises it
     _ = root, change_id, actor, now
+    _not_written("uc3-undo-change")
+
+
+def forget(root: Path, change_id: str) -> None:
+    """Remove one record, with the note text it holds. No note changes and nothing can undo it.
+
+    Holds the module's lock, so no undo of the same change is halfway. A record that can't be read
+    is removed too, as long as it is a regular file with that name.
+
+    Args:
+        root: The vault root.
+        change_id: The change, a full match of :data:`CHANGE_ID`.
+
+    Raises:
+        ChangeError: "That change isn't recorded." for another id, no such file, or a link;
+            "The record couldn't be removed." for any other ``OSError``, ``from None``.
+    """  # noqa: DOC502 the queue task writing the body raises it
+    _ = root, change_id
     _not_written("uc3-undo-change")
