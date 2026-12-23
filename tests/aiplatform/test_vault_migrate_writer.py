@@ -18,10 +18,10 @@ def test_slug_non_ascii_punctuation() -> None:
 
 
 def test_slug_long_title_cut() -> None:
-    """A 200-char title is cut to 60; no -- or trailing - before id."""
+    """A 200-char title is cut to 31; no -- or trailing - before id."""
     long_title = "A" * 200
     result = slug(long_title, "B")
-    assert len(result) == 62
+    assert len(result) == 33
     assert "--" not in result
     assert not result.endswith("-")
 
@@ -99,8 +99,8 @@ def test_front_matter_round_trip(values: dict) -> None:
 
 def test_slug_cut_ending_on_separator() -> None:
     """A cut that lands on a separator drops it, so no ``--`` appears before the id."""
-    title = "a" * 59 + " tail"
-    assert slug(title, "B") == "a" * 59 + "-b"
+    title = "a" * 30 + " tail"
+    assert slug(title, "B") == "a" * 30 + "-b"
 
 
 def test_slug_text_with_empty_id_part() -> None:

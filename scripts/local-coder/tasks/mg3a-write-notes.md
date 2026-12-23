@@ -6,7 +6,7 @@ priority: 5
 steps: 100
 minutes: 60
 data_class: public
-gates: [done:vm18-check-docstrings]
+gates: [done:vm13-readback-results]
 allowed_paths:
   - src/aiplatform/vault/migration_write.py
   - tests/aiplatform/test_mg3a_write_notes.py
@@ -27,6 +27,7 @@ How:
 - `layout.open_note(root, DataClass.INTERNAL, rel)` returns a file descriptor; read it whole and close it in `finally`. `VaultPathError` becomes `MigrationError(...) from None`. `FileNotFoundError` means missing (also when a folder is missing).
 - `migration_check.manifest` takes tuples of `(table, id, rel, anything)`.
 - Folders: for `notes/cases`, open `internal/notes` with `layout._walk(root, DataClass.INTERNAL, ("notes",))`, then `os.mkdir("cases", dir_fd=fd)`; `FileExistsError` is fine. Only when this call made the folder, set its mode with `os.chmod("cases", FOLDER_MODE, dir_fd=fd)`. Then open the folder itself with `layout._walk`. An `OSError` with errno `ELOOP` or `ENOTDIR` from `_walk` is a link or a file: raise `MigrationError`.
+- A cut-off note from a killed run: the file's bytes are shorter than the wanted ones, `wanted.startswith(found)`, and `os.fstat(fd).st_uid == os.geteuid()`. Remember it in the look, and unlink it by name in its open parent folder just before it is written again.
 - A write may be short: loop until every byte is written. On `OSError` while writing, close, `os.unlink(name, dir_fd=parent)` and raise again.
 - Every error message is a fixed sentence that names the table at most.
 
@@ -34,14 +35,15 @@ How:
 Use `tmp_path` with folders `internal/notes` and `internal/projects`, and small helper texts such as `("cases", "c1", "notes/cases/a-c1.md", "# A\n")`. Skip nothing.
 1. Two cases and a project are written with those exact bytes; the counts have all five tables.
 2. A second call with the same batch succeeds, and the files' `st_mtime_ns` do not change.
-3. One path already holds other bytes: `MigrationError`, that file is unchanged and no other note was created.
-4. Parametrized bad `rel`: `notes/leads/a.md` for a case, `notes/cases/x/a.md`, `notes/cases/../a.md`, `/notes/cases/a.md`, `notes/cases/a.txt`, `notes/cases/.a.md`. Each raises and nothing is written.
-5. `internal/notes/cases` is a symlink to another folder: raises, and that folder stays empty.
-6. The note's path is a symlink, or a hard link to another file: raises.
-7. `internal/notes` is missing: raises.
-8. `os.write` patched to write one byte at a time still writes the whole file. `os.fsync` patched to raise `OSError` on the first note leaves no file for that note.
-9. The made folder has mode `0o2770` (`stat.S_IMODE`).
-10. No error message holds the title, the id or the path.
+3. A path that holds the first 5 bytes, and one that holds none: both are written whole. One with the wanted bytes plus one more is refused.
+4. One path already holds other bytes: `MigrationError`, that file is unchanged and no other note was created.
+5. Parametrized bad `rel`: `notes/leads/a.md` for a case, `notes/cases/x/a.md`, `notes/cases/../a.md`, `/notes/cases/a.md`, `notes/cases/a.txt`, `notes/cases/.a.md`. Each raises and nothing is written.
+6. `internal/notes/cases` is a symlink to another folder: raises, and that folder stays empty.
+7. The note's path is a symlink, or a hard link to another file: raises.
+8. `internal/notes` is missing: raises.
+9. `os.write` patched to write one byte at a time still writes the whole file. `os.fsync` patched to raise `OSError` on the first note leaves no file for that note.
+10. The made folder has mode `0o2770` (`stat.S_IMODE`).
+11. No error message holds the title, the id or the path.
 
 ## Read only these
 - `sed -n 1,75p src/aiplatform/vault/migration_write.py`

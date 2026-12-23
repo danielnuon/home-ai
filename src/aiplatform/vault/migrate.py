@@ -50,16 +50,17 @@ NOTE_TYPES: dict[str, str] = {
     "projects": "project",
     "leads": "note",
 }
-MAX_SLUG = 60
+MAX_SLUG = 31
+"""31 + "-" + a 32-character id is 64, the longest ``asset`` a note may name."""
 KEPT: dict[str, tuple[str, ...]] = {
     "cases": (
         "principal", "status", "due", "assignee", "source", "expected_amount", "links_json",
-        "thread_id", "created",
+        "thread_id", "created", "updated",
     ),
     "obligations": ("principal", "next_due", "last_done", "asset_id", "document_id"),
     "assets": ("principal", "kind"),
-    "projects": ("principal", "status", "due", "client_contact_id", "created"),
-    "leads": ("principal", "status", "contact_id", "created"),
+    "projects": ("principal", "status", "due", "client_contact_id", "created", "updated"),
+    "leads": ("principal", "status", "contact_id", "created", "updated"),
 }  # fmt: skip
 """Columns with no front matter key, or whose front matter value is coarser than the column.
 
@@ -250,14 +251,16 @@ def render(table: str, row: Row, *, asset_slugs: Mapping[str, str]) -> tuple[str
     ``row["name"]`` (assets, projects, leads). The text is :func:`front_matter` of, in order:
     ``type`` (``NOTE_TYPES[table]``), ``area``, ``status`` (cases via
     :data:`STATUS_FOR_CASE`; projects via :data:`STATUS_FOR_PROJECT`, default ``active``;
-    leads ``active`` unless their status is ``won`` or ``lost``, which give ``done``; none
-    for obligations and assets), ``due`` (cases ``due``, obligations ``next_due``, projects
+    leads ``active`` unless their status is ``won``, ``lost`` or ``closed``, which give
+    ``done``; project and lead statuses are compared stripped and in lower case; none for
+    obligations and assets), ``due`` (cases ``due``, obligations ``next_due``, projects
     ``due``; only the first 10 characters), ``next_action`` (cases), ``repeat`` (obligations
     ``rule``), ``lead_days`` (obligations), ``asset`` (obligations: ``asset_slugs[asset_id]``
     when ``asset_id`` is set and known), then ``updated`` (the row's ``updated`` cut to 16
     characters, when present). After it: a blank line, ``# <title>``, a blank line, and a
     body: cases and leads their ``notes`` or ``next_action`` text if any; assets a line per
-    key of ``details_json`` (``- key: value``, keys sorted) plus ``- warranty_end: <date>`` and
+    key of ``details_json`` (``- key: value``, keys sorted, every run of whitespace in a key or
+    value as one space) plus ``- warranty_end: <date>`` and
     ``- odometer: <n>`` when set; then, for every table, a ``- <column>: <value>`` line for each
     column of :data:`KEPT` that is present, not None and not ``""``, in that order (every run of
     whitespace in the value becomes one space; ``links_json`` equal to ``{}`` is left out);

@@ -5,8 +5,9 @@ and groups, so a trick played with links inside the vault can never make root wr
 notes come in on stdin as one JSON object; one JSON line with counts goes out on stdout.
 
 Nothing is ever replaced. A note already there with the same bytes counts as present, which makes
-a second run finish a first one that was cut off. A different file at a wanted path refuses the
-whole batch before the first write. Queue tasks mg3a and mg3b write the bodies.
+a second run finish a first one that was cut off. A note that holds only the start of the wanted
+bytes is what a killed run leaves; it is written again. Any other file at a wanted path refuses
+the whole batch before the first write. Queue tasks mg3a and mg3b write the bodies.
 """
 
 import sys
@@ -41,7 +42,8 @@ def write_notes(root: Path, notes: Sequence[Entry]) -> dict[str, int]:
     1. ``migration_check.manifest`` accepts the whole batch, and each ``rel`` is exactly
        ``FOLDERS[table] + "/" + <name>`` with a ``.md`` name that ``layout.parts`` accepts.
     2. Look at every path first, through ``layout.open_note``: missing is fine, the same UTF-8
-       bytes are fine, anything else refuses the batch with nothing written.
+       bytes are fine, and so is a file of this user that holds a strict prefix of them (also
+       none), which step 4 unlinks first. Anything else refuses the batch with nothing written.
     3. Make the missing folders below ``notes/`` one level at a time with ``os.mkdir(name,
        dir_fd=...)`` from ``layout._walk``, then ``os.chmod`` to :data:`FOLDER_MODE` (the group
        comes from the parent folder). ``internal/notes`` and ``internal/projects`` must exist.

@@ -3,7 +3,11 @@
 Before the move (``vault.cutover.moved`` is False) both jobs read ``personal.db`` alone. After it,
 cases, obligations and leads come from the vault service, while calendar events, approvals,
 threads, renewals and rules still come from where they did. Every vault note belongs to the Owner:
-notes carry no principal field. Queue tasks bv2 to bv4 write the bodies.
+notes carry no principal field.
+
+Two known gaps after the move: a case that waited on the Owner is just ``active`` in the vault, so
+the brief's nudges stop; and warranty dates still come from the frozen ``assets`` table, so one
+changed in a note doesn't show in the weekly review. Queue tasks bv2 to bv4 write the bodies.
 """
 
 import datetime as dt

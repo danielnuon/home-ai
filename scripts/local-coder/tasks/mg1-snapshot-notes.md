@@ -3,10 +3,10 @@ id: mg1-snapshot-notes
 kind: feature
 risk: R2
 priority: 5
-steps: 90
-minutes: 55
+steps: 95
+minutes: 60
 data_class: public
-gates: [done:vm9-omit-null-fields, done:vm18-check-docstrings]
+gates: [done:mg2-render-keeps-columns, done:vm13-readback-results]
 allowed_paths:
   - src/aiplatform/vault/migration_source.py
   - tests/aiplatform/test_mg1_snapshot_notes.py
@@ -23,11 +23,11 @@ checks:
 Write the body of `snapshot_notes` in src/aiplatform/vault/migration_source.py exactly as its docstring says, and create tests/aiplatform/test_mg1_snapshot_notes.py. Do not change any docstring, signature or constant that is already there: tests/aiplatform/test_pivot_contracts.py pins them, and you never edit that file. The pin also counts every UPPER_CASE name in the module, so never add an import of one; import the module instead (`from aiplatform.vault import migrate`, then `migrate.FOLDERS`). Remove the `_ = ...` and `_not_written(...)` lines and the trailing `# noqa: DOC502 ...` comment of each function you finish. This file has one function, so delete `_not_written` and the `NoReturn` import too. The earlier tasks vm3 to vm13 made src/aiplatform/vault/migration_check.py; it is in your checkout. This reads private data: an independent reviewer reads every line.
 
 How:
-- Wrong file, bad details, a refused row and a note that does not read back all raise `migrate.MigrationError` with a fixed sentence that names the table at most. Raise with `from None`, so no value shows in a traceback.
+- Wrong file, bad details, a refused row and a note that does not read back all raise `migrate.MigrationError`. About one row, the sentence is the docstring's `"<table> row <n> in id order can't become a note"`; anything else is a fixed sentence that names no row. Raise with `from None`, so no value shows in a traceback.
 - Parse `details_json` with `json.loads(text, object_pairs_hook=..., parse_constant=...)`. The hook raises on a repeated key; `parse_constant` raises for NaN and Infinity. A nested list or object as a value is refused.
 - Table names in the SQL come only from `migrate.FOLDERS`. Column names come from `cursor.description`. Set `row_factory` on a cursor (`cur = conn.cursor(); cur.row_factory = None`), never on `conn`.
 - If `conn.in_transaction` is false, run `BEGIN`, and `ROLLBACK` in `finally`.
-- A domain that is not a key of `migrate.AREA_FOR_DOMAIN` already makes `prepare_notes` raise; let it.
+- A domain that is not a key of `migrate.AREA_FOR_DOMAIN` makes `prepare_notes` raise without saying where. Catch it and call `migrate.render(table, row, asset_slugs={})` for each row in table and id order; name the first that raises. If none does, raise `"the rows can't become notes"`.
 
 ## Tests
 Build a store with `aiplatform.personal.store.migrate(conn)` on `sqlite3.connect(":memory:")` and insert principals `me` (self) and `p2` (parent) and rows with plain SQL.
@@ -40,6 +40,8 @@ Build a store with `aiplatform.personal.store.migrate(conn)` on `sqlite3.connect
 7. Not in a transaction before: `conn.in_transaction` is False after a good call and after a failing one. In a transaction before (`BEGIN`): still True after.
 8. `conn.row_factory = sqlite3.Row` before: the result equals the one without it, and `conn.row_factory` is still `sqlite3.Row`.
 9. `conn.total_changes` does not change.
+10. Real ids: an asset named with 60 letters and a 32-character hex id, and an obligation that points at it. The snapshot succeeds, and the obligation's parsed `asset` equals the asset note's file name without `.md`.
+11. The second of three obligations by id has a `rule` of 600 characters: the message is exactly `obligations row 2 in id order can't become a note`.
 
 ## Read only these
 - `cat src/aiplatform/vault/migration_source.py`
