@@ -6,7 +6,7 @@ status: approved
 owner_role: KNW-1
 approver: owner
 created: 2026-12-17
-last_reviewed: 2026-12-22
+last_reviewed: 2026-12-23
 review_cadence_days: 90
 risk_class: R1
 work_item: null
@@ -31,7 +31,7 @@ One Mac mini (M5 Pro, 64 GB unified memory, 307 GB/s) that:
 2. **Runs 1 or 2 AI jobs at a time on local models.** A job is a persona (a prompt profile plus a tool grant) working on one task: draft, summarize, triage, code, review.
 3. **Keeps private data compartmentalized.** Untrusted input never steers an agent that can see private data. Nothing leaves the Mac unless its data class allows it. Writes and external actions wait for the Owner's approval.
 
-Non-goals: a simulated company with leads, employees and stage gates; parity across several front ends; always-on autonomous agents; marketplace plugins or skills.
+Non-goals: a simulated company with leads, employees and stage gates; parity across several front ends; agents that act without the Owner's approval (Atlas may look and suggest on its own, §15); marketplace plugins or skills.
 
 ## 2. Operating assumptions
 
@@ -113,7 +113,7 @@ Rules:
 | --- | --- | --- |
 | Read | Search the vault, read notes, run read-only figures | The persona's grant |
 | Draft | Write into `vault/<class>/drafts/`, open a `local/<id>` branch, prepare an email draft | The persona's grant; shown in Brain |
-| Write (local, reversible) | Change a vault note outside drafts, merge a reviewed branch | Approval card, one tap (TOTP reuse as decision 246) |
+| Write (local, reversible) | Change a vault note outside drafts, merge a reviewed branch | Approval card, one tap (TOTP reuse as decision 246). Atlas's changes also need a working undo (§15.3) |
 | External or irreversible | Send mail or messages, calendar invites, pushes to remote, payments (never supported), loosening a setting | Approval card with passkey step-up, bound to the exact action hash (v1 §11.3) |
 
 Outbound tiers and contact allowlist stay as built (v1 §11.6, decisions 238, 241, 246 to 248).
@@ -490,6 +490,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 262 | Self-healing failed checks, 2026-12-18 (the Owner: "can we have a pipeline that self heals a failing check", after an install rolled back). Failures from the queue, CI, the applier, the validator and maintenance scans become evidence files; known infrastructure failures get one rerun; real failures are diagnosed by a local `healer` and fixed through the factory with the failing check as the red check; heals may never touch the check, tests, CI or protected paths; 3 attempts per failure in 48 h, then park and alert the Owner. Installs still need the passkey | Closes the loop the rollback opened, without Claude and without letting the factory weaken its own checks | v2 §9.3.7, Appendix A.9 |
 | 263 | Jobs redesign and the Live widget, 2026-12-22 (the Owner: Jobs stays for good and needs a full redesign; bring back the old Live design; show high-level numbers at a glance; "any surface that looks like it can be interacted with should be able to"). Jobs opens with the old Live deck on real jobs, then eight numbers, then the lists (§8.1). Today's Live widget returns on the same data and replaces the temporary Jobs widget; a stored layout that showed Jobs shows Live in its place. Every build job wears one agent, **Bedrock** (`eng-0-bedrock`), named for what was there before the system and the other agents; everyday jobs wear Atlas. A job whose class is not `public` or `internal` shows as "Private job" with no title or steps. A speed nobody reported shows as a dash, never zero. Phase 3 deletes the Live page but keeps `LiveDeck`, the avatars and the card styles. | The Owner runs everyday jobs here after the build, so the page leads with what is happening and what needs a look, in plain words | §8.1 |
 | 264 | One agent for each queue worker, 2026-12-22 (the Owner: "there can't be two bedrocks working"; "we should have two agent identities"). Amends 263: the queue's first worker is **Bedrock** and its second is **Mantle** (`eng-0-mantle`), the layer under the bedrock. Both have the same grants. The queue records which worker has a job, so an agent keeps its job from start to finish. The Live deck shows each agent once: at work on its job, or asleep. Amended the same day (the Owner: "redline isn't reviewing the queue. it's claude or codex"): the next stop on a build job reads "Cloud reviewer" with a cloud and a magnifying glass, one icon for both, because nothing reports which of them is reviewing. | One identity in two places at once is false, and the page exists to say who is doing what | §8.1 |
+| 265 | Proactive Atlas, 2026-12-23 (the Owner: "let's get atlas closer to a dot, muse, or duet but it should never do anything without my approval and i should be able to revert any action it's done"). Atlas looks through public and internal notes a few times a day and puts a few suggestions on Today. Looking and suggesting need no approval; every change does, one at a time, bound to the exact text shown. An action kind exists only if its undo is built and tested, and undo has no time limit. Atlas's persona loses its write grants. The dev factory's own merge rules (§9.3) are unchanged. For things that can't be undone (the Owner, same day: "those should require my explicit approval. atlas should only be able to make reversible decisions and actions"), Atlas only prepares them, and each one goes out only on the Owner's passkey approval of the exact content | Gives the useful part of an always-on agent without letting a model change anything alone; stricter than the products it copies, which save drafts or add events without asking | v2 §1, §4.2, §15 |
 
 ## 13. Open items
 
@@ -525,6 +526,76 @@ On 2026-12-18 the Owner reviewed what the pivot cut against the rule in §9.3 (t
 **Dropped for good:** Discord (the Owner, 2026-12-18: "fully drop discord"). Brain, on the phone and the desk, is the only front end. The `aiagent` service user, `#channels`, Discord approval paths (v1 §10.8, decision 246(a)) and every "and in Discord" in v1 are not built; approvals happen in Brain only. The offline pack stays dropped.
 
 **Order.** F1 → F2 → F3 come first, because every other item is then built by the factory itself with Claude as an optional reviewer. S1 (choosing the REVIEW model) runs alongside F1 because F1's reviewer needs it. Then MT1 and I1 (they feed the factory its work), M0 (video measurement, overnight, no code), M1, V1, W1, S2, M2, B1. Protected-path parts of each item (tool-server grants, arbiter modes, the relay guard) are R2 and wait for an independent review; the rest does not wait.
+
+## 15. Proactive Atlas (decision 265)
+
+Built after the first working version. It needs chat and jobs that read notes, and the vault's change journal.
+
+### 15.1 What Atlas may do alone
+
+| | Needs approval | Undo |
+| --- | --- | --- |
+| Read public and internal notes, due dates and the queue's alerts | No | Nothing changes |
+| Put a suggestion on Today, or answer in chat | No | Dismiss it |
+| Write a draft the Owner asked for in that request | The request is the approval | Yes |
+| Change, create, move or complete anything | **Yes, each one** | **Yes, always** |
+| Send a message or invite other people (§15.4) | **Yes, each one, with the passkey** | **No**, and the card says so |
+| Pay, trade, sign, change credentials | Never offered (`policy.yaml` `never`) | n/a |
+
+There is no "always allow", no rule that approves in advance and no approval by timeout. The scheduled jobs the Owner already has (daily brief, weekly review) keep running; they write reports, not changes.
+
+### 15.2 How a suggestion is made
+
+1. **When:** 06:00 (before the brief), 12:30 and 17:30 [DEFAULT], and when the Owner taps **Look now**. Each is one job on the local queue (`job: suggest`, class `internal`). A missed run is skipped, not made up. The kill switch, or **Pause Atlas** in Settings, stops them.
+2. **Code finds candidates.** Fixed rules over the vault index, no model: overdue or due soon; waiting past its date; a project with no next action or no change for 21 days; a quick note not filed; an obligation inside its `lead_days`; and matches for the Owner's **watch list**. At most 20 go on.
+3. **The model picks and explains.** It gets the candidates' notes, fenced as data, and returns at most 3: a candidate id, one action kind from §15.3, its values and one sentence of why. It never returns a path or a whole note. Code refuses an unknown id, kind, area or date.
+4. **The vault service writes the exact change.** The job sends the kind, note, values and reason (`job.suggest`, the queue's account only). `aivault` checks them again, builds the "after" text itself from the note as it is now, and keeps the suggestion in `_system/suggestions/`, which only it can open. So a job can't store a change that differs from what it describes.
+5. **Limits:** 3 new per run and 6 open [DEFAULT]. **Not now** hides one for a week. **Don't suggest this** hides that kind for that note until the note changes. A suggestion whose note changed, or older than 14 days, is dropped.
+
+The **watch list** is one note the Owner writes (`internal/notes/atlas-watch.md`): goals and things to look out for, in plain words. Atlas may never suggest a change to it, so text in some other note can't widen what Atlas looks for.
+
+The job has no network tool and never reads `restricted` or `inbox-untrusted`. A note can still hold pasted text that tries to steer the model. The most that can do is produce a bad suggestion, which the Owner sees in full before anything happens.
+
+The job replaces the daily quick-note triage draft (ct2, ct3): one list, not two.
+
+### 15.3 Approve and undo
+
+**Action kinds, first version** (all in `aivault`, all on public or internal notes): `note.create`, `note.edit` (front matter values or added lines), `note.file` (move a quick note to its place), `note.done`. There is no delete. **Later**, when the Mac bridge is installed: `reminder.create`, `reminder.edit`, `event.create`, `event.move`, only for the Owner's own reminders and events with no other attendees.
+
+**Rule: no undo, no action of Atlas's.** The list of kinds is code. Each kind names its apply and its undo, and one test walks the list, applies and undoes each, and compares the bytes. A kind without an undo fails that test.
+
+**Approve:**
+1. The suggestion shows the note's name, the exact change as before and after, and the reason (plain text, labeled as Atlas's words, links not live). **Approve** and **Not now** are the only answers; editing makes a new suggestion with a new digest.
+2. On the tap, Brain asks `aivault` to raise a class R request at the gate (`tool: vault.apply`; args: suggestion id, data class and the full list of edits, texts included, so the approval's hash covers every byte). Brain sends the Owner's decision to the gate, as for any card. A suggestion itself never raises a card, so unanswered ones don't fill Approvals.
+3. `aivault` collects and spends the token after the gate's 8-second hold. It then checks that the note still equals "before", and commits it through the change journal (`aivault/changes.py`, `commit`, with actor `atlas`), which records the change before it writes the note. A changed note, a spent or lapsed token, an unreachable gate or a failed journal write means nothing is written, and Brain says so.
+
+The gate gains `request_approval`, `collect` and `redeem` for `aivault`, limited to `vault.apply`, which `aitools` may not request. These requests are never held for quiet hours, because the Owner has just tapped. No model, job or tool-server identity can raise, approve, apply or undo: those operations answer Brain's account only.
+
+**Undo:** the vault's change journal keeps every change with its full text before and after. Records stay until the Owner clears them. Brain lists what Atlas did, newest first, and each has **Undo**. Undo puts the old text back when the note still equals "after"; if it was edited since, Atlas changes nothing and shows both versions so the Owner can choose. When Atlas changed the same note more than once, undo runs newest first, and an older change names the later one that blocks it. An undo is a change too, so it can be undone. One action id joins the suggestion, the approval, the journal record and the audit line, which holds digests and never note text. For reminders and events the same list holds the item before and after, and undo makes the same check against the Mac.
+
+### 15.4 What can't be undone
+
+Atlas itself takes only reversible actions. A sent message or an invitation to other people can't be taken back, so Atlas can only prepare one. Sending is a separate step that Atlas can't start:
+
+- The card is marked **Can't be undone** and shows the exact text, every recipient and the sending account.
+- It needs the Owner's passkey every time: class C at the gate, bound to the exact content. No code reuse, no batch, no rule that covers the next one.
+- The existing send path sends the stored copy (`personal/send_path.py`), once. What Atlas did lists it as sent, without an Undo button.
+- `mail.send` stays off until the Mac's mail sender is built and reviewed. Until then the Owner copies the text and sends it.
+
+Payments, trades, signing and credential changes are never offered, with or without approval.
+
+### 15.5 Existing paths this rule closes
+
+- `personas/po-1-atlas.md` no longer grants tools that change something (done with this decision). The policy engine allows `calendar.upsert_own`, `reminder.schedule` and `records.write` without the gate for any persona that holds them; no persona may be wired to them for Atlas's work without §15.3.
+- In chat, Atlas can close its own conversation thread (`work.propose_resolution`). It becomes a **Close this chat** button.
+- Filing (fc2, fc3) gets the journal, so the Owner's own filing can be undone too.
+- Memory: the Owner saves or accepts each item already. Nothing changes.
+
+### 15.6 Build order and check
+
+1. The vault's change journal and undo. 2. `job.suggest`, the suggestion store and its limits. 3. The candidate rules, then the model step. 4. The gate operations and `vault.apply`. 5. Brain: suggestions on Today and **What Atlas did**, from pictures the Owner has seen. 6. The daily brief names the open suggestions. 7. Suggestions from chat. 8. Reminders and events. 9. Sending with the passkey (§15.4).
+
+Steps 1, 2 and 4 are protected paths and get a full frontier review. Measured from the first day: suggestions shown, approved, dismissed and undone. If fewer than 1 in 5 are approved over two weeks [DEFAULT], Atlas looks once a day until its rules are fixed.
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 

@@ -188,3 +188,22 @@ def test_every_shipped_persona_loads() -> None:
         assert not p.burst
         if p.profile == "P17":
             assert p.class_max is DataClass.RESTRICTED
+
+
+READ_OR_ASK = frozenset(
+    {
+        "calendar.freebusy", "calendar.list", "contacts.read", "cost.status",
+        "directory.profile", "directory.search", "gate.request", "knowledge.search",
+        "notes.draft", "notes.list", "notes.read", "notes.search", "notify.owner",
+        "pipeline.request_gate", "pipeline.status", "platform.describe", "platform.status",
+        "records.history", "records.read", "work.propose_resolution", "work.status",
+    }
+)  # fmt: skip
+"""What Atlas may hold: tools that read, ask or tell, and drafts (decision 265)."""
+
+
+def test_atlas_holds_no_tool_that_changes_something() -> None:
+    """Every change Atlas makes needs the Owner's approval (spec v2 section 15)."""
+    root = Path(__file__).resolve().parents[2]
+    atlas = parse((root / "personas" / "po-1-atlas.md").read_text())
+    assert set(atlas.grants) <= READ_OR_ASK
