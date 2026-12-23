@@ -250,9 +250,9 @@ def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
        called.
     2. ``rows = tools.history()``: the head is ``rows[0][0]``, its state ``rows[0][2]``, and
        ``first`` the first of :func:`red_stretch`. A case that isn't ``"waiting"`` keeps its own
-       ``first`` while no row from the head back to that commit is green (no row at all when the
-       commit has left the history): a pending commit in between, or a long history, starts no new
-       case. Only for a red head: the jobs are
+       ``first`` while no row from the head back to that commit, that commit included, is green
+       (no row at all when the commit has left the history): a pending commit in between, or a
+       long history, starts no new case. Only for a red head: the jobs are
        ``tools.failed_jobs(head)``, the signature is ``heal.signature("main", ",".join(jobs))``
        and ``allowed`` is ``heal.limits_ok(past_cases(queue), signature, now)``. Then
        :func:`next_step`.
