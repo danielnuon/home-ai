@@ -70,6 +70,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`).
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). `ap1` names the check behind a rolled-back install.
+  `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
 - The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
   passkey rule as the Finance page (`finance_closes.py`); the page itself waits for a picture.
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
