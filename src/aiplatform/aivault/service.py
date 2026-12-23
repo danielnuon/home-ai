@@ -396,7 +396,7 @@ class VaultService:
         return AREAS.get(area, ("", DataClass.INTERNAL))[1].name.lower()
 
     def brain_areas(self, _request: Json) -> Json:
-        """Every area Brain may see, with counts."""
+        """Every area Brain may see, with counts, and areas a capture may go to."""
         merged, newest = self._merged()
         cards = []
         for area, lists in sorted(merged.items(), key=lambda kv: AREAS.get(kv[0], (kv[0],))[0]):
@@ -412,9 +412,26 @@ class VaultService:
                     ),
                 }
             )
+        # Build destinations: areas in BRAIN_CLASSES whose folders include captures
+        destinations = []
+        for area_slug, (area_name, area_cls) in AREAS.items():
+            if area_cls in BRAIN_CLASSES and "captures" in SUBDIRS[area_cls]:
+                destinations.append(
+                    {
+                        "slug": area_slug,
+                        "name": area_name,
+                        "cls": area_cls.name.lower(),
+                    }
+                )
+        destinations.sort(key=lambda d: d["name"])
         problems = sum(self._problems(cls) for cls in BRAIN_CLASSES)
         updated = newest.isoformat() if newest else None
-        return {"areas": cards, "problems": problems, "updated": updated}
+        return {
+            "areas": cards,
+            "problems": problems,
+            "updated": updated,
+            "destinations": destinations,
+        }
 
     def brain_area(self, request: Json) -> Json:
         """One area's lists; a restricted area needs the step-up."""

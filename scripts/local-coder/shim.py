@@ -12,7 +12,9 @@ import socket
 import subprocess
 import time
 import urllib.request
+from collections.abc import Collection
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 PLATFORM_PY = "/opt/aiplatform/venv/bin/python"
@@ -67,14 +69,16 @@ def start_shim(log: Path, review_model: str = "") -> tuple[subprocess.Popen[byte
     raise RuntimeError(f"the worker shim did not start; see {log}")
 
 
-def loaded_models() -> list[str]:
-    """Return the ``loaded`` list from the worker's status endpoint.
+def _fetch_status() -> dict[str, Any] | None:
+    """Return the parsed JSON from /v1/status or None on any error.
 
-    Returns ``[]`` on any error: network failure, non-object reply, missing or
-    non-list ``loaded``, or a missing token file.  Never prints or logs the token.
+    Reads the token from ``WORKER_TOKEN``, sends a GET to the status endpoint,
+    and returns the parsed dict.  Returns ``None`` on any error: missing token
+    file, network failure, non-object reply, or invalid JSON.  Never prints or
+    logs the token.
     """
     if not WORKER_TOKEN.is_file():
-        return []
+        return None
     try:
         token = WORKER_TOKEN.read_text().strip()
         req = urllib.request.Request(
@@ -84,10 +88,71 @@ def loaded_models() -> list[str]:
         with urllib.request.urlopen(req, timeout=2) as resp:
             data = json.loads(resp.read())
     except (OSError, ValueError, json.JSONDecodeError):
-        return []
+        return None
     if not isinstance(data, dict):
+        return None
+    return data
+
+
+def loaded_models() -> list[str]:
+    """Return the ``loaded`` list from the worker's status endpoint.
+
+    Returns ``[]`` on any error: network failure, non-object reply, missing or
+    non-list ``loaded``, or a missing token file.  Never prints or logs the token.
+    """
+    data = _fetch_status()
+    if data is None:
         return []
     loaded = data.get("loaded")
     if not isinstance(loaded, list):
         return []
     return [item for item in loaded if isinstance(item, str)]
+
+
+def window_open(reviewers: Collection[str]) -> bool:
+    """True when /v1/status says ``mode: S`` and one of *reviewers* is in ``loaded``.
+
+    Returns ``False`` on every error that ``loaded_models`` turns into ``[]``.
+    """
+    data = _fetch_status()
+    if data is None:
+        return False
+    if data.get("mode") != "S":
+        return False
+    loaded = data.get("loaded")
+    if not isinstance(loaded, list):
+        return False
+    return any(r in loaded for r in reviewers)
+
+
+def set_window(minutes: int) -> bool:
+    """Set the worker review window to *minutes* minutes.
+
+    ``POST http://127.0.0.1:8402/v1/mode`` with the same ``Authorization``
+    header and ``Content-Type: application/json``.  Above 0 minutes the body
+    is ``{"mode": "S", "family": "REVIEW", "minutes": minutes}``, otherwise
+    ``{"mode": "L"}``.  The timeout is 300 seconds.  True on a 200 answer;
+    False on ``OSError`` (which covers ``urllib.error.HTTPError``) or
+    ``ValueError``.  Never prints or logs the token.
+    """
+    if not WORKER_TOKEN.is_file():
+        return False
+    try:
+        token = WORKER_TOKEN.read_text().strip()
+        if minutes > 0:
+            body = json.dumps({"mode": "S", "family": "REVIEW", "minutes": minutes}).encode()
+        else:
+            body = json.dumps({"mode": "L"}).encode()
+        req = urllib.request.Request(
+            "http://127.0.0.1:8402/v1/mode",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            return bool(resp.status == 200)
+    except (OSError, ValueError):
+        return False
