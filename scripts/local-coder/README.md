@@ -130,10 +130,31 @@ lr1 to lr7 write it and connect it to the queue.
   row per task. The last valid line for an id counts.
 
 **No reviewer model can run yet.** The candidate is the 27B, which does not fit in memory
-beside the 35B coder, and the worker has no command to swap them. Until it can, no review task
-is made. The next step is a nightly review window: the queue finishes its coding tasks, the
-worker swaps models, reviews run, and it swaps back. That is a change to the worker, needs an
-install, and leaves Brain's chat on its small fallback model during the window.
+beside the 35B coder. The nightly review window below swaps them. Until it is installed, no
+review task is made.
+
+### The nightly review window
+
+Queue tasks rw1 to rw7 build it; the contract is `review_window.py`.
+
+- **When:** from 01:00 for at most four hours, once a night, and only when a branch waits for a
+  review. `config/factory/review_window.json` sets the hours and turns it off. No coding runs
+  meanwhile. The model selector's 02:15 slot overlaps, so move one of them before that job is
+  switched on.
+- **How:** the queue lets its running tasks finish, asks the worker for the window, runs reviews
+  and asks it to swap back. Restarting on merged queue code uses the same phases.
+- **The request:** `POST /v1/mode` on the worker's existing loopback port, with the token the
+  queue already holds. It can open the review window or close it, nothing else. The coding
+  sandbox reaches only the shim, which does not pass it on. The worker refuses while a call runs,
+  and closes the window by itself at the deadline, so a crashed queue cannot leave it open.
+- **Brain chat:** a message from the Owner ends the window. The review stops, the normal model
+  loads again and answers, so the first reply is slower. A long prompt being read cannot be
+  interrupted; after two minutes the small fallback model answers instead. The stopped review
+  runs again another night.
+- **Going live:** the Owner approves one update in Brain with a passkey. The installer restarts
+  the worker on the new code; the queue picks up its own part from `main`. Then check that the
+  first night's window opened, that chat answers during one, and how long a swap takes, which is
+  not measured yet.
 
 ## Limits of this first version
 
