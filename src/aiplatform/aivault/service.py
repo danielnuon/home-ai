@@ -175,6 +175,7 @@ AUDITED = (
     "brain.capture",
     "brain.idea",
     "brain.file",
+    "brain.undo",
 )
 """Ops that leave an audit line (design R8); Brain reads are not logged."""
 

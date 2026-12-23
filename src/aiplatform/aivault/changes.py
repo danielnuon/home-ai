@@ -1,0 +1,253 @@
+"""The change journal: what the platform changed in the notes, and how to take it back.
+
+The Owner must be able to revert anything the platform did to a note. So the vault service makes
+every change to a note through :func:`commit`, which first records the note's path and whole text
+before and after. :func:`undo` puts the earlier text back, but only while the notes still hold what
+the change left, so an edit the Owner made later is never lost. An undo is a recorded change too
+and can itself be undone.
+
+Records live in ``_system/changes/``, one JSON file each. They hold note text of every class, so
+only aivault can open the folder (mode 0o700), and no answer or log may carry a record's text.
+Records are never removed by the platform. ``_system`` is not in the backup, so after a disk loss
+the notes come back and the records do not.
+
+The callers decide who may change or undo what; nothing here checks a user, an approval or a
+passkey. Queue tasks uc1 to uc3 write the bodies; the docstrings and constants are the contract
+(pinned in ``test_pivot_contracts.py``).
+"""
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import NoReturn
+
+from aiplatform.tool_server.identity import DataClass
+
+FOLDER = "changes"
+"""The records' folder inside ``_system``."""
+VERSION = 1
+CHANGE_ID = r"chg-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}"
+"""A change id, matched with ``re.fullmatch``; ids sort by time (UTC). The file is ``<id>.json``."""
+ACTION_ID = r"[a-z0-9][a-z0-9-]{0,63}"
+"""The id an approved action has across systems, matched with ``re.fullmatch``."""
+ACTORS = ("owner", "atlas", "job")
+"""Whose request it was: the Owner's own tap in Brain, an approved Atlas action, or a job
+or model tool saving a draft."""
+KINDS = ("capture", "draft", "note", "file", "edit", "undo")
+STATES = ("started", "done", "undone")
+"""``started``: the record is written and the notes may be partly changed (a crash leaves this)."""
+MAX_EDITS = 20
+RECENT_MAX = 50
+
+
+class ChangeError(ValueError):
+    """The change can't be made or undone; the message is a fixed sentence that is safe to show."""
+
+
+class ChangeConflictError(ChangeError):
+    """A note is not what the change expects, so nothing was changed."""
+
+
+@dataclass(frozen=True)
+class Edit:
+    """One note before and after: a new note has no ``before``, a removed one no ``after``."""
+
+    rel: str
+    """The path in the class folder."""
+    before: str | None
+    after: str | None
+
+
+@dataclass(frozen=True)
+class Change:
+    """One recorded change. A move is two edits: the new path appears, the old one goes."""
+
+    id: str
+    at: str
+    """When, as ``YYYY-MM-DDTHH:MM:SS+00:00``."""
+    actor: str
+    kind: str
+    cls: DataClass
+    edits: tuple[Edit, ...]
+    action: str = ""
+    """The approved action's id, or ``""`` for the Owner's own tap and for jobs."""
+    undoes: str = ""
+    """The change this one took back, or ``""``."""
+    state: str = "started"
+
+
+def _not_written(task: str) -> NoReturn:
+    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+
+    Args:
+        task: The queue task id.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError(f"written by queue task {task}")
+
+
+def read_note(root: Path, cls: DataClass, rel: str) -> str | None:
+    """A note's exact text through ``layout.open_note``, or None when there is no such note.
+
+    Bytes are decoded as strict UTF-8 with no change to line ends.
+
+    Args:
+        root: The vault root.
+        cls: The note's class.
+        rel: Its path in the class folder.
+
+    Returns:
+        The text, or None when the note or a folder on the way does not exist.
+
+    Raises:
+        ChangeError: "That note can't be changed here." for an unsafe path, a link, more than
+            ``notes.MAX_NOTE_BYTES`` bytes, or bytes that are not UTF-8.
+        OSError: The note can't be read.
+    """  # noqa: DOC502 the queue task writing the body raises it
+    _ = root, cls, rel
+    _not_written("uc1-change-records")
+
+
+def save(root: Path, change: Change) -> None:
+    """Write a change's record whole or not at all, replacing its earlier state.
+
+    The folder is made with mode 0o700 when missing; a symbolic link there is refused. The JSON
+    object has ``version``, every field of :class:`Change` by name, ``cls`` as the lower-case class
+    name and ``edits`` as a list of objects with ``rel``, ``before`` and ``after``. It goes to
+    ``.<id>.tmp`` with mode 0o600, is synced, renamed to ``<id>.json``, and the folder is synced. A
+    failure removes the temporary file.
+
+    Args:
+        root: The vault root.
+        change: The change.
+
+    Raises:
+        ChangeError: "The change couldn't be recorded, so nothing was changed." for any
+            ``OSError`` and for a link, ``from None``.
+    """  # noqa: DOC502 the queue task writing the body raises it
+    _ = root, change
+    _not_written("uc1-change-records")
+
+
+def load(root: Path, change_id: str) -> Change:
+    """One record, checked: the version, every field's type, and values from the constants above.
+
+    Args:
+        root: The vault root.
+        change_id: The id; anything but a full match of :data:`CHANGE_ID` is "not recorded".
+
+    Returns:
+        The change.
+
+    Raises:
+        ChangeError: "That change isn't recorded." or "That change's record can't be read.",
+            ``from None``.
+    """  # noqa: DOC502 the queue task writing the body raises it
+    _ = root, change_id
+    _not_written("uc1-change-records")
+
+
+def recent(root: Path, classes: Collection[DataClass], limit: int = RECENT_MAX) -> list[Change]:
+    """The newest changes in ``classes``, newest first, at most ``limit``.
+
+    Reads records one at a time from the newest name and stops once it has enough. Names that are
+    not ``<id>.json`` and records that can't be read are left out. A missing folder gives ``[]``.
+
+    Args:
+        root: The vault root.
+        classes: The classes the caller may see.
+        limit: 1 to :data:`RECENT_MAX`.
+
+    Returns:
+        The changes, note text included: the caller must not pass that on.
+    """
+    _ = root, classes, limit
+    _not_written("uc1-change-records")
+
+
+def commit(  # noqa: PLR0913 -- one change and whose it is
+    root: Path,
+    cls: DataClass,
+    edits: tuple[Edit, ...],
+    *,
+    actor: str,
+    kind: str,
+    now: datetime,
+    action: str = "",
+    undoes: str = "",
+) -> Change:
+    """Record a change, then make it: all of its edits or none.
+
+    One lock in this module covers :func:`commit` and :func:`undo`, because the service answers on
+    several threads.
+
+    1. Check: 1 to :data:`MAX_EDITS` edits, no path twice, every path accepted by ``layout.parts``
+       and ending in ``.md``, ``before`` and ``after`` different, no ``after`` over
+       ``notes.MAX_NOTE_BYTES`` bytes, and ``actor``, ``kind`` and ids from the constants (an
+       empty ``action`` or ``undoes`` is fine).
+    2. Every note must be exactly its edit's ``before`` (:func:`read_note`).
+    3. :func:`save` the record as ``started``. The id comes from ``now`` in UTC and random digits.
+    4. Make the edits: new notes first, then replaced ones, then removed ones, so a crash can leave
+       a note twice but never lose one. Right before each edit the note is read and compared again
+       (an edit in the instant after that is not caught; that is accepted). Folders are opened
+       with ``layout._walk`` and every call uses ``dir_fd``. A new note is made with
+       ``layout._open_leaf(..., create=True)``. A replaced one is written to a hidden new file
+       beside it and renamed over it. Files and then their folder are synced.
+    5. :func:`save` it as ``done``. If only that fails, the change stands and stays ``started``,
+       which can still be undone.
+
+    When step 4 fails, the edits already made are put back in reverse order, each only if its note
+    still holds ``after``. When all are back the record is removed, otherwise it stays
+    ``started``. A temporary file never stays behind.
+
+    Args:
+        root: The vault root.
+        cls: The class of every note in the change; no change crosses classes.
+        edits: The notes before and after.
+        actor: One of :data:`ACTORS`.
+        kind: One of :data:`KINDS`.
+        now: The time, with a time zone.
+        action: The approved action's id, if any.
+        undoes: The change being taken back, if any.
+
+    Returns:
+        The recorded change.
+
+    Raises:
+        ChangeConflictError: "The note changed or moved since then, so nothing was changed." when
+            a note is not its ``before``, in step 2 or 4.
+        ChangeError: "That change isn't valid." from step 1; :func:`read_note` and :func:`save`.
+        OSError: The disk refused in step 4.
+    """  # noqa: DOC502 the queue task writing the body raises it
+    _ = root, cls, edits, actor, kind, now, action, undoes
+    _not_written("uc2-commit-change")
+
+
+def undo(root: Path, change_id: str, *, actor: str, now: datetime) -> Change:
+    """Take back one change: :func:`commit` its edits with ``before`` and ``after`` swapped.
+
+    For a ``started`` change, an edit whose note already holds ``before`` was never made and is
+    left out. When nothing is left the record becomes ``undone`` and no new one is written.
+
+    Afterwards the change is saved as ``undone``. If it was itself an undo, the change it had taken
+    back is ``done`` again, so that one can be undone once more.
+
+    Args:
+        root: The vault root.
+        change_id: The change to take back.
+        actor: Who asked, one of :data:`ACTORS`.
+        now: The time, with a time zone.
+
+    Returns:
+        The new change of kind ``undo``, or the ``undone`` record when there was nothing to do.
+
+    Raises:
+        ChangeError: "That change was already undone."; :func:`load` and :func:`commit`, whose
+            conflict means a note was edited or moved after the change.
+        OSError: The disk refused.
+    """  # noqa: DOC502 the queue task writing the body raises it
+    _ = root, change_id, actor, now
+    _not_written("uc3-undo-change")

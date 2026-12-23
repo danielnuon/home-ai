@@ -5,15 +5,16 @@ Today and Areas never mention it. Filing rewrites four front matter keys and mov
 ``notes/`` or ``projects/`` of the same class. The Owner's tap in Brain is the approval (spec v2
 section 4.2), as it is for saving a capture: only Brain's user may ask, and no job or model tool
 can. It can only move a note that sits directly in ``captures/``, never to another class, and it
-never replaces a note.
+never replaces a note. The move itself goes through ``changes.commit``, so it can be undone.
 
-The vault service decides who may ask and for which classes. Queue tasks fc1a and fc1b write the
+The vault service decides who may ask and for which classes. Queue tasks fc1a and fc1c write the
 bodies; the docstrings and constants are the contract (pinned in ``test_pivot_contracts.py``).
 """
 
 from pathlib import Path
 from typing import NoReturn
 
+from aiplatform.aivault.changes import Edit
 from aiplatform.tool_server.identity import DataClass
 
 FILE_FOLDERS = {"note": "notes", "task": "notes", "project": "projects"}
@@ -72,26 +73,16 @@ def filed_text(text: str, kind: str, area: str, due: str) -> str:
     _not_written("fc1a-filed-text")
 
 
-def file_capture(  # noqa: PLR0913, PLR0917 -- one move, all of it checked
+def filing_edits(  # noqa: PLR0913, PLR0917 -- one move, all of it checked
     root: Path, cls: DataClass, rel: str, kind: str, area: str, due: str
-) -> str:
-    """Move one capture to its place and return its new path in the class folder.
+) -> tuple[Edit, Edit]:
+    """The two edits that move one capture to its place; nothing is written here.
 
-    1. ``layout.parts(rel, cls)`` must give exactly two names: ``captures`` and one ending in
-       ``.md``. Read at most ``notes.MAX_NOTE_BYTES + 1`` bytes through ``layout.open_note``;
-       more, or bytes that are not UTF-8, is refused. Make the new text with :func:`filed_text`.
-    2. Open the target folder with ``layout._walk`` and create the same file name in it with
-       ``layout._open_leaf(parent, name, create=True)``; write every byte, ``os.fsync`` the file
-       and then the folder. A failure in either removes the new file. When the name is taken,
-       read that note through ``layout.open_note``: the same bytes mean an earlier move was cut
-       off, so go on; anything else is refused and left alone.
-    3. Read the capture again. When its bytes differ from step 1 the Owner edited it meanwhile:
-       remove the new file, but only if this call made it, and refuse. (An edit in the instant
-       between this read and step 4 is not caught; that is accepted.)
-    4. Remove the capture with ``os.unlink(name, dir_fd=...)`` on ``captures`` opened with
-       ``layout._walk``. If that fails, both notes stay; the same request finishes the move.
-
-    Descriptors are always closed. No path, title or text goes in a message.
+    ``layout.parts(rel, cls)`` must give exactly two names: ``captures`` and one ending in
+    ``.md``. The note is read with ``changes.read_note``. The first edit is the new note, under the
+    same file name in the folder :data:`FILE_FOLDERS` names, with the text from
+    :func:`filed_text`; the second removes the capture. ``changes.commit`` makes them, never over
+    another note.
 
     Args:
         root: The vault root.
@@ -102,15 +93,13 @@ def file_capture(  # noqa: PLR0913, PLR0917 -- one move, all of it checked
         due: ``YYYY-MM-DD``, or ``""``.
 
     Returns:
-        ``<folder>/<name>``.
+        The new note, then the removed capture.
 
     Raises:
         FilingError: From :func:`filed_text`; "Only a capture can be filed." for any other or
-            unsafe path (a ``VaultPathError`` included); "The note is too large to file.";
-            "The note is not UTF-8."; "A note with that name is already there."; "The capture
-            changed while it was being filed. Try again."
+            unsafe path; "That capture can't be read." when ``changes.read_note`` refuses it.
         FileNotFoundError: No such capture.
-        OSError: The disk refused.
+        OSError: The capture can't be read.
     """  # noqa: DOC502 the queue task writing the body raises it
     _ = root, cls, rel, kind, area, due
-    _not_written("fc1b-file-capture")
+    _not_written("fc1c-filing-edits")

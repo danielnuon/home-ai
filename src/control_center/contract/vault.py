@@ -126,10 +126,11 @@ class FileCaptureRequest(ContractModel):
 
 
 class FileCaptureResult(ContractModel):
-    """Where the note is now."""
+    """Where the note is now, and the recorded change that undo takes back."""
 
     rel: str
     cls: CaptureClass
+    change: str
 
 
 class JobNote(ContractModel):
