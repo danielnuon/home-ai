@@ -1381,6 +1381,32 @@ def update_ready(worktree: Path) -> str | None:
     return None
 
 
+def _poll_update(
+    q: "Queue",
+    update_check: Callable[[], str | None],
+    last_check: float,
+    draining: str | None,
+) -> tuple[float, str | None]:
+    """Check for queue code updates, respecting the cooldown and draining state."""
+    now = time.monotonic()
+    if draining is not None or (now - last_check) < UPDATE_CHECK_S:
+        return (last_check, draining)
+    sha = update_check()
+    if sha is not None:
+        q.log(f"queue code changed on main ({sha[:12]}); finishing running tasks, then restarting")
+    return (now, sha)
+
+
+def _finish(q: "Queue", draining: str | None) -> None:
+    """Write status and, if draining, signal supervisor to restart."""
+    q.write_status()
+    if draining is not None:
+        q.log("exiting to pick up new queue code")
+        control_dir = q.root / "control"
+        control_dir.mkdir(parents=True, exist_ok=True)
+        (control_dir / "supervisor.restart").touch()
+
+
 def main() -> None:
     """``run`` the supervisor or print ``status``."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
