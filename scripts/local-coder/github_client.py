@@ -10,6 +10,7 @@ credential lookup and response checks. The public docstrings and constants
 are the contract (pinned in ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import base64
 import json
 import re
 import subprocess
@@ -18,6 +19,8 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import quote, urlsplit
+
+import diffcheck
 
 Transport = Callable[[str, str, dict[str, Any] | None, dict[str, str]], tuple[int, Any]]
 """``(method, url, json_body_or_None, headers) -> (status, parsed_json_or_None)``."""
@@ -51,6 +54,8 @@ class GitHubError(Exception):
 
 
 _MAX_BYTES = 8 * 1024 * 1024
+_RULES_PATH = "config/factory/protected_paths.txt"
+_RULES_MAX = 65536
 _REPO = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*")
 
 
@@ -381,6 +386,31 @@ class GitHub:
         """
         data = self._request("GET", f"/repos/{self.repo}/git/ref/heads/main", None, 200)
         return _sha(_field(data, "object").get("sha"))
+
+    def _main_patterns(self, base: str) -> list[str]:
+        """Read the protected path patterns of commit base."""
+        data = self._request(
+            "GET", f"/repos/{self.repo}/contents/{_RULES_PATH}?ref={_sha(base)}", None, 200
+        )
+        size = data.get("size")
+        content = data.get("content")
+        if not (
+            data.get("type") == "file"
+            and data.get("path") == _RULES_PATH
+            and data.get("encoding") == "base64"
+            and type(size) is int
+            and 0 < size <= _RULES_MAX
+            and isinstance(content, str)
+        ):
+            raise GitHubError(200, "invalid protected path list")
+        try:
+            raw = base64.b64decode(content.replace("\n", ""), validate=True)
+            patterns = diffcheck.load_patterns(raw.decode("utf-8"))
+        except ValueError:
+            raise GitHubError(200, "invalid protected path list") from None
+        if len(raw) != size or not patterns:
+            raise GitHubError(200, "invalid protected path list")
+        return patterns
 
 
 def _review_target(data: dict[str, Any], repo: str, branch: str) -> None:
