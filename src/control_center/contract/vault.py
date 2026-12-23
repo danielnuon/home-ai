@@ -107,3 +107,51 @@ class CaptureResult(ContractModel):
 
     rel: str
     cls: CaptureClass
+
+
+FileKind = Literal["note", "task", "project"]
+"""What a capture can become when it is filed."""
+
+
+class FileCaptureRequest(ContractModel):
+    """The Owner's own choice of where one capture goes; the note stays in its class."""
+
+    cls: CaptureClass = "internal"
+    rel: str = Field(min_length=1, max_length=1024)
+    """The capture's path, directly under ``captures/``."""
+    kind: FileKind
+    area: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    due: date | None = None
+    """For a task or a project."""
+
+
+class FileCaptureResult(ContractModel):
+    """Where the note is now."""
+
+    rel: str
+    cls: CaptureClass
+
+
+class JobNote(ContractModel):
+    """One note a job reads."""
+
+    cls: CaptureClass
+    rel: str = Field(min_length=1, max_length=1024)
+
+
+class JobStart(ContractModel):
+    """A draft, triage or summary job to start on the local model.
+
+    ``title`` and ``instructions`` are not used for a triage: Brain words that one itself.
+    """
+
+    kind: Literal["draft", "triage", "summarize"]
+    title: str = Field(default="", max_length=TITLE_MAX_CHARS)
+    instructions: str = Field(default="", max_length=4_000)
+    notes: list[JobNote] = Field(default_factory=list, max_length=20)
+
+
+class JobStarted(ContractModel):
+    """The job was handed to the queue; its draft appears on the Capture page when it is done."""
+
+    id: str
