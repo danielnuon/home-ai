@@ -52,7 +52,7 @@ the private spec; the ones that shape v2 are summarized in the v2 spec §12.
    session: `scripts/local-coder/task_queue.py` (a LaunchAgent, 2 workers) runs mini-swe-agent
    with the local model in a no-network container, re-runs the spec's checks in a fresh sandbox
    and pushes a `local/<id>` branch. `depends_on` chains tasks; `replaces:` splits a failed spec.
-   Control files `done|retry|block|cancel|split` steer it. See
+   Control files `done|retry|block|cancel|split|fix` steer it. See
    [scripts/local-coder/README.md](scripts/local-coder/README.md).
 3. **Return findings to the mini.** Codex and Claude plan and independently review. Send
    corrections to the Mac queue, including small fixes, lint failures, missing regression

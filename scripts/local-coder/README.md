@@ -77,6 +77,9 @@ itself in a fresh sandbox clone built from the mini's repo, and pushes a passing
   (split the spec with `replaces`) or front matter YAML can't read (fix the spec).
 - Tell the queue what review decided with an empty `~/home-ai/queue/control/<id>.<verb>` file:
   `done` (merged), `retry`, `block` or `cancel`. A new spec with the same id replaces an idle one.
+- To send a finished branch back, write the review's findings into `control/<id>.fix`, one per line
+  (`file:line: why`). The queue writes the fix task `<id>-f<n>` from the original spec and bases it
+  on that branch. Only a task in review can be sent back; anything else is refused in the log.
 - `~/home-ai/queue/STATUS.md` lists what needs Claude (branches to review, blocked tasks) and
   every task; `status.json`, `events.jsonl` and `logs/` hold the rest.
 
