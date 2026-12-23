@@ -33,6 +33,61 @@ def _validate_count(value: int, text: str) -> int:
     return value
 
 
+def excerpt(text: str, first: int, last: int) -> str:
+    r"""Return an inclusive 1-based line slice of *text*, like ``sed -n``.
+
+    Only LF (``\\n``) counts as a line boundary; bare CR, form feed and
+    Unicode separators belong to the line.  A trailing LF creates no extra
+    line.  If *last* exceeds the available lines it is clipped at EOF.
+
+    Args:
+        text: The source string to slice.  Must be a non-empty ``str``.
+        first: The 1-based index of the first line to include.
+        last: The 1-based index of the last line to include.
+
+    Returns:
+        The substring containing lines *first* through *last* inclusive,
+        preserving all original characters (LF, CRLF, missing final newline).
+
+    Raises:
+        ValueError: When *text* is empty, *first* or *last* is not a plain
+            ``int`` (``bool`` is rejected), *first* is less than 1,
+            *last* is less than *first*, or *first* exceeds the number of
+            lines in *text*.
+    """
+    # --- type checks (reject bools before int check) ---
+    if isinstance(first, bool) or not isinstance(first, int):
+        raise ValueError("first must be a plain int")
+    if isinstance(last, bool) or not isinstance(last, int):
+        raise ValueError("last must be a plain int")
+    if not isinstance(text, str):
+        raise ValueError("text must be a string")
+
+    # --- empty source ---
+    if not text:
+        raise ValueError("text must not be empty")
+
+    # --- range validation ---
+    if first < 1:
+        raise ValueError("first must be >= 1")
+    if last < first:
+        raise ValueError("last must be >= first")
+
+    # --- find LF positions (only LF is a line boundary) ---
+    lf_positions: list[int] = [i for i, c in enumerate(text) if c == "\n"]
+    num_lines = len(lf_positions) + (0 if text.endswith("\n") else 1)
+
+    # --- first line must exist ---
+    if first > num_lines:
+        raise ValueError("first line does not exist")
+
+    # --- compute slice boundaries ---
+    start = 0 if first == 1 else lf_positions[first - 2] + 1
+    end = lf_positions[last - 1] + 1 if last <= len(lf_positions) else len(text)
+
+    return text[start:end]
+
+
 def within_budget(
     spec: str,
     excerpts: Iterable[str],
