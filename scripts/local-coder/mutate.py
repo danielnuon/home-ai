@@ -228,7 +228,9 @@ def mutants(path: str, source: str, lines: set[int]) -> list[Mutant]:
     - ``ast.Constant`` (kind ``const``): ``True`` <-> ``False``; an ``int`` (not ``bool``) ``n``
       -> ``n + 1``; a non-empty ``str`` -> ``""``; an empty ``str`` -> ``"x"``. Other constants
       and docstrings (a string that is the first statement of a module, class or function body)
-      are not mutated.
+      are not mutated. Nor is the message of a raised error: a string, or the literal text of an
+      f-string, passed directly to the call in a ``raise`` statement. Everything else in the
+      ``raise`` is.
     - ``ast.Return`` with a value that is not the constant ``None``: ``return None`` (kind
       ``return``; ``before`` is ``"return " + ast.unparse(value)``, ``after`` ``"return None"``).
 

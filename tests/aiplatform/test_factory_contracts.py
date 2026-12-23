@@ -22,7 +22,7 @@ import pytest
 LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 sys.path.insert(0, str(LOCAL_CODER))  # integrator imports its siblings by name
 CONTRACTS = {
-    "mutate": "c3ed88da489d5270",
+    "mutate": "05e8a50d949b9fd4",
     "diffcheck": "52601a65536b9f33",
     "verdict": "2f8e2e41a0359304",
     "review_job": "3b1b63dddbb1575a",
