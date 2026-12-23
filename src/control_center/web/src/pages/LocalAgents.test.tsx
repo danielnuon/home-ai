@@ -159,9 +159,9 @@ test("everything on the page opens what it shows, and nothing changes the queue"
     "href",
     "/personas/eng-0-bedrock",
   );
-  expect(within(card).getByRole("link", { name: /Redline/ })).toHaveAttribute(
+  expect(within(card).getByRole("link", { name: /Claude or Codex/ })).toHaveAttribute(
     "href",
-    "/personas/qa-3-redline",
+    "/agents?show=review",
   );
   expect(within(card).getByText("Run the checks.")).toBeInTheDocument();
   expect(within(card).getByText("41 tok/s")).toBeInTheDocument();
@@ -358,10 +358,10 @@ test("the deck shows each agent once: at work on its job, or asleep", async () =
   const faces = within(deck)
     .getAllByRole("img")
     .map((face) => face.getAttribute("aria-label"));
-  expect(faces).toEqual(["Bedrock, writing", "Mantle, writing", "Atlas, idle", "Redline, idle"]);
-  expect(within(deck).getByRole("link", { name: "Open Redline" })).toHaveAttribute(
+  expect(faces).toEqual(["Bedrock, writing", "Mantle, writing", "Atlas, idle"]);
+  expect(within(deck).getByRole("link", { name: "Open Atlas" })).toHaveAttribute(
     "href",
-    "/personas/qa-3-redline",
+    "/personas/po-1-atlas",
   );
 });
 

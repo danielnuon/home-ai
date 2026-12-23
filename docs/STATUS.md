@@ -83,7 +83,8 @@ Live verification of the new card follows installation.
   as cards, what failed, what just finished, what is next and the last 24 hours; each number, face,
   card, row and hour opens the jobs behind it. Today's Live widget shows the same deck and replaces
   the temporary Jobs widget. Build jobs wear two agents, Bedrock and Mantle, one for each queue worker; until the queue
-  reports the worker (spec wk1), the job that started first is Bedrock's. The deck says "speed not reported"
+  reports the worker (spec wk1), the job that started first is Bedrock's. The next stop on a build job is "Claude or Codex", with a plain icon: the
+  queue does not know which of them reviews it. The deck says "speed not reported"
   until the runner writes each step's speed (specs sp1 to sp4). Restricted jobs keep no excerpts and stay out of the export;
   viewing them with a passkey through the root daemon is not built yet.
 

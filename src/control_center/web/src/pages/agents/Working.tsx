@@ -3,13 +3,13 @@
  * job is, who has it and who gets it next, and what the agent says it is doing with its speed. The
  * whole card opens the job; a face on it opens that agent.
  */
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, SearchCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLocalQueueRun } from "../../api/queries";
 import type { QueueRun, QueueTask } from "../../api/types";
 import { Avatar } from "../../components/Avatar";
-import { type Agent, crew, jobLink, latestReason, REDLINE, SHOWN, titleOf } from "./words";
+import { type Agent, crew, jobLink, latestReason, SHOWN, titleOf } from "./words";
 
 /** The current time, every ten seconds while mounted: the cards count in minutes. */
 function useNow(): number {
@@ -50,7 +50,10 @@ export function NothingRunning({ waiting }: { waiting: number }) {
   );
 }
 
-/** Who has a build job now and who gets it next, as faces; the link between them flows. */
+/**
+ * Who has a build job now and who reviews it next; the link between them flows. The queue does not
+ * know which of the two reviewers takes a job, so they share one plain icon, not an agent's face.
+ */
 function Handoff({ from }: { from: Agent }) {
   return (
     <ol className="relay" aria-label="Who works on this job">
@@ -68,15 +71,13 @@ function Handoff({ from }: { from: Agent }) {
       </li>
       <li className="relay-step">
         <span className="relay-link live" aria-hidden="true" />
-        <Link to={`/personas/${REDLINE.id}`} className="relay-stop state-queued">
-          <Avatar
-            department={REDLINE.department}
-            state="idle"
-            name={REDLINE.name}
-            size={28}
-            peek={false}
-          />
-          <span className="tiny">{REDLINE.name}</span>
+        <Link to="/agents?show=review" className="relay-stop">
+          <span className="job-reviewer">
+            <SearchCheck size={18} aria-hidden="true" />
+          </span>
+          <span className="tiny">
+            <span className="visually-hidden">Reviewed next by </span>Claude or Codex
+          </span>
         </Link>
       </li>
     </ol>

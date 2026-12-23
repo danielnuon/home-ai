@@ -224,12 +224,23 @@ a.live-filter {
 }
 
 .job-card .relay-stop {
+  text-align: center;
   position: relative;
   z-index: 1;
   text-decoration: none;
 }
 
 /* The agent's words and long titles, cut to two or three lines. */
+/* Whoever reviews next: a plain outline the size of a face, so it never reads as an agent. */
+.job-reviewer {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 50%;
+}
+
 .job-lines {
   display: -webkit-box;
   -webkit-line-clamp: 2;
