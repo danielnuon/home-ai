@@ -18,7 +18,7 @@ const dot = (cx: number, cy: number, r = 1.2) => (
 export const EMBLEMS: Record<string, ReactNode> = {
   // Before the team
   /** Every build job: layers of rock, shifted along a fault. */
-  Bedrock: <path d="M17 36.2h5.5l2 1.8H31M17 39.8h5.5l2 1.8H31" />,
+  Bedrock: <path d="M17 35.8h5.5l2 1.4H31M17 38.8h5.5l2 1.4H31" />,
 
   // Personal operations
   /** Chief of Staff: a globe, the whole household in view. */
