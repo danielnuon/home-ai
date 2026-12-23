@@ -354,7 +354,7 @@ def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
     problems: list[str] = []
 
     for lineno, line in enumerate(lines, start=1):
-        if line == "":
+        if not line.strip():
             continue
         try:
             data = json.loads(line)
@@ -368,7 +368,10 @@ def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
             problems.append(f"line {lineno}: unknown key")
             continue
         checks: dict[str, bool] = {}
-        checks["id"] = bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", str(data.get("id", ""))))
+        id_val = data.get("id")
+        checks["id"] = (
+            isinstance(id_val, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", id_val) is not None
+        )
         checks["verdict"] = data.get("verdict") in FRONTIER_VERDICTS
         sha_val = data.get("sha")
         checks["sha"] = sha_val is None or (
@@ -448,11 +451,11 @@ def rates(outcomes: Iterable[str]) -> dict[str, tuple[int, int]]:
         ``{"caught": (n, of), "false_alarms": (n, of)}``.
     """
     outcomes_list = list(outcomes)
-    caught_n = sum(1 for o in outcomes_list if o in ("catch", "miss", "wrong_reason"))
-    caught_of = sum(1 for o in outcomes_list if o == "catch")
-    fa_n = sum(1 for o in outcomes_list if o in ("agree", "false_alarm", "extra_catch"))
-    fa_of = sum(1 for o in outcomes_list if o == "false_alarm")
-    return {"caught": (caught_of, caught_n), "false_alarms": (fa_of, fa_n)}
+    caught = outcomes_list.count("catch")
+    defective = sum(1 for o in outcomes_list if o in ("catch", "miss", "wrong_reason"))
+    alarms = outcomes_list.count("false_alarm")
+    accepted = sum(1 for o in outcomes_list if o in ("agree", "false_alarm", "extra_catch"))
+    return {"caught": (caught, defective), "false_alarms": (alarms, accepted)}
 
 
 def _share(pair: tuple[int, int]) -> str:
