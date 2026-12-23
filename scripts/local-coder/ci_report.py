@@ -4,6 +4,9 @@ The factory pass opens an item's pull request and can read its CI; the queue own
 makes the fix task. This file is the one join between them: it writes :data:`CI` into the item's
 folder, and ``work_items.failed_jobs`` reads it.
 
+Known limit: a branch whose CI ran while ``main`` was red still shows that failure once ``main``
+is green, so it can get fix tasks for something it didn't cause. Rerunning its CI clears it.
+
 Queue task fw4 writes the body; the docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``). This file is a protected path.
 """
