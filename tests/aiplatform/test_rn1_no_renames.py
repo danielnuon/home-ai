@@ -193,3 +193,15 @@ def test_stand_ins_removed_after_module(tmp_path: Path) -> None:
         text=True,
     )
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr}"
+
+
+def test_staged_changes_exact_git_args(run_mod, fake_git: _FakeGit) -> None:
+    """staged_changes calls git with the exact expected arguments in order."""
+    fake_git.set_responses(["", "", ""])
+    run_mod.git = fake_git  # type: ignore[attr-defined]
+    run_mod.staged_changes(Path("/tmp"), "abc123")
+    assert fake_git.calls == [
+        ["diff", "--cached", "--no-renames", "--binary", "abc123"],
+        ["diff", "--cached", "--no-renames", "--name-only", "-z", "abc123"],
+        ["diff", "--cached", "--no-renames", "--numstat", "abc123"],
+    ]
