@@ -72,7 +72,7 @@ const route = (
 export const ROUTES: PageRoute[] = [
   route("/", "Today", Sun, () => import("./pages/Today")),
   route("/areas", "Areas", LayoutGrid, () => import("./pages/Areas")),
-  route("/capture", "Capture", NotebookPen, () => import("./pages/Capture")),
+  route("/capture", "Quick notes", NotebookPen, () => import("./pages/Capture")),
   route("/areas/:slug", "Area", LayoutGrid, () => import("./pages/AreaDetail"), {
     inNav: false,
   }),

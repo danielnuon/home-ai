@@ -23,7 +23,7 @@ checks:
 ## Goal
 Let Brain ask for one capture to be filed. In src/aiplatform/aivault/service.py:
 1. A method `brain_file(self, request: Json) -> Json` on `VaultService`, after `_captures_on`. Read `cls = _cls(request, BRAIN_CLASSES)`, `area` (`_text`, 64), `rel` (`_text`, 1024), `kind` (`_text`, 16) and `due` (`_text`, 10, `""` when the key is missing). An area whose class in `AREAS` is not `cls` raises the same refusal as in `brain_capture`.
-2. Under `self._capture_lock` call `filing.file_capture(self.root, cls, rel, kind, area, due)`. A `filing.FilingError` becomes `Refusal("refused", str(exc))`, `FileNotFoundError` becomes `Refusal("not_found", "That capture isn't there any more.")`, and any other `OSError` becomes `Refusal("refused", "The Mac couldn't write the note. Try again.")`, all `from None`. Return `{"rel": <new path>, "cls": cls.name.lower()}`.
+2. Under `self._capture_lock` call `filing.file_capture(self.root, cls, rel, kind, area, due)`. A `filing.FilingError` becomes `Refusal("refused", str(exc))`, `FileNotFoundError` becomes `Refusal("not_found", "That note isn't there any more.")`, and any other `OSError` becomes `Refusal("refused", "The Mac couldn't write the note. Try again.")`, all `from None`. Return `{"rel": <new path>, "cls": cls.name.lower()}`.
 3. Add `"brain.file"` to the Brain part of the table in `handle`, and nowhere else.
 4. `AUDITED` already names `brain.file`, so `handle` writes its audit line. Leave `AUDITED` alone.
 5. Import with `from aiplatform.aivault import filing` (or add it to that import line if another one is there).

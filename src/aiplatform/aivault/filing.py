@@ -105,9 +105,9 @@ def file_capture(  # noqa: PLR0913, PLR0917 -- one move, all of it checked
         ``<folder>/<name>``.
 
     Raises:
-        FilingError: From :func:`filed_text`; "Only a capture can be filed." for any other or
+        FilingError: From :func:`filed_text`; "Only a quick note can be filed." for any other or
             unsafe path (a ``VaultPathError`` included); "The note is too large to file.";
-            "The note is not UTF-8."; "A note with that name is already there."; "The capture
+            "The note is not UTF-8."; "A note with that name is already there."; "The note
             changed while it was being filed. Try again."
         FileNotFoundError: No such capture.
         OSError: The disk refused.

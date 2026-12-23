@@ -3,7 +3,7 @@
 Brain may not write the queue's folder, so a started job is one small file in :data:`JOB_OUTBOX`
 that the queue checks and turns into a job (``scripts/local-coder/job_requests.py``). Brain sends
 only the kind, a title, instructions and which notes to read. The queue picks the persona and the
-class. The result is a new note in ``drafts/``, listed on the Capture page.
+class. The result is a new note in ``drafts/``, listed on the Quick notes page.
 
 Queue task jb5 writes the bodies; the docstrings and constants are the contract (pinned in
 ``test_pivot_contracts.py``). The file's shape and limits must match the queue's side.
@@ -19,7 +19,7 @@ JOB_OUTBOX = Path("/var/aiplatform/job-requests")
 """Made by install.sh as ``owner:aiportal 770``: Brain adds files, the queue removes them."""
 MAX_WAITING = 20
 """Files the queue hasn't taken yet; Brain refuses to add more."""
-TRIAGE_TITLE = "Where this capture goes"
+TRIAGE_TITLE = "Where this note goes"
 TRIAGE_INSTRUCTIONS = (
     "For each input, suggest where it goes. Name one area from the list, say whether it is a "
     "note, a task or a project, give a due date only if the text states one, and name one next "

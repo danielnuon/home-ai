@@ -33,7 +33,8 @@ const saved = { rel: "captures/oil.md", cls: "internal" };
 test("the button is disabled until there is text", async () => {
   fakeServer({ "GET /api/v1/areas": () => overview });
   renderPage(<Capture />);
-  const button = await screen.findByRole("button", { name: "Save capture" });
+  expect(screen.getByRole("heading", { name: "Quick notes" })).toBeVisible();
+  const button = await screen.findByRole("button", { name: "Save note" });
   expect(button).toBeDisabled();
   await userEvent.type(screen.getByLabelText("Text"), "x");
   expect(button).toBeEnabled();
@@ -49,7 +50,7 @@ test("submitting sends the exact JSON body", async () => {
   await userEvent.selectOptions(screen.getByLabelText("Class"), "public");
   await userEvent.type(screen.getByLabelText("Title"), "Oil");
   await userEvent.type(screen.getByLabelText("Text"), "Oil change soon");
-  await userEvent.click(screen.getByRole("button", { name: "Save capture" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
   await waitFor(() => expect(sent.some((r) => r.method === "POST")).toBe(true));
   const post = sent.find((r) => r.method === "POST");
   expect(post?.path).toBe("/api/v1/capture");
@@ -66,7 +67,7 @@ test("a save clears the title and text", async () => {
   renderPage(<Capture />);
   await userEvent.type(await screen.findByLabelText("Title"), "Oil");
   await userEvent.type(screen.getByLabelText("Text"), "Oil change soon");
-  await userEvent.click(screen.getByRole("button", { name: "Save capture" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
   await waitFor(() => expect(screen.getByLabelText("Text")).toHaveValue(""));
   expect(screen.getByLabelText("Title")).toHaveValue("");
 });

@@ -31,7 +31,7 @@ Brain can ask the vault service to file a capture. The models `FileCaptureReques
 2. src/control_center/backends/vault_client.py: the same method sends `brain.file` with `cls`, `rel`, `kind`, `area` and `due` as `YYYY-MM-DD` or `""`.
 3. src/control_center/backends/mock/vault.py: the note under `(cls, rel)` moves to `notes/<name>` (`projects/<name>` for a project) with the new type, area and due, and `status` `active` unless it is a note. Not under `captures/`, or an area of another class: RefusedError. Missing: NotFoundError.
 4. src/control_center/routes/vault.py: `POST /capture/file` with that body.
-5. src/control_center/page_sources.py: `"vault.file_capture": "filing a capture",` after `vault.capture`.
+5. src/control_center/page_sources.py: `"vault.file_capture": "filing a quick note",` after `vault.capture`.
 src/control_center/build.py already covers paths under `/capture`; change it only if a test says the route has no page.
 
 ## Tests

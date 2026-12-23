@@ -1,7 +1,7 @@
 /**
  * @file AreaDetail: one area opened, showing its projects and tasks in sections.
  *
- * Read-only by design. The vault is read-only in Brain except Capture.
+ * Read-only by design. The vault is read-only in Brain except Quick notes.
  */
 import { useParams } from "react-router-dom";
 import { useArea } from "../api/queries";

@@ -152,6 +152,6 @@ class JobStart(ContractModel):
 
 
 class JobStarted(ContractModel):
-    """The job was handed to the queue; its draft appears on the Capture page when it is done."""
+    """The job was handed to the queue; its draft shows on the Quick notes page when it is done."""
 
     id: str

@@ -278,7 +278,7 @@ SOURCE_LABELS: dict[str, str] = {
     "status.voice": "voice status",
     "vault.area": "one area's rollup",
     "vault.areas": "the vault's area rollups",
-    "vault.capture": "capturing into the vault",
+    "vault.capture": "saving a quick note",
     "vault.note": "a vault note",
     "vault.today": "the vault section of Today",
 }
