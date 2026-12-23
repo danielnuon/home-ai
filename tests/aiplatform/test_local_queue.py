@@ -19,11 +19,6 @@ def spec(task_id: str, extra: str = "", title: str = "A task") -> str:
     return f"---\nid: {task_id}\ndata_class: public\n{extra}---\n# {title}\n\nBody.\n"
 
 
-def _old_spec(task_id: str, extra: str = "", title: str = "A task") -> str:
-    """A minimal task spec with front matter."""
-    return f"---\nid: {task_id}\n{extra}---\n# {title}\n\nBody.\n"
-
-
 def queue_with(tmp_path: Path, **specs: str) -> Any:
     """A queue under tmp_path with these inbox specs (file stem -> text), ingested."""
     q = tq.Queue(tmp_path / "q")

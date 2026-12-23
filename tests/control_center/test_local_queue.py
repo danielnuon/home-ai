@@ -190,7 +190,8 @@ def test_queue_export_round_trips_and_leaks_nothing_else(tmp_path: Path) -> None
     q = tq.Queue(tmp_path / "q", out)
     for task_id, extra in (("a", ""), ("b", "depends_on: [a]\n")):
         (q.root / "inbox" / f"{task_id}.md").write_text(
-            f"---\nid: {task_id}\ndata_class: public\n{extra}---\n# Task {task_id}\n\nSECRET SPEC BODY\n"
+            f"---\nid: {task_id}\ndata_class: public\n{extra}---\n"
+            f"# Task {task_id}\n\nSECRET SPEC BODY\n"
         )
     q.ingest()
     task = q.claim(q.load("a"))
