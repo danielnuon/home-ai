@@ -36,7 +36,7 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def start_shim(log: Path, review_model: str = "") -> tuple[subprocess.Popen, str, int]:
+def start_shim(log: Path, review_model: str = "") -> tuple[subprocess.Popen[bytes], str, int]:
     """Start ``worker_shim.py`` in front of the running MLX worker; returns it and its key.
 
     The worker already holds the resident model, so the agent's calls go to it, at batch

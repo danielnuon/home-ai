@@ -10,6 +10,7 @@ This file is itself a protected path.
 import dataclasses
 import json
 import re
+from typing import Any
 
 VERDICTS = ("approve", "changes")
 SEVERITIES = ("blocking", "minor")
@@ -76,7 +77,7 @@ def _extract_json(text: str) -> str:
     return "\n".join(last_block) if last_block is not None else text.strip()
 
 
-def _check_file(data: dict, index: int) -> str:
+def _check_file(data: dict[str, Any], index: int) -> str:
     """Validate the file field of a finding."""
     file_val = data["file"]
     if not isinstance(file_val, str) or not file_val:
@@ -90,7 +91,7 @@ def _check_file(data: dict, index: int) -> str:
     return file_val
 
 
-def _check_line(data: dict, index: int) -> int:
+def _check_line(data: dict[str, Any], index: int) -> int:
     """Validate the line field of a finding."""
     line_val = data["line"]
     if isinstance(line_val, bool) or not isinstance(line_val, int):
@@ -100,15 +101,15 @@ def _check_line(data: dict, index: int) -> int:
     return line_val
 
 
-def _check_severity(data: dict, index: int) -> str:
+def _check_severity(data: dict[str, Any], index: int) -> str:
     """Validate the severity field of a finding."""
     severity = data["severity"]
     if severity not in SEVERITIES:
         raise VerdictError(f"finding {index}: invalid severity: {severity!r}")
-    return severity
+    return str(severity)
 
 
-def _check_why(data: dict, index: int) -> str:
+def _check_why(data: dict[str, Any], index: int) -> str:
     """Validate the why field of a finding."""
     why = data["why"]
     if not isinstance(why, str) or not why:
@@ -118,7 +119,7 @@ def _check_why(data: dict, index: int) -> str:
     return why
 
 
-def _validate_finding(data: dict, index: int) -> Finding:
+def _validate_finding(data: dict[str, Any], index: int) -> Finding:
     """Validate a single finding dict and return a Finding."""
     if set(data.keys()) != {"file", "line", "severity", "why"}:
         raise VerdictError(f"finding {index} has wrong keys")
@@ -129,7 +130,7 @@ def _validate_finding(data: dict, index: int) -> Finding:
     return Finding(file=file_val, line=line_val, severity=severity, why=why)
 
 
-def _check_probe_name(data: dict, index: int, seen: set[str]) -> str:
+def _check_probe_name(data: dict[str, Any], index: int, seen: set[str]) -> str:
     """Validate the name field of a probe."""
     name = data["name"]
     if not isinstance(name, str):
@@ -142,7 +143,7 @@ def _check_probe_name(data: dict, index: int, seen: set[str]) -> str:
     return name
 
 
-def _check_probe_code(data: dict, index: int, name: str) -> str:
+def _check_probe_code(data: dict[str, Any], index: int, name: str) -> str:
     """Validate the code field of a probe."""
     code = data["code"]
     if not isinstance(code, str):
@@ -154,7 +155,7 @@ def _check_probe_code(data: dict, index: int, name: str) -> str:
     return code
 
 
-def _validate_probe(data: dict, index: int, seen: set[str]) -> Probe:
+def _validate_probe(data: dict[str, Any], index: int, seen: set[str]) -> Probe:
     """Validate a single probe dict and return a Probe."""
     if set(data.keys()) != {"name", "code"}:
         raise VerdictError(f"probe {index} has wrong keys")
@@ -163,7 +164,7 @@ def _validate_probe(data: dict, index: int, seen: set[str]) -> Probe:
     return Probe(name=name, code=code)
 
 
-def _validate_keys(data: dict) -> None:
+def _validate_keys(data: dict[str, Any]) -> None:
     """Validate that data has exactly the expected keys."""
     expected_keys = {"verdict", "findings", "probes"}
     if set(data.keys()) != expected_keys:
@@ -177,15 +178,15 @@ def _validate_keys(data: dict) -> None:
         raise VerdictError("; ".join(parts))
 
 
-def _validate_verdict(data: dict) -> str:
+def _validate_verdict(data: dict[str, Any]) -> str:
     """Validate and return the verdict string."""
     verdict = data["verdict"]
     if verdict not in VERDICTS:
         raise VerdictError(f"invalid verdict: {verdict!r}")
-    return verdict
+    return str(verdict)
 
 
-def _validate_findings(data: dict) -> list[Finding]:
+def _validate_findings(data: dict[str, Any]) -> list[Finding]:
     """Validate and return the list of findings."""
     findings_data = data["findings"]
     if not isinstance(findings_data, list):
@@ -200,7 +201,7 @@ def _validate_findings(data: dict) -> list[Finding]:
     return findings
 
 
-def _validate_probes(data: dict) -> list[Probe]:
+def _validate_probes(data: dict[str, Any]) -> list[Probe]:
     """Validate and return the list of probes."""
     probes_data = data["probes"]
     if not isinstance(probes_data, list):
