@@ -22,10 +22,6 @@ def report(files: Mapping[str, str]) -> tuple[tuple[str, int, str], ...]:
     Returns:
         A tuple of ``(path, line, rule)`` triples in check_source order.
 
-    Raises:
-        ValueError: When a file does not parse (one ``(path, 0, "parse")``
-            entry is emitted and processing continues).
-        Exception: Any unexpected error from ``check_source`` is propagated.
     """
     results: list[tuple[str, int, str]] = []
     for path in sorted(p for p in files if p.endswith(".py")):

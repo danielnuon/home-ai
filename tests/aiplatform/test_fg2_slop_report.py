@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 # Ensure the module can be found
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/local-coder"))
 
@@ -38,7 +40,15 @@ def test_broad_except() -> None:
 
 def test_non_python_path_ignored() -> None:
     """Non-.py paths are silently ignored."""
-    result = slop_gate.report({"readme.txt": "hello"})
+    source = "# TODO fix this\ndef broken(\n"
+    result = slop_gate.report(
+        {
+            "readme.txt": source,
+            "notes.md": source,
+            "script.pyc": source,
+            "py": source,
+        }
+    )
     assert result == ()
 
 
@@ -98,3 +108,14 @@ def test_path_with_colon() -> None:
     source = "# TODO fix\n"
     result = slop_gate.report({"a:b.py": source})
     assert result == (("a:b.py", 1, "todo-without-id"),)
+
+
+def test_unexpected_error_propagated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unexpected errors from check_source are propagated."""
+    monkeypatch.setattr(
+        slop_gate,
+        "check_source",
+        lambda src: (_ for _ in ()).throw(RuntimeError("boom")),
+    )
+    with pytest.raises(RuntimeError, match="boom"):
+        slop_gate.report({"a.py": "x = 1\n"})
