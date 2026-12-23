@@ -68,41 +68,22 @@ function item(note: SampleNote, detail = ""): S["VaultItem"] {
 
 function lists(slug: string | null) {
   const notes = [...NOTES, ...captured].filter((n) => slug === null || n.area === slug);
-  const open = (n: SampleNote) => n.front.status === "active" || n.front.status === "waiting";
-  const due = (n: SampleNote) => n.front.due ?? "";
-  const isProject = (n: SampleNote) => n.front.type === "project";
   return {
-    open_projects: notes
-      .filter((n) => isProject(n) && open(n))
-      .map((n) => item(n, n.front.next_action ?? "")),
-    overdue: notes
-      .filter((n) => isProject(n) && open(n) && due(n) !== "" && due(n) < TODAY)
-      .map((n) => item(n)),
-    due_soon: notes
-      .filter((n) => isProject(n) && open(n) && due(n) >= TODAY && due(n) <= SOON)
-      .map((n) => item(n)),
-    waiting: notes
-      .filter((n) => n.front.status === "waiting")
-      .map((n) => item(n, n.front.next_action ?? "")),
-    obligations: [] as S["VaultItem"][],
+    overdue: notes.filter((n) => n.front.due && n.front.due < TODAY),
+    due_soon: notes.filter((n) => n.front.due && n.front.due >= TODAY && n.front.due < SOON),
+    waiting: notes.filter((n) => n.front.status === "waiting"),
+    obligations: notes.filter((n) => n.front.due),
   };
 }
 
 /** GET /areas. */
-export function areasOverview(): S["AreasOverview"] {
-  const areas = AREAS.map((a) => {
-    const l = lists(a.slug);
-    return {
-      ...a,
-      open_projects: l.open_projects.length,
-      overdue: l.overdue.length,
-      due_soon: l.due_soon.length,
-      waiting: l.waiting.length,
-      obligations: l.obligations.length,
-      last_activity: "2026-12-17T08:00:00Z",
-      locked: false,
-    };
-  });
+export function areas(): S["AreasResponse"] {
+  const areas = AREAS.map((a) => ({
+    ...a,
+    ...lists(a.slug),
+    last_activity: "2026-12-17T08:00:00Z",
+    locked: false,
+  }));
   return { areas, destinations: AREAS, problems: 0, updated: "2026-12-17T08:00:00Z" };
 }
 
@@ -134,14 +115,19 @@ export function vaultToday(): S["VaultToday"] {
   return { overdue: l.overdue, due_soon: l.due_soon, waiting: l.waiting };
 }
 
+/** Check that the area exists and matches the expected class. */
+function checkArea(slug: string, cls: Cls): void {
+  const area = AREAS.find((a) => a.slug === slug);
+  if (!area) throw refused("No such area.");
+  if (area.cls !== cls) throw refused("Area class mismatch.");
+}
+
 /** POST /capture. */
 export function capture(body: Record<string, unknown>): S["CaptureResult"] {
   const area = typeof body.area === "string" ? body.area : "";
   const text = typeof body.text === "string" ? body.text : "";
   const cls = body.cls === "public" ? "public" : "internal";
-  if (!AREAS.some((a) => a.slug === area)) throw refused("No such area.");
-  const areaInfo = AREAS.find((a) => a.slug === area);
-  if (areaInfo && areaInfo.cls !== cls) throw refused("Area class mismatch.");
+  checkArea(area, cls);
   if (!text.trim()) throw refused("Write the note first.");
   const title =
     (typeof body.title === "string" && body.title) ||
