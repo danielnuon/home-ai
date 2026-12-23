@@ -2,10 +2,11 @@
 id: rw4-window-phases
 kind: feature
 risk: R2
-priority: 2
-steps: 80
-minutes: 60
+priority: 1
+steps: 50
+minutes: 45
 data_class: public
+depends_on: [rw4a-window-times]
 allowed_paths:
   - scripts/local-coder/review_window.py
   - tests/aiplatform/test_rw4_window_phases.py
@@ -15,39 +16,80 @@ checks:
   - ruff format --check scripts/local-coder/review_window.py tests/aiplatform/test_rw4_window_phases.py
   - mypy --follow-imports=silent scripts/local-coder/review_window.py
 ---
-# Review window: the phases of the queue
+# Review window: the next phase
 
 ## Goal
-Write the five bodies in scripts/local-coder/review_window.py (`parse_settings`, `night`, `next_phase`, `may_start`, `ask_minutes`). The docstrings are the contract: keep them. Replace each `_ = ...` and `_not_written(...)` pair, then delete `_not_written` and the `NoReturn` import.
+In scripts/local-coder/review_window.py write the body of `next_phase`, the last one missing. Its docstring is the contract: keep it. Then delete `_not_written` and the `NoReturn` import.
 
-- `parse_settings`: catch `(ValueError, RecursionError)` from `json.loads`. Check whole numbers with `type(x) is int`, since `True` is an `int` in Python.
-- `night`: try today's date, then yesterday's, with `datetime.datetime.combine(day, datetime.time(settings.start_hour))`.
-- `next_phase`: ruff allows 6 `return` statements. Handle an unknown phase and the `update` rule for `code` and `closing` first, then build a dict from phase to next phase and return one entry.
-- `ask_minutes`: `math.ceil` of the seconds left divided by 60, plus `GRACE_MINUTES`.
+ruff allows 6 `return` statements in a function, so write it like this:
+1. `if phase not in PHASES: raise ValueError(f"unknown phase {phase!r}")`.
+2. `if facts.update and phase in ("code", "closing"): return "restart"`.
+3. `tonight = night(facts.now, settings)`.
+4. One private helper per phase with more than one rule: `_after_code`, `_after_closing`, `_after_review`. Each takes `(facts, tonight)` and returns a phase. For `opening` and `leaving` a conditional expression is enough. `restart` stays.
+5. Return the result for `phase` from a chain of `if` statements or a dict. Only the helper of the current phase needs to run, but running them all does no harm.
 
 ## Tests
-Create tests/aiplatform/test_rw4_window_phases.py. Import the module like this:
+Create tests/aiplatform/test_rw4_window_phases.py. Start it with a module docstring, then exactly this:
 ```python
+import datetime
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
-import review_window as rw  # noqa: E402
+import review_window as rw
 ```
-- `parse_settings`: a good text; and `Settings()` for an empty text, `[]`, a missing key, an extra key, `enabled` 1, `start_hour` true, 24 and -1, `hours` 0, 6 and 4.0.
-- `night` with start 23 and 4 hours: 22:59 gives "", 23:00 gives that date, 02:59 the next day gives the first date, 03:00 gives "". Not enabled gives "".
-- `next_phase`: one parametrized test with a row for every rule in the docstring, and for every phase a row where it stays.
-- `code` with `last_night` equal to this night stays `code`; with another date it gives `closing`.
-- No phase gets stuck: for every phase and every mix of `update` and `waiting`, with nothing running, outside the window, and `window_open` True until the phase `leaving` was seen, eight steps end in `restart` when `update` is true or the phase was `restart`, else in `code`.
-- An unknown phase raises `ValueError`.
-- `may_start`: every phase with "code", "review", "draft" and None.
-- `ask_minutes`: 02:00 in a 23 to 03 window gives 90; 02:00:30 gives 90; outside gives 0.
+Give every test a one-line docstring.
+Then add this as it is. Do not change it: if it fails, the body is wrong.
+```python
+INSIDE = datetime.datetime(2026, 1, 5, 2, 0)
+OUTSIDE = datetime.datetime(2026, 1, 5, 12, 0)
+ON = rw.Settings(enabled=True, start_hour=1, hours=4)
+
+
+def facts(**changes: object) -> rw.Facts:
+    """Facts inside the window with nothing going on, with changes."""
+    base: dict[str, object] = {
+        "now": INSIDE,
+        "update": False,
+        "running": 0,
+        "window_open": False,
+        "waiting": False,
+        "last_night": "",
+    }
+    return rw.Facts(**(base | changes))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("update", [True, False])
+@pytest.mark.parametrize("waiting", [True, False])
+@pytest.mark.parametrize("start", rw.PHASES)
+def test_no_phase_gets_stuck(start: str, waiting: bool, update: bool) -> None:
+    """After the window's end, every phase reaches code or restart within eight steps."""
+    phase, window_open = start, True
+    for _ in range(8):
+        if phase == "leaving":
+            window_open = False  # the queue asked the worker to swap back
+        now = facts(now=OUTSIDE, update=update, waiting=waiting, window_open=window_open)
+        phase = rw.next_phase(phase, now, ON)
+    assert phase == ("restart" if update or start == "restart" else "code")
+```
+Below it, one parametrized test `test_rules` over `(phase, changes, expected)`, which calls `rw.next_phase(phase, facts(**changes), ON)`. The rows, with `changes` as a dict:
+- `code`: `update` gives restart; `window_open` gives review; `waiting` gives closing; `waiting` with `last_night` "2026-01-05" stays; `waiting` with `last_night` "2026-01-04" gives closing; `waiting` with `now` OUTSIDE stays; nothing stays.
+- `closing`: `update` gives restart; `waiting` with `now` OUTSIDE gives code; nothing waiting gives code; `waiting` with `running` 1 stays; `waiting` gives opening.
+- `opening`: `window_open` gives review; nothing gives code.
+- `review`: nothing gives code; `window_open` with `update` and `waiting` gives leaving; `window_open`, `waiting` and `now` OUTSIDE gives leaving; `window_open` gives leaving; `window_open` with `running` 1 stays; `window_open` with `waiting` stays.
+- `leaving`: nothing gives code; `running` 1 stays; `window_open` stays.
+- `restart`: nothing stays; `waiting` with `window_open` stays.
+Last, a test that phase "other" raises `ValueError`.
 
 ## Read only these
-- `cat scripts/local-coder/review_window.py`
+- `sed -n '/^import /,/^def _not_written/p' scripts/local-coder/review_window.py`
+- `sed -n '/^class Facts/,/^def parse_settings/p' scripts/local-coder/review_window.py`
+- `sed -n '/^def next_phase/,/^def may_start/p' scripts/local-coder/review_window.py`
 
 ## Boundaries
-Only the listed paths. Never edit tests/aiplatform/test_factory_contracts.py, and never change a docstring, signature or UPPERCASE constant it pins. No network, no new packages, only made-up values.
+Only the listed paths. Never edit or read tests/aiplatform/test_factory_contracts.py: it only checks that you left the docstrings, signatures and UPPERCASE constants alone. Make small edits; do not write review_window.py out again. No network, no new packages, only made-up values.
 
 ## Done when
 All checks pass.
