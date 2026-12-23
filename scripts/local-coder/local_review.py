@@ -554,14 +554,14 @@ def report(
     parts.append("## By task")
 
     rows: list[str] = []
-    for fid in sorted(frontier):
+    for fid, outcome in results:
         local = by_id.get(fid)
         if local:
             row = [
                 fid,
                 frontier[fid].get("verdict", ""),
                 local.get("verdict", ""),
-                compare(frontier[fid], local),
+                outcome,
                 frontier[fid].get("defect", ""),
             ]
             rows.append("| " + " | ".join(_cell(v) for v in row) + " |")
@@ -576,7 +576,7 @@ def report(
     # Problems
     if problems:
         parts.append("## Lines that could not be read")
-        parts.extend(f"- {_cell(p)}" for p in problems)
+        parts.append("\n".join(f"- {_cell(p)}" for p in problems))
 
     return "\n\n".join(parts) + "\n"
 

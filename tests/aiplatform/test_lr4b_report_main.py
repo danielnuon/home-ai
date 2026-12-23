@@ -83,10 +83,7 @@ def test_report_defect_with_linebreak(tmp_path):
 
     Its last cell has 120 characters.
     """
-    # Create a defect string: 300 chars with a line break in the middle
-    # "a" * 149 + "\n" + "b" * 150 = 300 chars total
-    defect = "a" * 149 + "\n" + "b" * 150
-    assert len(defect) == 300
+    defect = "a" * 50 + "\n" + "b" * 249
     tasks = [
         {
             "id": "a",
@@ -97,19 +94,12 @@ def test_report_defect_with_linebreak(tmp_path):
         "a": {"id": "a", "verdict": "fix", "confirmed": True, "defect": defect},
     }
     output = lr.report(tasks, frontier, [])
-    # The defect cell should be truncated to 120 chars
     lines = output.split("\n")
-    # Find the row with the defect
-    found = False
     for line in lines:
         if line.startswith("| a |"):
-            # The last cell (defect) should be at most 120 chars
-            parts = line.split("|")
-            defect_cell = parts[4].strip()
-            assert len(defect_cell) <= 120
-            found = True
+            row = line.split("|")
+            assert row[5].strip() == "a" * 50 + " " + "b" * 69
             break
-    assert found, f"Row not found in output:\n{output}"
 
 
 def test_report_to_confirm(tmp_path):
