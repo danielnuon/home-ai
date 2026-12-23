@@ -59,6 +59,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   switched off. `fw4` lets it tell a work item that CI failed on its branch.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. Its bodies and page are still to come.
+- Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
+  restricted notes stay out.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),
