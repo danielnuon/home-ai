@@ -60,8 +60,29 @@ def normalize(line: str) -> str:
     Returns:
         The normalized line.
     """
-    _ = line
-    _not_written("hl1-signature")
+    import re
+
+    line = line.strip()
+    # ISO times
+    line = re.sub(
+        r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?",
+        "<time>",
+        line,
+    )
+    # /tmp/ and /private/var/folders/ paths
+    line = re.sub(r"/tmp/\S*|/private/var/folders/\S*", "<tmp>", line)
+
+    # hex runs with at least one digit
+    def _hex_repl(m: re.Match[str]) -> str:
+        s = m.group(0)
+        if any(c.isdigit() for c in s):
+            return "<hex>"
+        return s
+
+    line = re.sub(r"\b[0-9a-fA-F]{7,}\b", _hex_repl, line)
+    # remaining digit runs
+    line = re.sub(r"\d+", "<n>", line)
+    return line
 
 
 def signature(check: str, first_error: str) -> str:
@@ -76,8 +97,9 @@ def signature(check: str, first_error: str) -> str:
     Returns:
         16 lowercase hex characters.
     """
-    _ = check, first_error
-    _not_written("hl1-signature")
+    import hashlib
+
+    return hashlib.sha256((check + "\n" + normalize(first_error)).encode()).hexdigest()[:16]
 
 
 def evidence(  # noqa: PLR0913 one record's fields
@@ -112,8 +134,46 @@ def evidence(  # noqa: PLR0913 one record's fields
         ``{"version": 1, "check", "command", "exit_code", "first_error", "head", "tail",
         "commit", "time", "signature"}``.
     """
-    _ = check, command, exit_code, output, commit, now, redact
-    _not_written("hl2-evidence")
+    lines = output.splitlines()
+
+    # Determine head and tail
+    if len(output) > OUTPUT_CAP:
+        head = redact(output[:OUTPUT_CAP])
+        tail = redact(output[-OUTPUT_CAP:])
+    else:
+        head = redact(output)
+        tail = ""
+
+    # Determine first_error (unredacted)
+    first_error_unredacted = ""
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("E ") or "error" in stripped.lower() or "failed" in stripped.lower():
+            first_error_unredacted = stripped
+            break
+    if not first_error_unredacted:
+        for line in lines:
+            stripped = line.strip()
+            if stripped:
+                first_error_unredacted = stripped
+                break
+
+    first_error = redact(first_error_unredacted)
+
+    sig = signature(check, first_error_unredacted)
+
+    return {
+        "version": 1,
+        "check": check,
+        "command": command,
+        "exit_code": exit_code,
+        "first_error": first_error,
+        "head": head,
+        "tail": tail,
+        "commit": commit,
+        "time": now.isoformat(),
+        "signature": sig,
+    }
 
 
 def load_infra_patterns(text: str) -> list[str]:
