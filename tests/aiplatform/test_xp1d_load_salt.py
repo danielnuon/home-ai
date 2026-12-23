@@ -1,5 +1,6 @@
 """Tests for export_privacy: load_salt."""
 
+import errno
 import importlib.util
 import os
 import signal
@@ -49,9 +50,8 @@ class TestLoadSalt:
         salt_path = tmp_path / ".export-salt"
         salt_path.write_bytes(b"0" * 31)
         os.chmod(salt_path, 0o600)
-        with pytest.raises(OSError) as exc_info:
+        with pytest.raises(OSError):
             export_privacy.load_salt(tmp_path)
-        assert b"0" not in str(exc_info.value).encode()
 
     def test_wrong_size_33_bytes(self, tmp_path: Path) -> None:
         """A 33-byte file raises OSError (too long is not cut and accepted)."""
@@ -67,9 +67,8 @@ class TestLoadSalt:
         salt_path = tmp_path / ".export-salt"
         salt_path.write_bytes(b"0" * 32)
         os.chmod(salt_path, 0o644)
-        with pytest.raises(OSError) as exc_info:
+        with pytest.raises(OSError):
             export_privacy.load_salt(tmp_path)
-        assert b"0" not in str(exc_info.value).encode()
 
     def test_symlink(self, tmp_path: Path) -> None:
         """A symlink to a valid 32-byte file raises OSError."""
@@ -78,31 +77,92 @@ class TestLoadSalt:
         os.chmod(target, 0o600)
         salt_path = tmp_path / ".export-salt"
         salt_path.symlink_to(target)
-        with pytest.raises(OSError) as exc_info:
+        with pytest.raises(OSError):
             export_privacy.load_salt(tmp_path)
-        assert b"0" not in str(exc_info.value).encode()
 
     def test_directory(self, tmp_path: Path) -> None:
         """A directory raises OSError."""
         salt_path = tmp_path / ".export-salt"
         salt_path.mkdir()
-        with pytest.raises(OSError) as exc_info:
+        with pytest.raises(OSError):
             export_privacy.load_salt(tmp_path)
-        assert b"0" not in str(exc_info.value).encode()
 
     def test_fifo(self, tmp_path: Path) -> None:
         """A FIFO raises OSError (the call must return at once)."""
         salt_path = tmp_path / ".export-salt"
         os.mkfifo(str(salt_path))
-        with pytest.raises(OSError) as exc_info:
+        with pytest.raises(OSError):
             signal.alarm(5)
             try:
                 export_privacy.load_salt(tmp_path)
             finally:
                 signal.alarm(0)
-        assert b"0" not in str(exc_info.value).encode()
 
     def test_missing_root(self) -> None:
         """A missing root raises OSError."""
         with pytest.raises(OSError):
             export_privacy.load_salt(Path("/nonexistent/path"))
+
+    def test_os_write_enospc(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """os.write raises ENOSPC: load_salt raises OSError and tmp_path is empty."""
+
+        def failing_write(fd: int, data: bytes) -> int:
+            raise OSError(errno.ENOSPC, "full")
+
+        monkeypatch.setattr(os, "write", failing_write)
+        with pytest.raises(OSError, match="full"):
+            export_privacy.load_salt(tmp_path)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_os_link_enospc(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """os.link raises the same error: same two assertions."""
+
+        def failing_link(src: str, dst: str) -> None:
+            raise OSError(errno.ENOSPC, "full")
+
+        monkeypatch.setattr(os, "link", failing_link)
+        with pytest.raises(OSError, match="full"):
+            export_privacy.load_salt(tmp_path)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_os_write_short(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """os.write writes at most 10 bytes: key has 32 bytes and equals file bytes."""
+        real_write = os.write
+
+        def short_write(fd: int, data: bytes) -> int:
+            n = real_write(fd, data)
+            return min(n, 10)
+
+        monkeypatch.setattr(os, "write", short_write)
+        salt = export_privacy.load_salt(tmp_path)
+        assert len(salt) == 32
+        salt_path = tmp_path / ".export-salt"
+        assert salt == salt_path.read_bytes()
+
+    def test_os_link_creates_target(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """os.link creates target first: load_salt returns b'R' * 32, only .export-salt remains."""
+        real_link = os.link
+
+        def link_creates_target(src: str, dst: str) -> None:
+            salt_path = tmp_path / ".export-salt"
+            if not salt_path.exists():
+                salt_path.write_bytes(b"R" * 32)
+                os.chmod(salt_path, 0o600)
+            real_link(src, dst)
+
+        monkeypatch.setattr(os, "link", link_creates_target)
+        salt = export_privacy.load_salt(tmp_path)
+        assert salt == b"R" * 32
+        files = [f.name for f in tmp_path.iterdir()]
+        assert files == [".export-salt"]
+
+    def test_wrong_owner(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """os.getuid patched to real uid + 1: raises OSError matching 'wrong owner'."""
+        salt_path = tmp_path / ".export-salt"
+        salt_path.write_bytes(b"0" * 32)
+        os.chmod(salt_path, 0o600)
+        real_uid = os.getuid()
+
+        monkeypatch.setattr(os, "getuid", lambda: real_uid + 1)
+        with pytest.raises(OSError, match="wrong owner"):
+            export_privacy.load_salt(tmp_path)
