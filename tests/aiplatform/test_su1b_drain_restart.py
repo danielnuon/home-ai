@@ -16,7 +16,7 @@ def make(tmp_path: Path, **specs: str) -> Any:
     """A queue under tmp_path with one task per keyword (id -> extra front matter lines)."""
     q = tq.Queue(tmp_path / "q")
     for task_id, extra in specs.items():
-        text = f"---\nid: {task_id}\n{extra}---\n# Task {task_id}\n"
+        text = f"---\nid: {task_id}\ndata_class: public\n{extra}---\n# Task {task_id}\n"
         (q.root / "inbox" / f"{task_id}.md").write_text(text)
     q.ingest()
     return q
