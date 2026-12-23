@@ -96,3 +96,84 @@ def usage_for_run(log_path: Path) -> dict[str, int | None]:
         return local_usage(lines)
     except ValueError:
         return local_usage(())
+
+
+def latest_speed(log_path: Path) -> float | None:
+    """Return the speed of the newest parsed call line, or None.
+
+    Reads at most the last 65_536 bytes of the file (seek from the end;
+    read-only, binary, decoded as UTF-8 with errors replaced), takes the
+    last line for which ``parse_shim_line`` returns a record, and returns
+    ``(think + answer) / (decode_ms / 1000)`` rounded to one decimal place.
+
+    Returns None when the file is missing or unreadable, no line parses,
+    the newest parsed line has no tokens or a decode time of zero or less,
+    or the result is not between 0 and 1000.  A ``ValueError`` from
+    ``parse_shim_line`` counts as a line that does not parse.
+    The function never raises.
+    """
+    try:
+        with open(log_path, "rb") as fh:
+            fh.seek(0, 2)
+            file_size = fh.tell()
+            if file_size <= 65_536:
+                fh.seek(0)
+                data = fh.read()
+                start = 0
+            else:
+                fh.seek(-65_536, 2)
+                data = fh.read(65_536)
+                start = file_size - 65_536
+    except OSError:
+        return None
+
+    if not data:
+        return None
+
+    text = data.decode("utf-8", errors="replace")
+    lines = text.splitlines()
+
+    # If the read started in the middle of the file, drop the first
+    # possibly cut line.
+    if start > 0 and len(lines) > 1:
+        lines = lines[1:]
+
+    last_record = _find_last_record(lines)
+    if last_record is None:
+        return None
+
+    return _compute_speed(last_record)
+
+
+def _find_last_record(lines):
+    """Find the last parseable shim call record in *lines*."""
+    last = None
+    for line in lines:
+        try:
+            record = parse_shim_line(line)
+        except ValueError:
+            continue
+        if record is not None:
+            last = record
+    return last
+
+
+def _compute_speed(record):
+    """Compute speed from a parsed record, or None if invalid."""
+    think = record["think"]
+    answer = record["answer"]
+    decode_ms = record["decode_ms"]
+
+    total_tokens = think + answer
+    if total_tokens == 0:
+        return None
+    if decode_ms <= 0:
+        return None
+
+    speed = (think + answer) / (decode_ms / 1000)
+    speed = round(speed, 1)
+
+    if speed < 0 or speed > 1000:
+        return None
+
+    return speed
