@@ -6804,6 +6804,8 @@ export interface components {
       started: string | null;
       /** Updated */
       updated: string | null;
+      /** Worker */
+      worker: number | null;
       /** Overdue */
       overdue: boolean;
       last_attempt: components["schemas"]["QueueAttempt"] | null;

@@ -12,7 +12,7 @@ import { pace } from "./agents/Numbers";
 import { commandLine, routeLine } from "./agents/Timeline";
 import {
   ago,
-  agentOf,
+  crew,
   outcome,
   roughly,
   startsByItself,
@@ -42,6 +42,7 @@ const task = (overrides: Partial<QueueTask>): QueueTask => ({
   note: "",
   started: null,
   updated: NOW,
+  worker: null,
   overdue: false,
   last_attempt: null,
   ...overrides,
@@ -321,8 +322,47 @@ test("words for times, states and waits", () => {
   );
   expect(waitsFor(task({}), [])).toBe("Next in line");
   expect(waitsFor(task({ waiting: "gate" }), [])).toBe("On hold");
-  expect(agentOf(task({})).name).toBe("Bedrock");
-  expect(agentOf(task({ job: "draft" })).name).toBe("Atlas");
+});
+
+test("two build jobs never share an agent, and a named worker keeps its job", () => {
+  const job = (id: string, over: Partial<QueueTask> = {}) =>
+    task({ id, state: "running", started: `2026-12-22T1${id}:00:00Z`, ...over });
+  const names = (...tasks: QueueTask[]) =>
+    Object.fromEntries([...crew(tasks)].map(([id, agent]) => [id, agent.name]));
+  // No worker named: the job that started first is Bedrock's, whatever the order of the list.
+  expect(names(job("2"), job("1"))).toEqual({ 1: "Bedrock", 2: "Mantle" });
+  // The second worker is Mantle even once it works alone.
+  expect(names(job("2", { worker: 2 }))).toEqual({ 2: "Mantle" });
+  expect(names(job("1", { worker: 2 }), job("2", { worker: 1 }))).toEqual({
+    1: "Mantle",
+    2: "Bedrock",
+  });
+  // A job without a worker takes the agent that is left, and so does one naming a taken worker.
+  expect(names(job("1"), job("2", { worker: 1 }))).toEqual({ 1: "Mantle", 2: "Bedrock" });
+  expect(names(job("1", { worker: 2 }), job("2", { worker: 2 }))).toEqual({
+    1: "Mantle",
+    2: "Bedrock",
+  });
+  expect(names(job("1", { job: "draft" }), job("2"))).toEqual({ 1: "Atlas", 2: "Bedrock" });
+  expect(names(task({}))).toEqual({});
+});
+
+test("the deck shows each agent once: at work on its job, or asleep", async () => {
+  const more = task({ id: "i9", title: "Another", state: "running", attempts: 1, started: NOW });
+  queueAnd(
+    { ...RUN, "GET /api/v1/local-queue/runs/i9/1": () => run({ id: "i9" }) },
+    { tasks: [...overview().tasks, more, task({ id: "w1" }), task({ id: "w2" })] },
+  );
+  renderPage(<LocalAgents />, "/agents");
+  const deck = await screen.findByRole("region", { name: "Everything running now" });
+  const faces = within(deck)
+    .getAllByRole("img")
+    .map((face) => face.getAttribute("aria-label"));
+  expect(faces).toEqual(["Bedrock, writing", "Mantle, writing", "Atlas, idle", "Redline, idle"]);
+  expect(within(deck).getByRole("link", { name: "Open Redline" })).toHaveAttribute(
+    "href",
+    "/personas/qa-3-redline",
+  );
 });
 
 test("a job waits for what the queue waits for: not a job in review, nor a replaced one", () => {

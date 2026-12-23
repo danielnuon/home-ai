@@ -16,8 +16,8 @@ import type { Department, EmployeeState } from "../api/types";
 import { AgentPeek, HOLD_TIME, usePeek } from "./AgentPeek";
 import { Emblem } from "./emblems";
 
-/** A department, or the ground they all stand on: Bedrock, which was here before the team. */
-export type FaceGroup = Department | "foundation";
+/** A department, or one of the two layers under them all: Bedrock and, below it, Mantle. */
+export type FaceGroup = Department | "foundation" | "mantle";
 
 interface AvatarProps {
   department: FaceGroup;
@@ -53,6 +53,14 @@ function Antenna({ department }: { department: FaceGroup }) {
           <rect x="17" y="4.6" width="16" height="4.2" rx="2.1" />
           <rect x="19" y="0.4" width="9" height="3.6" rx="1.8" />
         </>
+      );
+    case "mantle":
+      // Heat rising through a layer: two arches, one inside the other.
+      return (
+        <g fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+          <path d="M12.5 13a11.5 11.5 0 0 1 23 0" />
+          <path d="M19 13a5 5 0 0 1 10 0" />
+        </g>
       );
     case "engineering":
       return (

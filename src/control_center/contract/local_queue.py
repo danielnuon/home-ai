@@ -51,6 +51,8 @@ class QueueTask(ContractModel):
     note: str
     started: datetime | None
     updated: datetime | None
+    worker: int | None = None
+    """Which of the queue's workers has a running task, from 1; None when the queue does not say."""
     overdue: bool
     """Running past the queue's own time limit for it: the supervisor may have died."""
     last_attempt: QueueAttempt | None

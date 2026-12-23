@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
 import { useLocalQueueRun } from "../../api/queries";
 import type { QueueRun, QueueTask } from "../../api/types";
 import { Avatar } from "../../components/Avatar";
-import { agentOf, jobLink, latestReason, REDLINE, SHOWN, titleOf } from "./words";
+import { type Agent, crew, jobLink, latestReason, REDLINE, SHOWN, titleOf } from "./words";
 
 /** The current time, every ten seconds while mounted: the cards count in minutes. */
 function useNow(): number {
@@ -51,7 +51,7 @@ export function NothingRunning({ waiting }: { waiting: number }) {
 }
 
 /** Who has a build job now and who gets it next, as faces; the link between them flows. */
-function Handoff({ from }: { from: ReturnType<typeof agentOf> }) {
+function Handoff({ from }: { from: Agent }) {
   return (
     <ol className="relay" aria-label="Who works on this job">
       <li className="relay-step">
@@ -84,8 +84,17 @@ function Handoff({ from }: { from: ReturnType<typeof agentOf> }) {
 }
 
 /** A card's title, how long it has run and its state; pressing anywhere on the card is this link. */
-function CardHead({ task, run, now }: { task: QueueTask; run?: QueueRun; now: number }) {
-  const agent = agentOf(task);
+function CardHead({
+  task,
+  agent,
+  run,
+  now,
+}: {
+  task: QueueTask;
+  agent: Agent;
+  run?: QueueRun;
+  now: number;
+}) {
   const step = run?.steps.reduce((top, s) => Math.max(top, s.step), 0) ?? 0;
   const everyday = task.job !== "code";
   return (
@@ -116,15 +125,15 @@ function CardHead({ task, run, now }: { task: QueueTask; run?: QueueRun; now: nu
 }
 
 /** One working job as a card. */
-function WorkingCard({ task, now }: { task: QueueTask; now: number }) {
+function WorkingCard({ task, agent, now }: { task: QueueTask; agent?: Agent; now: number }) {
   const { data: run } = useLocalQueueRun(
     SHOWN.has(task.data_class) ? task.id : null,
     task.attempts,
   );
-  const agent = agentOf(task);
+  if (!agent) return null;
   return (
     <article className="card live-card job-card" aria-label={titleOf(task)}>
-      <CardHead task={task} run={run} now={now} />
+      <CardHead task={task} agent={agent} run={run} now={now} />
       {task.job === "code" && <Handoff from={agent} />}
       <div className="live-now">
         <span className="live-now-label tiny">
@@ -146,11 +155,12 @@ function WorkingCard({ task, now }: { task: QueueTask; now: number }) {
 export function Working({ tasks, waiting }: { tasks: QueueTask[]; waiting: number }) {
   const now = useNow();
   const running = tasks.filter((task) => task.state === "running");
+  const agents = crew(tasks);
   if (running.length === 0) return <NothingRunning waiting={waiting} />;
   return (
     <div className="live-cards">
       {running.map((task) => (
-        <WorkingCard key={task.id} task={task} now={now} />
+        <WorkingCard key={task.id} task={task} agent={agents.get(task.id)} now={now} />
       ))}
     </div>
   );

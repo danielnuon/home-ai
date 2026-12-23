@@ -26,6 +26,7 @@ const job = (id: string, title: string, over: Partial<QueueTask> = {}): QueueTas
   note: "",
   started: null,
   updated: ago(5),
+  worker: null,
   overdue: false,
   last_attempt: null,
   ...over,
@@ -51,8 +52,13 @@ const working = (minutes: number): Partial<QueueTask> => ({
 });
 
 const jobs = (): QueueTask[] => [
-  job("garden-1", "Garden app: remember the last watering", { ...working(10), job: "code" }),
-  job("plants-1", "Compare three raised-bed kits", working(7)),
+  job("garden-1", "Garden app: remember the last watering", {
+    ...working(10),
+    job: "code",
+    worker: 1,
+  }),
+  job("garden-2", "Garden app: sort the beds by name", { ...working(4), job: "code", worker: 2 }),
+  job("plants-1", "Compare three raised-bed kits"),
   job("notes-9", "Sort last month's notes", {
     state: "blocked",
     ...ended(45, 30, "LimitsExceeded"),
@@ -67,7 +73,7 @@ const jobs = (): QueueTask[] => [
   job("notes-8", "Sort new notes into areas", { state: "done", ...ended(130, 4) }),
   job("plants-2", "Write up the raised-bed choice", {
     depends_on: ["plants-1"],
-    waiting: "waits for plants-1 (running)",
+    waiting: "waits for plants-1 (pending)",
   }),
   job("reading-1", "Summarize this week's reading list"),
 ];
