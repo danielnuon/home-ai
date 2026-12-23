@@ -206,6 +206,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   working version. Atlas may look and suggest; every change needs an approval and has an undo.
   Its persona file no longer grants any tool that changes something. First piece: the vault's change
   journal, which also gives filing (fc2, fc3) an undo.
+- **Products from one directive** (decision 266, spec v2 §16): designed, not built, and it waits for
+  the first working version and factory stage F3. The research service, a repository per product,
+  the release service and the Products page are all missing.
 
 ## Next
 
