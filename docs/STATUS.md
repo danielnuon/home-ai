@@ -177,6 +177,12 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   review reads warranty dates from the vault (nd1 to nd4); a daily job proposes where new captures
   belong, and moves nothing (ct1 to ct3); the vault keeps a local git history that only the vault
   service can open (vh1, vh2).
+- Two more vault gaps have contracts and task specs. `fc1a` to `fc3` let the Owner file a capture
+  from Brain: the vault service moves the note to its place and never replaces one
+  (`aivault/filing.py`). `jb1` to `jb6` let the Owner start a draft, triage or summary job from
+  Brain: it leaves a checked file in its own outbox folder and the queue writes the job
+  (`scripts/local-coder/job_requests.py`). These stop at the server; the buttons need a picture
+  first.
 - **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 

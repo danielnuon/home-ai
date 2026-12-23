@@ -167,7 +167,15 @@ def _clean(text: str) -> str:
 JOBS_CLASSES = (DataClass.PUBLIC, DataClass.INTERNAL)
 """Classes the queue's non-code job runner may read and draft in; restricted jobs are refused."""
 JOB_OPS = ("job.read", "job.list", "job.search", "job.draft")
-AUDITED = ("job.read", "job.list", "job.search", "job.draft", "brain.capture", "brain.idea")
+AUDITED = (
+    "job.read",
+    "job.list",
+    "job.search",
+    "job.draft",
+    "brain.capture",
+    "brain.idea",
+    "brain.file",
+)
 """Ops that leave an audit line (design R8); Brain reads are not logged."""
 
 
