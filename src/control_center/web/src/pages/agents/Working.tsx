@@ -3,7 +3,7 @@
  * job is, who has it and who gets it next, and what the agent says it is doing with its speed. The
  * whole card opens the job; a face on it opens that agent.
  */
-import { ChevronRight, Cloud, Search } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLocalQueueRun } from "../../api/queries";
@@ -51,6 +51,27 @@ export function NothingRunning({ waiting }: { waiting: number }) {
 }
 
 /**
+ * A cloud with a magnifying glass in it, drawn on the faces' own 48-unit grid: as tall as a head,
+ * on the same baseline, and the same on both sides, so it balances the face across from it.
+ */
+function CloudReviewer() {
+  return (
+    <svg className="job-reviewer" viewBox="0 0 48 48" width="36" height="36" aria-hidden="true">
+      <g fill="currentColor">
+        <circle cx="24" cy="24.5" r="11.5" />
+        <circle cx="13.5" cy="33" r="10" />
+        <circle cx="34.5" cy="33" r="10" />
+        <rect x="13.5" y="28" width="21" height="15" />
+      </g>
+      <g className="job-reviewer-mark">
+        <circle cx="22.75" cy="28.75" r="5.25" />
+        <path d="M26.6 32.6l4.4 4.4" />
+      </g>
+    </svg>
+  );
+}
+
+/**
  * Who has a build job now and who reviews it next; the link between them flows. The queue does not
  * know which of the two reviewers takes a job, so they share one icon: a cloud, since neither runs
  * on this Mac, with a magnifying glass in it.
@@ -72,11 +93,8 @@ function Handoff({ from }: { from: Agent }) {
       </li>
       <li className="relay-step">
         <span className="relay-link live" aria-hidden="true" />
-        <Link to="/agents?show=review" className="relay-stop job-reviewer-stop">
-          <span className="job-reviewer">
-            <Cloud size={40} strokeWidth={1.25} aria-hidden="true" />
-            <Search size={14} strokeWidth={2.25} aria-hidden="true" />
-          </span>
+        <Link to="/agents?show=review" className="relay-stop">
+          <CloudReviewer />
           <span className="tiny">Cloud reviewer</span>
         </Link>
       </li>

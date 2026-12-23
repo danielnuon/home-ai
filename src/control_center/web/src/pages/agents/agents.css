@@ -223,32 +223,30 @@ a.live-filter {
   border-radius: var(--radius-card);
 }
 
+/* Both stops are as wide as the longer name, so the line between them is centred. */
 .job-card .relay-stop {
+  width: 88px;
   text-align: center;
   position: relative;
   z-index: 1;
   text-decoration: none;
 }
 
-/* Wide enough for its name on one line. */
-.job-card .job-reviewer-stop {
-  width: 88px;
+/* The line meets the middle of the head and of the cloud. */
+.job-card .relay-link {
+  margin-top: 24px;
 }
 
-/* Whoever reviews next: a cloud as tall as a face, with the magnifying glass in its middle. */
+/* The magnifying glass is cut out of the cloud, as the eyes are out of a face. */
 .job-reviewer {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 36px;
+  color: var(--muted);
 }
 
-.job-reviewer > svg {
-  grid-area: 1 / 1;
-}
-
-.job-reviewer > svg:last-child {
-  translate: 0 2px;
+.job-reviewer-mark {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 2.75;
+  stroke-linecap: round;
 }
 
 /* The agent's words and long titles, cut to two or three lines. */
