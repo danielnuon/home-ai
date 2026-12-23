@@ -277,7 +277,7 @@ def _validate_seconds(
     if state == "healed":
         if seconds_to_green is None:
             raise ValueError(f"Healed row missing seconds_to_green: {row}")
-        if not isinstance(seconds_to_green, int):
+        if isinstance(seconds_to_green, bool) or not isinstance(seconds_to_green, int):
             raise ValueError(f"Invalid seconds_to_green in row: {row}")
         if seconds_to_green < 0:
             raise ValueError(f"Negative seconds_to_green in row: {row}")
@@ -324,7 +324,8 @@ def heal_metrics(
 
     Returns:
         A dict with counts per state, total attempts, healed_share,
-        and median_s.
+        and median_s. healed_share is healed / (healed + flaky + parked)
+        when that denominator is > 0, else None.
 
     Raises:
         ValueError: If any case_id is blank, attempts is invalid,
@@ -355,9 +356,10 @@ def heal_metrics(
 
     healed_count = counts["healed"]
 
+    closed = healed_count + counts["flaky"] + counts["parked"]
     healed_share: float | None = None
-    if healed_count > 0:
-        healed_share = healed_count / (healed_count + counts["flaky"] + counts["parked"])
+    if closed > 0:
+        healed_share = healed_count / closed
 
     median_s: int | float | None = None
     if healed_durations:

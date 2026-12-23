@@ -137,7 +137,7 @@ def test_blank_case_id() -> None:
 
 def test_terminal_share_none() -> None:
     """No terminal cases yields healed_share None."""
-    rows = [("o1", "open", 1, None), ("f1", "flaky", 2, None)]
+    rows = [("o1", "open", 1, None), ("n1", "not_reproduced", 2, None)]
     result = heal_metrics(rows)
     assert result["healed_share"] is None
 
