@@ -61,13 +61,14 @@ def stated_reason(message: dict[str, Any]) -> str:
     return thinking if len(thinking) <= REASON_CAP else "…" + thinking[-(REASON_CAP - 1) :]
 
 
-def step_line(
+def step_line(  # noqa: PLR0913 one step's fields
     step: int,
     reason: Any,
     actions: list[dict[str, Any]],
     outputs: list[dict[str, Any]],
     *,
     excerpts: bool,
+    tokens_per_second: float | None = None,
 ) -> dict[str, Any]:
     """One step: its stated reason, and each command with its exit status and result excerpt.
 
@@ -84,13 +85,16 @@ def step_line(
                 "excerpt": excerpt(output.get("output")) if excerpts else None,
             }
         )
-    return {
+    result: dict[str, Any] = {
         "step": step,
         "time": now(),
         "reason": cap(reason, REASON_CAP),
         "commands": commands,
         "approvals": [],
     }
+    if tokens_per_second is not None:
+        result["tokens_per_second"] = tokens_per_second
+    return result
 
 
 def start_line(model: Any, step_limit: int, route: str = "local") -> dict[str, Any]:
@@ -161,10 +165,25 @@ class Timeline:
         self.write(start_line(model, step_limit, route))
 
     def step(
-        self, step: int, reason: Any, actions: list[dict[str, Any]], outputs: list[dict[str, Any]]
+        self,
+        step: int,
+        reason: Any,
+        actions: list[dict[str, Any]],
+        outputs: list[dict[str, Any]],
+        *,
+        tokens_per_second: float | None = None,
     ) -> None:
         """Record one step."""
-        self.write(step_line(step, reason, actions, outputs, excerpts=self.excerpts))
+        self.write(
+            step_line(
+                step,
+                reason,
+                actions,
+                outputs,
+                excerpts=self.excerpts,
+                tokens_per_second=tokens_per_second,
+            )
+        )
 
     def final(self, step: int, exit_status: Any, numstat: str) -> None:
         """Record how the run ended and what its branch changed."""

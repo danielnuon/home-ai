@@ -61,7 +61,7 @@ def test_merge_200_put_merged_false_raises() -> None:
     )
     # merged=False on a 200 response must raise GitHubError.
     with pytest.raises(GitHubError):
-        gh.merge(5, "a" * 40)
+        gh._put_merge(5, "a" * 40)
 
 
 def test_pr_head_changed_files_above_3000_raises() -> None:

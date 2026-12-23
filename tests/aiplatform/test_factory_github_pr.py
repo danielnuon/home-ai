@@ -8,6 +8,7 @@ import pytest
 
 # Load the module under test
 _PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "github_client.py"
+sys.path.insert(0, str(_PATH.parent))
 _SPEC = importlib.util.spec_from_file_location("github_client_under_test", _PATH)
 assert _SPEC is not None and _SPEC.loader is not None
 ghc = importlib.util.module_from_spec(_SPEC)
