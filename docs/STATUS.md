@@ -140,7 +140,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   file yet: vl15 and vl16 connect it to startup, then the desk creates its folder and sets
   `BRAIN_BUILD_EXPORT`.
 - **Migration of `personal.db` tables to vault notes**: empty optional fields no longer reach a note as
-  `None` (vm9). The batch checks (vm3 to vm13) wait for vm18. Then a dry run and count check first, then one
+  `None` (vm9). The batch checks (vm3 to vm13) wait for vm18. After that comes a dry run with a count check, then one
   Owner tap for the real run.
 - **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
