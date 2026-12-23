@@ -43,7 +43,7 @@ from minisweagent.environments.docker import DockerEnvironment
 from minisweagent.models.litellm_model import LitellmModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from job_usage import usage_for_run
+from job_usage import latest_speed, usage_for_run
 from shim import PLATFORM_PY, start_shim, worker_up
 from timeline import Timeline, stated_reason
 
@@ -254,10 +254,13 @@ def reset_git(repo: Path, config: bytes) -> None:
 class TimelineAgent(DefaultAgent):
     """The default agent, appending one timeline line per step for Brain (decision 257)."""
 
-    def __init__(self, *args: object, timeline: Timeline, **kwargs: object) -> None:
-        """Keep the timeline to write to; everything else goes to DefaultAgent."""
+    def __init__(
+        self, *args: object, timeline: Timeline, model_log: Path, **kwargs: object
+    ) -> None:
+        """Keep the timeline and model log; everything else goes to DefaultAgent."""
         super().__init__(*args, **kwargs)
         self.timeline = timeline
+        self.model_log = model_log
 
     def execute_actions(self, message: dict) -> list[dict]:
         """Run the step's commands as DefaultAgent does, then record the step."""
@@ -267,7 +270,13 @@ class TimelineAgent(DefaultAgent):
             for action in actions:
                 outputs.append(self.env.execute(action))
         finally:  # a command that times out or fails to run is still on the timeline
-            self.timeline.step(self.n_calls, stated_reason(message), actions, outputs)
+            self.timeline.step(
+                self.n_calls,
+                stated_reason(message),
+                actions,
+                outputs,
+                tokens_per_second=latest_speed(self.model_log),
+            )
         return self.add_messages(
             *self.model.format_observation_messages(message, outputs, self.get_template_vars())
         )
@@ -292,6 +301,7 @@ def make_agent(
         cost_limit=0,
         wall_time_limit_seconds=args.minutes * 60,
         output_path=task_dir / "trajectory.json",
+        model_log=task_dir / "model-server.log",
     )
     return agent, timeline
 
