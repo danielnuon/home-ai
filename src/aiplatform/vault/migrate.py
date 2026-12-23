@@ -158,11 +158,17 @@ def _status_for(table: str, row: Row) -> str | None:
 def _due_for(table: str, row: Row) -> str | None:
     """Return the due date string (first 10 chars) for a row, or None."""
     if table == "cases" and "due" in row:
-        return str(row["due"])[:10]
+        due = row["due"]
+        if due is not None:
+            return str(due)[:10]
     if table == "obligations" and "next_due" in row:
-        return str(row["next_due"])[:10]
+        next_due = row["next_due"]
+        if next_due is not None:
+            return str(next_due)[:10]
     if table == "projects" and "due" in row:
-        return str(row["due"])[:10]
+        due = row["due"]
+        if due is not None:
+            return str(due)[:10]
     return None
 
 
@@ -206,9 +212,13 @@ def _fm_base(table: str, row: Row) -> dict[str, str | int | None]:
     if d is not None:
         fm["due"] = d
     if table == "cases" and "next_action" in row:
-        fm["next_action"] = str(row["next_action"])
+        na = row["next_action"]
+        if na is not None:
+            fm["next_action"] = str(na)
     if "updated" in row:
-        fm["updated"] = str(row["updated"])[:16]
+        upd = row["updated"]
+        if upd is not None:
+            fm["updated"] = str(upd)[:16]
     return fm
 
 
@@ -216,14 +226,18 @@ def _fm_obligations(row: Row, asset_slugs: Mapping[str, str]) -> dict[str, str |
     """Build the obligation-specific front matter fields."""
     fm: dict[str, str | int | None] = {}
     if "rule" in row:
-        fm["repeat"] = str(row["rule"])
+        rule = row["rule"]
+        if rule is not None:
+            fm["repeat"] = str(rule)
     lead = row.get("lead_days")
     if isinstance(lead, int) and not isinstance(lead, bool):
         fm["lead_days"] = lead
     if "asset_id" in row:
-        aid = str(row["asset_id"])
-        if aid and aid in asset_slugs:
-            fm["asset"] = asset_slugs[aid]
+        aid = row["asset_id"]
+        if aid is not None:
+            aid_str = str(aid)
+            if aid_str and aid_str in asset_slugs:
+                fm["asset"] = asset_slugs[aid_str]
     return fm
 
 
