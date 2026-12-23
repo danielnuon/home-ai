@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
 import { useLocalQueueRun } from "../../api/queries";
 import type { QueueRun, QueueTask } from "../../api/types";
 import { Avatar } from "../../components/Avatar";
-import { type Agent, crew, jobLink, latestReason, REDLINE, SHOWN, titleOf } from "./words";
+import { type Agent, crew, jobLink, latestReason, SHOWN, titleOf } from "./words";
 
 /** The current time, every ten seconds while mounted: the cards count in minutes. */
 function useNow(): number {
@@ -50,7 +50,32 @@ export function NothingRunning({ waiting }: { waiting: number }) {
   );
 }
 
-/** Who has a build job now and who gets it next, as faces; the link between them flows. */
+/**
+ * A cloud with a magnifying glass in it, drawn on the faces' own 48-unit grid: as tall as a head,
+ * on the same baseline, and the same on both sides, so it balances the face across from it.
+ */
+function CloudReviewer() {
+  return (
+    <svg className="job-reviewer" viewBox="0 0 48 48" width="36" height="36" aria-hidden="true">
+      <g fill="currentColor">
+        <circle cx="24" cy="24.5" r="11.5" />
+        <circle cx="13.5" cy="33" r="10" />
+        <circle cx="34.5" cy="33" r="10" />
+        <rect x="13.5" y="28" width="21" height="15" />
+      </g>
+      <g className="job-reviewer-mark">
+        <circle cx="22.75" cy="28.75" r="5.25" />
+        <path d="M26.6 32.6l4.4 4.4" />
+      </g>
+    </svg>
+  );
+}
+
+/**
+ * Who has a build job now and who reviews it next; the link between them flows. The queue does not
+ * know which of the two reviewers takes a job, so they share one icon: a cloud, since neither runs
+ * on this Mac, with a magnifying glass in it.
+ */
 function Handoff({ from }: { from: Agent }) {
   return (
     <ol className="relay" aria-label="Who works on this job">
@@ -68,15 +93,9 @@ function Handoff({ from }: { from: Agent }) {
       </li>
       <li className="relay-step">
         <span className="relay-link live" aria-hidden="true" />
-        <Link to={`/personas/${REDLINE.id}`} className="relay-stop state-queued">
-          <Avatar
-            department={REDLINE.department}
-            state="idle"
-            name={REDLINE.name}
-            size={28}
-            peek={false}
-          />
-          <span className="tiny">{REDLINE.name}</span>
+        <Link to="/agents?show=review" className="relay-stop">
+          <CloudReviewer />
+          <span className="tiny">Cloud reviewer</span>
         </Link>
       </li>
     </ol>
