@@ -174,6 +174,32 @@ class UndoResult(ContractModel):
     notes: list[ChangedNote]
 
 
+class NoteVersions(ContractModel):
+    """One note of a change: its text before and after the change, and now (None: no such note)."""
+
+    rel: str
+    change: Literal["added", "changed", "removed"]
+    before: str | None
+    after: str | None
+    current: str | None
+    edited: bool
+    """The note was edited, moved or can't be read since the change, so undo would be refused."""
+
+
+class VaultChangeDetail(ContractModel):
+    """One recorded change with its notes' text; a restricted one only after a passkey step-up."""
+
+    id: ChangeId
+    at: datetime
+    actor: Literal["owner", "atlas", "job"]
+    kind: Literal["capture", "draft", "note", "file", "edit", "undo"]
+    cls: VaultClass
+    state: Literal["started", "done", "undone"]
+    action: str
+    undoes: str
+    notes: list[NoteVersions]
+
+
 class JobNote(ContractModel):
     """One note a job reads."""
 
