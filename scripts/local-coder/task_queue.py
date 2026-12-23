@@ -499,7 +499,6 @@ class Queue:
             return True
         if exit_status == "LimitsExceeded":
             history = task.get("history", [])
-            # Check if any earlier entry (before this outcome) also has LimitsExceeded
             for entry in history[:-1]:
                 if entry.get("exit_status") == "LimitsExceeded":
                     return True
@@ -526,6 +525,14 @@ class Queue:
         if outcome.get("final"):  # retrying the same spec would fail the same way
             task["attempts"] = task["max_attempts"]
         out_of_tries = task["attempts"] >= task["max_attempts"]
+        # Limit policy: block TimeExceeded immediately, or repeated LimitsExceeded
+        if self._limit_block(task, outcome):
+            original_note = str(outcome.get("note", "failed"))[:300]
+            note = f"{SPLIT_NOTE} ({outcome.get('exit_status', '')}); {original_note}"[:300]
+            task["state"] = "blocked"
+            task["note"] = note
+            self.save(task, "blocked", note)
+            return
         if (
             out_of_tries
             and outcome.get("exit_status") == "LimitsExceeded"
@@ -537,14 +544,6 @@ class Queue:
             self.save(task, "auto_retry", "step limit: one more attempt with higher limits")
         elif not out_of_tries and outcome.get("feedback"):
             self.save(task, "auto_retry", str(outcome.get("note", ""))[:200])
-        # Limit policy: block TimeExceeded immediately, or repeated LimitsExceeded
-        if self._limit_block(task, outcome):
-            original_note = str(outcome.get("note", "failed"))[:300]
-            note = f"{SPLIT_NOTE} ({outcome.get('exit_status', '')}); {original_note}"[:300]
-            task["state"] = "blocked"
-            task["note"] = note
-            self.save(task, "blocked", note)
-            return
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
         self.save(task, "blocked" if out_of_tries else "failed", task["note"])
