@@ -23,11 +23,13 @@ lr4 write the bodies; the docstrings, signatures and constants are the contract 
 ``test_factory_contracts.py``).
 """
 
+import argparse
 import json
 import re
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import Any, NoReturn
+from pathlib import Path
+from typing import Any
 
 import diffcheck
 import review_job
@@ -59,18 +61,6 @@ OUTCOMES = (
     "no_local",
 )
 """Every value :func:`compare` returns."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _qualifies_basic(t: Mapping[str, Any]) -> bool:
@@ -579,7 +569,7 @@ def report(
     Returns:
         The Markdown, ending with one newline.
     """
-    by_id = {task["id"]: task["local_review"] for task in tasks}
+    by_id = {task["id"]: task.get("local_review") for task in tasks}
     results = [(fid, compare(frontier[fid], by_id.get(fid))) for fid in sorted(frontier)]
 
     found = rates(result for _, result in results)
@@ -655,8 +645,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0.
     """
-    _ = argv
-    _not_written("lr4-report")
+    parser = argparse.ArgumentParser(prog="local_review.py")
+    parser.add_argument("--root", type=Path, required=True)
+    args = parser.parse_args(argv)
+    tasks = json.loads((args.root / "status.json").read_text())["tasks"]
+    frontier_path = args.root / FRONTIER_FILE
+    text = frontier_path.read_text() if frontier_path.is_file() else ""
+    records, problems = frontier_records(text)
+    sys.stdout.write(report(tasks, records, problems))
+    return 0
 
 
 if __name__ == "__main__":
