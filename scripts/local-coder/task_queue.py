@@ -58,6 +58,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -100,6 +101,8 @@ EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
 EXPORT_TEXT_CAP = 300
 """Longest title or note exported; agent output can end up in a note."""
+LONG_MINUTES = 50
+"""A task whose spec allows this many minutes or more counts as long."""
 EXPORT_REVIEW_CAP = 16_000
 """Longest review list exported, in characters; at most ``EXPORT_REVIEWS`` of them."""
 EXPORT_REVIEWS = 8
@@ -113,6 +116,64 @@ GATE_RE = re.compile(r"^(done:)?[a-z0-9][a-z0-9-]{0,63}$")
 """A gate name: a plain name opened by a file in ``gates/``, or ``done:<task id>``."""
 Task = dict[str, Any]
 Outcome = dict[str, Any]
+
+BASELINE_TOOLS = ("ruff", "mypy", "pydoclint")
+"""Checks whose result can't depend on the task's own work when every file they name exists."""
+
+
+def _tool_from_parts(parts: list[str]) -> str:
+    """Return the tool name, skipping a leading ``python -m``."""
+    if len(parts) >= 3 and parts[0] == "python" and parts[1] == "-m":
+        return parts[2]
+    return parts[0]
+
+
+def _file_args_ok(parts: list[str], exists: Callable[[str], bool]) -> bool:
+    """Whether every file argument (non-flag with ``/`` or ``.py``) exists."""
+    for arg in parts[1:]:
+        if arg.startswith("-"):
+            continue
+        if ("/" in arg or arg.endswith(".py")) and not exists(arg):
+            return False
+    return True
+
+
+def baseline_checks(checks: list[str], exists: Callable[[str], bool]) -> list[str]:
+    """Return checks whose command starts with a BASELINE_TOOLS tool and whose file args exist.
+
+    A check is kept when:
+    - ``shlex.split`` can parse it;
+    - the first token (skipping a leading ``python -m``) is in ``BASELINE_TOOLS``;
+    - every non-flag argument containing ``/`` or ending with ``.py`` passes ``exists``.
+    """
+    result: list[str] = []
+    for check in checks:
+        try:
+            parts = shlex.split(check)
+        except ValueError:
+            continue
+        if not parts:
+            continue
+        tool = _tool_from_parts(parts)
+        if tool not in BASELINE_TOOLS:
+            continue
+        if _file_args_ok(parts, exists):
+            result.append(check)
+    return result
+
+
+UPDATE_CHECK_S = 600
+"""Seconds between checks for merged queue code."""
+CI_CHECKS_URL = (
+    "https://api.github.com/repos/danielnuon/home-ai/commits/{sha}/check-runs?check_name=ci"
+)
+"""GitHub's check runs named ``ci`` for one commit (public repository, no token)."""
+CODE_PATHS = [
+    "scripts/local-coder/",
+    ":(exclude)scripts/local-coder/tasks/",
+    ":(exclude)scripts/local-coder/README.md",
+]
+"""What counts as the queue's own code; task specs and the README do not."""
 
 
 def now() -> str:
@@ -411,9 +472,10 @@ class Queue:
                 return f"refs/heads/{other['branch']}"
         return "origin/main"
 
-    def claim(self, task: Task) -> Task:
+    def claim(self, task: Task, worker: int | None = None) -> Task:
         """Mark a task running for a new attempt."""
         task.update(state="running", attempts=task["attempts"] + 1, started=now(), pid=None)
+        task["worker"] = worker
         self.save(task, "claimed", f"attempt {task['attempts']}")
         return task
 
@@ -499,7 +561,6 @@ class Queue:
             return True
         if exit_status == "LimitsExceeded":
             history = task.get("history", [])
-            # Check if any earlier entry (before this outcome) also has LimitsExceeded
             for entry in history[:-1]:
                 if entry.get("exit_status") == "LimitsExceeded":
                     return True
@@ -526,6 +587,14 @@ class Queue:
         if outcome.get("final"):  # retrying the same spec would fail the same way
             task["attempts"] = task["max_attempts"]
         out_of_tries = task["attempts"] >= task["max_attempts"]
+        # Limit policy: block TimeExceeded immediately, or repeated LimitsExceeded
+        if self._limit_block(task, outcome):
+            original_note = str(outcome.get("note", "failed"))[:300]
+            note = f"{SPLIT_NOTE} ({outcome.get('exit_status', '')}); {original_note}"[:300]
+            task["state"] = "blocked"
+            task["note"] = note
+            self.save(task, "blocked", note)
+            return
         if (
             out_of_tries
             and outcome.get("exit_status") == "LimitsExceeded"
@@ -537,14 +606,6 @@ class Queue:
             self.save(task, "auto_retry", "step limit: one more attempt with higher limits")
         elif not out_of_tries and outcome.get("feedback"):
             self.save(task, "auto_retry", str(outcome.get("note", ""))[:200])
-        # Limit policy: block TimeExceeded immediately, or repeated LimitsExceeded
-        if self._limit_block(task, outcome):
-            original_note = str(outcome.get("note", "failed"))[:300]
-            note = f"{SPLIT_NOTE} ({outcome.get('exit_status', '')}); {original_note}"[:300]
-            task["state"] = "blocked"
-            task["note"] = note
-            self.save(task, "blocked", note)
-            return
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
         self.save(task, "blocked" if out_of_tries else "failed", task["note"])
@@ -730,6 +791,11 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
     """One task as Brain sees it: an allowlist of fields, never the state file as it is."""
     last = (task.get("history") or [{}])[-1]
     waiting = q.waiting_reason(task, by_id) if task["state"] == "pending" else None
+    w = task.get("worker")
+    if task["state"] == "running" and type(w) is int and w >= 1:
+        worker_field: int | None = w
+    else:
+        worker_field = None
     return {
         "id": clean(task["id"], 64),
         "title": clean(task.get("title") or task["id"]),
@@ -749,6 +815,7 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
         "created": clean(task.get("created"), 40) or None,
         "started": clean(task.get("started"), 40) or None,
         "updated": clean(task.get("updated"), 40) or None,
+        "worker": worker_field,
         "last_attempt": {
             "ok": bool(last.get("ok")),
             "exit_status": clean(last.get("exit_status"), 40) or None,
@@ -1047,6 +1114,68 @@ def run_contained(run: Any, check_dir: Path, cls: str, check: str, log: Path) ->
         subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
 
 
+def _needs_preflight(task: Task) -> bool:
+    """True when this is the first attempt and baseline hasn't been checked yet."""
+    return task.get("attempts") == 1 and not task.get("baseline_ok")
+
+
+def _base_sha(base: str) -> str | None:
+    """Return the commit ``base`` names in ``REPO``, or None when it names none."""
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(REPO), "rev-parse", "--verify", f"{base}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode != 0:
+        return None
+    sha = result.stdout.strip()
+    if len(sha) == 40 and all(c in "0123456789abcdef" for c in sha):
+        return sha
+    return None
+
+
+def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
+    """Run baseline checks on the unchanged starting code.
+
+    Clones REPO into ``q.root / "preflight" / task["id"] / "repo"`` exactly like verify does
+    (no hardlinks, no checkout, then a detached checkout of ``base``).  Runs each baseline
+    check with ``run_contained``.  The first failure returns ``(False, note)``; all passing
+    returns ``(True, "n baseline checks passed")``.  The preflight folder is removed in a
+    ``finally``.  Clone/checkout failures return ``(True, "baseline skipped: clone failed")``.
+    """
+    import run  # needs the local-coder venv (mini-swe-agent), so only imported on the fly
+
+    clone_dir = q.root / "preflight" / task["id"]
+    clone = clone_dir / "repo"
+    sha = _base_sha(base)
+    if sha is None:
+        return True, "baseline skipped: base not found"
+    try:
+        shutil.rmtree(clone_dir, ignore_errors=True)
+        sh(["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)], log)
+        if sh(["git", "-C", str(clone), "checkout", "-q", "--detach", sha], log):
+            return True, "baseline skipped: clone failed"
+        spec_path = attempt_spec(task, q)
+        checks = parse_front(spec_path.read_text()).get("checks") or []
+        baseline = baseline_checks(checks, lambda p: (clone / p).exists())
+        for check in baseline:
+            ok, why = run_contained(run, clone_dir, task["class"], str(check), log)
+            if not ok:
+                return False, f"check fails before any change: {check} ({why})"
+        return True, f"{len(baseline)} baseline checks passed"
+    except Exception:  # noqa: BLE001 (clone failure is infra, not the task's fault)
+        return True, "baseline skipped: clone failed"
+    finally:
+        shutil.rmtree(clone_dir, ignore_errors=True)
+
+
 def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     """Commit the checked patch as ``local/<id>`` in the mini's repo and push it to origin."""
     if task.get("data_class") != "public":
@@ -1191,12 +1320,22 @@ def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
     }
 
 
+def _preflight_or_fail(task: Task, base: str, q: Queue, log: Path) -> None:
+    """Run preflight if needed; raise AttemptFailed on failure, set baseline_ok on success."""
+    if _needs_preflight(task):
+        passed, note = preflight(task, base, q, log)
+        if not passed:
+            raise AttemptFailed(note, final=True, feedback="")
+        task["baseline_ok"] = True
+
+
 def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
     """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
     fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
              "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
     if sh(fetch, log, timeout=180):
         raise AttemptFailed("git fetch of main failed", infra=True)
+    _preflight_or_fail(task, base, q, log)
     result, output = run_agent(task, base, log, q)
     if result is None:
         if "context target" in output:  # the same prompt overflows again: split, don't retry
@@ -1284,28 +1423,201 @@ def _log_occupancy(q: Queue, running: int, ready: list[Task]) -> None:
         pass
 
 
-def supervise(q: Queue, workers: int, runner: Runner, idle_poll_s: float = 10) -> None:
+def choose(ready: list[Task], running: list[Task], free: int) -> list[Task]:
+    """Return tasks to claim now.
+
+    When a long task is already running, or one has been chosen in this call,
+    skip further long tasks if any short task is in ``ready``; when no short
+    task is ready, long tasks are chosen as usual.  ``free`` is the maximum
+    number of tasks to return.
+    """
+    if free <= 0:
+        return []
+
+    def _is_long(task: Task) -> bool:
+        return int(task.get("minutes", 0)) >= LONG_MINUTES
+
+    has_long_running = any(_is_long(t) for t in running)
+    has_short_ready = any(not _is_long(t) for t in ready)
+    chosen: list[Task] = []
+    long_chosen = False
+
+    for task in ready:
+        if len(chosen) >= free:
+            break
+        if _is_long(task):
+            if (has_long_running or long_chosen) and has_short_ready:
+                continue
+            long_chosen = True
+        chosen.append(task)
+
+    return chosen
+
+
+def supervise(
+    q: Queue,
+    workers: int,
+    runner: Runner,
+    idle_poll_s: float = 10,
+    *,
+    update_check: Callable[[], str | None] = lambda: None,
+) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
     running: dict[str, Future[Outcome]] = {}
+    slots: dict[str, int] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         last_sample: float | None = None
+        draining: str | None = None
+        last_check = time.monotonic()
         while True:
             q.ingest()
             q.apply_controls()
             collect(q, running)
+            last_check, draining = _poll_update(q, update_check, last_check, draining)
             ready = q.eligible()
             now_mono = time.monotonic()
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
-            for task in ready[: workers - len(running)]:
+            for task in (
+                []
+                if draining
+                else choose(ready, [q.load(i) for i in running], workers - len(running))
+            ):
+                # Drop ids no longer in running
+                slots = {tid: w for tid, w in slots.items() if tid in running}
+                # Find lowest free worker number
+                used = set(slots.values())
+                worker = next(i for i in range(1, workers + 1) if i not in used)
                 base = q.base_for(task)
-                running[task["id"]] = pool.submit(runner, q.claim(task), base, q)
+                running[task["id"]] = pool.submit(runner, q.claim(task, worker), base, q)
+                slots[task["id"]] = worker
             if not running:
-                q.write_status()
+                _finish(q, draining)
                 return
             time.sleep(idle_poll_s)
+
+
+def queue_code_update(worktree: Path) -> str | None:
+    """Fetch origin/main and check if queue code differs from HEAD.
+
+    Returns the new sha if the code differs, or None otherwise.
+    """
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(worktree),
+                "fetch",
+                "-q",
+                "origin",
+                "+refs/heads/main:refs/remotes/origin/main",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        if result.returncode != 0:
+            return None
+        result = subprocess.run(
+            ["git", "-C", str(worktree), "rev-parse", "refs/remotes/origin/main"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        if result.returncode != 0:
+            return None
+        sha = result.stdout.strip()
+        result = subprocess.run(
+            ["git", "-C", str(worktree), "diff", "--quiet", "HEAD", sha, "--", *CODE_PATHS],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        if result.returncode == 1:
+            return sha
+        return None
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+
+
+def main_ci_green(sha: str, fetch: Callable[[str], bytes] | None = None) -> bool:
+    """Check that the ``ci`` check run for *sha* completed successfully.
+
+    Returns True only when there is at least one ``ci`` entry with
+    ``status == "completed"`` and ``conclusion == "success"``, and no
+    ``ci`` entry with any other conclusion.
+    """
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return False
+    if fetch is None:
+        import urllib.request
+
+        def _fetch(url: str) -> bytes:
+            req = urllib.request.Request(url, headers={"User-Agent": "home-ai-queue"})
+            return urllib.request.urlopen(req, timeout=20).read()  # type: ignore[no-any-return]
+
+        fetch = _fetch
+    try:
+        url = CI_CHECKS_URL.format(sha=sha)
+        body = fetch(url)
+        data = json.loads(body)
+    except Exception:  # noqa: BLE001
+        return False
+    if not isinstance(data, dict):
+        return False
+    check_runs = data.get("check_runs")
+    if not isinstance(check_runs, list):
+        return False
+    ci_entries = [cr for cr in check_runs if isinstance(cr, dict) and cr.get("name") == "ci"]
+    if not ci_entries:
+        return False
+    has_success = any(
+        cr.get("status") == "completed" and cr.get("conclusion") == "success" for cr in ci_entries
+    )
+    has_other = any(
+        cr.get("status") != "completed" or cr.get("conclusion") != "success" for cr in ci_entries
+    )
+    return has_success and not has_other
+
+
+def update_ready(worktree: Path) -> str | None:
+    """Return the new sha when queue code is updated and CI is green."""
+    sha = queue_code_update(worktree)
+    if sha is not None and main_ci_green(sha):
+        return sha
+    return None
+
+
+def _poll_update(
+    q: "Queue",
+    update_check: Callable[[], str | None],
+    last_check: float,
+    draining: str | None,
+) -> tuple[float, str | None]:
+    """Check for queue code updates, respecting the cooldown and draining state."""
+    now = time.monotonic()
+    if draining is not None or (now - last_check) < UPDATE_CHECK_S:
+        return (last_check, draining)
+    sha = update_check()
+    if sha is not None:
+        q.log(f"queue code changed on main ({sha[:12]}); finishing running tasks, then restarting")
+    return (now, sha)
+
+
+def _finish(q: "Queue", draining: str | None) -> None:
+    """Write status and, if draining, signal supervisor to restart."""
+    q.write_status()
+    if draining is not None:
+        q.log("exiting to pick up new queue code")
+        control_dir = q.root / "control"
+        control_dir.mkdir(parents=True, exist_ok=True)
+        (control_dir / "supervisor.restart").touch()
 
 
 def main() -> None:
@@ -1324,7 +1636,7 @@ def main() -> None:
     q.log(f"supervisor start, pid {os.getpid()}")
     for folder in (q.root / "runs", EXPORT_DIR / "runs"):
         run_export.prune(folder)  # timelines are kept 90 days (decision 257)
-    supervise(q, args.workers, execute)
+    supervise(q, args.workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
     q.log("supervisor idle; exiting")
     lock.close()
 

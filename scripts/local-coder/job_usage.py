@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from bench_parallel import parse_shim_line
 
@@ -171,7 +171,10 @@ def _compute_speed(record: dict[str, Any]) -> float | None:
     if decode_ms <= 0:
         return None
 
-    speed = (think + answer) / (decode_ms / 1000)
+    think_f = cast(float, think)
+    answer_f = cast(float, answer)
+    speed = think_f + answer_f
+    speed = speed / (cast(float, decode_ms) / 1000)
     speed = round(speed, 1)
 
     if speed < 0 or speed > 1000:

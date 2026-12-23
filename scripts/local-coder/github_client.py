@@ -17,7 +17,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote, urlsplit
 
 import diffcheck
@@ -494,6 +494,7 @@ def _checks(data: dict[str, Any], name: str) -> list[dict[str, Any]]:
     """Never interpret a truncated or ambiguous result as the latest check."""
     rows = data.get("check_runs")
     _objects(rows)
+    rows = cast("list[dict[str, Any]]", rows)
     count = data.get("total_count")
     if type(count) is not int or count != len(rows):
         raise GitHubError(200, "incomplete check runs")

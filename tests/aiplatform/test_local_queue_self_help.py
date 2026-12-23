@@ -100,7 +100,9 @@ def test_second_step_limit_blocks(tmp_path: Path) -> None:
     events = [
         json.loads(x)["event"] for x in (tmp_path / "q" / "events.jsonl").read_text().splitlines()
     ]
-    assert events.count("auto_retry") == 1
+    assert events.count("auto_retry") == 0
+    assert task["max_attempts"] == 2
+    assert not task.get("bonus_attempt")
 
 
 def test_other_failures_get_no_bonus(tmp_path: Path) -> None:

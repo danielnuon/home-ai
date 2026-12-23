@@ -100,3 +100,35 @@ def test_infra_time_exceeded_does_not_block(tmp_path: Path) -> None:
     task = _finish(q, "i", infra=True, exit_status="TimeExceeded", note="infra timed out")
     assert task["state"] == "pending"
     assert not task["note"].startswith(tq.SPLIT_NOTE)
+
+
+def test_time_exceeded_with_feedback_saves_no_retry(tmp_path: Path) -> None:
+    """A TimeExceeded with feedback blocks and saves no auto_retry event."""
+    import json
+
+    q = _queue(tmp_path)
+    _drop(q, "tf", GOOD.format(id="tf").replace("id: tf", "id: tf\nsteps: 100\nminutes: 40"))
+    task = _finish(q, "tf", exit_status="TimeExceeded", feedback=True, note="timed out")
+    assert task["state"] == "blocked"
+    events = [
+        json.loads(x)["event"] for x in (tmp_path / "q" / "events.jsonl").read_text().splitlines()
+    ]
+    assert events.count("auto_retry") == 0
+
+
+def test_two_limits_on_last_attempt_get_no_bonus(tmp_path: Path) -> None:
+    """Two LimitsExceeded in a row block on the second, no bonus and no auto_retry."""
+    import json
+
+    q = _queue(tmp_path)
+    _drop(q, "tl", GOOD.format(id="tl").replace("id: tl", "id: tl\nsteps: 100\nminutes: 40"))
+    task = _finish(q, "tl", exit_status="LimitsExceeded", note="agent ended LimitsExceeded")
+    assert task["state"] == "pending"
+    task = _finish(q, "tl", exit_status="LimitsExceeded", note="agent ended LimitsExceeded")
+    assert task["state"] == "blocked"
+    assert task["max_attempts"] == 2
+    assert not task.get("bonus_attempt")
+    events = [
+        json.loads(x)["event"] for x in (tmp_path / "q" / "events.jsonl").read_text().splitlines()
+    ]
+    assert events.count("auto_retry") == 0

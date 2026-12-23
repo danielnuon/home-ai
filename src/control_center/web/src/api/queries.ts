@@ -108,6 +108,20 @@ export const useLocalQueueRuns = (jobs: { id: string | null; attempt: number }[]
 /** The agents' stated reasons from recent job timelines, newest first (decision 258). */
 export const useQueueDecisions = () =>
   useResource<T.QueueDecisions>(["local-queue", "decisions"], "/local-queue/decisions");
+/** The idea chats, newest first (spec v2 §14). */
+export const useIdeas = () => useResource<T.IdeaList>(["ideas"], "/idea-chats");
+/** One idea chat; off for a request that didn't start as an idea. */
+export const useIdea = (id: string, enabled: boolean) =>
+  useResource<T.IdeaView>(["ideas", id], `/idea-chats/${encodeURIComponent(id)}`, enabled);
+/** The requests the queue reports; refetched with the queue, which writes both files. */
+export const useRequests = () =>
+  useResource<T.RequestList>(["local-queue", "requests"], "/requests");
+/** One request with the requirements to approve. */
+export const useRequest = (id: string) =>
+  useResource<T.RequestView>(
+    ["local-queue", "requests", id],
+    `/requests/${encodeURIComponent(id)}`,
+  );
 /** Every persona file, read-only (decision 258). */
 export const usePersonas = () => useResource<T.PersonasOverview>(["personas"], "/personas");
 /** One persona with its prompt. */

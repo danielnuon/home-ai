@@ -25,6 +25,7 @@ import {
   Inbox,
   LayoutGrid,
   Layers,
+  Lightbulb,
   ListChecks,
   MessageCircle,
   NotebookPen,
@@ -97,6 +98,8 @@ export const ROUTES: PageRoute[] = [
     inNav: false,
   }),
   route("/agents", "Jobs", Bot, () => import("./pages/LocalAgents")),
+  route("/idea-chats", "New work", Lightbulb, () => import("./pages/IdeaChat"), { inNav: false }),
+  route("/idea-chats/:id", "Idea", Lightbulb, () => import("./pages/IdeaChat"), { inNav: false }),
   route("/personas", "Personas", Contact, () => import("./pages/Personas")),
   route("/personas/:id", "Persona", Contact, () => import("./pages/PersonaDetail"), {
     inNav: false,
