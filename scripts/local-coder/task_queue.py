@@ -101,6 +101,8 @@ EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
 EXPORT_TEXT_CAP = 300
 """Longest title or note exported; agent output can end up in a note."""
+LONG_MINUTES = 50
+"""A task whose spec allows this many minutes or more counts as long."""
 EXPORT_REVIEW_CAP = 16_000
 """Longest review list exported, in characters; at most ``EXPORT_REVIEWS`` of them."""
 EXPORT_REVIEWS = 8
@@ -1415,6 +1417,37 @@ def _log_occupancy(q: Queue, running: int, ready: list[Task]) -> None:
         pass
 
 
+def choose(ready: list[Task], running: list[Task], free: int) -> list[Task]:
+    """Return tasks to claim now.
+
+    When a long task is already running, or one has been chosen in this call,
+    skip further long tasks if any short task is in ``ready``; when no short
+    task is ready, long tasks are chosen as usual.  ``free`` is the maximum
+    number of tasks to return.
+    """
+    if free <= 0:
+        return []
+
+    def _is_long(task: Task) -> bool:
+        return int(task.get("minutes", 0)) >= LONG_MINUTES
+
+    has_long_running = any(_is_long(t) for t in running)
+    has_short_ready = any(not _is_long(t) for t in ready)
+    chosen: list[Task] = []
+    long_chosen = False
+
+    for task in ready:
+        if len(chosen) >= free:
+            break
+        if _is_long(task):
+            if (has_long_running or long_chosen) and has_short_ready:
+                continue
+            long_chosen = True
+        chosen.append(task)
+
+    return chosen
+
+
 def supervise(
     q: Queue,
     workers: int,
@@ -1440,7 +1473,11 @@ def supervise(
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
-            for task in [] if draining else ready[: workers - len(running)]:
+            for task in (
+                []
+                if draining
+                else choose(ready, [q.load(i) for i in running], workers - len(running))
+            ):
                 base = q.base_for(task)
                 running[task["id"]] = pool.submit(runner, q.claim(task), base, q)
             if not running:
