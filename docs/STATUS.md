@@ -159,8 +159,9 @@ The queue still runs every test and checks the same file boundaries. The rename 
 fixtures set distinct initial times so those checks work on coarse temporary filesystems.
 
 The parallel-agent benchmark runner (`scripts/local-coder/bench_parallel.py`) is ready. Batched
-decode's engine path and service flags (mb3c to mb10) wait for mb11, which starts a fresh batch
-after a failed one. Leave the worker count at two until measured.
+decode is built (mb3c to mb11): with `--batch-decode` the model service decodes concurrent streams
+in one batch, and a failed batch is replaced by a fresh one. The flag is off and nothing sets it.
+It has only run on fakes, not on the real model. Leave the worker count at two until measured.
 `task_queue.py` passes its own type check (ty1). `make lint` does not type-check `scripts/`, so a
 spec that edits that file carries the `mypy` check itself.
 
