@@ -24,7 +24,7 @@ In scripts/phase0/starter-backup.sh:
 2. Add `"${VAULT}"` to `INTERNAL_SET`, before `"${SQLITE_COPIES}"`. Both the one-drive and the two-drive mode use that list, so nothing else needs it.
 3. Add `--exclude "${VAULT}/_system"` to `EXCLUDES`.
 4. In `backup()`, a missing path is skipped in silence. Keep that, but when the skipped path is `${VAULT}` call `log "WARN ${VAULT} is missing: not backed up"`.
-5. At the end of `main`, `write_status "${mode}" ok` becomes: `ok` when `${VAULT}` is a folder, else `failed`, so a backup without the vault never reports success. It must not stop the script.
+5. At the end of `main`, `write_status "${mode}" ok` becomes: `ok` when `${VAULT}` is a folder, else `failed`, so a backup without the vault never reports success. It must not stop the script. Add a one-line comment there: a failed result makes `due` run the backup every hour until the vault is back, which is intended.
 Change nothing else: no retention, repository, schedule or password line.
 
 ## Tests
