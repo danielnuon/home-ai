@@ -28,6 +28,8 @@ Import the module as tests/aiplatform/test_factory_contracts.py does: copy its `
 - No switch, or a symbolic link of that name: [], and no fake is called.
 - Red, jobs ["lint"]. Look 1: "main: checks run again", `rerun` got the head, and the case was saved before `rerun` ran (read it inside the fake). `rerun` raising: "main: rerun refused", and the case is saved too. Look 2, still red: "main: fix requested" and the work item exists. Look 3: []. Then green: "main: green again", the case is closed as "cleared", and the item is cancelled.
 - Red, then pending, then green: "main: green again", closed as "flaky".
+- Step "fix" for commit A, then newer red commits with a pending one in between, and then a history without A and without a green row: [], and the case and its item are unchanged.
+- Step "fix" for commit A, then a history of a red commit above a green one above A: the old case is in `CLOSED` as "cleared", its item is cancelled, and the new case has step "rerun".
 - Jobs ["motion (1/8)"]: the second look says "main: needs the Owner"; the case keeps `first` and `opened`, and `since` is new.
 - Pending without a case: [] and a "waiting" case. The same head 6 hours and a minute later: "main: needs the Owner". Another head in between starts the time again. Pending, then green: [] and no closed line.
 - A rerun that stays pending for more than 6 hours parks.

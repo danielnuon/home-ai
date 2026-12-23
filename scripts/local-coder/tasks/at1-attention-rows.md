@@ -24,7 +24,7 @@ Write the bodies of `main_rows`, `install_row` and `item_rows` in scripts/local-
 ## Tests
 Create tests/aiplatform/test_at1_attention_rows.py.
 Import the module as tests/aiplatform/test_factory_contracts.py does: copy its `LOCAL_CODER` and `sys.path.insert` lines, then `import attention`.
-- `main_rows`: a case with step "fix" and one with "parked" give one row each with different ids and the texts of TEXTS; steps "waiting" and "rerun" and None give []. `checked` exactly 6 hours ago gives no row, a second more gives one, None gives none. A parked case and a silent pass give both, the case first.
+- `main_rows`: a case with step "fix" and one with "parked" give one row each with different ids and the texts of TEXTS; the same case with a later `since` has another id; steps "waiting" and "rerun" and None give []. `checked` exactly 6 hours ago gives no row, a second more gives one, None gives none. A parked case and a silent pass give both, the case first.
 - `install_row`: each of the four shapes `validator.failures` can write (call it to make them) gives that text with a capital and a full stop. "page /x/../y shows as not built", a failure with a line break and "Traceback: secret" give the fixed text, and "secret" is nowhere in the row. ok True, no `failures`, [] and [3] give None.
 - `item_rows`: only state "parked"; another note gives another id, the same note the same id; order kept.
 - Every row has exactly the five keys, all strings.

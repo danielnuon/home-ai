@@ -30,7 +30,8 @@ Create tests/aiplatform/test_at2_attention_export.py.
 Import the queue as tests/aiplatform/test_local_queue.py does (its first 40 lines). Use tmp_path.
 - An empty queue folder: `rows` is [] and `queue.json` has `attention` [].
 - A case file from `main_heal.save_case` with step "parked", the switch file with a `main_heal.CHECKED` whose time is a day old, a `validation.json` that is not ok and one parked item (`work/x1/state.json`): the rows come in the documented order, and `queue.json` holds them.
-- Without the switch file, or with a symbolic link of that name, the old `CHECKED` gives no row.
+- Without the switch file, or with a symbolic link of that name, neither the case nor the old `CHECKED` gives a row.
+- No `CHECKED`: a switch file a day old gives the silent row, a new one doesn't. An old `CHECKED` with a new switch file gives none.
 - Each source broken in turn (broken JSON, a symbolic link, `work_items.view` patched to raise RuntimeError): the other rows are still there and `write_status` still writes `queue.json`.
 - 30 parked items: 20 rows.
 - A marker word in the request text, and in a failure text of another shape is nowhere in `queue.json`.

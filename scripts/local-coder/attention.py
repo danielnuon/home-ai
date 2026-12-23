@@ -58,16 +58,16 @@ def main_rows(
     """The rows about ``main``, at most one of each kind.
 
     A ``case`` whose ``step`` is ``"fix"`` or ``"parked"`` gives a row: ``id``
-    ``"main-<first 12 digits of first>-<step>"``, so an alert the Owner dismissed comes back
-    when the case parks, and ``since`` its ``since``. When ``checked`` is more than
-    :data:`SILENT_FOR` before ``now``, a row follows with ``id`` ``"silent-<checked as YYYYMMDD,
-    in UTC>"`` and ``since`` ``checked`` in ISO 8601. ``title`` and ``detail`` come from
-    :data:`TEXTS`; ``page`` is ``"jobs"``.
+    ``"main-<first 12 digits of first>-<step>-<since as YYYYMMDDHHMM, in UTC>"``, so an alert the
+    Owner dismissed hides neither the next step nor a later case, and ``since`` its ``since``.
+    When ``checked`` is more than :data:`SILENT_FOR` before ``now``, a row follows with ``id``
+    ``"silent-<checked as YYYYMMDD, in UTC>"`` and ``since`` ``checked`` in ISO 8601. ``title``
+    and ``detail`` come from :data:`TEXTS`; ``page`` is ``"jobs"``.
 
     Args:
         case: ``main_heal.read_case``.
-        checked: When the last look that worked was, timezone-aware; None when that isn't known
-            or the factory is switched off.
+        checked: When the last look that worked was, or the factory was switched on if that is
+            later; timezone-aware. None when that isn't known.
         now: The time, timezone-aware.
 
     Returns:
@@ -118,9 +118,10 @@ def item_rows(items: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
 def rows(root: Path, now: datetime) -> list[dict[str, str]]:
     """Every row for the export, at most :data:`LIMIT`.
 
-    In this order: :func:`main_rows` of ``main_heal.read_case(root)`` and the modification time of
-    ``main_heal.CHECKED``, which counts only while ``main_heal.SWITCH`` is a regular file and no
-    link; :func:`install_row` of ``validation.json`` with its modification time in UTC;
+    In this order: :func:`main_rows`, only while ``main_heal.SWITCH`` is a regular file and no
+    link, of ``main_heal.read_case(root)`` and the newer modification time of ``main_heal.SWITCH``
+    and ``main_heal.CHECKED`` (which may not exist: with a wrong token no look ever works);
+    :func:`install_row` of ``validation.json`` with its modification time in UTC;
     :func:`item_rows` of ``work_items.view(root)``. ``validation.json`` is read with
     ``work_items.read_file``, which refuses links and large files. A source that is missing,
     unreadable or malformed gives no row and never stops the others: this runs inside the queue's

@@ -28,15 +28,15 @@ Import the module as tests/aiplatform/test_factory_contracts.py does: copy its `
 - jobs ["test", "lint"]: True, and the folder heal-<12 digits> exists with `request.md`. `work_items.approved(folder)` is True. The text of `requirements.md` names both commands from `work_plan.CI_JOBS`, lint first.
 - The stored requirements pass the real parser: `work_plan.parse_requirements(<text of requirements.json>, lambda _: True)` equals the stored object.
 - `work_plan.decide(work_items.facts(folder, {}, True))[0]` is "ask_plan": the Owner isn't asked.
-- A second call: True, and the folder is unchanged. A file, and a dangling symbolic link, of that name: False.
+- A second call: True, and the folder is unchanged. After `cancelled.json` was added, and with a `state.json` that says "merged", "parked" or "cancelled": False. With "building": True. A file, and a dangling symbolic link, of that name: False.
 - `work` missing: it is made. `work` a symbolic link to another folder: False, and nothing is written there.
 - `work_items.store_answer` patched to raise OSError: the error comes out and `work` holds nothing, no temporary folder either.
 - ValueError for a short `first`, an uppercase one, jobs [] and jobs ["motion"].
-- `drop_item`: with a task of this item in state "done" it is True and nothing is written. With its tasks in "review", with another item's done task, and with no or a broken status.json it is False, and `work_plan.decide(work_items.facts(folder, {}, True))` is ("none", "cancelled"). No folder: False, and none is made.
+- `drop_item`: a plan with one slice stored with `store_answer`, and status.json rows shaped as `chain` reads them. The last task of the chain "done": True, nothing is written. The planner task `heal-<12>-plan` done and the build tasks in "review": False. With no plan yet, with another item's done task, and with no or a broken status.json it is False, and `work_plan.decide(work_items.facts(folder, {}, True))` is ("none", "cancelled"). No folder: False, and none is made.
 
 ## Read only these
 - `sed -n '/^def fix_item(/,/^def read_case(/p' scripts/local-coder/main_heal.py`
-- `sed -n '/^def write_file/,/^def items/p;/^def approved/,/^def slices/p;/^def store_answer/,/^def next_specs/p' scripts/local-coder/work_items.py`
+- `sed -n '/^def write_file/,/^def items/p;/^def approved/,/^def task_states/p;/^def store_answer/,/^def next_specs/p' scripts/local-coder/work_items.py`
 - `sed -n '/^def requirements_text(/,/^def planner_spec(/p' scripts/local-coder/work_plan.py`
 - `sed -n 1,25p tests/aiplatform/test_factory_contracts.py`
 

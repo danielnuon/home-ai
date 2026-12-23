@@ -120,12 +120,13 @@ def next_step(  # noqa: PLR0913,PLR0917 the case and all that is known about it
 def fix_item(queue: Path, first: str, jobs: Sequence[str]) -> bool:
     """Make the work item that gets the failed jobs green again.
 
-    The folder is ``queue / "work" / "heal-<first 12 digits of first>"``. When it is a real
-    folder already, nothing is written and the answer is True, so a pass that was interrupted can
-    go on. When that name is anything else, or ``queue / "work"`` is a symbolic link, the answer
-    is False. ``work`` is made when missing. The item is made under a temporary name that is no
-    valid item id (it starts with a dot), filled, and renamed, so the queue never sees half an
-    item. It holds:
+    The folder is ``queue / "work" / "heal-<first 12 digits of first>"``. When it is a real folder
+    already, nothing is written; the answer is True, so a pass that was interrupted can go on,
+    unless ``work_items.CANCELLED`` exists in it or its ``work_items.STATE`` says ``merged``,
+    ``parked`` or ``cancelled``: that item never moves again. When that name is anything else, or
+    ``queue / "work"`` is a symbolic link, the answer is False. ``work`` is made when missing. The
+    item is made under a temporary name that is no valid item id (it starts with a dot), filled,
+    and renamed, so the queue never sees half an item. It holds:
 
     - ``work_items.REQUEST``: the text of the requirements below.
     - ``work_items.store_answer(folder, "requirements", ...)`` of this object, for the jobs in
@@ -147,7 +148,7 @@ def fix_item(queue: Path, first: str, jobs: Sequence[str]) -> bool:
         jobs: The failed jobs, each in ``work_plan.CI_JOBS``.
 
     Returns:
-        True when the item is there now.
+        True when the item is there now and can still go on.
 
     Raises:
         ValueError: ``first`` is not 40 lowercase hex digits, or ``jobs`` is empty or holds
@@ -160,18 +161,20 @@ def fix_item(queue: Path, first: str, jobs: Sequence[str]) -> bool:
 def drop_item(queue: Path, first: str) -> bool:
     """Whether the fix reached ``main``; when it did not, stop its work item.
 
-    The fix reached ``main`` when a task in ``queue / "status.json"`` has this item's id as
-    ``work_item`` and the ``state`` ``"done"``. Otherwise ``work_items.CANCELLED`` with
-    ``{"version": 1}`` goes into the item's folder with ``work_items.write_file``. Someone else
-    repaired ``main``, and an approved item that went on could merge a change nobody needs.
+    The fix reached ``main`` when the last id of ``work_items.chain(folder, by_id)`` has the
+    ``state`` ``"done"``, with ``by_id`` from the tasks of ``queue / "status.json"``. The item's
+    other tasks don't count: its planner task is done long before the fix is. Otherwise
+    ``work_items.CANCELLED`` with ``{"version": 1}`` goes into the item's folder with
+    ``work_items.write_file``. Someone else repaired ``main``, and an approved item that went on
+    could merge a change nobody needs.
 
     Args:
         queue: The queue folder.
         first: The case's oldest red commit.
 
     Returns:
-        True when the fix was merged. A missing or unreadable status file counts as not merged,
-        and so does a missing folder, where nothing is written.
+        True when the fix was merged. A missing or unreadable status file and an empty chain
+        count as not merged, and so does a missing folder, where nothing is written.
     """
     _ = queue, first
     _not_written("mh2-fix-item")
@@ -246,15 +249,20 @@ def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
     1. No regular file ``queue / SWITCH`` (a symbolic link doesn't count): ``[]``, and no tool is
        called.
     2. ``rows = tools.history()``: the head is ``rows[0][0]``, its state ``rows[0][2]``, and
-       ``first`` the first of :func:`red_stretch`. Only for a red head: the jobs are
+       ``first`` the first of :func:`red_stretch`. A case that isn't ``"waiting"`` keeps its own
+       ``first`` while no row from the head back to that commit is green (no row at all when the
+       commit has left the history): a pending commit in between, or a long history, starts no new
+       case. Only for a red head: the jobs are
        ``tools.failed_jobs(head)``, the signature is ``heal.signature("main", ",".join(jobs))``
        and ``allowed`` is ``heal.limits_ok(past_cases(queue), signature, now)``. Then
        :func:`next_step`.
     3. ``watch``: save a new case with ``step`` ``"waiting"``, ``first`` and ``head`` the head, no
        jobs and signature ``""``; ``[]``.
-    4. ``rerun``: save a new case with ``step`` ``"rerun"`` first, then ``tools.rerun(head)``. The
-       line is ``"main: checks run again"``, or ``"main: rerun refused"`` after an ``Exception``;
-       either way a ``main`` that is still red at the next look counts as really broken.
+    4. ``rerun``: :func:`close_case` an open case first, because it is about an older failure, so
+       its work item stops too. Save a new case with ``step`` ``"rerun"``, then
+       ``tools.rerun(head)``. The line is ``"main: checks run again"``, or ``"main: rerun
+       refused"`` after an ``Exception``; either way a ``main`` that is still red at the next look
+       counts as really broken.
     5. ``fix``: :func:`fix_item`, then save ``step`` ``"fix"``; ``"main: fix requested"``. When it
        answers False, or raises, park instead.
     6. ``park``: save ``step`` ``"parked"``; ``"main: needs the Owner"``.

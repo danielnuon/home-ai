@@ -43,8 +43,8 @@ CONTRACTS = {
     "outbox": "6f3ca5de7d78855e",
     "ci_report": "01e0d083590621e1",
     "factory_pass": "fadefdabdb967c27",
-    "main_heal": "6c00f9e8c66c07bf",
-    "attention": "1d4c65c855984124",
+    "main_heal": "a894ba65ac5c695b",
+    "attention": "643ced45f7cffde4",
     "weekly_numbers": "f262b100ebaa7861",
 }
 SRC_CONTRACTS = {
