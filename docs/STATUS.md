@@ -106,8 +106,8 @@ Live verification of the new card follows installation.
   card, row and hour opens the jobs behind it. Today's Live widget shows the same deck and replaces
   the temporary Jobs widget. Build jobs wear two agents, Bedrock and Mantle, one for each queue worker; until the queue
   reports the worker (spec wk1), the job that started first is Bedrock's. The next stop on a build job is "Cloud reviewer", with a cloud icon: the
-  queue does not know which of them reviews it. The deck says "speed not reported"
-  until the runner writes each step's speed: the log reader, the export and Brain's side are in (sp1, sp1b, sp2b, sp4), and the runner's call (sp3) is queued. Restricted jobs keep no excerpts and stay out of the export;
+  queue does not know which of them reviews it. The deck shows each job's newest writing speed once the Mac's queue runs this version
+  of the runner; a job with none says "speed not reported". Restricted jobs keep no excerpts and stay out of the export;
   viewing them with a passkey through the root daemon is not built yet.
 
 Every merge is checked in the running Brain after install: the installed version matches `main`,
