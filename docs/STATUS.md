@@ -195,7 +195,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   words on screen changed: the address, the code and the vault folder still say `capture`.
 - Two more vault gaps have contracts and task specs. `fc1a` to `fc3` let the Owner file a capture
   from Brain: the vault service moves the note to its place and never replaces one
-  (`aivault/filing.py`). `jb1` to `jb6` let the Owner start a draft, triage or summary job from
+  (`aivault/filing.py`). `uc1` to `uc5` add a change journal (`aivault/changes.py`): the vault service
+  records each note before and after it changes one, so the Owner can take any change back from
+  Brain unless the note was edited since. `uc6` to `uc9` add Brain's routes, also to show a change's text, and `bk2` puts the records in the
+  backup, which needs the backup script installed again at the desk. Filing waits for the journal. `jb1` to `jb6` let the Owner start a draft, triage or summary job from
   Brain: it leaves a checked file in its own outbox folder and the queue writes the job
   (`scripts/local-coder/job_requests.py`). These stop at the server; the buttons need a picture
   first.
