@@ -70,7 +70,7 @@ class Remote:
                     },
                 },
             )
-        if method == "GET" and url.endswith("/pulls/7/files"):
+        if method == "GET" and url.partition("?")[0].endswith("/pulls/7/files"):
             return (200, self.files)
         if method == "PUT" and url.endswith("/pulls/7/merge"):
             return (200, {"merged": True, "sha": MERGED})
@@ -124,3 +124,11 @@ def test_rename_refused() -> None:
     # No PUT should be made
     put_calls = [c for c in remote.calls if c[0] == "PUT"]
     assert len(put_calls) == 0
+
+
+def test_fake_answers_the_real_client() -> None:
+    """Verify the fake transport answers the real client's requests."""
+    gh = client(Remote())
+    assert gh.pr_head(7) == HEAD
+    assert gh.pr_files(7) == ["docs/plain.md"]
+    assert gh.main_sha() == BASE
