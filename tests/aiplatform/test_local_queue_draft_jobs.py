@@ -257,6 +257,7 @@ class TestDraftAttempt:
             unittest.mock.patch.object(tq, "sh", return_value=0),
             unittest.mock.patch.object(tq, "verify", return_value=(True, "checks passed")),
             unittest.mock.patch.object(tq, "publish", return_value=(True, "local/a")),
+            unittest.mock.patch.object(tq, "published_commit", return_value="a" * 40),
         ):
             result = tq.attempt(task, "origin/main", q, log, {})
 
