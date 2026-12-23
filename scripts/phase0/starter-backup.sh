@@ -32,8 +32,10 @@ export RESTIC_CACHE_DIR=/var/backups/aiplatform/cache
 # excluded. metrics.db is rebuilt, so it is not copied.
 SQLITE_DIRS=(/var/lib/aiplatform /var/aiplatform/gate)
 SQLITE_COPIES=/var/backups/aiplatform/sqlite
-INTERNAL_SET=(/etc/aiplatform /var/lib/aiplatform /var/aiplatform/gate /var/log/aiplatform/audit "${SQLITE_COPIES}")
-EXCLUDES=(--exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' --exclude '*.db-journal')
+# the vault's own notes; _system/ is left out because the vault service rebuilds it
+VAULT=/Users/owner/Vault
+INTERNAL_SET=(/etc/aiplatform /var/lib/aiplatform /var/aiplatform/gate /var/log/aiplatform/audit "${VAULT}" "${SQLITE_COPIES}")
+EXCLUDES=(--exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' --exclude '*.db-journal' --exclude "${VAULT}/_system")
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 
@@ -71,7 +73,7 @@ backup() {  # repo tag paths...
   local repo="$1" tag="$2"; shift 2
   ensure_repo "${repo}"
   local existing=()
-  for p in "$@"; do [[ -e "${p}" ]] && existing+=("${p}"); done
+  for p in "$@"; do if [[ -e "${p}" ]]; then existing+=("${p}"); elif [[ "${p}" == "${VAULT}" ]]; then log "WARN ${VAULT} is missing: not backed up"; fi; done
   "${RESTIC}" -r "${repo}" backup --tag "${tag}" "${EXCLUDES[@]}" ${existing[@]+"${existing[@]}"}
   "${RESTIC}" -r "${repo}" forget --tag "${tag}" --keep-within 7d --keep-daily 30 --prune
 }
@@ -107,7 +109,7 @@ main() {
       "${RESTIC}" -r "${REPO_SAME_DISK}" forget --tag same-disk --keep-within 30d --prune || log "WARN same-disk prune failed"
     fi
   fi
-  write_status "${mode}" ok
+  if [[ -d "${VAULT}" ]]; then write_status "${mode}" ok; else write_status "${mode}" failed; fi  # a failed result makes due run the backup every hour until the vault is back, which is intended
   log "done"
 }
 
