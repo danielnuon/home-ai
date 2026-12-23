@@ -5,6 +5,26 @@ import pytest
 from tests.aiplatform.test_remote_merge_guard import HEAD, Remote, client, ghc
 
 
+def test_head_drift_raises_no_put() -> None:
+    """Merge raises GitHubError when head is stale before merge, no PUT is made."""
+    remote = Remote()
+    remote.head = "d" * 40
+    gh = client(remote)
+    with pytest.raises(ghc.GitHubError):
+        gh.merge(7, HEAD)
+    put_calls = [c for c in remote.calls if c[0] == "PUT"]
+    assert len(put_calls) == 0
+
+
+def test_unchanged_head_merges() -> None:
+    """Merge succeeds when head is unchanged, exactly one PUT is made."""
+    remote = Remote()
+    gh = client(remote)
+    gh.merge(7, HEAD)
+    put_calls = [c for c in remote.calls if c[0] == "PUT"]
+    assert len(put_calls) == 1
+
+
 class BaseDriftRemote(Remote):
     """Remote that changes self.base after the files request."""
 
