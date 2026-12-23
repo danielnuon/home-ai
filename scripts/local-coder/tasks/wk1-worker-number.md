@@ -1,11 +1,12 @@
 ---
 id: wk1-worker-number
 kind: feature
-risk: R1
-priority: 20
+risk: R2
+priority: 3
 steps: 80
 minutes: 45
 data_class: public
+depends_on: [su1-self-update]
 allowed_paths:
   - scripts/local-coder/task_queue.py
   - tests/aiplatform/test_queue_worker_number.py
