@@ -200,8 +200,13 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   Brain unless the note was edited since. `uc6` to `uc9` add Brain's routes, also to show a change's text, and `bk2` puts the records in the
   backup, which needs the backup script installed again at the desk. Filing waits for the journal. `jb1` to `jb6` let the Owner start a draft, triage or summary job from
   Brain: it leaves a checked file in its own outbox folder and the queue writes the job
-  (`scripts/local-coder/job_requests.py`). These stop at the server; the buttons need a picture
-  first.
+  (`scripts/local-coder/job_requests.py`).
+- **Quick notes page**: the lists, filing a note and Ask Atlas are written, with their routes, in
+  place of queue tasks `nl3a` to `nl4b`, `fc3` and `jb6`. The installed Brain hides each part while
+  its entry is in `src/control_center/build.py` (`/vault-recent`, `/capture/file`,
+  `/capture/jobs`). Delete an entry when the queue's half is merged (`nl1` and `nl2`; `fc1a` to
+  `fc2`, with the undo tasks `uc1` to `uc5`; `jb1` to `jb5`), and test it against the real service
+  in the same change. An Undo button on a filed note waits for `uc7`.
 - The vault service now sends where a quick note may go, also on an empty vault. The page that uses the
   list waits for fixes (`vc14` to `vc16`). Fixes are also queued for the vault brief (`vb7`) and for
   chat reading notes (`cn1b`).

@@ -1,6 +1,7 @@
 /**
  * @file Quick notes (the code and the address still say "capture"): a text note from the phone into the vault's captures folder, with the
- * area picked. The only write Brain makes to the vault; restricted notes can't be captured here.
+ * area picked. Beside it, the notes still to file, the drafts to review and what Atlas can do.
+ * Restricted notes can't be captured here.
  */
 import { useState, type FormEvent } from "react";
 import { useAction } from "../api/actions";
@@ -9,6 +10,8 @@ import { useAreas } from "../api/queries";
 import type { AreaCard, CaptureRequest, CaptureResult } from "../api/types";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
+import { AskAtlas } from "./capture/AskAtlas";
+import { RecentNotes } from "./capture/RecentNotes";
 
 type CaptureClass = CaptureRequest["cls"];
 
@@ -54,6 +57,7 @@ function CaptureForm({ areas }: { areas: AreaCard[] }) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const save = useAction<CaptureResult>({
+    refresh: ["vault-recent"],
     done: () => "Note saved",
   });
 
@@ -104,7 +108,17 @@ export default function Capture() {
       title="Quick notes"
       subtitle="Write something down now. It is saved in your vault, to file later."
     >
-      <QueryState query={areas}>{(overview) => <CaptureForm areas={overview.areas} />}</QueryState>
+      <div className="note-columns">
+        <div className="stack">
+          <QueryState query={areas}>
+            {(overview) => <CaptureForm areas={overview.areas} />}
+          </QueryState>
+        </div>
+        <div className="stack">
+          <RecentNotes />
+          <AskAtlas />
+        </div>
+      </div>
     </Page>
   );
 }

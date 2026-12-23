@@ -115,7 +115,7 @@ async def watch_vault(backends: Backends) -> None:
         now = await asyncio.to_thread(backends.vault.fingerprint)
         if now != last:
             last = now
-            backends.bus.changed("areas", "notes", "vault-today")
+            backends.bus.changed("areas", "notes", "vault-today", "vault-recent")
 
 
 def create_app(config: Config) -> FastAPI:

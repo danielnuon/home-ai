@@ -15,4 +15,5 @@ import "./pages/today/today.css";
 import "./pages/personal/records.css";
 import "./pages/agents/agents.css";
 import "./pages/ideas/ideas.css";
+import "./pages/capture/capture.css";
 import "./pages/today/build.css";

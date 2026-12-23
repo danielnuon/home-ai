@@ -195,6 +195,33 @@ AREAS: tuple[Area, ...] = (
         private=True,
         cleared=True,  # public and internal captures only; restricted is refused by aivault
     ),
+    # The next three hold parts of Quick notes until the queue's half is merged. Delete an entry
+    # to open its part: the page then owns the path (delete the first, and move its path up).
+    Area(
+        "/vault-recent",
+        "Newest notes",
+        "Pivot phase 2 (spec v2 8.1)",
+        "The newest quick notes and drafts. Waits for queue tasks nl1 and nl2.",
+        ("/vault-recent",),
+        private=True,
+    ),
+    Area(
+        "/capture/file",
+        "Filing",
+        "Pivot phase 2 (spec v2 8.1)",
+        "Moves a quick note to its area as a note, task or project. Waits for queue tasks fc1a "
+        "to fc2 and uc1 to uc5.",
+        ("/capture/file",),
+        private=True,
+    ),
+    Area(
+        "/capture/jobs",
+        "Ask Atlas",
+        "Pivot phase 2 (spec v2 8.1)",
+        "Starts a draft, a summary or filing suggestions. Waits for queue tasks jb1 to jb5.",
+        ("/capture/jobs",),
+        private=True,
+    ),
     Area(
         "/finance",
         "Finance",

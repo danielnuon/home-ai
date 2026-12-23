@@ -14,6 +14,7 @@ from control_center.backends.engine.status import EngineStatus
 from control_center.backends.engine.work import EngineWork
 from control_center.backends.gate.bridge import GateBridge
 from control_center.backends.gate.releases import FileReleases
+from control_center.backends.job_outbox import JobOutbox
 from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.chat import MockLeadChat
 from control_center.backends.mock.engine import MockPipelineEngine
@@ -25,6 +26,7 @@ from control_center.backends.mock.releases import MockReleases
 from control_center.backends.mock.requests import MockRequests
 from control_center.backends.mock.status import MockStatusAggregator
 from control_center.backends.mock.vault import MockVault
+from control_center.backends.mock.vault_jobs import MockVaultJobs
 from control_center.backends.mock.world import MockWorld, build_world
 from control_center.backends.ops.client import OpsClient
 from control_center.backends.ops.engine import OpsEngine
@@ -122,6 +124,7 @@ def build_mock_backends(
         local_queue=FileJobs() if live else MockLocalQueue(),
         personas=FilePersonas(),
         vault=AivaultVault() if live else MockVault(),  # spec v2 7.1
+        vault_jobs=JobOutbox() if live else MockVaultJobs(),
         ideas=MockIdeas(),  # live wiring after is6 (SessionIdeas over the local planner)
     )
     return backends, world

@@ -6,6 +6,7 @@ Quick notes pages stay "Not built yet" until the ``aivault`` client replaces it.
 
 import hashlib
 import re
+import secrets
 from datetime import UTC, date, datetime, timedelta
 
 from control_center.backends.errors import NotFoundError, RefusedError, StepUpRequiredError
@@ -15,13 +16,19 @@ from control_center.contract.vault import (
     AreasOverview,
     CaptureRequest,
     CaptureResult,
+    FileCaptureRequest,
+    FileCaptureResult,
     NoteView,
+    RecentFolder,
+    RecentNote,
+    RecentNotes,
     VaultClass,
     VaultItem,
     VaultToday,
 )
 
 TODAY_LIMIT = 20
+RECENT_LIMIT = 30
 AREAS: dict[str, tuple[str, VaultClass]] = {
     "home-yard": ("Home and yard", "internal"),
     "vehicles": ("Vehicles", "internal"),
@@ -177,6 +184,45 @@ class MockVault:
             "_body": f"# {title}\n\n{request.text}\n",
         }
         return CaptureResult(rel=rel, cls=request.cls)
+
+    def recent(self, folder: RecentFolder) -> RecentNotes:
+        """The notes in `folder`, newest first: their names start with the time."""
+        keys = [key for key in self._notes if key[1].startswith(folder + "/")]
+        notes = [
+            RecentNote(
+                rel=rel,
+                cls=cls,  # type: ignore[arg-type]
+                title=_title(self._notes[cls, rel], rel),
+                area=self._notes[cls, rel].get("area", ""),
+                written=self._updated,
+            )
+            for cls, rel in sorted(keys, key=lambda key: key[1], reverse=True)
+        ]
+        return RecentNotes(notes=notes[:RECENT_LIMIT])
+
+    def file_capture(self, request: FileCaptureRequest) -> FileCaptureResult:
+        """Move a capture to ``notes/`` or ``projects/``, with the refusals of the real service."""
+        folder, _, name = request.rel.partition("/")
+        if folder != "captures" or "/" in name or request.cls == "public":
+            raise RefusedError("Only a quick note can be filed.")
+        if request.area not in AREAS or AREAS[request.area][1] != request.cls:
+            raise RefusedError("That area is not in that class.")
+        if request.kind == "note" and request.due:
+            raise RefusedError("A note has no due date; make it a task.")
+        old = (request.cls, request.rel)
+        if old not in self._notes:
+            raise NotFoundError("That note isn't there any more.")
+        rel = f"{'projects' if request.kind == 'project' else 'notes'}/{name}"
+        if (request.cls, rel) in self._notes:
+            raise RefusedError("A note with that name is already there.")
+        note = self._notes.pop(old) | {"type": request.kind, "area": request.area}
+        if request.kind != "note":
+            note["status"] = "active"
+        if request.due:
+            note["due"] = request.due.isoformat()
+        self._notes[request.cls, rel] = note
+        change = f"chg-20260102-030405-{secrets.token_hex(3)}"
+        return FileCaptureResult(rel=rel, cls=request.cls, change=change)
 
     def fingerprint(self) -> str:
         """Changes when a capture is added."""

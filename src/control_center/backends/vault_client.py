@@ -22,7 +22,11 @@ from control_center.contract.vault import (
     AreasOverview,
     CaptureRequest,
     CaptureResult,
+    FileCaptureRequest,
+    FileCaptureResult,
     NoteView,
+    RecentFolder,
+    RecentNotes,
     VaultClass,
     VaultToday,
 )
@@ -79,6 +83,15 @@ class AivaultVault:
         """A new note under ``<cls>/captures/``."""
         fields = request.model_dump()
         return CaptureResult.model_validate(self._ask("brain.capture", **fields))
+
+    def recent(self, folder: RecentFolder) -> RecentNotes:
+        """The newest notes in the captures or drafts folder."""
+        return RecentNotes.model_validate(self._ask("brain.recent", folder=folder))
+
+    def file_capture(self, request: FileCaptureRequest) -> FileCaptureResult:
+        """Move one capture to its place in the same class."""
+        fields = request.model_dump() | {"due": request.due.isoformat() if request.due else ""}
+        return FileCaptureResult.model_validate(self._ask("brain.file", **fields))
 
     def fingerprint(self) -> str:
         """A hash of the areas answer; ``"unavailable"`` while the service is down."""
