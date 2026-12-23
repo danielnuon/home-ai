@@ -329,7 +329,7 @@ class Queue:
             why = "no replacement yet" if not known else ""
             if loops:
                 self.log(f"not replacing {old_id} by {loops}: they depend on or lead back to it")
-        if why:
+        if old is None or why:
             self.log(f"not superseding {old_id!r} by {new_ids!r}: {why}")
             return why
         replaced = list(dict.fromkeys([*old.get("replaced_by", []), *known]))
@@ -790,7 +790,9 @@ def hourly_activity(path: Path, at: datetime.datetime) -> list[dict[str, Any]]:
     """Tasks started, finished and failed in each of the last 24 hours, oldest first."""
     top = at.replace(minute=0, second=0, microsecond=0)
     hours = [top - datetime.timedelta(hours=ACTIVITY_HOURS - 1 - i) for i in range(ACTIVITY_HOURS)]
-    buckets = {h: {"hour": h.isoformat(), "started": 0, "finished": 0, "failed": 0} for h in hours}
+    buckets: dict[datetime.datetime, dict[str, Any]] = {
+        h: {"hour": h.isoformat(), "started": 0, "finished": 0, "failed": 0} for h in hours
+    }
     try:
         with path.open("rb") as src:
             src.seek(max(0, src.seek(0, os.SEEK_END) - 400_000))
@@ -819,7 +821,7 @@ def hourly_activity(path: Path, at: datetime.datetime) -> list[dict[str, Any]]:
 
 def review_lists(root: Path) -> list[dict[str, str]]:
     """The hand-written ``REVIEW-*.md`` lists in the queue folder, as plain text."""
-    out = []
+    out: list[dict[str, str]] = []
     for path in sorted(root.glob("REVIEW-*.md")):
         text = read_plain(path, EXPORT_REVIEW_CAP * 4)
         if text is not None and len(out) < EXPORT_REVIEWS:
