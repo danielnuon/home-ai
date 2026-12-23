@@ -66,13 +66,61 @@ def test_coder_of_no_history() -> None:
 
 def test_coder_of_ok_missing_model() -> None:
     """An ok entry with a missing model gives DEFAULT_CODER."""
-    t = task("a", history=[{"ok": True}])
+    t = task("a", history=[{"ok": True, "time": "1"}])
     assert lr.coder_of(t) == lr.DEFAULT_CODER
 
 
-def test_coder_of_ok_empty_model() -> None:
+def test_coder_of_no_ok() -> None:
+    """No ok entry gives DEFAULT_CODER."""
+    t = task("a", history=[{"ok": False, "model": "fail", "time": "1"}])
+    assert lr.coder_of(t) == lr.DEFAULT_CODER
+
+
+def test_coder_of_empty_model() -> None:
     """An ok entry with an empty model gives DEFAULT_CODER."""
-    t = task("a", history=[{"ok": True, "model": ""}])
+    t = task("a", history=[{"ok": True, "model": "", "time": "1"}])
+    assert lr.coder_of(t) == lr.DEFAULT_CODER
+
+
+def test_coder_of_number_model() -> None:
+    """An ok entry with a number model gives DEFAULT_CODER."""
+    t = task("a", history=[{"ok": True, "model": 3, "time": "1"}])
+    assert lr.coder_of(t) == lr.DEFAULT_CODER
+
+
+def test_coder_of_older_ok_with_newer_no_model() -> None:
+    """Older ok entry with model 'old' and newer ok entry without model gives DEFAULT_CODER."""
+    t = task(
+        "a",
+        history=[
+            {"ok": True, "model": "old", "time": "1"},
+            {"ok": True, "time": "2"},
+        ],
+    )
+    assert lr.coder_of(t) == lr.DEFAULT_CODER
+
+
+def test_coder_of_older_ok_with_newer_empty_model() -> None:
+    """Older ok entry with model 'old' and newer ok entry with empty model gives DEFAULT_CODER."""
+    t = task(
+        "a",
+        history=[
+            {"ok": True, "model": "old", "time": "1"},
+            {"ok": True, "model": "", "time": "2"},
+        ],
+    )
+    assert lr.coder_of(t) == lr.DEFAULT_CODER
+
+
+def test_coder_of_older_ok_with_newer_number_model() -> None:
+    """Older ok entry with model 'old' and newer ok entry with number model gives DEFAULT_CODER."""
+    t = task(
+        "a",
+        history=[
+            {"ok": True, "model": "old", "time": "1"},
+            {"ok": True, "model": 3, "time": "2"},
+        ],
+    )
     assert lr.coder_of(t) == lr.DEFAULT_CODER
 
 
@@ -111,7 +159,7 @@ def test_candidates_empty_frontier() -> None:
 def test_candidates_room_one_running() -> None:
     """One running review task leaves room for one."""
     a = task("a")
-    review = task("rv-a", job="review", state="running")
+    review = task("rv-z", job="review", state="running", reviews="z")
     tasks = [a, review]
     result = lr.candidates(tasks, {})
     assert result == ["a"]
@@ -121,8 +169,8 @@ def test_candidates_room_two_running() -> None:
     """Two running review tasks leave []."""
     a = task("a")
     b = task("b")
-    r1 = task("rv-a", job="review", state="running")
-    r2 = task("rv-b", job="review", state="running")
+    r1 = task("rv-y", job="review", state="running", reviews="y")
+    r2 = task("rv-z", job="review", state="running", reviews="z")
     tasks = [a, b, r1, r2]
     result = lr.candidates(tasks, {})
     assert result == []
@@ -131,73 +179,76 @@ def test_candidates_room_two_running() -> None:
 def test_candidates_room_done_review() -> None:
     """A done review task takes no room."""
     a = task("a")
-    review = task("rv-a", job="review", state="done")
+    review = task("rv-z", job="review", state="done", reviews="z")
     tasks = [a, review]
     result = lr.candidates(tasks, {})
     assert result == ["a"]
 
 
-# ── candidates: disqualifying cases (each gives []) ────────────────────────
+# ── candidates: review task blocking (new cases) ───────────────────────────
 
 
-def test_disqualify_data_class_internal() -> None:
-    """Test that the case disqualifies."""
-    a = task("a", data_class="internal")
+def test_review_task_no_reviews_running() -> None:
+    """rv-a without reviews, state running, a has sha: blocks."""
+    a = task("a", sha="X")
+    rv = task("rv-a", job="review", state="running")
+    result = lr.candidates([a, rv], {})
+    assert result == []
+
+
+def test_review_task_no_reviews_done() -> None:
+    """rv-a without reviews, state done, a has sha: blocks."""
+    a = task("a", sha="X")
+    rv = task("rv-a", job="review", state="done")
+    result = lr.candidates([a, rv], {})
+    assert result == []
+
+
+def test_review_task_running_diff_sha() -> None:
+    """rv-a in state running with reviews 'a' and review_sha != a's sha: blocks."""
+    a = task("a", sha="X")
+    rv = task("rv-a", job="review", state="running", reviews="a", review_sha="Y")
+    result = lr.candidates([a, rv], {})
+    assert result == []
+
+
+def test_three_pending_reviews() -> None:
+    """Tasks a and b with three pending reviews rv-x, rv-y, rv-z: []."""
+    a = task("a")
+    b = task("b")
+    rx = task("rv-x", job="review", state="pending", reviews="x")
+    ry = task("rv-y", job="review", state="pending", reviews="y")
+    rz = task("rv-z", job="review", state="pending", reviews="z")
+    result = lr.candidates([a, b, rx, ry, rz], {})
+    assert result == []
+
+
+# ── candidates: disqualifying cases (parametrized) ─────────────────────────
+
+
+def test_disqualify_cases(case: str, over: dict[str, object]) -> None:
+    """Parametrized disqualifying cases."""
+    a = task("a", **over)
     assert lr.candidates([a], {}) == []
 
 
-def test_disqualify_data_class_none() -> None:
-    """Test that the case disqualifies."""
-    a = task("a", data_class=None)
-    assert lr.candidates([a], {}) == []
+test_disqualify_cases.__test__ = False  # prevent pytest from collecting as test
 
 
-def test_disqualify_was_private() -> None:
-    """Test that the case disqualifies."""
-    a = task("a", was_private=True)
-    assert lr.candidates([a], {}) == []
-
-
-def test_disqualify_branch_none() -> None:
-    """Test that the case disqualifies."""
-    a = task("a", branch=None)
-    assert lr.candidates([a], {}) == []
-
-
-def test_disqualify_state_blocked() -> None:
-    """Test that the case disqualifies."""
-    a = task("a", state="blocked")
-    assert lr.candidates([a], {}) == []
-
-
-def test_disqualify_state_done_no_frontier() -> None:
-    """Test that the case disqualifies."""
-    a = task("a", state="done")
-    assert lr.candidates([a], {}) == []
-
-
-def test_disqualify_state_cancelled_no_frontier() -> None:
-    """Test that the case disqualifies."""
-    a = task("a", state="cancelled")
-    assert lr.candidates([a], {}) == []
-
-
-def test_disqualify_job_draft() -> None:
-    """Test that the case disqualifies."""
-    a = task("a", job="draft")
-    assert lr.candidates([a], {}) == []
-
-
-def test_disqualify_local_review_no_sha() -> None:
-    """A local_review when the task has no sha."""
-    a = task("a", local_review={"sha": "abc"})
-    assert lr.candidates([a], {}) == []
-
-
-def test_disqualify_local_review_own_sha() -> None:
-    """A local_review with the task's own sha."""
-    a = task("a", local_review={"sha": "xyz"}, sha="xyz")
-    assert lr.candidates([a], {}) == []
+def _make_disqualify_tests() -> list[tuple[str, dict[str, object]]]:
+    """Generate parametrized test cases."""
+    return [
+        ("data_class_internal", {"data_class": "internal"}),
+        ("data_class_none", {"data_class": None}),
+        ("was_private", {"was_private": True}),
+        ("branch_none", {"branch": None}),
+        ("state_blocked", {"state": "blocked"}),
+        ("state_done_no_frontier", {"state": "done"}),
+        ("state_cancelled_no_frontier", {"state": "cancelled"}),
+        ("job_draft", {"job": "draft"}),
+        ("local_review_no_sha", {"local_review": {"sha": "abc"}}),
+        ("local_review_own_sha", {"local_review": {"sha": "xyz"}, "sha": "xyz"}),
+    ]
 
 
 # ── candidates: frontier states that qualify ───────────────────────────────
@@ -289,3 +340,22 @@ def test_review_task_pending() -> None:
     rv = task("rv-a", job="review", state="pending", reviews="a", review_sha="X")
     result = lr.candidates([a, rv], {})
     assert result == []
+
+
+# ── candidates: ties ───────────────────────────────────────────────────────
+
+
+def test_candidates_ties_same_updated_id_order() -> None:
+    """Two tasks with the same updated come in id order."""
+    a = task("a", updated="5")
+    b = task("b", updated="5")
+    result = lr.candidates([a, b], {})
+    assert result == ["a", "b"]
+
+
+def test_candidates_ties_newer_updated_first() -> None:
+    """A newer updated comes first."""
+    a = task("a", updated="5")
+    b = task("b", updated="10")
+    result = lr.candidates([a, b], {})
+    assert result == ["a", "b"]

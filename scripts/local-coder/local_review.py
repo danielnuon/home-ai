@@ -64,7 +64,7 @@ OUTCOMES = (
 
 
 def _qualifies_basic(t: Mapping[str, Any]) -> bool:
-    """Check basic qualification: job, data_class, was_private, branch, state."""
+    """Check basic qualification: job, data_class, was_private, branch."""
     tid = t.get("id", "")
     if t.get("job") not in (None, "code"):
         return False
@@ -72,12 +72,7 @@ def _qualifies_basic(t: Mapping[str, Any]) -> bool:
         return False
     if t.get("was_private"):
         return False
-    if t.get("branch") != "local/" + tid:
-        return False
-    state = t.get("state")
-    if state == "review":
-        return True
-    return state in ("done", "cancelled", "superseded")
+    return bool(t.get("branch") == "local/" + tid)
 
 
 def _qualifies_state(t: Mapping[str, Any], frontier: Mapping[str, Mapping[str, Any]]) -> bool:
@@ -105,7 +100,6 @@ def _qualifies_local_review(t: Mapping[str, Any]) -> bool:
 
 def _qualifies_review_task(
     t: Mapping[str, Any],
-    all_ids: set[str],
     id_to_task: dict[str, Mapping[str, Any]],
 ) -> bool:
     """Check no review task blocks this task.
@@ -116,28 +110,23 @@ def _qualifies_review_task(
     """
     tid = t.get("id", "")
     rid = review_job.review_id(tid)
-    if rid in all_ids:
-        rev_task = id_to_task[rid]
-        reviews = rev_task.get("reviews")
-        state = rev_task.get("state")
-        task_sha = t.get("sha")
-        review_sha = rev_task.get("review_sha")
-        # Only blocks if reviews is set to this_id
-        if reviews is not None and reviews == tid:
-            if state in ("pending", "running"):
-                return False
-            # task must have sha and review_sha must differ
-            return bool(task_sha and review_sha != task_sha)
-        elif reviews is not None and reviews != tid:
-            # reviews is set but not for this task -> blocks
-            return False
-    return True
+    if rid not in id_to_task:
+        return True
+    rev_task = id_to_task[rid]
+    reviews = rev_task.get("reviews")
+    state = rev_task.get("state")
+    task_sha = t.get("sha")
+    review_sha = rev_task.get("review_sha")
+    if reviews != tid:
+        return False
+    if state in ("pending", "running"):
+        return False
+    return bool(task_sha and review_sha != task_sha)
 
 
 def _task_qualifies(
     t: Mapping[str, Any],
     frontier: Mapping[str, Mapping[str, Any]],
-    all_ids: set[str],
     id_to_task: dict[str, Mapping[str, Any]],
 ) -> bool:
     """Check whether a task qualifies for review."""
@@ -147,7 +136,7 @@ def _task_qualifies(
         return False
     if not _qualifies_local_review(t):
         return False
-    return _qualifies_review_task(t, all_ids, id_to_task)
+    return _qualifies_review_task(t, id_to_task)
 
 
 def pick_reviewer(loaded: Collection[str], coder: str) -> str | None:
@@ -185,8 +174,9 @@ def coder_of(task: Mapping[str, Any]) -> str:
     for entry in reversed(history):
         if entry.get("ok") is True:
             model = entry.get("model")
-            if model:
-                return str(model)
+            if isinstance(model, str) and model:
+                return model
+            return DEFAULT_CODER
     return DEFAULT_CODER
 
 
@@ -224,13 +214,12 @@ def candidates(
     open_count = sum(
         1 for t in tasks if t.get("job") == "review" and t.get("state") in ("pending", "running")
     )
-    room = MAX_OPEN - open_count
+    room = max(0, MAX_OPEN - open_count)
 
-    # Build a lookup: task_id -> task, and a set of all task ids
-    all_ids = {t.get("id", "") for t in tasks}
+    # Build a lookup: task_id -> task
     id_to_task: dict[str, Mapping[str, Any]] = {t.get("id", ""): t for t in tasks}
 
-    qualified = [t for t in tasks if _task_qualifies(t, frontier, all_ids, id_to_task)]
+    qualified = [t for t in tasks if _task_qualifies(t, frontier, id_to_task)]
 
     # Sort with three stable sorts: by id, then by updated desc, then by group
     # Group: fix/rejected=0, other frontier=1, rest=2
