@@ -21,10 +21,10 @@ def test_no_double_backticks_after_front_matter():
     assert "``" not in body_part, f"Found double backticks in body: {body_part!r}"
 
 
-def test_single_backticks_for_git_diff():
-    """Ensure git diff uses single backticks."""
+def test_single_backticks_for_the_diff_file():
+    """Ensure the diff file's path uses single backticks."""
     spec = review_job.review_spec("t1", "abcd1234", "T", "body", "ok")
-    assert "`git diff abcd1234..HEAD`" in spec
+    assert f"`{review_job.DIFF_PATH}`" in spec
 
 
 def test_ends_with_exactly_one_newline():

@@ -23,11 +23,11 @@ The tasks of a work item form a chain of branches, and the last branch holds all
 
 1. `plan_reviews`: compute `inner = work_items.not_reviewed_alone(q.root, by_id)` with `by_id` from the task list, and give `local_review.candidates` only the tasks whose id is not in `inner`.
 2. `item_base(commit: str) -> str`: the output of `git -C <REPO> merge-base refs/remotes/origin/main <commit>`, run the way `branch_commits` runs git. A non-zero exit, or output that is not 40 lowercase hex characters, raises `ValueError("the branch does not start on main")`.
-3. `Queue.add_review`: when the task has a `work_item` and the folder `self.root / work_items.FOLDER / <work_item>` is in `work_items.items(self.root)`, then inside the existing `try` the base is `item_base(<commit>)` in place of the parent commit, the body is `work_items.review_brief(folder)` in place of the task's own spec, and the title is the item's first requirements line without "# ". Everything else stays, and other tasks behave as before.
+3. `Queue.add_review`: when the task has a `work_item` and the folder `self.root / work_items.FOLDER / <work_item>` is in `work_items.items(self.root)`, then inside the existing `try` the base is `item_base(<commit>)` in place of the parent commit, in the spec and in `review_base`; the body is `work_items.review_brief(folder)` in place of the task's own spec, and the title is the item's first requirements line without "# ". Everything else stays, and other tasks behave as before.
 
 ## Tests
 Create tests/aiplatform/test_wp3_item_reviews.py. Import the queue as tests/aiplatform/test_lr7a_add_review.py does and reuse how it fakes `branch_commits` and `shim.loaded_models`. Build an item as tests/aiplatform/test_wp2_step_items.py does, with every task in `review` with a `branch` and a `sha`.
-- Only the last task gets a review task. Its spec holds "## Slice 1: Count", the requirements and the fake merge base, not the parent commit.
+- Only the last task gets a review task. Its spec holds "## Slice 1: Count", the requirements and the fake merge base, not the parent commit, and its `review_base` is the fake merge base.
 - While one task of the item is pending: no review task for any of them.
 - A task outside an item is still reviewed from its parent commit with its own spec.
 - `item_base` raising: the last task gets a `local_review` with `verdict` "none", and no review task is made.

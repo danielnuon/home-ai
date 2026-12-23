@@ -19,11 +19,11 @@ checks:
 # Queue: keep reviews out of Brain's export
 
 ## Goal
-In scripts/local-coder/task_queue.py, `export_view` leaves tasks whose `job` is "review" out of `tasks`, `counts` and `events`, and leaves out every event named `local_review`. Count the states of the tasks that stay. Brain shows nothing new. Never export `local_review`, `reviews`, `review_sha` or `review_model`. Change nothing else. This file is protected: an independent reviewer reads every line.
+In scripts/local-coder/task_queue.py, `export_view` leaves tasks whose `job` is "review" out of `tasks`, `counts` and `events`, and leaves out every event named `local_review`. Count the states of the tasks that stay. Brain shows nothing new. Never export `local_review`, `reviews`, `review_sha`, `review_base` or `review_model`. Change nothing else. This file is protected: an independent reviewer reads every line.
 
 ## Tests
-Create tests/aiplatform/test_lr7b_hide_reviews.py. Import the module as tests/aiplatform/test_local_queue_scheduling.py does (its first 30 lines). Never run git, Docker or a model. Build a queue with a code task `a` that has a `local_review` with a finding whose `why` is "made-up finding", and a review task `rv-a` with `reviews`, `review_sha` and `review_model`. Save `rv-a` with the event `queued` and `a` with the event `local_review`.
-- `export_view` as JSON text holds none of "rv-a", "local_review", "review_sha", "review_model" and "made-up finding", but does hold `a`.
+Create tests/aiplatform/test_lr7b_hide_reviews.py. Import the module as tests/aiplatform/test_local_queue_scheduling.py does (its first 30 lines). Never run git, Docker or a model. Build a queue with a code task `a` that has a `local_review` with a finding whose `why` is "made-up finding", and a review task `rv-a` with `reviews`, `review_sha`, `review_base` and `review_model`. Save `rv-a` with the event `queued` and `a` with the event `local_review`.
+- `export_view` as JSON text holds none of "rv-a", "local_review", "review_sha", "review_base", "review_model" and "made-up finding", but does hold `a`.
 - Its counts leave out `rv-a`: with `a` in review and `rv-a` pending, there is no pending count.
 - An event of `a` other than `local_review` stays.
 - Without review tasks the view equals the one built before the change: compare `tasks`, `counts` and `events` with values written out in the test.

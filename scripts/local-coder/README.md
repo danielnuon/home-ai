@@ -119,7 +119,8 @@ lr1 to lr7 write it and connect it to the queue.
 
 - While a reviewer model is loaded, the queue adds `rv-<id>` tasks for public code branches: those
   in review, and closed ones that already have a frontier verdict. At most two are open at once.
-- The review runs in the same no-network sandbox on the reviewed commit. Its verdict is read from
+- The review runs in the same no-network sandbox on the reviewed commit. The sandbox has no git, so
+  `run.py` writes the change to `.git/change.diff` first (queue task lr5c). Its verdict is read from
   the patch, stored on the reviewed task as `local_review`, and never pushed. It approves, blocks
   and changes nothing. `review`, the field the integrator reads, is never written.
 - Frontier verdicts go in `queue/frontier-reviews.jsonl`, one JSON object per line: `id`,
