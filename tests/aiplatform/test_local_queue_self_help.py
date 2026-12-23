@@ -87,16 +87,15 @@ def _finish(q: Any, task_id: str, **outcome: Any) -> dict[str, Any]:
     return q.load(task_id)
 
 
-def test_step_limit_gets_one_bonus_attempt(tmp_path: Path) -> None:
-    """After max attempts, a step-limit failure gets one more try, once, with higher limits."""
+def test_second_step_limit_blocks(tmp_path: Path) -> None:
+    """A first LimitsExceeded leaves pending; a second LimitsExceeded blocks with SPLIT_NOTE."""
     q = _queue(tmp_path)
     _drop(q, "s", GOOD.format(id="s").replace("id: s", "id: s\nsteps: 100\nminutes: 40"))
-    for _ in range(2):
-        task = _finish(q, "s", exit_status="LimitsExceeded", note="agent ended LimitsExceeded")
-    assert task["state"] == "pending" and task["max_attempts"] == 3
-    assert tq.attempt_limits(task) == (200, 90)  # 100 * 1.5**2 capped at 200; 40 * 2.25
+    task = _finish(q, "s", exit_status="LimitsExceeded", note="agent ended LimitsExceeded")
+    assert task["state"] == "pending"
     task = _finish(q, "s", exit_status="LimitsExceeded", note="agent ended LimitsExceeded")
     assert task["state"] == "blocked"
+    assert task["note"].startswith(tq.SPLIT_NOTE)
     events = [
         json.loads(x)["event"] for x in (tmp_path / "q" / "events.jsonl").read_text().splitlines()
     ]
