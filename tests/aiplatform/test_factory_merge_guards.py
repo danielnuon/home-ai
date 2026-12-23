@@ -130,7 +130,7 @@ def test_sha_and_merge_confirmation_are_mandatory() -> None:
     for response in ({"merged": "yes", "sha": _SHA}, {"merged": True, "sha": "abc"}, {"sha": _SHA}):
         gh, _ = _make_github([(200, response)])
         with pytest.raises(GitHubError):
-            gh.merge(7, _SHA)
+            gh._put_merge(7, _SHA)
 
 
 @pytest.mark.parametrize("bad", [None, [], {"head": None}, {"head": {}}])

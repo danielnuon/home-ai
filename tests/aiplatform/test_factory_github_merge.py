@@ -234,7 +234,7 @@ def test_merge_sends_correct_request() -> None:
     """merge(9, 'c'*40) sends PUT .../pulls/9/merge with sha and merge_method squash."""
     sha = "c" * 40
     client = make_client([(200, {"sha": "d" * 40, "merged": True})])
-    result = client.merge(9, sha)
+    result = client._put_merge(9, sha)
     transport = client.transport
     assert len(transport.calls) == 1
     method, url, body, _headers = transport.calls[0]
@@ -248,7 +248,7 @@ def test_merge_409_raises_github_error() -> None:
     """Merge answered 409 raises GitHubError with status 409."""
     client = make_client([(409, {})])
     with pytest.raises(GitHubError) as exc_info:
-        client.merge(9, "c" * 40)
+        client._put_merge(9, "c" * 40)
     assert exc_info.value.status == 409
 
 
@@ -256,7 +256,7 @@ def test_merge_405_raises_github_error() -> None:
     """Merge answered 405 raises GitHubError with status 405."""
     client = make_client([(405, {})])
     with pytest.raises(GitHubError) as exc_info:
-        client.merge(9, "c" * 40)
+        client._put_merge(9, "c" * 40)
     assert exc_info.value.status == 405
 
 

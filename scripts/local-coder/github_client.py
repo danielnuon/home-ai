@@ -368,6 +368,22 @@ class GitHub:
         Returns:
             The merge commit sha.
         """
+        self._guard_merge(number, sha)
+        return self._put_merge(number, sha)
+
+    def _guard_merge(self, number: int, sha: str) -> None:
+        if _number(number) not in self._heads:
+            raise GitHubError(200, "pull request was not opened by this client")
+        base = self.main_sha()
+        patterns = self._main_patterns(base)
+        if self.pr_head(number) != sha:
+            raise GitHubError(200, "head changed before merge")
+        if diffcheck.protected_hits(self.pr_files(number), patterns):
+            raise GitHubError(200, "protected path in pull request")
+        if self.pr_head(number) != sha or self.main_sha() != base:
+            raise GitHubError(200, "main or head changed before merge")
+
+    def _put_merge(self, number: int, sha: str) -> str:
         data = self._request(
             "PUT",
             f"/repos/{self.repo}/pulls/{_number(number)}/merge",
