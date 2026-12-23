@@ -16,6 +16,7 @@ sc = tq.spec_check
 
 GOOD = """---
 id: {id}
+data_class: public
 allowed_paths:
   - src/real.py
   - tests/aiplatform/test_new.py
