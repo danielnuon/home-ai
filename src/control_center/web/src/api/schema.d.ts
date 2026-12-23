@@ -785,10 +785,10 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start Idea
-     * @description Start a conversation from a loose idea; the planner answers with its first questions.
+     * Submit Idea
+     * @description Capture a new idea for the Ideation Lead.
      */
-    post: operations["start_idea_api_v1_ideas_post"];
+    post: operations["submit_idea_api_v1_ideas_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -802,11 +802,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /**
-     * Idea
-     * @description One idea conversation; 404 when there is none.
-     */
-    get: operations["idea_api_v1_ideas__idea_id__get"];
+    get?: never;
     /**
      * Edit Idea
      * @description Change an idea's title or description.
@@ -3435,7 +3431,47 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/ideas/{idea_id}/answer": {
+  "/api/v1/idea-chats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start Idea
+     * @description Start a conversation from a loose idea; the planner answers with its first questions.
+     */
+    post: operations["start_idea_api_v1_idea_chats_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/idea-chats/{idea_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Idea
+     * @description One idea conversation; 404 when there is none.
+     */
+    get: operations["idea_api_v1_idea_chats__idea_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/idea-chats/{idea_id}/answer": {
     parameters: {
       query?: never;
       header?: never;
@@ -3448,14 +3484,14 @@ export interface paths {
      * Answer Idea
      * @description The Owner's answer; the planner asks again or, after the last round, frames the idea.
      */
-    post: operations["answer_idea_api_v1_ideas__idea_id__answer_post"];
+    post: operations["answer_idea_api_v1_idea_chats__idea_id__answer_post"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  "/api/v1/ideas/{idea_id}/frame": {
+  "/api/v1/idea-chats/{idea_id}/frame": {
     parameters: {
       query?: never;
       header?: never;
@@ -3468,14 +3504,14 @@ export interface paths {
      * Frame Idea
      * @description Frame the idea now and save its note.
      */
-    post: operations["frame_idea_api_v1_ideas__idea_id__frame_post"];
+    post: operations["frame_idea_api_v1_idea_chats__idea_id__frame_post"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  "/api/v1/ideas/{idea_id}/confirm": {
+  "/api/v1/idea-chats/{idea_id}/confirm": {
     parameters: {
       query?: never;
       header?: never;
@@ -3488,7 +3524,7 @@ export interface paths {
      * Confirm Idea
      * @description Send the framed idea to the factory as a request; 409 unless it is framed.
      */
-    post: operations["confirm_idea_api_v1_ideas__idea_id__confirm_post"];
+    post: operations["confirm_idea_api_v1_idea_chats__idea_id__confirm_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -9867,7 +9903,7 @@ export interface operations {
       };
     };
   };
-  start_idea_api_v1_ideas_post: {
+  submit_idea_api_v1_ideas_post: {
     parameters: {
       query?: never;
       header?: {
@@ -9881,7 +9917,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["IdeaText"];
+        "application/json": components["schemas"]["IdeaDraft"];
       };
     };
     responses: {
@@ -9891,43 +9927,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["IdeaView"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  idea_api_v1_ideas__idea_id__get: {
-    parameters: {
-      query?: never;
-      header?: {
-        "Tailscale-User-Login"?: string | null;
-        "X-CSRF-Token"?: string | null;
-      };
-      path: {
-        idea_id: string;
-      };
-      cookie?: {
-        brain_session?: string | null;
-      };
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["IdeaView"];
+          "application/json": components["schemas"]["Idea"];
         };
       };
       /** @description Validation Error */
@@ -14916,7 +14916,81 @@ export interface operations {
       };
     };
   };
-  answer_idea_api_v1_ideas__idea_id__answer_post: {
+  start_idea_api_v1_idea_chats_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IdeaText"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  idea_api_v1_idea_chats__idea_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        idea_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  answer_idea_api_v1_idea_chats__idea_id__answer_post: {
     parameters: {
       query?: never;
       header?: {
@@ -14956,7 +15030,7 @@ export interface operations {
       };
     };
   };
-  frame_idea_api_v1_ideas__idea_id__frame_post: {
+  frame_idea_api_v1_idea_chats__idea_id__frame_post: {
     parameters: {
       query?: never;
       header?: {
@@ -14992,7 +15066,7 @@ export interface operations {
       };
     };
   };
-  confirm_idea_api_v1_ideas__idea_id__confirm_post: {
+  confirm_idea_api_v1_idea_chats__idea_id__confirm_post: {
     parameters: {
       query?: never;
       header?: {

@@ -45,6 +45,21 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 | 2. Vault and Brain | In progress | Vault safe paths and note parser interface (PR 172), index, checklist and front-matter writer (PR 185), rollup, migration and scanner contracts (PR 183); note parser, rollup, migration render, scanner, memory note export, draft-job runner and the Brain Areas, Area, Note and Capture pages on a mock vault (PR 191). Navigation trimmed to the v2 page set (PR 167); Live folded into Jobs as Now running plus per-job step timelines (decision 257, PR 189). Personas page (read-only, from the persona files) and Decisions view (agents' stated reasons from job timelines) restored (decision 258, PR 193). The `aivault` vault service (its own no-network user; the only process that opens vault files; restricted notes never reach Brain; audit line per job op) with install, verify checks and the Brain client, so Areas and Capture are built; the change watcher (wt1). Its install changes launchd and Phase 0/3 scripts, so it needs a desk install. The vault client and its tests are in place. The tool server offers class-limited note reads, lists, searches and new drafts through `aivault`. They require an explicit persona grant and an eligible personal-assistant profile (P01, P16 or P17). Updating the policy ceiling needs a desk install. The restricted-view proof and locked area cards are implemented. The Brain read path still needs review. Containers never mount the vault: jobs read and write notes only through `aivault`, and the Docker API proxy refuses every vault bind. The unused mount helper is gone, and tests pin the proxy's refusals in both Docker mount formats. Capture still offers only areas that already hold a note; the list of allowed destinations is in review (vc11 to vc13). The migration run remains open. The job command checks persona grants and validates the entire input list before reading from the vault. It accepts only public and internal jobs and uses a loopback model. The current vault layout has no public drafts folder. A public job cannot save there and never falls back to internal. Dispatch from the live queue still needs separate review. |
 | 3. Tune and remove | Not started | Needs `queue/metrics.jsonl` data from Phases 1 and 2 |
 
+## Known gaps before a first working version
+
+An end-to-end run on 2026-12-23 (made-up data, stand-in model, not the Mac) found these joins
+missing. Task specs are in `scripts/local-coder/tasks/`.
+
+- The vault is in no backup. `bk1` adds it, and the Owner then reruns the desk step. Before any
+  data migration, list the newest snapshot (`restic ls latest`) and check the vault's notes are in
+  it.
+- A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
+  `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties.
+- Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
+  switched off.
+- The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
+  hid it. Its bodies and page are still to come.
+
 ## Brain updates
 
 When an update needs the desk, Brain puts the account, expected release id and **Copy commands**
