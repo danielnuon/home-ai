@@ -2,16 +2,16 @@
 id: rw6b-window-supervise
 kind: feature
 risk: R2
-priority: 7
+priority: 2
 steps: 100
-minutes: 60
+minutes: 75
 data_class: public
-depends_on: [rw6a-window-steps]
+depends_on: [rw6d-window-closed]
 allowed_paths:
   - scripts/local-coder/task_queue.py
   - tests/aiplatform/test_rw6b_window_supervise.py
 checks:
-  - python -m pytest -q tests/aiplatform/test_rw6b_window_supervise.py tests/aiplatform/test_local_queue.py tests/aiplatform/test_local_queue_scheduling.py tests/aiplatform/test_queue_sampling_clock.py tests/aiplatform/test_su1b_drain_restart.py tests/aiplatform/test_lr6_review_attempt.py tests/aiplatform/test_lr7_plan_reviews.py
+  - python -m pytest -q tests/aiplatform/test_rw6b_window_supervise.py tests/aiplatform/test_local_queue.py tests/aiplatform/test_local_queue_scheduling.py tests/aiplatform/test_queue_sampling_clock.py tests/aiplatform/test_su1b_drain_restart.py tests/aiplatform/test_lr7_plan_reviews.py
   - ruff check scripts/local-coder/task_queue.py tests/aiplatform/test_rw6b_window_supervise.py
   - ruff format --check scripts/local-coder/task_queue.py tests/aiplatform/test_rw6b_window_supervise.py
   - mypy --follow-imports=silent scripts/local-coder/task_queue.py
@@ -24,12 +24,11 @@ In scripts/local-coder/task_queue.py, replace the `draining` flag in `supervise`
 1. `supervise`: a keyword-only argument `window: Window | None = None`. With one, call `window.step(len(running), <an update is waiting>)` each pass after `collect`, and claim only tasks for which `review_window.may_start(phase, task.get("job"))` is true. Filter before the slot rule (`choose`), so a review never takes a coder's slot. Without one, behave as phase `code` with no review tasks held back, so the older tests keep working.
    - `restart` with nothing running ends exactly as su1b's drain ends today: same log lines, same `control/supervisor.restart` file.
    - The supervisor returns when nothing is running, nothing may start and the phase is `code`. In any other phase it keeps polling.
-   - `plan_reviews` runs only in the phase `review`, and at once when that phase begins.
-   - Without `window`, su1b's own arguments and tests keep working.
-2. `review_attempt` (from lr6): when the verdict is unusable or the run was not submitted, and `shim.window_open(...)` is now False, raise `AttemptFailed("the review window closed", infra=True)`. The Owner took the model back; that is not the reviewer's failure and must not be stored as an unreadable verdict.
-3. `main` passes `window=Window(q)`.
+   - `planner` keeps its own timer in every phase but `restart` (it also moves work items, and it makes reviews only while a reviewer model is loaded). When the phase `review` begins, it runs at once.
+   - Without `window`, `update_check`, `planner` and su1b's own arguments and tests keep working.
+2. `main` passes `window=Window(q)`.
 
-Keep `supervise` flat: the linter refuses more nested blocks than it has today. The decisions are already in `Window`.
+Keep `supervise` flat: the linter refuses more nested blocks than it has today. The decisions are already in `Window`; `_poll_update` and `_finish` are the helpers su1b left.
 
 ## Tests
 Create tests/aiplatform/test_rw6b_window_supervise.py. Import the module as tests/aiplatform/test_local_queue_scheduling.py does (its first 30 lines). Use a scripted window: an object whose `step(running, update)` returns the next phase from a list and records its arguments. Fake the runner and the clock as test_su1b_drain_restart.py does.
@@ -37,14 +36,12 @@ Create tests/aiplatform/test_rw6b_window_supervise.py. Import the module as test
 - `restart` with a task running: it is collected, then `control/supervisor.restart` exists and `supervise` returned.
 - An update from `update_check` reaches `step` as `update=True` and stays true on later passes.
 - Nothing is ready in `closing`, then `code`: `supervise` returns only in `code`.
-- `plan_reviews` is called when `review` begins and not in `code`.
+- A `planner` that records its calls is called at once when `review` begins, though it ran less than a minute before, and never in `restart`.
 - Without `window`, a code task and a review task both run, as before.
-- `review_attempt` with an unusable verdict: `infra` when `shim.window_open` is False, not `infra` when it is True.
 
 ## Read only these
 - `sed -n '/^def next_phase/,$p' scripts/local-coder/review_window.py`
-- `sed -n '/^class Window/,$p' scripts/local-coder/task_queue.py`
-- `sed -n '/^def review_attempt(/,/^def attempt(/p' scripts/local-coder/task_queue.py`
+- `sed -n '/^class Window/,/^def queue_code_update(/p;/^def _poll_update(/,$p' scripts/local-coder/task_queue.py`
 - `sed -n 1,30p tests/aiplatform/test_local_queue_scheduling.py`
 - `sed -n 1,70p tests/aiplatform/test_su1b_drain_restart.py`
 

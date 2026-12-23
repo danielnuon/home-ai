@@ -2,9 +2,9 @@
 id: rw5-window-requests
 kind: feature
 risk: R2
-priority: 7
+priority: 2
 steps: 60
-minutes: 40
+minutes: 45
 data_class: public
 gates: [done:lr5-review-model]
 allowed_paths:
