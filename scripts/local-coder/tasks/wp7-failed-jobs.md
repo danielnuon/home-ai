@@ -25,12 +25,13 @@ When CI fails on a factory pull request, the factory needs to know which jobs fa
 1. `sha` goes through `_sha` first. `data = self._request("GET", f"/repos/{self.repo}/commits/{sha}/check-runs?filter=latest&per_page={PAGE_SIZE}", None, 200)`.
 2. When `data` is not a dict, `check_runs` is not a list of dicts, or `total_count` is not an int (True is not one) equal to the number of runs, raise `GitHubError(200, "incomplete check runs")`: more than one page never counts as read.
 3. Keep runs whose `app` is a dict with `slug` "github-actions", whose `head_sha` is `sha` and whose `status` is "completed" with a `conclusion` other than "success", "skipped" and "neutral".
-4. Return their names, sorted, each once, without "ci" (that job only sums up the others). A `name` that is not a string matching `[A-Za-z0-9 _().-]{1,60}` becomes "other": it is outside text.
+4. Return their names, sorted, each once, without "ci" (that job only sums up the others) and without "dependency audit" (`ci` does not wait for it, so it never explains a failed `ci`). A `name` that is not a string matching `[A-Za-z0-9 _().-]{1,60}` becomes "other": it is outside text.
 
 ## Tests
 Create tests/aiplatform/test_wp7_failed_jobs.py using `_make_github` and `GitHubError` from tests.aiplatform.test_factory_github_pr.
 - "test" and "ci" failed, "lint" succeeded, "motion" skipped, "x" neutral: `["test"]`, with exactly one GET.
 - Conclusions "cancelled", "timed_out" and None on a completed run count as failed; a run in progress does not.
+- "dependency audit" failed beside "test": `["test"]`. Only "dependency audit" failed: `[]`.
 - Another app, or another `head_sha`: left out. Two runs with one name: named once. Order: sorted.
 - A name with a backtick, a line break, 61 characters or None: "other".
 - Refused: a list reply, `check_runs` missing or holding a string, `total_count` 2 with one run, `total_count` True with one run, a 404, a short sha (no call).

@@ -47,7 +47,8 @@ MAX_STUB = 6000
 MAX_READ_LINES = 200
 KINDS = ("code", "tests", "docs")
 CI_JOBS = {
-    "lint": "ruff check . && ruff format --check . && pydoclint src && vulture",
+    "lint": "ruff check . && ruff format --check . && mypy && lint-imports && pydoclint src "
+    "&& vulture",
     "test": "python -m pytest -q -x tests",
 }
 """CI jobs a fix task can repeat in its sandbox. Another job that fails parks the item."""
