@@ -3,7 +3,7 @@
  * job is, who has it and who gets it next, and what the agent says it is doing with its speed. The
  * whole card opens the job; a face on it opens that agent.
  */
-import { ChevronRight, SearchCheck } from "lucide-react";
+import { ChevronRight, Cloud, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLocalQueueRun } from "../../api/queries";
@@ -52,7 +52,8 @@ export function NothingRunning({ waiting }: { waiting: number }) {
 
 /**
  * Who has a build job now and who reviews it next; the link between them flows. The queue does not
- * know which of the two reviewers takes a job, so they share one plain icon, not an agent's face.
+ * know which of the two reviewers takes a job, so they share one icon: a cloud, since neither runs
+ * on this Mac, with a magnifying glass in it.
  */
 function Handoff({ from }: { from: Agent }) {
   return (
@@ -73,7 +74,8 @@ function Handoff({ from }: { from: Agent }) {
         <span className="relay-link live" aria-hidden="true" />
         <Link to="/agents?show=review" className="relay-stop">
           <span className="job-reviewer">
-            <SearchCheck size={18} aria-hidden="true" />
+            <Cloud size={40} strokeWidth={1.25} aria-hidden="true" />
+            <Search size={14} strokeWidth={2.25} aria-hidden="true" />
           </span>
           <span className="tiny">
             <span className="visually-hidden">Reviewed next by </span>Claude or Codex

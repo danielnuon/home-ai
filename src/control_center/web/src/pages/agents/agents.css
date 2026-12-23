@@ -230,14 +230,20 @@ a.live-filter {
   text-decoration: none;
 }
 
-/* Whoever reviews next: a plain outline the size of a face, so it never reads as an agent. */
+/* Whoever reviews next: a cloud as tall as a face, with the magnifying glass in its middle. */
 .job-reviewer {
   display: grid;
   place-items: center;
-  width: 36px;
+  width: 40px;
   height: 36px;
-  border: 1.5px dashed var(--line-strong);
-  border-radius: 50%;
+}
+
+.job-reviewer > svg {
+  grid-area: 1 / 1;
+}
+
+.job-reviewer > svg:last-child {
+  translate: 0 2px;
 }
 
 /* The agent's words and long titles, cut to two or three lines. */
