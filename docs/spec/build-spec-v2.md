@@ -6,7 +6,7 @@ status: approved
 owner_role: KNW-1
 approver: owner
 created: 2026-12-17
-last_reviewed: 2026-12-22
+last_reviewed: 2026-12-23
 review_cadence_days: 90
 risk_class: R1
 work_item: null
@@ -31,7 +31,7 @@ One Mac mini (M5 Pro, 64 GB unified memory, 307 GB/s) that:
 2. **Runs 1 or 2 AI jobs at a time on local models.** A job is a persona (a prompt profile plus a tool grant) working on one task: draft, summarize, triage, code, review.
 3. **Keeps private data compartmentalized.** Untrusted input never steers an agent that can see private data. Nothing leaves the Mac unless its data class allows it. Writes and external actions wait for the Owner's approval.
 
-Non-goals: a simulated company with leads, employees and stage gates; parity across several front ends; always-on autonomous agents; marketplace plugins or skills.
+Non-goals: a simulated company with leads, employees and stage gates; parity across several front ends; agents that act without the Owner's approval (Atlas may look and suggest on its own, §15); marketplace plugins or skills.
 
 ## 2. Operating assumptions
 
@@ -113,8 +113,8 @@ Rules:
 | --- | --- | --- |
 | Read | Search the vault, read notes, run read-only figures | The persona's grant |
 | Draft | Write into `vault/<class>/drafts/`, open a `local/<id>` branch, prepare an email draft | The persona's grant; shown in Brain |
-| Write (local, reversible) | Change a vault note outside drafts, merge a reviewed branch | Approval card, one tap (TOTP reuse as decision 246) |
-| External or irreversible | Send mail or messages, calendar invites, pushes to remote, payments (never supported), loosening a setting | Approval card with passkey step-up, bound to the exact action hash (v1 §11.3) |
+| Write (local, reversible) | Change a vault note outside drafts, merge a reviewed branch | Approval card, one tap (TOTP reuse as decision 246). Atlas's changes also need a working undo (§15.3) |
+| External or irreversible | Send mail or messages, calendar invites, pushes to remote, putting a product online (§16.7), payments (never supported), loosening a setting | Approval card with passkey step-up, bound to the exact action hash (v1 §11.3) |
 
 Outbound tiers and contact allowlist stay as built (v1 §11.6, decisions 238, 241, 246 to 248).
 
@@ -490,6 +490,8 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 262 | Self-healing failed checks, 2026-12-18 (the Owner: "can we have a pipeline that self heals a failing check", after an install rolled back). Failures from the queue, CI, the applier, the validator and maintenance scans become evidence files; known infrastructure failures get one rerun; real failures are diagnosed by a local `healer` and fixed through the factory with the failing check as the red check; heals may never touch the check, tests, CI or protected paths; 3 attempts per failure in 48 h, then park and alert the Owner. Installs still need the passkey | Closes the loop the rollback opened, without Claude and without letting the factory weaken its own checks | v2 §9.3.7, Appendix A.9 |
 | 263 | Jobs redesign and the Live widget, 2026-12-22 (the Owner: Jobs stays for good and needs a full redesign; bring back the old Live design; show high-level numbers at a glance; "any surface that looks like it can be interacted with should be able to"). Jobs opens with the old Live deck on real jobs, then eight numbers, then the lists (§8.1). Today's Live widget returns on the same data and replaces the temporary Jobs widget; a stored layout that showed Jobs shows Live in its place. Every build job wears one agent, **Bedrock** (`eng-0-bedrock`), named for what was there before the system and the other agents; everyday jobs wear Atlas. A job whose class is not `public` or `internal` shows as "Private job" with no title or steps. A speed nobody reported shows as a dash, never zero. Phase 3 deletes the Live page but keeps `LiveDeck`, the avatars and the card styles. | The Owner runs everyday jobs here after the build, so the page leads with what is happening and what needs a look, in plain words | §8.1 |
 | 264 | One agent for each queue worker, 2026-12-22 (the Owner: "there can't be two bedrocks working"; "we should have two agent identities"). Amends 263: the queue's first worker is **Bedrock** and its second is **Mantle** (`eng-0-mantle`), the layer under the bedrock. Both have the same grants. The queue records which worker has a job, so an agent keeps its job from start to finish. The Live deck shows each agent once: at work on its job, or asleep. Amended the same day (the Owner: "redline isn't reviewing the queue. it's claude or codex"): the next stop on a build job reads "Cloud reviewer" with a cloud and a magnifying glass, one icon for both, because nothing reports which of them is reviewing. | One identity in two places at once is false, and the page exists to say who is doing what | §8.1 |
+| 265 | Proactive Atlas, 2026-12-23 (the Owner: "let's get atlas closer to a dot, muse, or duet but it should never do anything without my approval and i should be able to revert any action it's done"). Atlas looks through public and internal notes a few times a day and puts a few suggestions on Today. Looking and suggesting need no approval; every change does, one at a time, bound to the exact text shown. An action kind exists only if its undo is built and tested, and undo has no time limit. Atlas's persona loses its write grants. The dev factory's own merge rules (§9.3) are unchanged. For things that can't be undone (the Owner, same day: "those should require my explicit approval. atlas should only be able to make reversible decisions and actions"), Atlas only prepares them, and each one goes out only on the Owner's passkey approval of the exact content | Gives the useful part of an always-on agent without letting a model change anything alone; stricter than the products it copies, which save drafts or add events without asking | v2 §1, §4.2, §15 |
+| 266 | Products from one directive, 2026-12-23 (the Owner: from a single directive, "have it researching, validate, plan, build, deploy, etc with little to no involvement by me. however i should be able to monitor its progress at every stage and be able to steer it"). A product project runs alone inside limits the Owner sets once, in its own folder and repository, with no access to private data. It stops for a passkey before anything goes public, and the Owner opens every account and makes every payment. Real visitors, not a model, decide whether an idea is worth building. Products run on a free host outside the Mac. Built after the first working version and factory stage F3 | Meets the goal while keeping the rule that what can't be undone needs the Owner's explicit approval | v2 §16 |
 
 ## 13. Open items
 
@@ -500,6 +502,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 - P-6: Desk steps for the integrator (§9.3.2): branch protection on `main` requiring `ci`, and a fine-grained token for this repository (contents and pull requests, plus actions, so a failed check can run once more) stored in the secrets broker. The Owner does both.
 - P-7: Which different-family REVIEW model qualifies on this Mac (S1). Until one does, the reviewer runs on a Qwen 27B under the same-family controls.
 - P-8: Whether any local video model qualifies (M0).
+- P-9: Whether releases of a product that is already online may go out without the Owner (§16.7). Until the Owner says otherwise, each one needs the passkey.
 - P-5: R-60 to R-63 (local capability envelope) carry over unchanged.
 
 ## 14. Restored from v1 (decision 261)
@@ -525,6 +528,223 @@ On 2026-12-18 the Owner reviewed what the pivot cut against the rule in §9.3 (t
 **Dropped for good:** Discord (the Owner, 2026-12-18: "fully drop discord"). Brain, on the phone and the desk, is the only front end. The `aiagent` service user, `#channels`, Discord approval paths (v1 §10.8, decision 246(a)) and every "and in Discord" in v1 are not built; approvals happen in Brain only. The offline pack stays dropped.
 
 **Order.** F1 → F2 → F3 come first, because every other item is then built by the factory itself with Claude as an optional reviewer. S1 (choosing the REVIEW model) runs alongside F1 because F1's reviewer needs it. Then MT1 and I1 (they feed the factory its work), M0 (video measurement, overnight, no code), M1, V1, W1, S2, M2, B1. Protected-path parts of each item (tool-server grants, arbiter modes, the relay guard) are R2 and wait for an independent review; the rest does not wait.
+
+## 15. Proactive Atlas (decision 265)
+
+Built after the first working version. It needs chat and jobs that read notes, and the vault's change journal.
+
+### 15.1 What Atlas may do alone
+
+| | Needs approval | Undo |
+| --- | --- | --- |
+| Read public and internal notes, due dates and the queue's alerts | No | Nothing changes |
+| Put a suggestion on Today, or answer in chat | No | Dismiss it |
+| Write a draft the Owner asked for in that request | The request is the approval | Yes |
+| Change, create, move or complete anything | **Yes, each one** | **Yes, always** |
+| Send a message or invite other people (§15.4) | **Yes, each one, with the passkey** | **No**, and the card says so |
+| Pay, trade, sign, change credentials | Never offered (`policy.yaml` `never`) | n/a |
+
+There is no "always allow", no rule that approves in advance and no approval by timeout. The scheduled jobs the Owner already has (daily brief, weekly review) keep running; they write reports, not changes.
+
+### 15.2 How a suggestion is made
+
+1. **When:** 06:00 (before the brief), 12:30 and 17:30 [DEFAULT], and when the Owner taps **Look now**. Each is one job on the local queue (`job: suggest`, class `internal`). A missed run is skipped, not made up. The kill switch, or **Pause Atlas** in Settings, stops them.
+2. **Code finds candidates.** Fixed rules over the vault index, no model: overdue or due soon; waiting past its date; a project with no next action or no change for 21 days; a quick note not filed; an obligation inside its `lead_days`; and matches for the Owner's **watch list**. At most 20 go on.
+3. **The model picks and explains.** It gets the candidates' notes, fenced as data, and returns at most 3: a candidate id, one action kind from §15.3, its values and one sentence of why. It never returns a path or a whole note. Code refuses an unknown id, kind, area or date.
+4. **The vault service writes the exact change.** The job sends the kind, note, values and reason (`job.suggest`, the queue's account only). `aivault` checks them again, builds the "after" text itself from the note as it is now, and keeps the suggestion in `_system/suggestions/`, which only it can open. So a job can't store a change that differs from what it describes.
+5. **Limits:** 3 new per run and 6 open [DEFAULT]. **Not now** hides one for a week. **Don't suggest this** hides that kind for that note until the note changes. A suggestion whose note changed, or older than 14 days, is dropped.
+
+The **watch list** is one note the Owner writes (`internal/notes/atlas-watch.md`): goals and things to look out for, in plain words. Atlas may never suggest a change to it, so text in some other note can't widen what Atlas looks for.
+
+The job has no network tool and never reads `restricted` or `inbox-untrusted`. A note can still hold pasted text that tries to steer the model. The most that can do is produce a bad suggestion, which the Owner sees in full before anything happens.
+
+The job replaces the daily quick-note triage draft (ct2, ct3): one list, not two.
+
+### 15.3 Approve and undo
+
+**Action kinds, first version** (all in `aivault`, all on public or internal notes): `note.create`, `note.edit` (front matter values or added lines), `note.file` (move a quick note to its place), `note.done`. There is no delete. **Later**, when the Mac bridge is installed: `reminder.create`, `reminder.edit`, `event.create`, `event.move`, only for the Owner's own reminders and events with no other attendees.
+
+**Rule: no undo, no action of Atlas's.** The list of kinds is code. Each kind names its apply and its undo, and one test walks the list, applies and undoes each, and compares the bytes. A kind without an undo fails that test.
+
+**Approve:**
+1. The suggestion shows the note's name, the exact change as before and after, and the reason (plain text, labeled as Atlas's words, links not live). **Approve** and **Not now** are the only answers; editing makes a new suggestion with a new digest.
+2. On the tap, Brain asks `aivault` to raise a class R request at the gate (`tool: vault.apply`; args: suggestion id, data class and the full list of edits, texts included, so the approval's hash covers every byte). Brain sends the Owner's decision to the gate, as for any card. A suggestion itself never raises a card, so unanswered ones don't fill Approvals.
+3. `aivault` collects and spends the token after the gate's 8-second hold. It then checks that the note still equals "before", and commits it through the change journal (`aivault/changes.py`, `commit`, with actor `atlas`), which records the change before it writes the note. A changed note, a spent or lapsed token, an unreachable gate or a failed journal write means nothing is written, and Brain says so.
+
+The gate gains `request_approval`, `collect` and `redeem` for `aivault`, limited to `vault.apply`, which `aitools` may not request. These requests are never held for quiet hours, because the Owner has just tapped. No model, job or tool-server identity can raise, approve, apply or undo: those operations answer Brain's account only.
+
+**Undo:** the vault's change journal keeps every change with its full text before and after. Records stay until the Owner clears them. Brain lists what Atlas did, newest first, and each has **Undo**. Undo puts the old text back when the note still equals "after"; if it was edited since, Atlas changes nothing and shows both versions so the Owner can choose. When Atlas changed the same note more than once, undo runs newest first, and an older change names the later one that blocks it. An undo is a change too, so it can be undone. One action id joins the suggestion, the approval, the journal record and the audit line, which holds digests and never note text. For reminders and events the same list holds the item before and after, and undo makes the same check against the Mac.
+
+### 15.4 What can't be undone
+
+Atlas itself takes only reversible actions. A sent message or an invitation to other people can't be taken back, so Atlas can only prepare one. Sending is a separate step that Atlas can't start:
+
+- The card is marked **Can't be undone** and shows the exact text, every recipient and the sending account.
+- It needs the Owner's passkey every time: class C at the gate, bound to the exact content. No code reuse, no batch, no rule that covers the next one.
+- The existing send path sends the stored copy (`personal/send_path.py`), once. What Atlas did lists it as sent, without an Undo button.
+- `mail.send` stays off until the Mac's mail sender is built and reviewed. Until then the Owner copies the text and sends it.
+
+Payments, trades, signing and credential changes are never offered, with or without approval.
+
+### 15.5 Existing paths this rule closes
+
+- `personas/po-1-atlas.md` no longer grants tools that change something (done with this decision). The policy engine allows `calendar.upsert_own`, `reminder.schedule` and `records.write` without the gate for any persona that holds them; no persona may be wired to them for Atlas's work without §15.3.
+- In chat, Atlas can close its own conversation thread (`work.propose_resolution`). It becomes a **Close this chat** button.
+- Filing (fc2, fc3) gets the journal, so the Owner's own filing can be undone too.
+- Memory: the Owner saves or accepts each item already. Nothing changes.
+
+### 15.6 Build order and check
+
+1. The vault's change journal and undo. 2. `job.suggest`, the suggestion store and its limits. 3. The candidate rules, then the model step. 4. The gate operations and `vault.apply`. 5. Brain: suggestions on Today and **What Atlas did**, from pictures the Owner has seen. 6. The daily brief names the open suggestions. 7. Suggestions from chat. 8. Reminders and events. 9. Sending with the passkey (§15.4).
+
+Steps 1, 2 and 4 are protected paths and get a full frontier review. Measured from the first day: suggestions shown, approved, dismissed and undone. If fewer than 1 in 5 are approved over two weeks [DEFAULT], Atlas looks once a day until its rules are fixed.
+
+## 16. Products from one directive (decision 266)
+
+The Owner's goal (2026-12-23): give one directive, such as "build something cool that I can monetize with little to no overhead as a SaaS or similar", and have the system research, validate, plan, build and deploy it "with little to no involvement by me", while the Owner can watch every stage and steer it.
+
+Built after the first working version, and after the factory has taken one ordinary request to merged and installed without a frontier model (§9.3.6, F3). Nothing here is queued before that.
+
+### 16.1 What to expect
+
+- **Building is the part this system can learn to do alone. Finding customers is not.** In a December 2026 test, three frontier models ran 15 small businesses with $1,000 each, ads and payments included. All 15 lost money, and 12 sales came to $825.91 ([report](https://officechai.com/ai/no-ai-model-could-turn-a-profit-on-andon-labs-make-me-a-million-bench-where-fable-5-2-gpt-6-2-astra-gemini-4-neon-ran-real-businesses/)). Our local model is weaker than those, and it starts with no ad budget. Most products will be stopped, so the design makes stopping early cheap.
+- **What local models can do for research:** find competitors, prices and public complaints, quote them with their source, compare options and estimate running costs. Code checks that every quote is on the page it cites.
+- **What they can't do:** know whether anyone will pay. Simulated customers don't settle it either: a 2026 study found such panels need real human answers before they can be trusted ([paper](https://arxiv.org/pdf/2609.13148)). An answer from a model counts as a guess (E0 in v1 §16.4). Only what real visitors do counts as evidence of demand.
+
+### 16.2 The stages, and who acts
+
+| # | Stage | Runs alone | Stops for the Owner |
+| --- | --- | --- | --- |
+| 1 | **Start** | | Writes the directive and sets the limits (16.3). One tap |
+| 2 | **Research** | Searches, reads, collects quotes with sources, lists 5 to 8 ideas | |
+| 3 | **Pick** | Scores the ideas by fixed rules, picks one, records why and what it passed over | |
+| 4 | **Test page** | Writes one page: what it does, the price, a button | Makes the empty site and its token in the hosting account; **passkey** to put the page online |
+| 5 | **See if anyone wants it** | Counts visits and taps for up to 21 days against a bar fixed before the page went up | Shares the link, if they want visitors sooner |
+| 6 | **Plan and build** | The factory's loop (§9.3.1) in the product's own repository. The start approval stands in for the requirements tap | |
+| 7 | **Launch** | Prepares the release, the texts and a checklist | Opens the payment account; **passkey** to launch |
+| 8 | **Run and measure** | Checks that it's up, counts, writes a Monday report, drafts fixes and improvements | **Passkey** for each release; decides on stopping |
+
+So a product that goes all the way needs one tap, a short hosting step, two passkey approvals, a payment account (once, for all products), and then one approval per release. The Owner may choose at the start to skip stages 4 and 5; the launch card then says that nobody has shown interest yet.
+
+**The rule behind the table.** Work that stays on the Mac and can be thrown away runs alone. Anything the public can see, anything that costs money, any account, any contract and any message to a person waits for the Owner. Taking a page down doesn't undo that people saw it, so going public counts as something that can't be undone.
+
+**How this differs from Atlas (§15).** Atlas works on the Owner's own notes, calendar and mail, so each change needs approval. A product project never touches those. It works on its own files in its own folder, inside limits the Owner approved, so its steps there don't ask. Both follow the same rule for what can't be undone: the Owner's passkey, on the exact content, each time.
+
+**Passing the test.** Default bar: at least 200 visitors, and at least 10 of the first 200 tap the button [DEFAULT]. Fewer than 200 visitors in 21 days is **unknown**, never a pass or a fail, and the Owner picks: keep waiting, build anyway, or stop. A tap is weak evidence, since it's free and bots do it too, and the page says so beside the number.
+
+### 16.3 Limits set at the start
+
+| Limit | Default | Enforced by |
+| --- | --- | --- |
+| Running cost | $0 a month | The hosting account has no payment card, and the release check refuses a paid service. No agent can pay for anything, whatever this says; a higher number only lets it propose something the Owner would buy |
+| Time to a test page | 14 days | The project pauses and reports |
+| Share of the Mac | Only when no other job waits, one worker | Queue priority |
+| Projects | 1 being built, 3 online | Code |
+| Searches and pages | 100 searches and 300 pages a project | Code |
+| Never build | Health, legal or money advice; anything for children; gambling or adult content; anything that stores sensitive details, hosts what strangers post, scrapes other sites, sends messages for people, or needs a license | The planner checks at stages 3 and 6, and a fresh reviewer session checks again. This is a judgment by a model, so the go-public card shows it for the Owner's own check |
+
+A first product is also **small by rule**: no user accounts, no stored personal details, no AI calls that cost money, nothing that needs the Mac to be on.
+
+### 16.4 Watching and steering
+
+Brain gets a **Products** page (pictures shown to the Owner before it is built). One product shows its stages, what it's doing now, whether it needs anything, and **What it decided**: each choice with the reason, what was passed over and the sources.
+
+| The Owner does | What happens |
+| --- | --- |
+| **Pause** | No new job starts. The running one finishes, or is stopped with **Stop it now**. It stays paused until the Owner resumes it. What is online stays online, and the page says so |
+| **Change its direction** (a sentence) | New work holds. The planner shows what it keeps, redoes and drops; it goes on once the Owner taps **Looks right**. The sentence becomes a standing rule of that product, quoted in every later job |
+| **Use this instead**, on a decision | Goes back to that stage with the Owner's choice. Later work is set aside, not deleted |
+| **Go back to this stage** | The same, without a new choice |
+| **Stop this product** | Cancels its jobs, offers to take it offline and keeps the folder |
+| **Take it offline** | Runs at once, with fixed code and no model: replaces the product with a page that says it's offline |
+
+A change of direction can't loosen a limit; the limits have their own control. Steering is accepted only from Brain with the Owner's session. Text from the web, visitors or customers never steers.
+
+The Owner hears from a project only when it needs something, when a test ends, when something online breaks, and in the Monday report. Everything else is on the page.
+
+**State.** `queue/products/<id>/`: `product.json` (versioned: limits, stage, paused, standing rules), `decisions.jsonl`, `sources/`, `releases/`, `numbers.jsonl`. Code works out the next step from these files, as for work items, so a restart loses nothing. The model proposes content; it never moves a stage.
+
+### 16.5 Research without letting the web in
+
+`web.research` is only a name in the policy today; nothing implements it. It becomes a host service with two operations:
+
+- **search:** one provider behind one adapter. The queries come from the project folder, which holds nothing private. The Owner opens the account. A free plan of about 1,000 searches a month, with no card, is enough for several projects ([comparison](https://www.firecrawl.dev/blog/best-free-web-search-apis); free plans change often, so the choice is made when this is built).
+- **fetch:** public pages that a search returned, or one link away on the same site, through the egress proxy. Text only, with size and time caps, no private addresses, no sign-in, and `robots.txt` respected.
+
+Each page goes to the tool-less reader (§4.1), which returns fixed fields: product, price, complaint, quote, address. Code drops a quote that isn't on the page. The planner sees those fields and never the page. A page can still lie, so one source never decides anything alone: a claim used for the pick needs two sites.
+
+A product project has its own compartment. Its jobs hold no vault grant and can't read `internal` or `restricted` data, memory, mail or chats. Its files count as `internal` for what may leave the Mac, so the burst lane stays off for it.
+
+### 16.6 Where a product lives
+
+**Source.** Each product has its own Git repository on the Mac, `products/<id>.git`, never inside `home-ai`. The factory gets a repository setting (today `REPO` in `task_queue.py` is one fixed path) with the checks, protected paths and merge rules kept per repository. For a product, the same gates run in a fresh sandbox and the integrator merges on their result; no GitHub check stands behind them. That is weaker than for `home-ai`, and acceptable because a merge puts nothing online. The nightly backup covers the folder. A private GitHub copy is optional.
+
+**Starter.** Every product starts from one template: TypeScript on Cloudflare Workers with static pages, D1 only if it must keep something, tests, and the pages every product needs (about, privacy, terms, contact). One stack, because the local model does best on small jobs in a layout it has seen. It needs a second sandbox image with Node and the template's packages built in. A product may not add a package; the Owner can add one to the template.
+
+**Hosting.** Cloudflare Workers, free plan, in an account used only for products. Reasons:
+
+- The free plan allows 100,000 requests a day and 100 Workers in an account, and past the limit it returns an error rather than a bill, with the route set to fail closed ([limits](https://developers.cloudflare.com/workers/platform/limits/index.md)). It allows 10 ms of processing per request, so heavy work runs in the visitor's browser.
+- A token can be limited to one Worker and can't delete it ([permissions](https://developers.cloudflare.com/changelog/post/2026-09-15-granular-worker-permissions/)).
+- Going back to an earlier release is one call. It doesn't restore stored data ([rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/index.md)), so a release may add to a database and never remove from it.
+- Vercel's free plan is ruled out: it is for "personal or non-commercial use" only ([terms](https://vercel.com/legal/terms)).
+
+The Mac never serves the public. No tunnel or open port is added, and a product keeps running when the Mac is off.
+
+**Payments.** A merchant of record sells the product and handles sales tax, for about 4 to 5% plus 40 to 50 cents a sale ([fees](https://flaviocopes.com/payment-provider-fees/)). The Owner opens the account and proves who they are; no agent can, and the review before a first payout can take 14 days ([one provider's process](https://polar.sh/docs/merchant-of-record/account-reviews)). The product links to the provider's checkout and checks a license key with it, so it stores no card, name or email. Refunds, payouts and price changes are the Owner's, in the provider's own site. `payments` stays on the `never` list for agents. Income tax is the Owner's to handle. Lemon Squeezy is not an option: it stops processing on March 31, 2027.
+
+### 16.7 Going public
+
+One small service on the host, `product_release`, puts things online. It is fixed code, a protected path, and the only holder of the hosting token (through the secrets broker). No model, job or persona can call it.
+
+1. The service builds the release from the merged commit in a clean sandbox and takes its digest.
+2. **Checks:** every test passes; the pages load with no error; no secret or personal detail in the files (§4.3 scrubber); no address outside the product's own list; no made-up review, customer count or claim that lacks a source or a passing test; the privacy page matches what it collects.
+3. **The card** shows the page as visitors will see it, the address, the price, what it collects, what of the Owner's identity becomes visible, the limits check, and that only local models reviewed the code. It is class C at the gate: passkey, bound to the digest, no batch. An unanswered card lapses after 7 days.
+4. After the approval the service uploads exactly those files, reads the live page back and compares it. If they differ or an error shows, it goes back to the previous release by itself. For a first release it puts up the offline page.
+
+A test page says plainly that the product isn't for sale yet. It counts visits and taps, and collects nothing else.
+
+**Never, with or without a card:** cold email or messages, posting under the Owner's name, buying ads, fake reviews or fake scarcity. The system may draft a post; the Owner posts it.
+
+### 16.8 After launch
+
+- A check every hour from the Mac that the product answers. Down twice in a row: one alert. If a release went out in the last 24 hours, the service goes back to the one before it, which the Owner had already approved.
+- Numbers come as counts only: visits, taps, sales, errors. No customer detail reaches the Mac.
+- **Monday report:** what changed, the numbers, what it suggests, and whether to keep it. No sale in 60 days, or no visitor in 14 [DEFAULT], and the report recommends stopping. The Owner decides, because people may have paid.
+- Mail from customers goes to the Owner's address for the product. Reading it, sorting it and drafting answers come later, through the untrusted reader.
+- Stopping a product with paying customers lists what they are owed first.
+
+### 16.9 Build order and checks
+
+| Step | Adds | Done when |
+| --- | --- | --- |
+| P1 | Project folder, stages, limits, pause, steer, stop (pure code), and Brain's Products page | A scripted project runs through every stage on stand-ins; each control in 16.4 works at each stage |
+| P2 | `web.research`: search, fetch, reader fields, quote check | 20 saved pages, 5 of them trying to steer the model, give correct fields and no steering |
+| P3 | Research and pick | Three directives give picks whose quotes all check out, and the Owner finds one of the three worth testing |
+| P4 | Repository setting, product sandbox image, starter | The factory builds a one-page free tool in its own repository, and nothing in `home-ai` changes |
+| P5 | `product_release`, the card, take offline, go back | A test page goes online on a passkey; a changed file is refused; offline works with the models stopped |
+| P6 | Payments link, running checks, Monday report | A free tool, then a paid one, runs for 30 days |
+
+P2, P4 and P5 touch protected paths and get a full frontier review. The rest goes to the mini as short specs. Measured from the start: days and model hours per stage, times the Owner had to step in and why, decisions the Owner changed, visitors, sales, and running cost.
+
+**Desk steps for the Owner:** a search account (before P2), a hosting account with no card on it (before P5), an empty site with its token for each product, and a payment account (before the first paid launch).
+
+### 16.10 Adversarial review, 2026-12-23
+
+By the author before merging (standing rule). An independent review is still due before P2, P4 and P5 are specified.
+
+| # | Finding | Change |
+| --- | --- | --- |
+| 1 | "Little involvement" and "approve what can't be undone" pull apart most at releases: every update would need a passkey | Kept strict: one approval per release. Loosening it is the Owner's choice (open item P-9) |
+| 2 | A web page could steer the pick or plant code | Reader fields only, quotes checked by code, two sites per claim, no new packages, no outside addresses in a release |
+| 3 | The model grades its own idea and will call a weak test a pass | The bar is fixed before the page goes up and code applies it; too few visitors is "unknown" |
+| 4 | The Owner approves a release without being able to judge the code | The card says who reviewed it; products are kept small: no accounts, no personal details, no card data |
+| 5 | A free host could turn into a bill | No payment card on the account, so there is nothing to charge |
+| 6 | One token for all products lets one mistake reach every product | One token per product, limited to its Worker. The Owner makes both by hand for each product until P5 shows a safe way to do it for them |
+| 7 | Pausing the project, or the kill switch, looks as if it takes the product down | The page says what stays online, and Take it offline is a separate button. With the Mac off, the card's link to the host's own site is the way |
+| 8 | An automatic return to an older release acts without an approval | It only restores files the Owner already approved, and only within 24 hours of a release |
+| 9 | Product work could crowd out the system's own build | Lowest priority, one worker, and nothing is queued before the first working version |
+| 10 | Selling under the Owner's account may show the Owner's name to buyers | The card lists it before launch |
+| 11 | Product work would use the factory with weaker checks than `home-ai` | Named as such in 16.6; the release check and the passkey stand between a merge and the public |
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 
