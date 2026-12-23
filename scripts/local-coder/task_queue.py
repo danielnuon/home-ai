@@ -103,6 +103,8 @@ EXPORT_TEXT_CAP = 300
 EXPORT_REVIEW_CAP = 16_000
 """Longest review list exported, in characters; at most ``EXPORT_REVIEWS`` of them."""
 EXPORT_REVIEWS = 8
+SPLIT_NOTE = "needs a split or a rewrite: it hit its limit"
+"""Prefix of the note on a task blocked by the limit rule; Brain and STATUS.md show it."""
 JOBS = ("code", "draft", "triage", "summarize")
 """Job kinds (spec v2 section 9); a spec names one in ``job:``, default ``code``."""
 DATA_CLASSES = ("public", "internal", "restricted")
@@ -488,6 +490,21 @@ class Queue:
         except OSError:
             pass
 
+    def _limit_block(self, task: Task, outcome: Outcome) -> bool:
+        """Return True if a limit failure should block immediately."""
+        if outcome.get("infra"):
+            return False
+        exit_status = outcome.get("exit_status")
+        if exit_status == "TimeExceeded":
+            return True
+        if exit_status == "LimitsExceeded":
+            history = task.get("history", [])
+            # Check if any earlier entry (before this outcome) also has LimitsExceeded
+            for entry in history[:-1]:
+                if entry.get("exit_status") == "LimitsExceeded":
+                    return True
+        return False
+
     def finish(self, task: Task, outcome: Outcome) -> None:
         """Record an attempt's outcome: review on success, else retry or block."""
         task["pid"] = None
@@ -520,6 +537,14 @@ class Queue:
             self.save(task, "auto_retry", "step limit: one more attempt with higher limits")
         elif not out_of_tries and outcome.get("feedback"):
             self.save(task, "auto_retry", str(outcome.get("note", ""))[:200])
+        # Limit policy: block TimeExceeded immediately, or repeated LimitsExceeded
+        if self._limit_block(task, outcome):
+            original_note = str(outcome.get("note", "failed"))[:300]
+            note = f"{SPLIT_NOTE} ({outcome.get('exit_status', '')}); {original_note}"[:300]
+            task["state"] = "blocked"
+            task["note"] = note
+            self.save(task, "blocked", note)
+            return
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
         self.save(task, "blocked" if out_of_tries else "failed", task["note"])
