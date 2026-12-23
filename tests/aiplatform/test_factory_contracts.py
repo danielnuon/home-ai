@@ -38,7 +38,7 @@ CONTRACTS = {
     "export_privacy": "87019d02d04547d2",
     "local_review": "93227492a1a42def",
     "review_window": "ae6e09bd370e0472",
-    "work_plan": "fdcf0ee8935880c4",
+    "work_plan": "aeda0f7521529a43",
     "work_items": "734384442461410e",
     "outbox": "6f3ca5de7d78855e",
     "job_requests": "4a12bb0502f8d800",
