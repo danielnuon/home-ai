@@ -26,6 +26,7 @@ docstrings, signatures and constants are the contract (pinned in ``test_factory_
 
 import datetime
 import json
+import math
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -112,6 +113,17 @@ def parse_settings(text: str) -> Settings:
     return Settings(enabled, start, hours)
 
 
+def _start(now: datetime.datetime, settings: Settings) -> datetime.datetime | None:
+    """The start of the window ``now`` is in, or None."""
+    if not settings.enabled:
+        return None
+    for day in (now.date(), now.date() - datetime.timedelta(days=1)):
+        start = datetime.datetime.combine(day, datetime.time(settings.start_hour))
+        if start <= now < start + datetime.timedelta(hours=settings.hours):
+            return start
+    return None
+
+
 def night(now: datetime.datetime, settings: Settings) -> str:
     """The date the current window started, as ``YYYY-MM-DD``, or ``""`` outside the window.
 
@@ -125,8 +137,8 @@ def night(now: datetime.datetime, settings: Settings) -> str:
     Returns:
         The date, or ``""``.
     """
-    _ = (now, settings)
-    _not_written("rw4-window-phases")
+    start = _start(now, settings)
+    return start.date().isoformat() if start else ""
 
 
 def next_phase(phase: str, facts: Facts, settings: Settings) -> str:
@@ -175,8 +187,9 @@ def may_start(phase: str, job: str | None) -> bool:
     Returns:
         True when it may start.
     """
-    _ = (phase, job)
-    _not_written("rw4-window-phases")
+    if phase == "review":
+        return job == "review"
+    return phase == "code" and job != "review"
 
 
 def ask_minutes(now: datetime.datetime, settings: Settings) -> int:
@@ -189,5 +202,8 @@ def ask_minutes(now: datetime.datetime, settings: Settings) -> int:
     Returns:
         Minutes left, rounded up, plus :data:`GRACE_MINUTES`; 0 outside the window.
     """
-    _ = (now, settings)
-    _not_written("rw4-window-phases")
+    start = _start(now, settings)
+    if start is None:
+        return 0
+    left = start + datetime.timedelta(hours=settings.hours) - now
+    return math.ceil(left.total_seconds() / 60) + GRACE_MINUTES
