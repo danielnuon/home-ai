@@ -161,28 +161,26 @@ def test_obligation_missing_due_skipped() -> None:
 # --- closed / unrelated types ---
 
 
-def test_done_type_excluded() -> None:
-    """A done task is excluded."""
+def test_closed_status_excluded() -> None:
+    """A closed-status note is excluded regardless of kind."""
     today = date(2025, 1, 15)
-    note = _make_note(kind="done", due=today)
-    result = note_lines(note, today)
-    assert result == ()
+    for kind in ("task", "obligation"):
+        for status in ("done", "dropped", "someday"):
+            note = _make_note(kind=kind, due=today, status=status)
+            result = note_lines(note, today, waiting_since=today - timedelta(days=NUDGE_DAYS))
+            assert result == ()
 
 
-def test_dropped_type_excluded() -> None:
-    """A dropped task is excluded."""
+def test_open_status_included() -> None:
+    """An open-status note due today gives exactly one item."""
     today = date(2025, 1, 15)
-    note = _make_note(kind="dropped", due=today)
-    result = note_lines(note, today)
-    assert result == ()
-
-
-def test_someday_type_excluded() -> None:
-    """A someday task is excluded."""
-    today = date(2025, 1, 15)
-    note = _make_note(kind="someday", due=today)
-    result = note_lines(note, today)
-    assert result == ()
+    for kind in ("task", "obligation"):
+        for status in (None, "active", "waiting"):
+            note = _make_note(kind=kind, due=today, status=status)
+            result = note_lines(note, today)
+            assert len(result) == 1
+            expected_section = "due_cases" if kind == "task" else "obligations"
+            assert result[0][0] == expected_section
 
 
 def test_unrelated_type_excluded() -> None:

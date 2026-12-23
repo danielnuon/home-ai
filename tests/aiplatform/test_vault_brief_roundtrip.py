@@ -14,7 +14,7 @@ from aiplatform.personal.brief import LOOKAHEAD_DAYS, NUDGE_DAYS
 from aiplatform.personal.vault_brief import note_groups
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.migrate import MigrationError, render
-from aiplatform.vault.notes import Note, parse_note
+from aiplatform.vault.notes import parse_note
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -262,18 +262,11 @@ def test_away_keeps_only_due_cases() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_closed_type_excluded() -> None:
-    """A closed-type note produces no items."""
-    # Construct a Note directly with a closed type since render always
-    # produces type "task" for cases.
-    note = Note(
-        rel="tasks/closed.md",
-        cls=DataClass.INTERNAL,
-        type="done",
-        title="Done task",
-        area="home-yard",
-        due=TODAY,
-    )
+def test_closed_case_excluded() -> None:
+    """A closed-status case produces no groups."""
+    case = _case_row(status="done", due="2025-01-15T00:00")
+    rel, text = render("cases", case, asset_slugs={})
+    note = parse_note(text, rel=rel, cls=DataClass.INTERNAL)
     rows = [("alice", note, None)]
     groups = note_groups(rows, PRINCIPALS, TODAY)
     assert groups == ()

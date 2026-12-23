@@ -33,7 +33,7 @@ def note_lines(
     """
     results: list[tuple[str, Item]] = []
 
-    if note.type in _CLOSED:
+    if note.status in _CLOSED:
         return ()
 
     if note.type == "task":
