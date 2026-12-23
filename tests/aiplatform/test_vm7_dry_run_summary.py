@@ -115,3 +115,34 @@ def test_no_rel_names_content_in_output() -> None:
     for key, value in result["counts"].items():
         assert isinstance(key, str)
         assert isinstance(value, int)
+
+
+def test_none_text_raises_migration_error() -> None:
+    """A note whose text is None raises MigrationError."""
+    entries = [
+        ("cases", "r1", "rel-a", "valid text"),
+        ("cases", "r2", "rel-b", None),
+    ]
+    with pytest.raises(MigrationError):
+        dry_run_summary(entries)
+
+
+def test_lone_surrogate_raises_migration_error() -> None:
+    """A note whose text contains a lone surrogate raises MigrationError."""
+    entries = [
+        ("cases", "r1", "rel-a", "valid text"),
+        ("cases", "r2", "rel-b", "secret-sentinel\ud800"),
+    ]
+    with pytest.raises(MigrationError) as exc_info:
+        dry_run_summary(entries)
+    assert _SENTINEL not in str(exc_info.value)
+    assert _SENTINEL not in str(exc_info.value.__cause__)
+
+
+def test_valid_note_version_is_one() -> None:
+    """The result for one valid note has version equal to exactly 1."""
+    entries = [
+        ("cases", "r1", "rel-a", "hello"),
+    ]
+    result = dry_run_summary(entries)
+    assert result["version"] == 1

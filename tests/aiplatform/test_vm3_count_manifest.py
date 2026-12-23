@@ -107,3 +107,17 @@ def test_all_folders_present_in_result() -> None:
     result = manifest([])
     for key in FOLDERS:
         assert key in result
+
+
+def test_three_item_tuple_raises() -> None:
+    """A three-item tuple raises MigrationError."""
+    entries = [("cases", "r1", "rel-a")]
+    with pytest.raises(MigrationError):
+        manifest(entries)
+
+
+def test_four_item_list_raises() -> None:
+    """A four-item list (not a tuple) raises MigrationError."""
+    entries = [["cases", "r1", "rel-a", "d1"]]
+    with pytest.raises(MigrationError):
+        manifest(entries)

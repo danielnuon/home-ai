@@ -191,13 +191,21 @@ def dry_run_summary(
 
     Raises:
         MigrationError: If any entry is invalid (unexpected table,
-            empty row_id or rel, duplicate identity, or duplicate rel).
+            empty row_id or rel, duplicate identity, or duplicate rel),
+            the text is not a string, or UTF-8 encoding fails.
     """
     materialized = list(notes)
     counts = manifest(materialized)
 
     total = sum(counts.values())
-    byte_total = sum(len(text.encode("utf-8")) for _, _, _, text in materialized)
+    byte_total = 0
+    for _, _, _, text in materialized:
+        if not isinstance(text, str):
+            raise MigrationError(_GENERIC_MESSAGE) from None
+        try:
+            byte_total += len(text.encode("utf-8"))
+        except UnicodeEncodeError:
+            raise MigrationError(_GENERIC_MESSAGE) from None
 
     return {
         "version": 1,
@@ -230,8 +238,8 @@ def check_notes(
     Raises:
         MigrationError: If any entry is invalid (propagated from manifest
             or verify_readback), the rendered text is not a string, or
-            UTF-8 encoding fails.
-        Exception: Any exception raised by read_text is propagated.
+            UTF-8 encoding fails.  Any exception raised by read_text
+            passes through unchanged.
     """
     from hashlib import sha256
 
