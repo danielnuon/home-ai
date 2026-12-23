@@ -8,6 +8,7 @@ never in the export; their timelines need the root daemon and a passkey (not bui
 """
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -54,6 +55,21 @@ def run_path(folder: Path, task_id: str, attempt: int) -> Path | None:
 
 def _maybe_int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _speed(value: Any) -> float | None:
+    """A finite float > 0 and at most 1000, or None."""
+    if isinstance(value, bool):
+        return None
+    if not isinstance(value, (int, float)):
+        return None
+    if not (0 < value <= 1000):
+        return None
+    if math.isnan(value):
+        return None
+    if math.isinf(value):
+        return None
+    return float(value)
 
 
 def _command(raw: Any) -> QueueRunCommand | None:
@@ -120,6 +136,7 @@ def parse_run(data: Any, task_id: str, attempt: int) -> QueueRun | None:
         route="burst" if data.get("route") == "burst" else "local",
         model=_text(data.get("model"), 120) or None,
         steps=steps,
+        tokens_per_second=_speed(data.get("tokens_per_second")),
     )
 
 
