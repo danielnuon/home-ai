@@ -37,6 +37,18 @@ test("with nothing running it says how many wait", async () => {
   expect(await screen.findByText(/Nothing is running\. 2 waiting to start\./)).toBeInTheDocument();
 });
 
+test("a private job shows no title, and its run is never requested", async () => {
+  const queue = localQueue();
+  queue.tasks = queue.tasks
+    .filter((task) => task.state === "running")
+    .map((task) => ({ ...task, data_class: "restricted" as const }));
+  const sent = fakeServer({ "GET /api/v1/local-queue": () => queue, ...RUNS });
+  renderPage(<LiveWidget />);
+  expect((await screen.findAllByText(/Private job/)).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/Garden app/)).toBeNull();
+  expect(sent.some((request) => request.path.includes("/runs/"))).toBe(false);
+});
+
 test("without a report it says why, and an old report is flagged", async () => {
   fakeServer({
     "GET /api/v1/local-queue": () => ({

@@ -10,7 +10,16 @@ import { fakeServer, renderPage } from "../test/render";
 import { jobsFor } from "./agents/JobLists";
 import { pace } from "./agents/Numbers";
 import { commandLine, routeLine } from "./agents/Timeline";
-import { ago, agentOf, outcome, roughly, titleOf, waitsFor, whyFailed } from "./agents/words";
+import {
+  ago,
+  agentOf,
+  outcome,
+  roughly,
+  startsByItself,
+  titleOf,
+  waitsFor,
+  whyFailed,
+} from "./agents/words";
 import LocalAgents from "./LocalAgents";
 
 const NOW = new Date().toISOString();
@@ -182,8 +191,8 @@ test("each number opens the jobs behind it", async () => {
   tile("4 Finished", "day");
   tile("80% Passed", "day");
   tile("30 min Per job", "day");
-  // One waiting job of 30 min at an 80% pass rate, two at a time: 30 / 0.8 / 2.
-  tile("~19 min Time left", "next");
+  // A job just started, 30 min, and one waiting at an 80% pass rate, two at a time.
+  tile("~34 min Time left", "next");
 });
 
 test("a list shows its jobs under the filters and searches them", async () => {
@@ -269,6 +278,14 @@ test("a waiting job opens to what it waits for and what waits on it", async () =
   expect(within(sheet).getByRole("link", { name: /Show ideas/ })).toBeInTheDocument();
 });
 
+test("a private waiting job shows neither its id nor its title", async () => {
+  const secret = task({ id: "rent-roll-fix", title: "Rent roll", data_class: "restricted" });
+  queueAnd({}, { tasks: [secret] });
+  renderPage(<LocalAgents />, "/agents?job=rent-roll-fix");
+  expect(await screen.findByRole("dialog")).toHaveTextContent("2 tries at most");
+  expect(document.body.textContent).not.toMatch(/rent/i);
+});
+
 test("a stale report is flagged", async () => {
   const old = new Date(Date.now() - 3 * 3600_000).toISOString();
   fakeServer({ "GET /api/v1/local-queue": () => overview({ stale: true, updated: old }) });
@@ -308,9 +325,55 @@ test("words for times, states and waits", () => {
   expect(agentOf(task({ job: "draft" })).name).toBe("Atlas");
 });
 
+test("a job waits for what the queue waits for: not a job in review, nor a replaced one", () => {
+  const waiting = task({ id: "b", depends_on: ["a"], waiting: "waits for a2 (pending)" });
+  const before = (over: Partial<QueueTask>) => task({ id: "a", title: "Parent", ...over });
+  const split = before({ state: "superseded", replaced_by: ["a1", "a2"] });
+  const parts = [task({ id: "a1", state: "done" }), task({ id: "a2", title: "Part two" })];
+  expect(waitsFor(waiting, [split, ...parts])).toBe("After “Part two”");
+  expect(waitsFor(waiting, [before({ state: "running" })])).toBe("After “Parent”");
+  // In review it holds nothing up, so something else does.
+  expect(waitsFor(waiting, [before({ state: "review" })])).toBe("On hold");
+  expect(waitsFor({ ...waiting, waiting: null }, [before({ state: "review" })])).toBe(
+    "Next in line",
+  );
+  // Replacements that lead back to each other end the search.
+  const loop = [before({ state: "superseded", replaced_by: ["a"] })];
+  expect(waitsFor(waiting, loop)).toBe("On hold");
+});
+
+test("a job starts by itself unless a gate, a failure or an unknown job holds it", () => {
+  const job = task({ id: "b", depends_on: ["a"], waiting: "waits for a" });
+  const starts = (over: Partial<QueueTask>) =>
+    startsByItself(job, [job, task({ id: "a", ...over })]);
+  expect(startsByItself(task({}), [])).toBe(true);
+  expect(startsByItself(task({ waiting: "backing off until 10:00" }), [])).toBe(true);
+  expect(startsByItself(task({ waiting: "gated on phase2" }), [])).toBe(false);
+  expect(starts({ state: "running" })).toBe(true);
+  expect(starts({})).toBe(true);
+  expect(starts({ waiting: "gated on phase2" })).toBe(false);
+  expect(starts({ state: "blocked" })).toBe(false);
+  expect(starts({ depends_on: ["b"], waiting: "waits for b" })).toBe(false);
+  expect(startsByItself(job, [job])).toBe(false);
+});
+
+test("time left counts running jobs and those that start by themselves", () => {
+  const now = Date.parse(NOW);
+  const left = (tasks: QueueTask[]) =>
+    pace(overview({ tasks: [...overview().tasks.filter((t) => t.id === "p2"), ...tasks] }), now)
+      .left;
+  const gated = task({ id: "g", waiting: "gated on phase2" });
+  const started = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  expect(left([gated])).toBe(0);
+  expect(left([gated, task({ id: "r" })])).toBeCloseTo(30 / 0.8 / 2);
+  expect(left([task({ state: "running", started: started(20) })])).toBeCloseTo(10 / 2);
+  expect(left([task({ state: "running", started: started(50) })])).toBe(0);
+});
+
 test("the pace is unknown, not zero, when nothing ended in the last day", () => {
-  const quiet = overview({ activity: [], tasks: [] });
+  const quiet = overview({ activity: [], tasks: [task({})] });
   expect(pace(quiet)).toEqual({ passed: 0, share: null, average: null, left: null });
+  expect(pace({ ...quiet, tasks: [] }).left).toBe(0);
 });
 
 test("an hour's jobs are those whose last try ended in it, the end left out", () => {

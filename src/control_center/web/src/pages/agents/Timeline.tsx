@@ -11,7 +11,7 @@ import { ApiError } from "../../api/client";
 import { Section } from "../../components/Page";
 import { StatusText } from "../../design/status";
 import { RowList } from "../../components/Rows";
-import { jobLink, outcome, SHOWN, titleOf, waitsFor } from "./words";
+import { blockers, jobLink, outcome, SHOWN, titleOf, waitsFor } from "./words";
 import { Sheet } from "../../components/Sheet";
 import { clockTime } from "../../design/time";
 
@@ -152,7 +152,7 @@ function Missing({ task, error }: { task: QueueTask; error: unknown }) {
 
 /** A waiting job: what it waits for and what waits on it, each of which opens. */
 function Waiting({ task, tasks }: { task: QueueTask; tasks: QueueTask[] }) {
-  const before = tasks.filter((t) => task.depends_on.includes(t.id) && t.state !== "done");
+  const before = blockers(task, tasks);
   const after = tasks.filter((t) => t.depends_on.includes(task.id) && t.state === "pending");
   const row = (t: QueueTask) => ({
     id: t.id,
@@ -182,7 +182,9 @@ function Waiting({ task, tasks }: { task: QueueTask; tasks: QueueTask[] }) {
       <details className="muted small">
         <summary>Technical details</summary>
         <p>
-          {task.id} · {task.max_attempts} tries at most
+          {/* An id describes its job, so a private job's stays off the page. */}
+          {SHOWN.has(task.data_class) && `${task.id} · `}
+          {task.max_attempts} tries at most
         </p>
       </details>
     </div>

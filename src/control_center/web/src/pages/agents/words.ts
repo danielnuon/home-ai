@@ -68,11 +68,58 @@ export function whyFailed(task: QueueTask): string {
   return `${why.charAt(0).toUpperCase()}${why.slice(1)}${tries}`;
 }
 
+/** The ids a job depends on, with a replaced job's id swapped for its replacements' ids. */
+function dependencies(task: QueueTask, tasks: QueueTask[]): string[] {
+  const seen = new Set<string>();
+  const found: string[] = [];
+  const todo = [...task.depends_on];
+  for (let id = todo.shift(); id !== undefined; id = todo.shift()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const job = tasks.find((each) => each.id === id);
+    if (job?.state === "superseded" && job.replaced_by.length) todo.push(...job.replaced_by);
+    else found.push(id);
+  }
+  return found;
+}
+
+/** The jobs a waiting job waits for. As in the queue, one in review no longer holds it up. */
+export function blockers(task: QueueTask, tasks: QueueTask[]): QueueTask[] {
+  if (!task.waiting) return [];
+  const ids = dependencies(task, tasks);
+  return tasks.filter((t) => ids.includes(t.id) && t.state !== "review" && t.state !== "done");
+}
+
 /** What a waiting job waits for: the job before it by name, or its turn. */
 export function waitsFor(task: QueueTask, tasks: QueueTask[]): string {
-  const before = tasks.find((t) => task.depends_on.includes(t.id) && t.state !== "done");
+  const [before] = blockers(task, tasks);
   if (before) return `After “${titleOf(before)}”`;
   return task.waiting ? "On hold" : "Next in line";
+}
+
+/**
+ * Whether a waiting job will start with no one stepping in: it is next in line, backing off after
+ * a try, or behind jobs that are running or will start by themselves. A closed gate, a failed job
+ * before it or a job the queue does not know holds it.
+ */
+export function startsByItself(
+  task: QueueTask,
+  tasks: QueueTask[],
+  behind: string[] = [],
+): boolean {
+  if (!task.waiting || task.waiting.startsWith("backing off")) return true;
+  const known = dependencies(task, tasks).every((id) => tasks.some((t) => t.id === id));
+  const before = blockers(task, tasks);
+  const chain = [...behind, task.id];
+  return (
+    known &&
+    before.length > 0 &&
+    before.every(
+      (t) =>
+        t.state === "running" ||
+        (t.state === "pending" && !chain.includes(t.id) && startsByItself(t, tasks, chain)),
+    )
+  );
 }
 
 /** When a job's last try ended, or when it last changed. */

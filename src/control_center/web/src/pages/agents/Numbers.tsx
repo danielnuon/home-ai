@@ -3,8 +3,8 @@
  * last 24 hours. Each is a tile that opens the jobs behind it.
  */
 import { Link } from "react-router-dom";
-import type { LocalQueueOverview } from "../../api/types";
-import { averageMinutes, roughly } from "./words";
+import type { LocalQueueOverview, QueueTask } from "../../api/types";
+import { averageMinutes, roughly, startsByItself } from "./words";
 import type { Show } from "./JobLists";
 
 /** How many jobs the queue runs at once. */
@@ -18,17 +18,34 @@ interface Cell {
   tone?: string;
 }
 
-/** The last day's results, and how long the waiting jobs will take at that pace. */
-export function pace(overview: LocalQueueOverview) {
+/**
+ * Minutes until the queue runs dry: what the running jobs have left, then every waiting job that
+ * starts by itself, with the retries the pass rate predicts. Null while the pace is not known.
+ */
+function minutesLeft(
+  tasks: QueueTask[],
+  average: number | null,
+  share: number | null,
+  now: number,
+): number | null {
+  const running = tasks.filter((task) => task.state === "running");
+  const ready = tasks.filter((task) => task.state === "pending" && startsByItself(task, tasks));
+  if (running.length + ready.length === 0) return 0;
+  if (!average || !share) return null;
+  const spent = (task: QueueTask) => (now - (Date.parse(task.started ?? "") || now)) / 60_000;
+  const rest = running.reduce((sum, task) => sum + Math.max(0, average - spent(task)), 0);
+  return (rest + (ready.length * average) / share) / WORKERS;
+}
+
+/** The last day's results, and how long the jobs that can run will take at that pace. */
+export function pace(overview: LocalQueueOverview, now = Date.now()) {
   const sum = (key: "finished" | "failed") =>
     overview.activity.reduce((total, hour) => total + hour[key], 0);
   const passed = sum("finished");
   const tries = passed + sum("failed");
   const share = tries ? passed / tries : null;
   const average = averageMinutes(overview.tasks, Date.parse(overview.activity[0]?.hour ?? ""));
-  const waiting = overview.counts.pending ?? 0;
-  // Every waiting job at the usual length, plus the retries the pass rate predicts.
-  const left = average && share ? (waiting * average) / share / WORKERS : null;
+  const left = minutesLeft(overview.tasks, average, share, now);
   return { passed, share, average, left };
 }
 
