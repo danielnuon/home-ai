@@ -37,8 +37,8 @@ CONTRACTS = {
     "export_privacy": "87019d02d04547d2",
     "local_review": "93227492a1a42def",
     "review_window": "ae6e09bd370e0472",
-    "outbox": "3c59959508148fa5",
-    "factory_pass": "55278a4cb1d4bbd4",
+    "outbox": "6f3ca5de7d78855e",
+    "factory_pass": "fadefdabdb967c27",
 }
 SRC_CONTRACTS = {
     "aiplatform.voice.speech": "6f8955f634cfd068",

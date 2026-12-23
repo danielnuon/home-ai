@@ -45,7 +45,10 @@ def due_validation(queue: Path, installed: str, git: Git) -> str | None:
 
     Due when ``installed`` is a 40-digit lowercase hex commit id and differs from the
     ``installed`` field of ``queue/validation.json``. A missing, unreadable or malformed file
-    counts as different. The answer is ``installed`` itself when
+    counts as different. When due, ``git(["fetch", "-q", "origin",
+    "+refs/heads/main:refs/remotes/origin/main"])`` runs first, because a stale ``origin/main``
+    would record a mismatch that is never checked again; its ``OSError`` propagates, so the next
+    pass tries again. The answer is ``installed`` itself when
     ``git(["merge-base", "--is-ancestor", installed, "origin/main"])`` succeeds, because ``main``
     may have moved on since the install; otherwise it is ``git(["rev-parse", "origin/main"])``,
     which makes the validator report the mismatch.
@@ -57,7 +60,10 @@ def due_validation(queue: Path, installed: str, git: Git) -> str | None:
 
     Returns:
         The full commit id for the validator's ``--main-sha``, or None.
-    """
+
+    Raises:
+        OSError: The fetch or ``rev-parse`` failed.
+    """  # noqa: DOC502 the queue task writing the body raises it
     _ = queue, installed, git
     _not_written("fw1-due-validation")
 

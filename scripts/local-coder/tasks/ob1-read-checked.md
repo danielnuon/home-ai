@@ -28,7 +28,7 @@ Create tests/aiplatform/test_ob1_read_checked.py. Load the module by path as `_l
 - `{"digest": "<64 a's>", "version": 1}` with odd spacing comes back compact with sorted keys and a newline; cancelled works the same way.
 - Refused for approved.json: version 2, version true, version 1.0, a missing or extra key, an upper-case or 63-digit digest, a digest with a trailing newline, a list, a repeated `digest` key, deeply nested JSON (50,000 `[`).
 - A symbolic link raises OSError. A hard-linked file, a folder and a file of MAX_BYTES + 1 bytes raise ValueError. A FIFO raises ValueError and does not hang.
-- An unknown kind raises ValueError. No ValueError message contains a marker word placed in the content.
+- An unknown kind raises ValueError. No ValueError message contains a marker word placed in the content. For the bytes b"\xff" and for bad JSON the error is a plain ValueError (`type(error) is ValueError`) with no byte value in its text and `__suppress_context__` true.
 
 ## Read only these
 - `cat scripts/local-coder/outbox.py`

@@ -25,6 +25,7 @@ Write the body of `due_validation` in scripts/local-coder/factory_pass.py, exact
 Create tests/aiplatform/test_fw1_due_validation.py. Load the module by path as `_load` does. Use tmp_path and a fake `git` that records its arguments.
 - "" , a short id and upper-case hex as `installed` give None and never call git.
 - validation.json with the same `installed` gives None; with another one, missing, broken JSON, a list, or a number in the field, it is due.
+- When due, the first git call is the documented fetch; when not due, git is never called. A fetch raising OSError propagates.
 - When the ancestor call succeeds the answer is `installed`, and rev-parse is not called.
 - When it raises OSError the answer is what rev-parse returned.
 

@@ -26,8 +26,9 @@ Write the body of `collect` in scripts/local-coder/outbox.py, exactly as its doc
 Create tests/aiplatform/test_ob2_collect.py. Load the module by path as `_load` does. Use tmp_path.
 - A request makes work/<item>/request.md with the exact text; the outbox is empty afterwards and the line is "idea-a: took request.md".
 - The same request again is "ignored" and an edited request.md keeps its bytes.
-- approved.json for an unknown item is refused. For a known item it is stored; a second, different approval is ignored and the first keeps its bytes.
-- An approval that arrives in the same pass as its request sorts first, so it is refused ("no such work item") and the request is taken; assert both lines.
+- approved.json for an unknown item is refused. For a known item it is stored; the same approval again is ignored; one with another digest replaces it. A second cancel is ignored.
+- A request and its cancel waiting together are both taken, the request first; so are a request and its approval. Assert the lines and the files.
+- A folder named idea-a.request.md with a file in it can't be removed: its refusal and "idea-a: could not remove request.md" are listed, and a good request that sorts after it is still taken. An empty folder is removed.
 - "../x.request.md" can't be a file name, so test: "Bad.request.md", ".request.md" (skipped), "x" with no dot, "x.merge.json", and a 41-character id. None makes a folder, and no line repeats the bad name.
 - A symbolic link in the outbox is refused and removed; its target is untouched. work/<item> as a symbolic link to another folder is refused and nothing is written there.
 - A leftover .new-<item> folder doesn't block the request.

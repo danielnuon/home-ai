@@ -50,8 +50,9 @@ data class, and slim Brain to a command center. The pivot runs in four phases: 0
 An end-to-end run on 2026-12-23 (made-up data, stand-in model, not the Mac) found these joins
 missing. Task specs are in `scripts/local-coder/tasks/`.
 
-- The vault is in no backup. `bk1` adds it, and the Owner then reruns the desk step. Do this
-  before any data migration.
+- The vault is in no backup. `bk1` adds it, and the Owner then reruns the desk step. Before any
+  data migration, list the newest snapshot (`restic ls latest`) and check the vault's notes are in
+  it.
 - A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
   `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties.
 - Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed

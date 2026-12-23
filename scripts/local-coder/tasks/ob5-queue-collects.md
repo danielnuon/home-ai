@@ -7,7 +7,7 @@ steps: 70
 minutes: 45
 data_class: public
 depends_on: [ob2-collect]
-gates: [done:su1b-drain-restart]
+gates: [done:su1d-drain-wiring]
 allowed_paths:
   - scripts/local-coder/task_queue.py
   - scripts/local-coder/com.aiplatform.local-queue.plist
@@ -23,14 +23,15 @@ checks:
 
 ## Goal
 Nothing calls `outbox.collect` yet, so a confirmed idea would never reach the queue.
-1. In scripts/local-coder/task_queue.py import `outbox` beside the other sibling modules. Add `OUTBOX_DIR = Path(os.environ.get("AIPLATFORM_OUTBOX", outbox.OUTBOX))` next to `EXPORT_DIR`.
-2. Add a private function `_collect_decisions(q: Queue) -> None` that calls `outbox.collect(OUTBOX_DIR, q.root / "work")` and passes each returned line to `q.log`. An `OSError` or `ValueError` is logged as `outbox: failed` with no other text, and the supervisor goes on.
+1. In scripts/local-coder/task_queue.py import `outbox` beside the other sibling modules. Add `OUTBOX_DIR = Path(os.environ.get("AIPLATFORM_OUTBOX", outbox.OUTBOX))` next to `EXPORT_DIR`. Give `Queue.__init__` a last parameter `outbox_dir: Path | None = None`, kept as `self.outbox_dir` and documented as the export folder is. Only `main` passes `OUTBOX_DIR`, for `run` and not for `status`. A test that builds a Queue without it must never touch the real folder.
+2. Add a private function `_collect_decisions(q: Queue) -> None` that returns at once when `q.outbox_dir` is None, else calls `outbox.collect(q.outbox_dir, q.root / "work")` and passes each returned line to `q.log`. An `OSError` or `ValueError` is logged as `outbox: failed` with no other text, and the supervisor goes on.
 3. In `supervise`, call it just before `q.ingest()`.
 4. In scripts/local-coder/com.aiplatform.local-queue.plist add `<string>/var/aiplatform/requests</string>` to `WatchPaths`, so a confirmation wakes an idle queue. Change nothing else in it.
 
 ## Tests
-Create tests/aiplatform/test_ob5_queue_collects.py. Import the queue as tests/aiplatform/test_local_queue.py does; monkeypatch `OUTBOX_DIR` to tmp_path.
+Create tests/aiplatform/test_ob5_queue_collects.py. Import the queue as tests/aiplatform/test_local_queue.py does; pass a tmp_path folder as `outbox_dir`.
 - With one request waiting, `supervise` with no tasks creates work/<item>/request.md, logs the line and returns.
+- A Queue built without `outbox_dir` never calls `outbox.collect` (monkeypatch it to fail the test).
 - `outbox.collect` raising OSError is logged without its text, and a ready task still runs.
 - The call comes before ingest (record the order with monkeypatched functions).
 - The plist parses with plistlib and WatchPaths ends with /var/aiplatform/requests.
