@@ -1094,7 +1094,7 @@ def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
         checks = parse_front(spec_path.read_text()).get("checks") or []
         baseline = baseline_checks(checks, lambda p: (clone / p).exists())
         for check in baseline:
-            ok, why = run_contained(run, clone, task["class"], str(check), log)
+            ok, why = run_contained(run, clone_dir, task["class"], str(check), log)
             if not ok:
                 return False, f"check fails before any change: {check} ({why})"
         return True, f"{len(baseline)} baseline checks passed"
@@ -1236,17 +1236,22 @@ def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
     }
 
 
-def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:  # noqa: C901
-    """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
-    fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
-             "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
-    if sh(fetch, log, timeout=180):
-        raise AttemptFailed("git fetch of main failed", infra=True)
+def _preflight_or_fail(task: Task, base: str, q: Queue, log: Path) -> None:
+    """Run preflight if needed; raise AttemptFailed on failure, set baseline_ok on success."""
     if _needs_preflight(task):
         passed, note = preflight(task, base, q, log)
         if not passed:
             raise AttemptFailed(note, final=True, feedback="")
         task["baseline_ok"] = True
+
+
+def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
+    """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
+    fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
+             "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
+    if sh(fetch, log, timeout=180):
+        raise AttemptFailed("git fetch of main failed", infra=True)
+    _preflight_or_fail(task, base, q, log)
     result, output = run_agent(task, base, log, q)
     if result is None:
         if "context target" in output:  # the same prompt overflows again: split, don't retry
