@@ -507,7 +507,8 @@ phase4_install() {
   # The local task queue (Owner) exports a read-only copy of its state for Brain's Local agents
   # page (decision 230): the Owner writes, aiportal reads, nobody else sees it.
   ensure_dir /var/aiplatform/localqueue "$OWNER" aiportal 750
-  # Brain (aiportal) adds the Owner's confirmed requests and approvals, the local queue (the Owner) checks and removes them, and nobody else can open the folder.
+  # Brain (aiportal) adds the Owner's confirmed requests and approvals, the local queue (the Owner)
+  # checks and removes them, and nobody else can open the folder.
   ensure_dir /var/aiplatform/requests "$OWNER" aiportal 770
   ensure_dir /var/log/aiplatform/config-applier root wheel 755
   install_config "$CURRENT/src/config/settings.defaults.yaml" settings.defaults.yaml
