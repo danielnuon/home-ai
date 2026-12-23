@@ -12,6 +12,8 @@ these helpers. Queue tasks xp1a, xp1b and xp2 write the bodies; the docstrings, 
 constants are pinned in ``tests/aiplatform/test_factory_contracts.py``.
 """
 
+import hashlib
+import hmac
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, NoReturn
@@ -62,8 +64,7 @@ def is_private(task: Mapping[str, Any]) -> bool:
     Returns:
         Whether the task is private.
     """
-    _ = task
-    _not_written("xp1a-private-ids")
+    return task.get("data_class") != "public" or bool(task.get("was_private"))
 
 
 def private_ids(tasks: Iterable[Mapping[str, Any]]) -> set[str]:
@@ -81,8 +82,32 @@ def private_ids(tasks: Iterable[Mapping[str, Any]]) -> set[str]:
     Returns:
         The private ids.
     """
-    _ = tasks
-    _not_written("xp1a-private-ids")
+    task_map = {t["id"]: t for t in tasks}
+
+    def _has_private_dep(tid: str, t: Mapping[str, Any]) -> bool:
+        """Whether tid depends on a private or unknown id."""
+        return any(dep not in task_map or dep in private for dep in t.get("depends_on", []))
+
+    def _is_replaced_by_private(tid: str) -> bool:
+        """Whether tid is named in a private task's replaced_by."""
+        return any(
+            ptid in private and tid in pt.get("replaced_by", []) for ptid, pt in task_map.items()
+        )
+
+    private = {t["id"] for t in tasks if is_private(t)}
+    changed = True
+    while changed:
+        changed = False
+        new_private = set()
+        for tid, t in task_map.items():
+            if tid in private:
+                continue
+            if _has_private_dep(tid, t) or _is_replaced_by_private(tid):
+                new_private.add(tid)
+        if new_private - private:
+            private |= new_private
+            changed = True
+    return private
 
 
 def load_salt(root: Path) -> bytes:
@@ -125,8 +150,9 @@ def neutral_id(task_id: str, salt: bytes) -> str:
     Returns:
         The neutral id.
     """
-    _ = task_id, salt
-    _not_written("xp1a-private-ids")
+    return (
+        PRIVATE_PREFIX + hmac.new(salt, task_id.encode(), hashlib.sha256).hexdigest()[:NEUTRAL_HEX]
+    )
 
 
 def export_id(task_id: str, known: Mapping[str, Any], private: set[str], salt: bytes) -> str:
@@ -142,8 +168,9 @@ def export_id(task_id: str, known: Mapping[str, Any], private: set[str], salt: b
         ``task_id`` when it is a key of ``known`` and not in ``private``, else
         :func:`neutral_id`.
     """
-    _ = task_id, known, private, salt
-    _not_written("xp1a-private-ids")
+    if task_id in known and task_id not in private:
+        return task_id
+    return neutral_id(task_id, salt)
 
 
 def private_words(
