@@ -27,8 +27,8 @@ In src/aiplatform/aivault/filing.py write the body of `filing_edits`, exactly as
 Create tests/aiplatform/test_fc1c_filing_edits.py. Build a vault in tmp_path with `_system` and the folders of `layout.SUBDIRS` for all three classes.
 - A task goes to `notes/`, a project to `projects/`; the name stays, the first edit's `after` equals `filed_text(...)`, the second edit's `before` is the capture's exact text. Nothing on disk changes.
 - Passing the result to `changes.commit` moves the note; `changes.undo` puts the capture back byte for byte. A different note already at the target: ChangeConflictError and both files keep their bytes.
-- "Only a capture can be filed.": `notes/x.md`, `captures/sub/x.md`, `captures/x.txt`, `../captures/x.md`, `captures/../notes/x.md`, `/captures/x.md`, and any capture in the public class.
-- "That capture can't be read.": a symbolic link, a hard-linked note, bytes that are not UTF-8, a note over the limit. No message holds the path.
+- "Only a quick note can be filed.": `notes/x.md`, `captures/sub/x.md`, `captures/x.txt`, `../captures/x.md`, `captures/../notes/x.md`, `/captures/x.md`, and any capture in the public class.
+- "That note can't be read.": a symbolic link, a hard-linked note, bytes that are not UTF-8, a note over the limit. No message holds the path.
 - A missing capture raises FileNotFoundError.
 
 ## Read only these

@@ -96,8 +96,8 @@ def filing_edits(  # noqa: PLR0913, PLR0917 -- one move, all of it checked
         The new note, then the removed capture.
 
     Raises:
-        FilingError: From :func:`filed_text`; "Only a capture can be filed." for any other or
-            unsafe path; "That capture can't be read." when ``changes.read_note`` refuses it.
+        FilingError: From :func:`filed_text`; "Only a quick note can be filed." for any other or
+            unsafe path; "That note can't be read." when ``changes.read_note`` refuses it.
         FileNotFoundError: No such capture.
         OSError: The capture can't be read.
     """  # noqa: DOC502 the queue task writing the body raises it

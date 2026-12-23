@@ -1,7 +1,7 @@
 """Areas, notes and Capture on mock data: three areas and a few notes, for development and tests.
 
 On the installed Brain this class is never real (it lives in the mock package), so the Areas and
-Capture pages stay "Not built yet" until the ``aivault`` client replaces it.
+Quick notes pages stay "Not built yet" until the ``aivault`` client replaces it.
 """
 
 import hashlib

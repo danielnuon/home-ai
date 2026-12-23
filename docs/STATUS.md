@@ -190,6 +190,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   review reads warranty dates from the vault (nd1 to nd4); a daily job proposes where new captures
   belong, and moves nothing (ct1 to ct3); the vault keeps a local git history that only the vault
   service can open (vh1, vh2).
+- Brain's Capture page is now called **Quick notes**, at the Owner's request (2026-12-23). Only the
+  words on screen changed: the address, the code and the vault folder still say `capture`.
 - Two more vault gaps have contracts and task specs. `fc1a` to `fc3` let the Owner file a capture
   from Brain: the vault service moves the note to its place and never replaces one
   (`aivault/filing.py`). `uc1` to `uc5` add a change journal (`aivault/changes.py`): the vault service

@@ -4,7 +4,7 @@
     "phase": "2",
     "slice": "2.1",
     "title": "Vault and Brain: restricted notes after a passkey, and vault tools for jobs",
-    "note": "The vault service is installed and Areas and Capture are live (PR 194). Part 2 is being built on the Mac mini's queue from Claude's specs, then reviewed: restricted notes open with the passkey, and jobs read and draft notes through the tool server."
+    "note": "The vault service is installed and Areas and Quick notes are live (PR 194). Part 2 is being built on the Mac mini's queue from Claude's specs, then reviewed: restricted notes open with the passkey, and jobs read and draft notes through the tool server."
   },
   "next": [
     "Restricted vault notes in Brain after a passkey step-up",
@@ -47,7 +47,7 @@
       "state": "building",
       "slices_done": 6,
       "slices_total": 9,
-      "note": "Vault layout, parser, index and rollups, the vault service (installed), Areas, Capture, Jobs, Personas and Decisions are done. Still open: vault part 2, the move of personal records into notes, and the final check in Brain."
+      "note": "Vault layout, parser, index and rollups, the vault service (installed), Areas, Quick notes, Jobs, Personas and Decisions are done. Still open: vault part 2, the move of personal records into notes, and the final check in Brain."
     },
     {
       "id": "3",

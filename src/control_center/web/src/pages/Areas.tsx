@@ -1,7 +1,7 @@
 /**
  * @file Areas: one card per area from the vault's rollups.
  *
- * Read-only by design. The vault is read-only in Brain except Capture.
+ * Read-only by design. The vault is read-only in Brain except Quick notes.
  */
 import { useAreas } from "../api/queries";
 import type { AreaCard, AreasOverview, Row, StatusLabel } from "../api/types";

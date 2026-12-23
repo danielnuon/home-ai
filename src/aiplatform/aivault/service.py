@@ -487,7 +487,7 @@ class VaultService:
         )
         with self._capture_lock:
             if self._captures_on(cls, day) >= CAPTURES_PER_DAY:
-                raise Refusal("refused", f"{CAPTURES_PER_DAY} captures today is the limit.")
+                raise Refusal("refused", f"{CAPTURES_PER_DAY} quick notes today is the limit.")
             for _ in range(2):
                 rel = f"captures/{day}-{stem[:60].rstrip('-')}-{secrets.token_hex(3)}.md"
                 try:

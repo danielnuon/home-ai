@@ -1,7 +1,7 @@
 /**
  * @file NoteView: one vault note opened read-only, rendered with the safe Markdown renderer.
  *
- * Read-only by design: the vault is read-only in Brain except Capture. The body goes through the
+ * Read-only by design: the vault is read-only in Brain except Quick notes. The body goes through the
  * same renderer as chat replies (PR 154), which never builds HTML from the text.
  */
 import { useParams } from "react-router-dom";
