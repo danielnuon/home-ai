@@ -77,7 +77,8 @@ def problems(text: str, exists: Callable[[str], bool]) -> list[str]:
     """Hard problems that would make the task fail however well the agent works.
 
     Checked: front matter between ``---`` lines; an ``id``; double-quoted strings PyYAML would
-    refuse; and, for a code job (``job:`` absent or ``code``), every allowed path that does not
+    refuse; a code job (``job:`` absent or ``code``) with ``data_class:`` must be ``public``;
+    and, for a code job (``job:`` absent or ``code``), every allowed path that does not
     exist (``exists(path)`` false) must be under ``tests/`` or named in the body on a line with
     a word from :data:`NEW_WORDS`.
 
@@ -96,6 +97,17 @@ def problems(text: str, exists: Callable[[str], bool]) -> list[str]:
     if not _keys(lines).get("id"):
         found.append("no id in the front matter")
     if _code_job(lines):
+        dc = _keys(lines).get("data_class")
+        if dc is not None:
+            # Strip spaces and one pair of surrounding quotes
+            dc = dc.strip()
+            if len(dc) >= 2 and dc[0] == dc[-1] and dc[0] in ("'", '"'):
+                dc = dc[1:-1].strip()
+            if dc != "public":
+                found.append(
+                    "a code job must be data_class: public "
+                    "(its branch is pushed to a public repository)"
+                )
         paths = _list(lines, "allowed_paths")
         lowered = body.lower().splitlines()
         for path in paths:
