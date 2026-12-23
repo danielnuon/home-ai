@@ -1,5 +1,5 @@
 /**
- * @file The preview's vault: two areas and a few notes, so Areas, a note, Today's "Due and
+ * @file The preview's vault: three areas and a few notes, so Areas, a note, Today's "Due and
  * waiting" and Quick notes can be tried without the Mac. Dates are fixed; the preview never reads a
  * real vault. Captures are kept in memory until the page reloads.
  */
@@ -20,6 +20,7 @@ interface SampleNote {
 
 const AREAS: { slug: string; name: string; cls: Cls }[] = [
   { slug: "home-yard", name: "Home and yard", cls: "internal" },
+  { slug: "reading", name: "Reading and learning", cls: "internal" },
   { slug: "side-projects", name: "Side projects", cls: "public" },
 ];
 
@@ -47,6 +48,30 @@ const NOTES: SampleNote[] = [
     title: "Garden planner app",
     front: { type: "project", status: "active", due: "2026-12-20" },
     body: "# Garden planner app\n\nA small app to plan the beds.\n",
+  },
+  {
+    cls: "internal",
+    rel: "captures/furnace-filter.md",
+    area: "home-yard",
+    title: "Change the furnace filter",
+    front: { type: "note", area: "home-yard" },
+    body: "The filter by the stairs is grey. Buy two and swap one before the cold week.\n",
+  },
+  {
+    cls: "internal",
+    rel: "captures/soil-book.md",
+    area: "reading",
+    title: "Book about soil",
+    front: { type: "note", area: "reading" },
+    body: "Mentioned on the radio.\n",
+  },
+  {
+    cls: "internal",
+    rel: "drafts/roofer-email.md",
+    area: "home-yard",
+    title: "Email to the roofer",
+    front: { type: "note", area: "home-yard" },
+    body: "Hello, here are the photos of the north side.\n",
   },
 ];
 
@@ -155,4 +180,44 @@ export function capture(body: Record<string, unknown>): S["CaptureResult"] {
     body: `# ${title}\n\n${text}\n`,
   });
   return { rel, cls };
+}
+
+/** GET /vault-recent/:folder. */
+export function vaultRecent(folder: string): S["RecentNotes"] {
+  const notes = [...captured].reverse().concat(NOTES);
+  return {
+    notes: notes
+      .filter((n) => n.rel.startsWith(`${folder}/`))
+      .map(({ cls, rel, title, area }) => ({
+        cls,
+        rel,
+        title,
+        area,
+        written: "2026-12-17T08:00:00Z",
+      })),
+  };
+}
+
+/** POST /capture/file: the same moves and refusals as the server, on the sample notes. */
+export function fileCapture(body: S["FileCaptureRequest"]): S["FileCaptureResult"] {
+  const note = [...NOTES, ...captured].find((n) => n.cls === body.cls && n.rel === body.rel);
+  if (!note) throw notFound("That note isn't there any more.");
+  if (note.cls === "public") throw refused("Only a quick note can be filed.");
+  if (!AREAS.some((a) => a.slug === body.area && a.cls === note.cls)) {
+    throw refused("That area is not in that class.");
+  }
+  note.rel = note.rel.replace("captures/", body.kind === "project" ? "projects/" : "notes/");
+  note.area = body.area;
+  note.front = { type: body.kind, area: body.area };
+  if (body.kind !== "note") note.front.status = "active";
+  if (body.due) note.front.due = body.due;
+  return { rel: note.rel, cls: "internal" };
+}
+
+let jobs = 0;
+
+/** POST /capture/jobs: nothing runs in the preview. */
+export function startJob(): S["JobStarted"] {
+  jobs += 1;
+  return { id: `job-20261217-080000-${String(jobs).padStart(6, "0")}` };
 }

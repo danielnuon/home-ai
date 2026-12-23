@@ -1,7 +1,8 @@
 /**
  * @file NoteView: one vault note opened read-only, rendered with the safe Markdown renderer.
  *
- * Read-only by design: the vault is read-only in Brain except Quick notes. The body goes through the
+ * The text is read-only in Brain. A quick note can be filed here, and Atlas can be asked about
+ * any public or internal note. The body goes through the
  * same renderer as chat replies (PR 154), which never builds HTML from the text.
  */
 import { useParams } from "react-router-dom";
@@ -10,6 +11,9 @@ import type { NoteView as Note } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
+import { AskAtlas } from "./capture/AskAtlas";
+import { FileNote } from "./capture/FileNote";
+import { isQuickNote } from "./capture/words";
 
 const CLASS_WORD: Record<Note["cls"], string> = {
   public: "Public",
@@ -39,7 +43,7 @@ function NoteBody({ note }: { note: Note }) {
   return (
     <Page
       title={note.title}
-      subtitle={`${CLASS_WORD[note.cls]} · ${note.rel} · read-only`}
+      subtitle={`${CLASS_WORD[note.cls]} · ${note.rel}${isQuickNote(note.rel) ? "" : " · read-only"}`}
       actions={
         editor ? (
           <a className="button" href={editor} rel="noreferrer">
@@ -48,23 +52,36 @@ function NoteBody({ note }: { note: Note }) {
         ) : undefined
       }
     >
-      {fields.length > 0 && (
-        <Section title="Details">
-          <dl className="card stack">
-            {fields.map(([key, value]) => (
-              <div key={key} className="row">
-                <dt className="muted">{frontLabel(key)}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </Section>
-      )}
-      <Section title="Note">
-        <div className="card">
-          <Markdown text={note.body} />
+      <div className="note-columns">
+        <div className="stack">
+          {fields.length > 0 && (
+            <Section title="Details">
+              <dl className="card stack">
+                {fields.map(([key, value]) => (
+                  <div key={key} className="row">
+                    <dt className="muted">{frontLabel(key)}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Section>
+          )}
+          <Section title="Note">
+            <div className="card">
+              <Markdown text={note.body} />
+            </div>
+          </Section>
         </div>
-      </Section>
+        <div className="stack">
+          <FileNote key={note.rel} note={note} />
+          {note.cls !== "restricted" && (
+            <AskAtlas
+              key={`ask ${note.rel}`}
+              about={{ cls: note.cls, rel: note.rel, title: note.title, meta: "This note" }}
+            />
+          )}
+        </div>
+      </div>
     </Page>
   );
 }

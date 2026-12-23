@@ -93,6 +93,26 @@ class VaultToday(ContractModel):
     waiting: list[VaultItem]
 
 
+RecentFolder = Literal["captures", "drafts"]
+
+
+class RecentNote(ContractModel):
+    """One note in the captures or drafts folder; public and internal only."""
+
+    rel: str
+    cls: VaultClass
+    title: str
+    area: str
+    """The area slug; ``""`` for a note with no area."""
+    written: datetime
+
+
+class RecentNotes(ContractModel):
+    """The newest captures or drafts, newest first, at most 30, public and internal only."""
+
+    notes: list[RecentNote]
+
+
 class CaptureRequest(ContractModel):
     """A quick note from the phone, filed later by a triage job."""
 

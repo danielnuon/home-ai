@@ -34,7 +34,10 @@ def test_vault_watch_emits_on_fingerprint_transitions() -> None:
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(_run())
 
-    expected = [call("areas", "notes", "vault-today"), call("areas", "notes", "vault-today")]
+    expected = [
+        call("areas", "notes", "vault-today", "vault-recent"),
+        call("areas", "notes", "vault-today", "vault-recent"),
+    ]
     assert backends.bus.changed.call_args_list == expected
 
 
@@ -62,7 +65,10 @@ def test_vault_watch_tracks_availability_transitions() -> None:
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(_run())
 
-    expected = [call("areas", "notes", "vault-today"), call("areas", "notes", "vault-today")]
+    expected = [
+        call("areas", "notes", "vault-today", "vault-recent"),
+        call("areas", "notes", "vault-today", "vault-recent"),
+    ]
     assert backends.bus.changed.call_args_list == expected
 
 
@@ -112,7 +118,7 @@ def test_vault_watch_no_spurious_emissions() -> None:
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(_run())
 
-    # Only "areas", "notes", "vault-today" should be emitted
+    # Only the vault's resources should be emitted
     for c in backends.bus.changed.call_args_list:
         args = c[0]
         for arg in args:

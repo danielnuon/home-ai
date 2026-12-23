@@ -3451,6 +3451,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/vault-recent/{folder}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Vault Recent
+     * @description The newest captures or drafts.
+     */
+    get: operations["vault_recent_api_v1_vault_recent__folder__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/capture": {
     parameters: {
       query?: never;
@@ -3465,6 +3485,46 @@ export interface paths {
      * @description File a quick note under the class's ``captures/`` folder.
      */
     post: operations["capture_api_v1_capture_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/capture/file": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * File Capture
+     * @description Move one capture to its place in the same class.
+     */
+    post: operations["file_capture_api_v1_capture_file_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/capture/jobs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start Job
+     * @description Start a draft, summary or triage job; a triage is told the internal areas.
+     */
+    post: operations["start_job_api_v1_capture_jobs_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5089,6 +5149,42 @@ export interface components {
       categories: string[];
     };
     /**
+     * FileCaptureRequest
+     * @description The Owner's own choice of where one capture goes; the note stays in its class.
+     */
+    FileCaptureRequest: {
+      /**
+       * Cls
+       * @default internal
+       * @enum {string}
+       */
+      cls: "public" | "internal";
+      /** Rel */
+      rel: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "note" | "task" | "project";
+      /** Area */
+      area: string;
+      /** Due */
+      due?: string | null;
+    };
+    /**
+     * FileCaptureResult
+     * @description Where the note is now.
+     */
+    FileCaptureResult: {
+      /** Rel */
+      rel: string;
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal";
+    };
+    /**
      * FinanceOverview
      * @description The Finance page for one principal. Every figure is computed in code, never by a model.
      */
@@ -5548,6 +5644,52 @@ export interface components {
       paused: boolean;
       /** Time */
       time: string | null;
+    };
+    /**
+     * JobNote
+     * @description One note a job reads.
+     */
+    JobNote: {
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal";
+      /** Rel */
+      rel: string;
+    };
+    /**
+     * JobStart
+     * @description A draft, triage or summary job to start on the local model.
+     *
+     *     ``title`` and ``instructions`` are not used for a triage: Brain words that one itself.
+     */
+    JobStart: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "draft" | "triage" | "summarize";
+      /**
+       * Title
+       * @default
+       */
+      title: string;
+      /**
+       * Instructions
+       * @default
+       */
+      instructions: string;
+      /** Notes */
+      notes?: components["schemas"]["JobNote"][];
+    };
+    /**
+     * JobStarted
+     * @description The job was handed to the queue; its draft shows on the Quick notes page when it is done.
+     */
+    JobStarted: {
+      /** Id */
+      id: string;
     };
     /**
      * JobTime
@@ -6993,6 +7135,36 @@ export interface components {
       steps: string[];
       /** Source */
       source: string;
+    };
+    /**
+     * RecentNote
+     * @description One note in the captures or drafts folder; public and internal only.
+     */
+    RecentNote: {
+      /** Rel */
+      rel: string;
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal" | "restricted";
+      /** Title */
+      title: string;
+      /** Area */
+      area: string;
+      /**
+       * Written
+       * Format: date-time
+       */
+      written: string;
+    };
+    /**
+     * RecentNotes
+     * @description The newest captures or drafts, newest first, at most 30, public and internal only.
+     */
+    RecentNotes: {
+      /** Notes */
+      notes: components["schemas"]["RecentNote"][];
     };
     /**
      * RecordCreate
@@ -15143,6 +15315,42 @@ export interface operations {
       };
     };
   };
+  vault_recent_api_v1_vault_recent__folder__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        folder: "captures" | "drafts";
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecentNotes"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   capture_api_v1_capture_post: {
     parameters: {
       query?: never;
@@ -15168,6 +15376,82 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CaptureResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  file_capture_api_v1_capture_file_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileCaptureRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileCaptureResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_job_api_v1_capture_jobs_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["JobStart"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobStarted"];
         };
       };
       /** @description Validation Error */

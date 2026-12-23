@@ -7,7 +7,13 @@ from control_center.contract.vault import (
     AreasOverview,
     CaptureRequest,
     CaptureResult,
+    FileCaptureRequest,
+    FileCaptureResult,
+    JobStart,
+    JobStarted,
     NoteView,
+    RecentFolder,
+    RecentNotes,
     VaultClass,
     VaultToday,
 )
@@ -40,7 +46,29 @@ def vault_today(backends: BackendsDep) -> VaultToday:
     return backends.vault.today()
 
 
+@router.get("/vault-recent/{folder}")
+def vault_recent(folder: RecentFolder, backends: BackendsDep) -> RecentNotes:
+    """The newest captures or drafts."""
+    return backends.vault.recent(folder)
+
+
 @router.post("/capture")
 def capture(body: CaptureRequest, backends: BackendsDep) -> CaptureResult:
     """File a quick note under the class's ``captures/`` folder."""
     return backends.vault.capture(body)
+
+
+@router.post("/capture/file")
+def file_capture(body: FileCaptureRequest, backends: BackendsDep) -> FileCaptureResult:
+    """Move one capture to its place in the same class."""
+    return backends.vault.file_capture(body)
+
+
+@router.post("/capture/jobs", status_code=202)
+def start_job(body: JobStart, backends: BackendsDep) -> JobStarted:
+    """Start a draft, summary or triage job; a triage is told the internal areas."""
+    areas: list[tuple[str, str]] = []
+    if body.kind == "triage":
+        cards = backends.vault.areas().areas
+        areas = [(card.slug, card.name) for card in cards if card.cls == "internal"]
+    return backends.vault_jobs.start(body, areas)
