@@ -230,7 +230,6 @@ a.live-filter {
   text-decoration: none;
 }
 
-/* The agent's words and long titles, cut to two or three lines. */
 /* Whoever reviews next: a plain outline the size of a face, so it never reads as an agent. */
 .job-reviewer {
   display: grid;
@@ -241,6 +240,7 @@ a.live-filter {
   border-radius: 50%;
 }
 
+/* The agent's words and long titles, cut to two or three lines. */
 .job-lines {
   display: -webkit-box;
   -webkit-line-clamp: 2;
