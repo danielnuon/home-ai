@@ -8,7 +8,7 @@ from tests.aiplatform.test_queue_occupancy_log import tq
 def test_occupancy_sample_after_boot_with_finite_clock(monkeypatch):
     """Assert occupancy log calls match clock call counts [1, 3] after supervise returns."""
     # Finite fake clock values consumed by time.monotonic()
-    clock = Mock(side_effect=[0.0, 1.0, 60.0, 61.0])
+    clock = Mock(side_effect=[0.0, 0.0, 1.0, 60.0, 61.0])
 
     # Eligible side_effect: four lists of task dicts
     eligible = Mock(
@@ -30,6 +30,9 @@ def test_occupancy_sample_after_boot_with_finite_clock(monkeypatch):
     from types import SimpleNamespace
 
     monkeypatch.setattr(tq, "time", SimpleNamespace(monotonic=clock, sleep=Mock()))
+
+    # Neutralise the update check so the test measures only occupancy sampling
+    monkeypatch.setattr(tq, "_poll_update", lambda q, check, last, draining: (last, draining))
 
     # Replace tq.collect: clears running only on its fourth call
     collect_call_count = 0
@@ -59,4 +62,4 @@ def test_occupancy_sample_after_boot_with_finite_clock(monkeypatch):
     tq.supervise(q, 1, Mock())
 
     # Assert the log calls match expected clock call counts
-    assert log_calls == [1, 3]
+    assert log_calls == [2, 4]
