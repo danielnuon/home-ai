@@ -172,6 +172,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   (`migration_check.py`: row counts, a summary that names no row, and a readback check; vm3 to vm18).
   Next come the reader and the desk command (mg1 to mg6), then a dry run with a count check, then one
   Owner tap for the real run.
+- **Queued for the vault and chat**: chat reads public and internal notes through Brain's own vault
+  operations (cn1, cn2); after the move, the brief keeps its "Waiting on you" lines and the weekly
+  review reads warranty dates from the vault (nd1 to nd4); a daily job proposes where new captures
+  belong, and moves nothing (ct1 to ct3); the vault keeps a local git history that only the vault
+  service can open (vh1, vh2).
 - **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
