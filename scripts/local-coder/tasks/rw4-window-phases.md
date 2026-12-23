@@ -2,9 +2,9 @@
 id: rw4-window-phases
 kind: feature
 risk: R2
-priority: 6
-steps: 60
-minutes: 40
+priority: 2
+steps: 80
+minutes: 60
 data_class: public
 allowed_paths:
   - scripts/local-coder/review_window.py
