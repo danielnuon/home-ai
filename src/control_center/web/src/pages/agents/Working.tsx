@@ -72,14 +72,12 @@ function Handoff({ from }: { from: Agent }) {
       </li>
       <li className="relay-step">
         <span className="relay-link live" aria-hidden="true" />
-        <Link to="/agents?show=review" className="relay-stop">
+        <Link to="/agents?show=review" className="relay-stop job-reviewer-stop">
           <span className="job-reviewer">
             <Cloud size={40} strokeWidth={1.25} aria-hidden="true" />
             <Search size={14} strokeWidth={2.25} aria-hidden="true" />
           </span>
-          <span className="tiny">
-            <span className="visually-hidden">Reviewed next by </span>Claude or Codex
-          </span>
+          <span className="tiny">Cloud reviewer</span>
         </Link>
       </li>
     </ol>

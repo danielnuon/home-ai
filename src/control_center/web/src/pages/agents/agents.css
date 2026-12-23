@@ -230,6 +230,11 @@ a.live-filter {
   text-decoration: none;
 }
 
+/* Wide enough for its name on one line. */
+.job-card .job-reviewer-stop {
+  width: 88px;
+}
+
 /* Whoever reviews next: a cloud as tall as a face, with the magnifying glass in its middle. */
 .job-reviewer {
   display: grid;

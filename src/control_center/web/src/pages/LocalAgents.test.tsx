@@ -159,7 +159,7 @@ test("everything on the page opens what it shows, and nothing changes the queue"
     "href",
     "/personas/eng-0-bedrock",
   );
-  expect(within(card).getByRole("link", { name: /Claude or Codex/ })).toHaveAttribute(
+  expect(within(card).getByRole("link", { name: "Cloud reviewer" })).toHaveAttribute(
     "href",
     "/agents?show=review",
   );
