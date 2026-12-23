@@ -403,7 +403,6 @@ class Queue:
             self.log(f"refused fix for {task_id}: {err}")
             return
         (self.root / "inbox" / f"{new_id}.md").write_text(spec)
-        task["replaced_by"] = [*task.get("replaced_by", []), new_id]
         self.save(task, "fix_requested", f"fix queued as {new_id}")
 
     def supersede(self, old_id: str, new_ids: list[str]) -> str:

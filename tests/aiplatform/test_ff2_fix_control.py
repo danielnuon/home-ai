@@ -97,6 +97,8 @@ def test_fix_control_queues_fix_task(tmp_path: Path) -> None:
     orig_events = [e for e in events if e["id"] == task_id]
     assert orig_events[-1]["event"] == "fix_requested"
     assert "fix queued as" in orig_events[-1]["note"]
+    # Original task replaced_by stays empty
+    assert orig["replaced_by"] == []
 
     # Control file is gone
     assert not (q.root / "control" / f"{task_id}.fix").exists()
@@ -202,3 +204,91 @@ def test_fix_running_task_stays_in_control(tmp_path: Path) -> None:
 def test_fix_in_verbs() -> None:
     """Fix in tq.VERBS."""
     assert "fix" in tq.VERBS
+
+
+def test_original_goal_no_front_matter(tmp_path: Path) -> None:
+    """The fix spec's ## Original goal holds the original's Goal text.
+
+    Nothing of its front matter appears under that heading.
+    """
+    q = tq.Queue(tmp_path / "q")
+    task_id = "task-abc123"
+    spec = _make_task_spec(
+        task_id, allowed_paths="scripts/foo.py", checks="ruff check scripts/foo.py"
+    )
+    (q.root / "inbox" / f"{task_id}.md").write_text(spec)
+    q.ingest()
+
+    task = q.load(task_id)
+    task["state"] = "review"
+    q.save(task, "review")
+
+    (q.root / "control" / f"{task_id}.fix").write_text("Finding X\n")
+    q.apply_controls()
+    q.ingest()
+
+    new_id = f"{task_id[:58]}-f1"
+    spec_path = q.root / "tasks" / f"{new_id}.md"
+    spec_text = spec_path.read_text()
+
+    # Original goal should contain the Goal text
+    assert "## Original goal" in spec_text
+    assert "A test task." in spec_text
+    # But should NOT contain front matter under ## Original goal
+    # (allowed_paths in front matter is fine, just not under Original goal)
+    goal_section = spec_text.split("## Original goal\n")[1].split("\n\n")[0]
+    assert "allowed_paths:" not in goal_section
+
+
+def test_refusal_logs_pending(tmp_path: Path) -> None:
+    """The refusal for a pending task logs a line containing refused fix for <id>: state pending."""
+    q = tq.Queue(tmp_path / "q")
+    task_id = "task-abc123"
+    drop(q, task_id, "allowed_paths: [scripts/foo.py]\nchecks: [ruff check scripts/foo.py]")
+
+    task = q.load(task_id)
+    task["state"] = "pending"
+    q.save(task, "pending")
+
+    (q.root / "control" / f"{task_id}.fix").write_text("Finding X\n")
+    q.apply_controls()
+
+    # Check the log file
+    log_path = q.root / "logs" / "supervisor.log"
+    assert log_path.exists()
+    log_text = log_path.read_text()
+    assert f"refused fix for {task_id}: state pending" in log_text
+
+
+def test_fix_file_longer_than_8000(tmp_path: Path) -> None:
+    """A .fix file longer than 8000 characters.
+
+    Only findings within the first 8000 characters reach the spec.
+    """
+    q = tq.Queue(tmp_path / "q")
+    task_id = "task-abc123"
+    drop(q, task_id, "allowed_paths: [scripts/foo.py]\nchecks: [ruff check scripts/foo.py]")
+
+    task = q.load(task_id)
+    task["state"] = "review"
+    q.save(task, "review")
+
+    # Create a findings string longer than 8000 chars
+    # Put a unique finding after character 8000
+    findings_before = "Finding before 8000\n"
+    padding = "x" * (8000 - len(findings_before))
+    unique_finding = "UNIQUE_FINDING_AFTER_8000"
+    findings = findings_before + padding + unique_finding
+
+    (q.root / "control" / f"{task_id}.fix").write_text(findings)
+    q.apply_controls()
+    q.ingest()
+
+    new_id = f"{task_id[:58]}-f1"
+    spec_path = q.root / "tasks" / f"{new_id}.md"
+    spec_text = spec_path.read_text()
+
+    # The finding before 8000 should be present
+    assert "Finding before 8000" in spec_text
+    # The unique finding after 8000 should NOT be present
+    assert unique_finding not in spec_text

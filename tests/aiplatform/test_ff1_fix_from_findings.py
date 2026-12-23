@@ -272,3 +272,118 @@ def test_default_values():
     assert front["steps"] == "60"
     assert front["minutes"] == "40"
     assert front["data_class"] == "public"
+
+
+def test_finding_truncation_exact_length():
+    """A 400-char finding becomes exactly 300 chars; a 300-char one is kept whole."""
+    long_finding = "x" * 400
+    short_finding = "y" * 300
+    _new_id, spec = review_fix.fix_spec(
+        task_id="ab1-thing",
+        front=ORIGINAL_FRONT,
+        body=ORIGINAL_BODY,
+        findings=f"{long_finding}\n{short_finding}",
+        number=1,
+    )
+    # The 400-char finding should be truncated to exactly 300
+    truncated = f"- {long_finding[:300]}"
+    assert truncated in spec
+    assert len(truncated) == 300 + 2  # "- " prefix
+    # The 300-char finding should be kept whole
+    assert f"- {short_finding}" in spec
+
+
+def test_goal_truncation():
+    """A ## Goal text of 3500 characters is cut to exactly 3000."""
+    goal_text = "g" * 3500
+    body = f"## Goal\n\n{goal_text}\n\n## Boundaries\n\nSome boundaries."
+    _new_id, spec = review_fix.fix_spec(
+        task_id="ab1-thing",
+        front=ORIGINAL_FRONT,
+        body=body,
+        findings="some finding",
+        number=1,
+    )
+    assert "## Original goal" in spec
+    # The goal text in the spec should be exactly 3000 chars
+    goal_section = spec.split("## Original goal\n")[1].split("\n\n")[0]
+    assert len(goal_section) == 3000
+
+
+def test_long_task_id_prefix():
+    """A 64-character task id gives a new id whose part before -f1 is exactly the first 58 chars."""
+    long_task_id = "a" * 64
+    new_id, _spec = review_fix.fix_spec(
+        task_id=long_task_id,
+        front=ORIGINAL_FRONT,
+        body=ORIGINAL_BODY,
+        findings="some finding",
+        number=1,
+    )
+    assert new_id == f"{long_task_id[:58]}-f1"
+
+
+def test_tests_key_copied():
+    """Tests are copied when present; when absent there is no tests key."""
+    front_with_tests = {**ORIGINAL_FRONT, "tests": ["test_x.py"]}
+    _new_id, spec = review_fix.fix_spec(
+        task_id="ab1-thing",
+        front=front_with_tests,
+        body=ORIGINAL_BODY,
+        findings="some finding",
+        number=1,
+    )
+    front = _make_front(spec)
+    assert front["tests"] == ["test_x.py"]
+
+    front_without_tests = {k: v for k, v in ORIGINAL_FRONT.items() if k != "tests"}
+    _new_id2, spec2 = review_fix.fix_spec(
+        task_id="ab1-thing",
+        front=front_without_tests,
+        body=ORIGINAL_BODY,
+        findings="some finding",
+        number=1,
+    )
+    front2 = _make_front(spec2)
+    assert "tests" not in front2
+
+
+def test_spec_headings_and_title():
+    """The spec has ## Goal, ## Findings, ## Boundaries and the title line."""
+    _new_id, spec = review_fix.fix_spec(
+        task_id="ab1-thing",
+        front=ORIGINAL_FRONT,
+        body=ORIGINAL_BODY,
+        findings="some finding",
+        number=1,
+    )
+    assert "## Goal" in spec
+    assert "## Findings" in spec
+    assert "## Boundaries" in spec
+    assert "# Fix what the review of ab1-thing found" in spec
+
+
+def test_findings_on_separate_lines():
+    """Findings bullets are on separate lines."""
+    _new_id, spec = review_fix.fix_spec(
+        task_id="ab1-thing",
+        front=ORIGINAL_FRONT,
+        body=ORIGINAL_BODY,
+        findings="a\nb",
+        number=1,
+    )
+    assert "- a\n- b" in spec
+
+
+def test_goal_heading_with_trailing_spaces():
+    """A ## Goal heading with trailing spaces is still found."""
+    body = "## Goal   \n\nSome goal text.\n\n## Boundaries\n\nSome boundaries."
+    _new_id, spec = review_fix.fix_spec(
+        task_id="ab1-thing",
+        front=ORIGINAL_FRONT,
+        body=body,
+        findings="some finding",
+        number=1,
+    )
+    assert "## Original goal" in spec
+    assert "Some goal text." in spec
