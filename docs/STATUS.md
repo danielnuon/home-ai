@@ -120,6 +120,9 @@ fixtures set distinct initial times so those checks work on coarse temporary fil
 The parallel-agent benchmark runner (`scripts/local-coder/bench_parallel.py`) is ready. Batched
 decode's engine path and service flags (mb3c to mb10) wait for mb11, which starts a fresh batch
 after a failed one. Leave the worker count at two until measured.
+`task_queue.py` passes its own type check (ty1). `make lint` does not type-check `scripts/`, so a
+spec that edits that file carries the `mypy` check itself.
+
 Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds the submitted copies.
 
 ## Blocked or waiting
