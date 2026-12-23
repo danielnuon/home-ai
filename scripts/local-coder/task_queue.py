@@ -182,8 +182,13 @@ def now() -> str:
 
 
 def unquote(value: str) -> str:
-    """``value`` without one pair of matching surrounding quotes."""
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+    """``value`` without one pair of matching surrounding quotes.
+
+    For single-quoted values, replaces every ``''`` with ``'`` (YAML style).
+    """
+    if len(value) >= 2 and value[0] == value[-1] and value[0] == "'":
+        return value[1:-1].replace("''", "'")
+    if len(value) >= 2 and value[0] == value[-1] and value[0] == '"':
         return value[1:-1]
     return value
 
