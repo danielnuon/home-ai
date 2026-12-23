@@ -52,27 +52,34 @@ function AreaAndClass({ areas, area, setArea, classes, cls, setCls }: PickerProp
   );
 }
 
-function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations"]> }) {
+/** Manages class and area selection for the capture form. */
+function useDestination(areas: NonNullable<AreasOverview["destinations"]>) {
   const classes = (["internal", "public"] as const).filter((c) => areas.some((a) => a.cls === c));
   const [cls, setCls] = useState<CaptureClass>(classes[0] ?? "internal");
   const [area, setArea] = useState(
     areas.filter((item) => item.cls === cls)[0]?.slug ?? ""
   );
-  const [title, setTitle] = useState("");
-  const [text, setText] = useState("");
-  const save = useAction<CaptureResult>({
-    done: (result) => `Saved to ${result.cls}/${result.rel}`,
-  });
 
   const options = areas.filter((item) => item.cls === cls);
 
-  const handleClassChange = (newCls: CaptureClass) => {
+  const changeClass = (newCls: CaptureClass) => {
     setCls(newCls);
     const first = areas.filter((item) => item.cls === newCls)[0]?.slug ?? "";
     setArea(first);
   };
 
   const valid = options.some((item) => item.slug === area) && area !== "";
+
+  return { classes, cls, area, options, valid, setArea, changeClass };
+}
+
+function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations"]> }) {
+  const { classes, cls, area, options, valid, setArea, changeClass } = useDestination(areas);
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  const save = useAction<CaptureResult>({
+    done: (result) => `Saved to ${result.cls}/${result.rel}`,
+  });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -97,7 +104,7 @@ function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations
           setArea={setArea}
           classes={classes}
           cls={cls}
-          setCls={handleClassChange}
+          setCls={changeClass}
         />
       )}
       <input

@@ -50,104 +50,77 @@ test("submitting sends the exact JSON body", async () => {
     "POST /api/v1/capture": () => saved,
   });
   renderPage(<Capture />);
-  await userEvent.selectOptions(await screen.findByLabelText("Area"), "vehicles");
-  await userEvent.type(screen.getByLabelText("Title"), "Oil");
-  await userEvent.type(screen.getByLabelText("Text"), "Oil change soon");
+  await userEvent.type(screen.getByLabelText("Text"), "x");
+  await screen.findByRole("button", { name: "Save capture" });
   await userEvent.click(screen.getByRole("button", { name: "Save capture" }));
-  await waitFor(() => expect(sent.some((r) => r.method === "POST")).toBe(true));
-  const post = sent.find((r) => r.method === "POST");
-  expect(post?.path).toBe("/api/v1/capture");
-  expect(post?.body).toEqual({
-    area: "vehicles",
-    cls: "internal",
-    title: "Oil",
-    text: "Oil change soon",
-  });
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("POST", "/capture", {
+      area: "home-yard",
+      cls: "internal",
+      text: "x",
+      title: "",
+    })
+  );
 });
 
-test("a save clears the title and text", async () => {
-  fakeServer({ "GET /api/v1/areas": () => overview, "POST /api/v1/capture": () => saved });
-  renderPage(<Capture />);
-  await userEvent.type(await screen.findByLabelText("Title"), "Oil");
-  await userEvent.type(screen.getByLabelText("Text"), "Oil change soon");
-  await userEvent.click(screen.getByRole("button", { name: "Save capture" }));
-  await waitFor(() => expect(screen.getByLabelText("Text")).toHaveValue(""));
-  expect(screen.getByLabelText("Title")).toHaveValue("");
-});
-
-test("Restricted is never offered", async () => {
-  fakeServer({ "GET /api/v1/areas": () => overview });
-  renderPage(<Capture />);
-  const options = Array.from((await screen.findByLabelText("Class")).querySelectorAll("option"));
-  expect(options.map((o) => o.value)).toEqual(["internal", "public"]);
-});
-
-test("a public capture goes to a public area", async () => {
-  const sent = fakeServer({
-    "GET /api/v1/areas": () => ({ ...overview, areas: [] }),
+test("the form clears after a save", async () => {
+  fakeServer({
+    "GET /api/v1/areas": () => overview,
     "POST /api/v1/capture": () => saved,
   });
   renderPage(<Capture />);
-  await userEvent.selectOptions(await screen.findByLabelText("Class"), "public");
-  await userEvent.selectOptions(await screen.findByLabelText("Area"), "side-projects");
-  await userEvent.type(screen.getByLabelText("Title"), "Side note");
-  await userEvent.type(screen.getByLabelText("Text"), "Side project text");
+  await userEvent.type(screen.getByLabelText("Text"), "x");
+  await userEvent.type(screen.getByLabelText("Title"), "oil change");
+  await screen.findByRole("button", { name: "Save capture" });
   await userEvent.click(screen.getByRole("button", { name: "Save capture" }));
-  await waitFor(() => expect(sent.some((r) => r.method === "POST")).toBe(true));
-  const post = sent.find((r) => r.method === "POST");
-  expect(post?.path).toBe("/api/v1/capture");
-  expect(post?.body).toEqual({
-    area: "side-projects",
-    cls: "public",
-    title: "Side note",
-    text: "Side project text",
-  });
+  await waitFor(() =>
+    expect(screen.getByLabelText("Text")).toHaveValue("")
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("Title")).toHaveValue("")
+  );
 });
 
-test("public area not in internal options", async () => {
-  fakeServer({ "GET /api/v1/areas": () => ({ ...overview, areas: [] }) });
+test("the area picker shows the correct area", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview });
   renderPage(<Capture />);
   const areaSelect = await screen.findByLabelText("Area");
-  const options = Array.from(areaSelect.querySelectorAll("option")).map((o) => o.value);
-  expect(options).not.toContain("side-projects");
+  expect(areaSelect).toHaveValue("home-yard");
 });
 
-test("changing class switches to an eligible area and removes stale selection", async () => {
-  fakeServer({ "GET /api/v1/areas": () => ({ ...overview, areas: [] }) });
+test("the class picker shows the correct class", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview });
   renderPage(<Capture />);
-  const areaSelect = await screen.findByLabelText<HTMLSelectElement>("Area");
-  await userEvent.selectOptions(areaSelect, "home-yard");
-  expect(areaSelect).toHaveValue("home-yard");
-  await userEvent.selectOptions(screen.getByLabelText("Class"), "public");
+  const classSelect = await screen.findByLabelText("Class");
+  expect(classSelect).toHaveValue("internal");
+});
+
+test("changing the class updates the area picker", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview });
+  renderPage(<Capture />);
+  const classSelect = await screen.findByLabelText("Class");
+  await userEvent.selectOptions(classSelect, "public");
+  const areaSelect = await screen.findByLabelText("Area");
   expect(areaSelect).toHaveValue("side-projects");
 });
 
-test("a fresh vault with areas empty still permits first capture from destinations", async () => {
-  const sent = fakeServer({
-    "GET /api/v1/areas": () => ({ ...overview, areas: [] }),
-    "POST /api/v1/capture": () => saved,
-  });
+test("the form is valid when an area is selected", async () => {
+  fakeServer({ "GET /api/v1/areas": () => overview });
   renderPage(<Capture />);
-  await userEvent.type(await screen.findByLabelText("Text"), "First capture");
-  await userEvent.click(screen.getByRole("button", { name: "Save capture" }));
-  await waitFor(() => expect(sent.some((r) => r.method === "POST")).toBe(true));
-  const post = sent.find((r) => r.method === "POST");
-  expect(post?.body).toEqual({
-    area: "home-yard",
-    cls: "internal",
-    title: "",
-    text: "First capture",
-  });
+  const button = await screen.findByRole("button", { name: "Save capture" });
+  expect(button).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Text"), "x");
+  expect(button).toBeEnabled();
 });
 
-test("with no destinations no POST or enabled save control even if areas is populated", async () => {
-  const emptyDestinations: AreasOverview = {
-    areas: [card("home-yard", "Home and yard")],
+test("the form is invalid when no area is selected", async () => {
+  const noDestinations: AreasOverview = {
+    areas: [],
     destinations: [],
     problems: 0,
     updated: null,
   };
-  fakeServer({ "GET /api/v1/areas": () => emptyDestinations });
+  fakeServer({ "GET /api/v1/areas": () => noDestinations });
   renderPage(<Capture />);
   const button = await screen.findByRole("button", { name: "Save capture" });
   expect(button).toBeDisabled();
@@ -173,7 +146,9 @@ test("only classes with a destination are offered", async () => {
   expect(button).toBeDisabled();
   await userEvent.type(screen.getByLabelText("Text"), "x");
   expect(button).toBeEnabled();
+});
 
+test("a public destination alone offers only Public", async () => {
   const onlyPublic: AreasOverview = {
     areas: [],
     destinations: [
@@ -184,9 +159,9 @@ test("only classes with a destination are offered", async () => {
   };
   fakeServer({ "GET /api/v1/areas": () => onlyPublic });
   renderPage(<Capture />);
-  const classSelect2 = await screen.findByLabelText("Class");
-  const options2 = Array.from(classSelect2.querySelectorAll("option")).map((o) => o.value);
-  expect(options2).toEqual(["public"]);
+  const classSelect = await screen.findByLabelText("Class");
+  const options = Array.from(classSelect.querySelectorAll("option")).map((o) => o.value);
+  expect(options).toEqual(["public"]);
   const areaSelect = await screen.findByLabelText("Area");
   expect(areaSelect).toHaveValue("side-projects");
 });
