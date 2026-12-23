@@ -14,6 +14,9 @@ constants are pinned in ``tests/aiplatform/test_factory_contracts.py``.
 
 import hashlib
 import hmac
+import os
+import secrets
+import stat
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, NoReturn
@@ -132,9 +135,62 @@ def load_salt(root: Path) -> bytes:
         OSError: The file is a symlink, not a regular file, owned by someone else, readable by
             others, the wrong size, unreadable, or ``root`` is missing. The message names the
             problem, never the bytes. The export is then skipped and the old file removed.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root
-    _not_written("xp1a-private-ids")
+    """
+    salt_path = root / SALT_FILE
+    if not salt_path.exists():
+        tmp_name = secrets.token_hex(8)
+        tmp_path = root / f".export-salt.tmp.{tmp_name}"
+        fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
+        try:
+            os.write(fd, secrets.token_bytes(SALT_BYTES))
+        finally:
+            os.close(fd)
+        try:
+            os.link(str(tmp_path), str(salt_path))
+        except FileExistsError:
+            tmp_path.unlink(missing_ok=True)
+            fd = os.open(str(salt_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                return _read_salt(fd)
+            finally:
+                os.close(fd)
+        tmp_path.unlink(missing_ok=True)
+        fd = os.open(str(salt_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            return _read_salt(fd)
+        finally:
+            os.close(fd)
+
+    try:
+        fd = os.open(str(salt_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        raise OSError("not a regular file") from None
+    try:
+        return _read_salt(fd)
+    finally:
+        os.close(fd)
+
+
+def _read_salt(fd: int) -> bytes:
+    """Read and validate the salt file descriptor."""
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError("not a regular file") from None
+    if st.st_uid != os.getuid():
+        raise OSError("wrong owner")
+    if st.st_mode & 0o077 != 0:
+        raise OSError("readable by others")
+    if st.st_size != SALT_BYTES:
+        raise OSError("wrong size")
+    data = b""
+    while len(data) < SALT_BYTES:
+        chunk = os.read(fd, SALT_BYTES - len(data))
+        if not chunk:
+            break
+        data += chunk
+    if len(data) != SALT_BYTES:
+        raise OSError("wrong size")
+    return data
 
 
 def neutral_id(task_id: str, salt: bytes) -> str:
