@@ -132,3 +132,32 @@ def test_two_limits_on_last_attempt_get_no_bonus(tmp_path: Path) -> None:
         json.loads(x)["event"] for x in (tmp_path / "q" / "events.jsonl").read_text().splitlines()
     ]
     assert events.count("auto_retry") == 0
+
+
+def test_rewritten_spec_starts_a_new_count(tmp_path: Path) -> None:
+    """A rewritten spec starts a new count, so older limits don't block."""
+    q = _queue(tmp_path)
+    text = GOOD.format(id="r").replace("id: r", "id: r\nsteps: 100\nminutes: 40")
+    _drop(q, "r", text)
+    task = _finish(q, "r", exit_status="LimitsExceeded", note="limit")
+    assert task["state"] == "pending"
+    # Rewrite the spec with "Smaller.\n" added
+    text2 = text + "Smaller.\n"
+    _drop(q, "r", text2)
+    task = _finish(q, "r", exit_status="LimitsExceeded", note="limit")
+    assert task["state"] == "pending"
+    task = _finish(q, "r", exit_status="LimitsExceeded", note="limit")
+    assert task["state"] == "blocked"
+
+
+def test_infra_failure_between_limits_still_blocks(tmp_path: Path) -> None:
+    """An infra failure between limits does not reset the count."""
+    q = _queue(tmp_path)
+    text = GOOD.format(id="r").replace("id: r", "id: r\nsteps: 100\nminutes: 40")
+    _drop(q, "r", text)
+    task = _finish(q, "r", exit_status="LimitsExceeded", note="limit")
+    assert task["state"] == "pending"
+    task = _finish(q, "r", infra=True, note="worker down")
+    assert task["state"] == "pending"
+    task = _finish(q, "r", exit_status="LimitsExceeded", note="limit")
+    assert task["state"] == "blocked"
