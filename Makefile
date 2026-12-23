@@ -46,6 +46,7 @@ lint:  ## Every style, type, docstring, dead-code and duplication check, and she
 	uv run ruff format --check .
 	uv run ruff check .
 	uv run mypy
+	uv run mypy --follow-imports=silent scripts/local-coder/diffcheck.py scripts/local-coder/verdict.py scripts/local-coder/shim.py scripts/local-coder/github_client.py
 	uv run lint-imports
 	uv run pydoclint src
 	uv run vulture

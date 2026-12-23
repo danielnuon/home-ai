@@ -421,6 +421,8 @@ def _objects(rows: Any) -> None:
 def _checks(data: dict[str, Any], name: str) -> list[dict[str, Any]]:
     """Never interpret a truncated or ambiguous result as the latest check."""
     rows = data.get("check_runs")
+    if not isinstance(rows, list):
+        rows = []
     _objects(rows)
     count = data.get("total_count")
     if type(count) is not int or count != len(rows):

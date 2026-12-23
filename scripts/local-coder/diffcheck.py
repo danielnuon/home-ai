@@ -13,6 +13,7 @@ import dataclasses
 import fnmatch
 import re
 from collections.abc import Iterable
+from typing import Any
 
 WEAKENING_MARKERS = (
     "pytest.mark.skip",
@@ -59,7 +60,7 @@ def _metadata_path(header: str) -> str:
     return _git_path(pair[len(pair) // 2 + 1 :]).removeprefix("b/")
 
 
-def _file_header(current: dict, line: str) -> None:
+def _file_header(current: dict[str, Any], line: str) -> None:
     """Record header metadata only outside a hunk."""
     if line.startswith("deleted file mode "):
         current["deleted"] = True
@@ -99,7 +100,7 @@ def parse_diff(diff: str) -> list[FileDiff]:  # noqa: C901
     """
     hunk_re = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
     files: list[FileDiff] = []
-    current: dict | None = None
+    current: dict[str, Any] | None = None
     in_hunk = False
     line_counter = 0
 
