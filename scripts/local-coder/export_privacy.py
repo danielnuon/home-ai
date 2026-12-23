@@ -12,6 +12,11 @@ these helpers. Queue tasks xp1a, xp1b and xp2 write the bodies; the docstrings, 
 constants are pinned in ``tests/aiplatform/test_factory_contracts.py``.
 """
 
+import hashlib
+import hmac
+import os
+import secrets
+import stat
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, NoReturn
@@ -62,8 +67,7 @@ def is_private(task: Mapping[str, Any]) -> bool:
     Returns:
         Whether the task is private.
     """
-    _ = task
-    _not_written("xp1a-private-ids")
+    return task.get("data_class") != "public" or bool(task.get("was_private"))
 
 
 def private_ids(tasks: Iterable[Mapping[str, Any]]) -> set[str]:
@@ -81,8 +85,33 @@ def private_ids(tasks: Iterable[Mapping[str, Any]]) -> set[str]:
     Returns:
         The private ids.
     """
-    _ = tasks
-    _not_written("xp1a-private-ids")
+    task_map = {t["id"]: t for t in tasks}
+
+    def _has_private_dep(tid: str, t: Mapping[str, Any]) -> bool:
+        """Whether tid depends on a private or unknown id."""
+        return any(dep not in task_map or dep in private for dep in t.get("depends_on") or [])
+
+    def _is_replaced_by_private(tid: str) -> bool:
+        """Whether tid is named in a private task's replaced_by."""
+        return any(
+            ptid in private and tid in (pt.get("replaced_by") or [])
+            for ptid, pt in task_map.items()
+        )
+
+    private = {t["id"] for t in task_map.values() if is_private(t)}
+    changed = True
+    while changed:
+        changed = False
+        new_private = set()
+        for tid, t in task_map.items():
+            if tid in private:
+                continue
+            if _has_private_dep(tid, t) or _is_replaced_by_private(tid):
+                new_private.add(tid)
+        if new_private - private:
+            private |= new_private
+            changed = True
+    return private
 
 
 def load_salt(root: Path) -> bytes:
@@ -107,9 +136,54 @@ def load_salt(root: Path) -> bytes:
         OSError: The file is a symlink, not a regular file, owned by someone else, readable by
             others, the wrong size, unreadable, or ``root`` is missing. The message names the
             problem, never the bytes. The export is then skipped and the old file removed.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root
-    _not_written("xp1a-private-ids")
+    """
+    salt_path = root / SALT_FILE
+    if not salt_path.exists():
+        tmp_name = secrets.token_hex(8)
+        tmp_path = root / f".export-salt.tmp.{tmp_name}"
+        fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
+        try:
+            data = secrets.token_bytes(SALT_BYTES)
+            written = 0
+            while written < SALT_BYTES:
+                os.lseek(fd, written, os.SEEK_SET)
+                n = os.write(fd, data[written:])
+                written += n
+            os.link(str(tmp_path), str(salt_path))
+        except FileExistsError:
+            pass
+        except OSError:
+            raise
+        finally:
+            tmp_path.unlink(missing_ok=True)
+            os.close(fd)
+    fd = os.open(str(salt_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        return _read_salt(fd)
+    finally:
+        os.close(fd)
+
+
+def _read_salt(fd: int) -> bytes:
+    """Read and validate the salt file descriptor."""
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError("not a regular file") from None
+    if st.st_uid != os.getuid():
+        raise OSError("wrong owner")
+    if st.st_mode & 0o077 != 0:
+        raise OSError("readable by others")
+    if st.st_size != SALT_BYTES:
+        raise OSError("wrong size")
+    data = b""
+    while len(data) < SALT_BYTES:
+        chunk = os.read(fd, SALT_BYTES - len(data))
+        if not chunk:
+            break
+        data += chunk
+    if len(data) != SALT_BYTES:
+        raise OSError("wrong size")
+    return data
 
 
 def neutral_id(task_id: str, salt: bytes) -> str:
@@ -125,8 +199,9 @@ def neutral_id(task_id: str, salt: bytes) -> str:
     Returns:
         The neutral id.
     """
-    _ = task_id, salt
-    _not_written("xp1a-private-ids")
+    return (
+        PRIVATE_PREFIX + hmac.new(salt, task_id.encode(), hashlib.sha256).hexdigest()[:NEUTRAL_HEX]
+    )
 
 
 def export_id(task_id: str, known: Mapping[str, Any], private: set[str], salt: bytes) -> str:
@@ -142,8 +217,9 @@ def export_id(task_id: str, known: Mapping[str, Any], private: set[str], salt: b
         ``task_id`` when it is a key of ``known`` and not in ``private``, else
         :func:`neutral_id`.
     """
-    _ = task_id, known, private, salt
-    _not_written("xp1a-private-ids")
+    if task_id in known and task_id not in private:
+        return task_id
+    return neutral_id(task_id, salt)
 
 
 def private_words(
