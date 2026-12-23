@@ -62,6 +62,18 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
+- Nothing repairs `main` when its checks fail. `mh1` to `mh6` (`scripts/local-coder/main_heal.py`)
+  run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
+  the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
+  9.3.2) is left for the stage where R1 merges by itself.
+- Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
+  (`attention.py`) and show it as Today's alerts (`queue_alerts.py`).
+- Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
+  (`weekly_numbers.py`). `ap1` names the check behind a rolled-back install.
+- The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
+  passkey rule as the Finance page (`finance_closes.py`); the page itself waits for a picture.
+- Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
+  real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),

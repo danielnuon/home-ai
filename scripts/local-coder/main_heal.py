@@ -1,0 +1,288 @@
+"""Heals ``main`` when its CI goes red (spec v2 9.3.7, decision 262).
+
+The factory pass runs :func:`watch` every ten minutes, behind the same switch as its merges. One
+red stretch of ``main`` is one case, kept in :data:`CASE`. The failed jobs run once more first,
+which answers a flaky check. If they fail again and the factory can repeat them, a work item fixes
+them. Otherwise the case parks and the Owner is told (``attention.py``).
+
+Nothing is reverted here. A green check on a revert proves little when CI skips the jobs that
+failed, and a check can turn red with no change at all, so an undone merge could be an innocent
+one. While ``main`` is red the integrator merges nothing, so a fix waits for a merge by hand.
+
+Queue tasks mh1 to mh4 write the bodies; the docstrings and constants are the contract (pinned in
+``test_factory_contracts.py``). This file is a protected path.
+"""
+
+import dataclasses
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, NoReturn
+
+SWITCH = "factory.enabled"
+"""The same switch file as ``factory_pass.SWITCH``."""
+CASE = "heal/main.json"
+"""The open case, in the queue folder: exactly the keys ``version`` (1), ``signature``, ``first``
+and ``head`` (the oldest and newest commit of the red stretch), ``jobs``, ``opened`` (ISO time),
+``step`` (one of :data:`STEPS`) and ``since`` (ISO time the step began)."""
+CLOSED = "heal/closed.jsonl"
+"""One line per closed case: ``version`` (1), ``signature``, ``source`` (``"ci"``), ``first``,
+``opened`` and ``closed`` (ISO times) and ``state`` (one of :data:`ENDS`)."""
+CHECKED = "heal/checked"
+"""An empty file; its modification time is the last look that worked."""
+STEPS = ("waiting", "rerun", "fix", "parked")
+"""How far a case is: CI hasn't answered for the newest commit yet, the failed jobs run again, a
+work item is fixing it, or it needs the Owner."""
+ENDS = ("flaky", "healed", "cleared", "parked")
+"""How a case ended: green after the rerun, green by the fix, green without it, or green after it
+had parked."""
+DEADLINE = timedelta(hours=6)
+"""How long CI may stay without an answer before the case parks."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Tools:
+    """What :func:`watch` needs from GitHub, so tests need no network.
+
+    ``history`` gives ``main``'s commits, newest first, as ``(commit, first parent, state)`` with
+    ``state`` ``"green"``, ``"red"`` or ``"pending"``. ``failed_jobs`` and ``rerun`` are
+    ``GitHub.failed_jobs`` and ``GitHub.rerun_failed``.
+    """
+
+    history: Callable[[], list[tuple[str, str, str]]]
+    failed_jobs: Callable[[str], list[str]]
+    rerun: Callable[[str], None]
+
+
+def _not_written(task: str) -> NoReturn:
+    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+
+    Args:
+        task: The queue task id.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError(f"written by queue task {task}")
+
+
+def red_stretch(rows: Sequence[tuple[str, str, str]]) -> tuple[str, ...]:
+    """The red commits from ``main``'s newest one back to the first that is not red.
+
+    Args:
+        rows: From ``Tools.history``, newest first.
+
+    Returns:
+        Their ids, oldest first; empty when the newest commit is not red.
+    """
+    _ = rows
+    _not_written("mh1-next-step")
+
+
+def next_step(  # noqa: PLR0913,PLR0917 the case and all that is known about it
+    case: Mapping[str, Any] | None,
+    state: str,
+    head: str,
+    first: str,
+    jobs: Sequence[str],
+    allowed: bool,
+    overdue: bool,
+) -> str:
+    """What to do about ``main`` now.
+
+    ``state`` ``"green"``: ``"close"`` with a case, else ``"wait"``.
+
+    ``state`` ``"pending"``, the first that applies: no case, or its ``step`` is ``"waiting"``
+    and its ``head`` is not ``head``: ``"watch"``. Its ``step`` is ``"fix"`` or ``"parked"``:
+    ``"wait"``. ``overdue``: ``"park"``. Otherwise ``"wait"``.
+
+    ``state`` ``"red"``, the first that applies: no case, or its ``step`` is ``"waiting"``, or its
+    ``first`` is not ``first``: ``"rerun"``. Its ``step`` is ``"fix"`` or ``"parked"``: ``"wait"``.
+    Not ``allowed``: ``"park"``. ``jobs`` is not empty and every job is in
+    ``work_plan.CI_JOBS``: ``"fix"``. Otherwise ``"park"``.
+
+    Args:
+        case: The open case, or None.
+        state: The CI state of ``main``'s newest commit.
+        head: That commit.
+        first: The oldest commit of the red stretch, ``""`` when the newest commit is not red.
+        jobs: The CI jobs that failed on the newest commit.
+        allowed: Whether ``heal.limits_ok`` allows one more fix.
+        overdue: Whether the case's step began more than :data:`DEADLINE` ago.
+
+    Returns:
+        ``"close"``, ``"watch"``, ``"rerun"``, ``"fix"``, ``"park"`` or ``"wait"``.
+    """
+    _ = case, state, head, first, jobs, allowed, overdue
+    _not_written("mh1-next-step")
+
+
+def fix_item(queue: Path, first: str, jobs: Sequence[str]) -> bool:
+    """Make the work item that gets the failed jobs green again.
+
+    The folder is ``queue / "work" / "heal-<first 12 digits of first>"``. When it is a real folder
+    already, nothing is written; the answer is True, so a pass that was interrupted can go on,
+    unless ``work_items.CANCELLED`` exists in it or its ``work_items.STATE`` says ``merged``,
+    ``parked`` or ``cancelled``: that item never moves again. When that name is anything else, or
+    ``queue / "work"`` is a symbolic link, the answer is False. ``work`` is made when missing. The
+    item is made under a temporary name that is no valid item id (it starts with a dot), filled,
+    and renamed, so the queue never sees half an item. It holds:
+
+    - ``work_items.REQUEST``: the text of the requirements below.
+    - ``work_items.store_answer(folder, "requirements", ...)`` of this object, for the jobs in
+      the order of ``work_plan.CI_JOBS``: ``title`` ``"Get main's checks green again"``;
+      ``problem`` one line per job, ``"CI's <job> job fails on main since commit <first 12
+      digits>."``; ``criteria`` one per job: given ``"main as it is now"``, when
+      ``"<the job's command> runs"``, then ``"it passes"``; ``leaves_out``
+      ``["Skipping, loosening or removing a test or a check", "Any change the failure doesn't
+      need"]``.
+    - ``work_items.APPROVED`` with ``version`` 1 and the ``digest`` that ``work_items.approved``
+      wants. A repair of the factory's own checks needs no approval of its requirements (spec v2
+      9.3.7); its merge still follows every rule.
+
+    No text from CI's output goes in: only job names this repository defines.
+
+    Args:
+        queue: The queue folder.
+        first: The oldest red commit, 40 hex digits.
+        jobs: The failed jobs, each in ``work_plan.CI_JOBS``.
+
+    Returns:
+        True when the item is there now and can still go on.
+
+    Raises:
+        ValueError: ``first`` is not 40 lowercase hex digits, or ``jobs`` is empty or holds
+            another name.
+    """  # noqa: DOC502 the queue task writing the body raises it
+    _ = queue, first, jobs
+    _not_written("mh2-fix-item")
+
+
+def drop_item(queue: Path, first: str) -> bool:
+    """Whether the fix reached ``main``; when it did not, stop its work item.
+
+    The fix reached ``main`` when the last id of ``work_items.chain(folder, by_id)`` has the
+    ``state`` ``"done"``, with ``by_id`` from the tasks of ``queue / "status.json"``. The item's
+    other tasks don't count: its planner task is done long before the fix is. Otherwise
+    ``work_items.CANCELLED`` with ``{"version": 1}`` goes into the item's folder with
+    ``work_items.write_file``. Someone else repaired ``main``, and an approved item that went on
+    could merge a change nobody needs.
+
+    Args:
+        queue: The queue folder.
+        first: The case's oldest red commit.
+
+    Returns:
+        True when the fix was merged. A missing or unreadable status file and an empty chain
+        count as not merged, and so does a missing folder, where nothing is written.
+    """
+    _ = queue, first
+    _not_written("mh2-fix-item")
+
+
+def read_case(queue: Path) -> dict[str, Any] | None:
+    """The open case, or None when there is none.
+
+    Args:
+        queue: The queue folder.
+
+    Returns:
+        The object in :data:`CASE`. None when the file is missing, a symbolic link, over 16,384
+        bytes, not an object with exactly the documented keys and types, or its ``step`` is
+        unknown.
+    """
+    _ = queue
+    _not_written("mh3-case-file")
+
+
+def save_case(queue: Path, case: Mapping[str, Any]) -> None:
+    """Write :data:`CASE`: a temporary file in the same folder, then ``os.replace``.
+
+    Args:
+        queue: The queue folder. ``heal`` is made when missing.
+        case: The case.
+
+    Raises:
+        OSError: ``heal`` is a symbolic link, or the write failed.
+    """  # noqa: DOC502 the queue task writing the body raises it
+    _ = queue, case
+    _not_written("mh3-case-file")
+
+
+def close_case(queue: Path, case: Mapping[str, Any], now: datetime) -> None:
+    """Record a case whose ``main`` is green again, then delete :data:`CASE`.
+
+    A case whose ``step`` is ``"waiting"`` is only deleted: nothing had failed. Otherwise one
+    line goes to :data:`CLOSED`, with ``state`` ``"flaky"`` for ``"rerun"``, ``"parked"`` for
+    ``"parked"``, and for ``"fix"`` ``"healed"`` when :func:`drop_item` says it was merged, else
+    ``"cleared"``. The line is written before the file is deleted: a crash between the two gives a
+    second line, never a lost case.
+
+    Args:
+        queue: The queue folder.
+        case: The case.
+        now: The time, timezone-aware.
+    """
+    _ = queue, case, now
+    _not_written("mh3-case-file")
+
+
+def past_cases(queue: Path) -> list[dict[str, Any]]:
+    """Earlier cases in the shape ``heal.limits_ok`` reads.
+
+    Args:
+        queue: The queue folder.
+
+    Returns:
+        One ``{"signature", "time", "open"}`` per readable line among the last 200 of
+        :data:`CLOSED`, with ``time`` its ``opened`` as a timezone-aware datetime and ``open``
+        False. Lines whose ``state`` is ``"flaky"`` are left out, because the limit counts fixes.
+        Other lines are skipped; no file, or a symbolic link, gives an empty list.
+    """
+    _ = queue
+    _not_written("mh3-case-file")
+
+
+def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
+    """One look at ``main``; returns the lines to log.
+
+    1. No regular file ``queue / SWITCH`` (a symbolic link doesn't count): ``[]``, and no tool is
+       called.
+    2. ``rows = tools.history()``: the head is ``rows[0][0]``, its state ``rows[0][2]``, and
+       ``first`` the first of :func:`red_stretch`. A case that isn't ``"waiting"`` keeps its own
+       ``first`` while no row from the head back to that commit, that commit included, is green
+       (no row at all when the commit has left the history): a pending commit in between, or a
+       long history, starts no new case. Only for a red head: the jobs are
+       ``tools.failed_jobs(head)``, the signature is ``heal.signature("main", ",".join(jobs))``
+       and ``allowed`` is ``heal.limits_ok(past_cases(queue), signature, now)``. Then
+       :func:`next_step`.
+    3. ``watch``: save a new case with ``step`` ``"waiting"``, ``first`` and ``head`` the head, no
+       jobs and signature ``""``; ``[]``.
+    4. ``rerun``: :func:`close_case` an open case first, because it is about an older failure, so
+       its work item stops too. Save a new case with ``step`` ``"rerun"``, then
+       ``tools.rerun(head)``. The line is ``"main: checks run again"``, or ``"main: rerun
+       refused"`` after an ``Exception``; either way a ``main`` that is still red at the next look
+       counts as really broken.
+    5. ``fix``: :func:`fix_item`, then save ``step`` ``"fix"``; ``"main: fix requested"``. When it
+       answers False, or raises, park instead.
+    6. ``park``: save ``step`` ``"parked"``; ``"main: needs the Owner"``.
+    7. ``close``: :func:`close_case`; ``"main: green again"``, or ``[]`` for a case that was only
+       waiting. ``wait``: ``[]``.
+    8. After any of these, make :data:`CHECKED` or set its time to now.
+
+    A new case has ``opened`` and ``since`` ``now``. Steps 5 and 6 keep the case's ``first``,
+    ``opened`` and, for a head that is not red, its ``signature`` and ``jobs``; they set ``head``
+    and ``since``. An ``Exception`` not named above gives ``["main: not checked"]`` and leaves
+    :data:`CHECKED` alone, so ``attention.py`` can tell the Owner when no look works any more. No
+    line holds a job name, a commit or an exception's text.
+
+    Args:
+        queue: The queue folder.
+        tools: GitHub.
+        now: The time, timezone-aware.
+
+    Returns:
+        The log lines, at most one.
+    """
+    _ = queue, tools, now
+    _not_written("mh4-watch")
