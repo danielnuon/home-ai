@@ -68,25 +68,45 @@ function item(note: SampleNote, detail = ""): S["VaultItem"] {
 
 function lists(slug: string | null) {
   const notes = [...NOTES, ...captured].filter((n) => slug === null || n.area === slug);
+  const open = (n: SampleNote) => n.front.status === "active" || n.front.status === "waiting";
+  const due = (n: SampleNote) => n.front.due ?? "";
+  const isProject = (n: SampleNote) => n.front.type === "project";
   return {
-    overdue: notes.filter((n) => n.front.due && n.front.due < TODAY),
-    due_soon: notes.filter((n) => n.front.due && n.front.due >= TODAY && n.front.due < SOON),
-    waiting: notes.filter((n) => n.front.status === "waiting"),
-    obligations: notes.filter((n) => n.front.due),
+    open_projects: notes
+      .filter((n) => isProject(n) && open(n))
+      .map((n) => item(n, n.front.next_action ?? "")),
+    overdue: notes
+      .filter((n) => isProject(n) && open(n) && due(n) !== "" && due(n) < TODAY)
+      .map((n) => item(n)),
+    due_soon: notes
+      .filter((n) => isProject(n) && open(n) && due(n) >= TODAY && due(n) <= SOON)
+      .map((n) => item(n)),
+    waiting: notes
+      .filter((n) => n.front.status === "waiting")
+      .map((n) => item(n, n.front.next_action ?? "")),
+    obligations: [] as S["VaultItem"][],
   };
 }
 
 /** GET /areas. */
-export function areas(): S["AreasResponse"] {
-  const areas = AREAS.map((a) => ({
-    ...a,
-    ...lists(a.slug),
-    last_activity: "2026-12-17T08:00:00Z",
-    locked: false,
-  }));
-  return { areas, destinations: AREAS, problems: 0, updated: "2026-12-17T08:00:00Z" };
+export function areasOverview(): S["AreasOverview"] {
+  const areas = AREAS.map((a) => {
+    const l = lists(a.slug);
+    return {
+      ...a,
+      open_projects: l.open_projects.length,
+      overdue: l.overdue.length,
+      due_soon: l.due_soon.length,
+      waiting: l.waiting.length,
+      obligations: l.obligations.length,
+      last_activity: "2026-12-17T08:00:00Z",
+      locked: false,
+    };
+  });
+  // As the real vault: only internal notes have a captures folder.
+  const destinations = AREAS.filter((a) => a.cls === "internal");
+  return { areas, destinations, problems: 0, updated: "2026-12-17T08:00:00Z" };
 }
-
 /** GET /areas/:slug. */
 export function areaDetail(slug: string): S["AreaDetail"] {
   const area = AREAS.find((a) => a.slug === slug);
