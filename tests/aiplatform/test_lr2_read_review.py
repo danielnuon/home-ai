@@ -155,7 +155,7 @@ def test_modifies_existing() -> None:
     p = (
         "diff --git a/review/verdict.md b/review/verdict.md\n"
         "new file mode 100644\n"
-        "index 0000000..1111111\n"
+        "index 1111111..2222222 100644\n"
         "--- a/review/verdict.md\n"
         "+++ b/review/verdict.md\n"
         "@@ -1,0 +1,1 @@\n"
@@ -184,20 +184,151 @@ def test_one_probe() -> None:
 # --- Error longer than 200 chars is cut ---
 
 
-def test_error_cut_to_200() -> None:
+def test_error_cut_to_200(monkeypatch: pytest.MonkeyPatch) -> None:
     """An error longer than 200 characters is cut to 200."""
     long_error = "x" * 500
-    original_parse = lr.verdict.parse_verdict
 
     def raise_long(*args, **kwargs):
         raise ValueError(long_error)
 
-    lr.verdict.parse_verdict = raise_long
-    try:
-        text = _verdict_text("approve", [], [])
-        p = patch(text)
-        result = lr.read_review(p, _meta())
-        assert result["error"] == long_error[:200]
-        assert len(result["error"]) == 200
-    finally:
-        lr.verdict.parse_verdict = original_parse
+    monkeypatch.setattr(lr.verdict, "parse_verdict", raise_long)
+    text = _verdict_text("approve", [], [])
+    p = patch(text)
+    result = lr.read_review(p, _meta())
+    assert result["error"] == long_error[:200]
+    assert len(result["error"]) == 200
+
+
+# --- Exact error texts ---
+
+
+def test_error_text_empty_patch() -> None:
+    """Empty patch gives 'the review wrote no verdict file'."""
+    result = lr.read_review("", _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the review wrote no verdict file"
+
+
+def test_error_text_other_path() -> None:
+    """Another path gives 'the review wrote no verdict file'."""
+    p = patch("some text", path="other/path.md")
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the review wrote no verdict file"
+
+
+def test_error_text_changed_file() -> None:
+    """A changed (not new) file gives 'the review wrote no verdict file'."""
+    p = (
+        "diff --git a/review/verdict.md b/review/verdict.md\n"
+        "index 1111111..2222222 100644\n"
+        "--- a/review/verdict.md\n"
+        "+++ b/review/verdict.md\n"
+        "@@ -1,0 +1,1 @@\n"
+        "+content\n"
+    )
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the review wrote no verdict file"
+
+
+def test_error_text_same_file_twice() -> None:
+    """The same file twice gives 'the review wrote no verdict file'."""
+    text = _verdict_text("approve", [], [])
+    p = patch(text) + "\n" + patch(text)
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the review wrote no verdict file"
+
+
+def test_error_text_file_without_lines() -> None:
+    """A file with no added lines gives 'the review wrote no verdict file'."""
+    p = (
+        "diff --git a/review/verdict.md b/review/verdict.md\n"
+        "new file mode 100644\n"
+        "index 0000000..1111111\n"
+        "--- /dev/null\n"
+        "+++ b/review/verdict.md\n"
+        "@@ -0,0 +0,0 @@\n"
+    )
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the review wrote no verdict file"
+
+
+def test_error_text_symlink_mode() -> None:
+    """Mode 120000 gives 'the verdict is not a plain file'."""
+    p = patch("some text", mode="120000")
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the verdict is not a plain file"
+
+
+def test_error_text_submodule_mode() -> None:
+    """Mode 160000 gives 'the verdict is not a plain file'."""
+    p = patch("some text", mode="160000")
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the verdict is not a plain file"
+
+
+# --- Symlink followed by plain file (and reverse) ---
+
+
+def test_symlink_then_plain() -> None:
+    """A symlink verdict followed by a plain verdict gives the first error."""
+    text = _verdict_text("approve", [], [])
+    p = patch(text, mode="120000") + "\n" + patch(text)
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the review wrote no verdict file"
+
+
+def test_plain_then_symlink() -> None:
+    """A plain verdict followed by a symlink gives the first error."""
+    text = _verdict_text("approve", [], [])
+    p = patch(text) + "\n" + patch(text, mode="120000")
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the review wrote no verdict file"
+
+
+# --- Deeply nested JSON ---
+
+
+def test_deeply_nested_json() -> None:
+    """A verdict with 50,000 '[' gives 'the verdict is nested too deeply'."""
+    nested = "[" * 50_000
+    p = patch(nested)
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["error"] == "the verdict is nested too deeply"
+
+
+# --- Approval with blocking finding ---
+
+
+def test_approval_with_blocking_finding() -> None:
+    """An approval with a blocking finding gives verdict 'none', blocks None, findings [], error."""
+    finding = {"file": "main.py", "line": 10, "severity": "blocking", "why": "bug"}
+    text = _verdict_text("approve", [finding], [])
+    p = patch(text)
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "none"
+    assert result["blocks"] is None
+    assert result["findings"] == []
+    assert result["error"] != ""
+
+
+# --- Mode 100755 ---
+
+
+def test_mode_100755() -> None:
+    """Mode 100755 is read like 100644."""
+    text = _verdict_text("approve", [], [])
+    p = patch(text, mode="100755")
+    result = lr.read_review(p, _meta())
+    assert result["verdict"] == "approve"
+    assert result["blocks"] is False
+    assert result["findings"] == []
+    assert result["error"] == ""

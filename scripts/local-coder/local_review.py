@@ -258,44 +258,22 @@ def verdict_text(patch: str) -> str:
             than once, it has no lines, or its ``new file mode`` is not ``100644`` or
             ``100755`` (a link or a submodule).
     """
-    # Build the regex pattern for the diff header
-    escaped_path = re.escape(review_job.VERDICT_PATH)
-    header_re = re.compile(
-        r"^diff --git a/"
-        + escaped_path
-        + r" b/"
-        + escaped_path
-        + r"\nnew file mode (100644|100755)$",
-        re.MULTILINE,
-    )
-
-    # Find all occurrences of the verdict file in the patch
-    matches = list(header_re.finditer(patch))
-    if not matches:
-        raise ValueError("the review wrote no verdict file")
-    if len(matches) > 1:
+    path = re.escape(review_job.VERDICT_PATH)
+    headers = re.findall(rf"^diff --git a/{path} b/{path}\n(.*)$", patch, re.MULTILINE)
+    if len(headers) != 1:
         raise ValueError("the review wrote no verdict file")
 
-    # Check the mode
-    mode = matches[0].group(1)
-    if mode not in ("100644", "100755"):
+    next_line = headers[0]
+    if not next_line.startswith("new file mode "):
+        raise ValueError("the review wrote no verdict file")
+    if next_line not in ("new file mode 100644", "new file mode 100755"):
         raise ValueError("the verdict is not a plain file")
 
-    # Parse the diff and find the file
-    file_diffs = diffcheck.parse_diff(patch)
-    verdict_file = None
-    for fd in file_diffs:
-        if fd.path == review_job.VERDICT_PATH and fd.created:
-            verdict_file = fd
-            break
-
-    if verdict_file is None:
+    files = [fd for fd in diffcheck.parse_diff(patch) if fd.path == review_job.VERDICT_PATH]
+    if len(files) != 1 or not files[0].created or not files[0].added:
         raise ValueError("the review wrote no verdict file")
 
-    if not verdict_file.added:
-        raise ValueError("the review wrote no verdict file")
-
-    return "\n".join(line for _, line in verdict_file.added)
+    return "\n".join(line for _, line in files[0].added)
 
 
 def read_review(patch: str, meta: Mapping[str, Any]) -> dict[str, Any]:
@@ -317,62 +295,40 @@ def read_review(patch: str, meta: Mapping[str, Any]) -> dict[str, Any]:
     Returns:
         The record.
     """
-    try:
-        text = verdict_text(patch)
-    except ValueError as exc:
-        error_text = str(exc)[:MAX_ERROR]
-        return {
-            "version": RECORD_VERSION,
-            "verdict": "none",
-            "blocks": None,
-            "findings": [],
-            "probes": 0,
-            "error": error_text,
-            "model": meta.get("model"),
-            "sha": meta.get("sha"),
-            "time": meta.get("time"),
-            "minutes": meta.get("minutes"),
-        }
-
-    try:
-        parsed = verdict.parse_verdict(text)
-    except ValueError as exc:
-        error_text = str(exc)[:MAX_ERROR]
-        return {
-            "version": RECORD_VERSION,
-            "verdict": "none",
-            "blocks": None,
-            "findings": [],
-            "probes": 0,
-            "error": error_text,
-            "model": meta.get("model"),
-            "sha": meta.get("sha"),
-            "time": meta.get("time"),
-            "minutes": meta.get("minutes"),
-        }
-
-    is_blocking = verdict.blocks(parsed, 0)
-    verdict_str = parsed.verdict
-    if verdict_str == "approve" and is_blocking:
-        verdict_str = "none"
-
-    findings_dicts = [
-        {"file": f.file, "line": f.line, "severity": f.severity, "why": f.why}
-        for f in parsed.findings
-    ]
-
-    return {
+    record: dict[str, Any] = {
         "version": RECORD_VERSION,
-        "verdict": verdict_str,
-        "blocks": is_blocking if verdict_str != "none" else None,
-        "findings": findings_dicts,
-        "probes": len(parsed.probes),
+        "verdict": "none",
+        "blocks": None,
+        "findings": [],
+        "probes": 0,
         "error": "",
         "model": meta.get("model"),
         "sha": meta.get("sha"),
         "time": meta.get("time"),
         "minutes": meta.get("minutes"),
     }
+
+    try:
+        text = verdict_text(patch)
+        parsed = verdict.parse_verdict(text)
+    except ValueError as exc:
+        record["error"] = str(exc)[:MAX_ERROR]
+        return record
+    except RecursionError:
+        record["error"] = "the verdict is nested too deeply"
+        return record
+
+    is_blocking = verdict.blocks(parsed, 0)
+    record["verdict"] = parsed.verdict
+    record["blocks"] = is_blocking
+    record["findings"] = [
+        {"file": f.file, "line": f.line, "severity": f.severity, "why": f.why}
+        for f in parsed.findings
+    ]
+    record["probes"] = len(parsed.probes)
+    record["error"] = ""
+
+    return record
 
 
 def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
