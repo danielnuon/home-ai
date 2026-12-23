@@ -200,6 +200,86 @@ class VaultChangeDetail(ContractModel):
     notes: list[NoteVersions]
 
 
+SuggestionId = Annotated[str, Field(pattern=r"^sug-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")]
+
+
+class NoteLines(ContractModel):
+    """One note of a change as the lines that go and the lines that come."""
+
+    rel: str
+    note: str
+    """The note's title."""
+    change: Literal["added", "changed", "moved", "removed"]
+    came_from: str
+    """A moved note's old path, or empty."""
+    removed: list[str]
+    added: list[str]
+
+
+class AtlasSuggestion(ContractModel):
+    """One change Atlas proposes. Nothing happens until the Owner approves it."""
+
+    id: SuggestionId
+    at: datetime
+    kind: Literal["note.create", "note.edit", "note.file", "note.done"]
+    cls: CaptureClass
+    title: str
+    why: str
+    """Written by the model: shown as plain text, never as Markdown or links."""
+    state: Literal["open", "asked"]
+    """``asked``: approved a moment ago; the change is made within about 15 seconds."""
+    problem: str
+    """Why the last try changed nothing, or empty."""
+    area: str
+    """The area's name, or empty."""
+    notes: list[NoteLines]
+
+
+class AtlasSuggestions(ContractModel):
+    """What waits for the Owner, newest first."""
+
+    suggestions: list[AtlasSuggestion]
+    paused: bool
+
+
+class DismissSuggestion(ContractModel):
+    """Not now (a week), or don't suggest this for this note again until it changes."""
+
+    answer: Literal["later", "never"]
+
+
+class PauseAtlas(ContractModel):
+    """Whether Atlas has stopped looking for suggestions."""
+
+    paused: bool
+
+
+class AtlasChange(ContractModel):
+    """One change Atlas made with the Owner's approval."""
+
+    id: SuggestionId
+    change: ChangeId
+    """The recorded change; undo it with ``/vault-changes/{change}/undo``."""
+    at: datetime
+    cls: CaptureClass
+    title: str
+    area: str
+    state: Literal["done", "undone"]
+    edited: bool
+    """The note was edited since, so undo would be refused."""
+    blocked_by: str
+    """The title of a later Atlas change to the same note that must be undone first, or empty."""
+    redo: str
+    """For an undone change, the undo's own id: undoing that puts the change back. Or empty."""
+    notes: list[NoteLines]
+
+
+class AtlasChanges(ContractModel):
+    """What Atlas did, newest first, at most 100."""
+
+    changes: list[AtlasChange]
+
+
 class JobNote(ContractModel):
     """One note a job reads."""
 

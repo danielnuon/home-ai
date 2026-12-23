@@ -548,13 +548,13 @@ There is no "always allow", no rule that approves in advance and no approval by 
 
 ### 15.2 How a suggestion is made
 
-1. **When:** 06:00 (before the brief), 12:30 and 17:30 [DEFAULT], and when the Owner taps **Look now**. Each is one job on the local queue (`job: suggest`, class `internal`). A missed run is skipped, not made up. The kill switch, or **Pause Atlas** in Settings, stops them.
-2. **Code finds candidates.** Fixed rules over the vault index, no model: overdue or due soon; waiting past its date; a project with no next action or no change for 21 days; a quick note not filed; an obligation inside its `lead_days`; and matches for the Owner's **watch list**. At most 20 go on.
+1. **When:** 06:00 (before the brief), 12:30 and 17:30 [DEFAULT], and later when the Owner taps **Look now**. Each is one job on the local queue (`job: suggest`, class `internal`). A missed run is skipped, not made up. The kill switch, or **Pause Atlas** on the What Atlas did page, stops them.
+2. **Code finds candidates.** Fixed rules over the vault index, no model: overdue or due soon; waiting past its date; a project with no next action or no change for 21 days; a quick note not filed; an obligation inside its `lead_days`; and matches for the Owner's **watch list**. Each rule gets a share and the notes take turns, so ones the model passed over don't block others. At most 20 go on.
 3. **The model picks and explains.** It gets the candidates' notes, fenced as data, and returns at most 3: a candidate id, one action kind from §15.3, its values and one sentence of why. It never returns a path or a whole note. Code refuses an unknown id, kind, area or date.
 4. **The vault service writes the exact change.** The job sends the kind, note, values and reason (`job.suggest`, the queue's account only). `aivault` checks them again, builds the "after" text itself from the note as it is now, and keeps the suggestion in `_system/suggestions/`, which only it can open. So a job can't store a change that differs from what it describes.
-5. **Limits:** 3 new per run and 6 open [DEFAULT]. **Not now** hides one for a week. **Don't suggest this** hides that kind for that note until the note changes. A suggestion whose note changed, or older than 14 days, is dropped.
+5. **Limits:** 3 new per run and 6 open [DEFAULT]. **Not now** hides one for a week. **Don't suggest this** hides that kind for that note until the note changes. A suggestion whose note changed, or older than 14 days, is dropped. A change the Owner undid is not suggested again until its note changes.
 
-The **watch list** is one note the Owner writes (`internal/notes/atlas-watch.md`): goals and things to look out for, in plain words. Atlas may never suggest a change to it, so text in some other note can't widen what Atlas looks for.
+The **watch list** is one note the Owner writes (`internal/notes/atlas-watch.md`): one line per thing to look out for, `- words to find: what to tell me`. Code searches for the words before the colon; the model reads the whole line. Atlas may never suggest a change to it, so text in some other note can't widen what Atlas looks for.
 
 The job has no network tool and never reads `restricted` or `inbox-untrusted`. A note can still hold pasted text that tries to steer the model. The most that can do is produce a bad suggestion, which the Owner sees in full before anything happens.
 
@@ -568,7 +568,7 @@ The job replaces the daily quick-note triage draft (ct2, ct3): one list, not two
 
 **Approve:**
 1. The suggestion shows the note's name, the exact change as before and after, and the reason (plain text, labeled as Atlas's words, links not live). **Approve** and **Not now** are the only answers; editing makes a new suggestion with a new digest.
-2. On the tap, Brain asks `aivault` to raise a class R request at the gate (`tool: vault.apply`; args: suggestion id, data class and the full list of edits, texts included, so the approval's hash covers every byte). Brain sends the Owner's decision to the gate, as for any card. A suggestion itself never raises a card, so unanswered ones don't fill Approvals.
+2. On the tap, Brain asks `aivault` to raise a class R request at the gate (`tool: vault.apply`; args: suggestion id, title and, for every edit, its path and the SHA-256 of the text before and after, so the approval's hash covers every byte and the gate's database keeps no note text). Brain sends the Owner's decision to the gate, as for any card. A suggestion itself never raises a card, so unanswered ones don't fill Approvals.
 3. `aivault` collects and spends the token after the gate's 8-second hold. It then checks that the note still equals "before", and commits it through the change journal (`aivault/changes.py`, `commit`, with actor `atlas`), which records the change before it writes the note. A changed note, a spent or lapsed token, an unreachable gate or a failed journal write means nothing is written, and Brain says so.
 
 The gate gains `request_approval`, `collect` and `redeem` for `aivault`, limited to `vault.apply`, which `aitools` may not request. These requests are never held for quiet hours, because the Owner has just tapped. No model, job or tool-server identity can raise, approve, apply or undo: those operations answer Brain's account only.

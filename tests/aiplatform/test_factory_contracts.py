@@ -4,7 +4,7 @@ Queue tasks mu1-mu4, dc1-dc4, vd1-vd2, mp1-mp3 and rj1-rj3 write function bodies
 docstrings, signatures and constants in ``scripts/local-coder/`` ``mutate``, ``diffcheck``,
 ``verdict``, ``merge_policy``, ``review_job``, ``gates``, ``heal``, ``repo_map``,
 ``verify_gates``, ``export_privacy``, ``local_review``, ``review_window``,
-``work_plan``, ``work_items`` and ``seeded_review`` are the contract:
+``work_plan``, ``work_items``, ``suggest_schedule`` and ``seeded_review`` are the contract:
 they decide what the factory may merge without Claude, so a task that rewrites them must fail in
 the queue. Changing them on purpose is a reviewed change: run ``ruff format`` first, then update
 the pins here in the same change.
@@ -45,6 +45,7 @@ CONTRACTS = {
     "ci_report": "01e0d083590621e1",
     "factory_pass": "fadefdabdb967c27",
     "seeded_review": "5aa84409984b2db1",
+    "suggest_schedule": "2856098548074e27",
     "main_heal": "da04efb10c070174",
     "attention": "643ced45f7cffde4",
     "weekly_numbers": "f262b100ebaa7861",
