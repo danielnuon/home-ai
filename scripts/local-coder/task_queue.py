@@ -58,6 +58,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -111,6 +112,50 @@ GATE_RE = re.compile(r"^(done:)?[a-z0-9][a-z0-9-]{0,63}$")
 """A gate name: a plain name opened by a file in ``gates/``, or ``done:<task id>``."""
 Task = dict[str, Any]
 Outcome = dict[str, Any]
+
+BASELINE_TOOLS = ("ruff", "mypy", "pydoclint")
+"""Checks whose result can't depend on the task's own work when every file they name exists."""
+
+
+def _tool_from_parts(parts: list[str]) -> str:
+    """Return the tool name, skipping a leading ``python -m``."""
+    if len(parts) >= 3 and parts[0] == "python" and parts[1] == "-m":
+        return parts[2]
+    return parts[0]
+
+
+def _file_args_ok(parts: list[str], exists: Callable[[str], bool]) -> bool:
+    """Whether every file argument (non-flag with ``/`` or ``.py``) exists."""
+    for arg in parts[1:]:
+        if arg.startswith("-"):
+            continue
+        if ("/" in arg or arg.endswith(".py")) and not exists(arg):
+            return False
+    return True
+
+
+def baseline_checks(checks: list[str], exists: Callable[[str], bool]) -> list[str]:
+    """Return checks whose command starts with a BASELINE_TOOLS tool and whose file args exist.
+
+    A check is kept when:
+    - ``shlex.split`` can parse it;
+    - the first token (skipping a leading ``python -m``) is in ``BASELINE_TOOLS``;
+    - every non-flag argument containing ``/`` or ending with ``.py`` passes ``exists``.
+    """
+    result: list[str] = []
+    for check in checks:
+        try:
+            parts = shlex.split(check)
+        except ValueError:
+            continue
+        if not parts:
+            continue
+        tool = _tool_from_parts(parts)
+        if tool not in BASELINE_TOOLS:
+            continue
+        if _file_args_ok(parts, exists):
+            result.append(check)
+    return result
 
 
 def now() -> str:
@@ -1022,6 +1067,43 @@ def run_contained(run: Any, check_dir: Path, cls: str, check: str, log: Path) ->
         subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
 
 
+def _needs_preflight(task: Task) -> bool:
+    """True when this is the first attempt and baseline hasn't been checked yet."""
+    return task.get("attempts") == 1 and not task.get("baseline_ok")
+
+
+def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
+    """Run baseline checks on the unchanged starting code.
+
+    Clones REPO into ``q.root / "preflight" / task["id"] / "repo"`` exactly like verify does
+    (no hardlinks, no checkout, then a detached checkout of ``base``).  Runs each baseline
+    check with ``run_contained``.  The first failure returns ``(False, note)``; all passing
+    returns ``(True, "n baseline checks passed")``.  The preflight folder is removed in a
+    ``finally``.  Clone/checkout failures return ``(True, "baseline skipped: clone failed")``.
+    """
+    import run  # needs the local-coder venv (mini-swe-agent), so only imported on the fly
+
+    clone_dir = q.root / "preflight" / task["id"]
+    clone = clone_dir / "repo"
+    try:
+        shutil.rmtree(clone_dir, ignore_errors=True)
+        sh(["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)], log)
+        if sh(["git", "-C", str(clone), "checkout", "-q", "--detach", base], log):
+            return True, "baseline skipped: clone failed"
+        spec_path = attempt_spec(task, q)
+        checks = parse_front(spec_path.read_text()).get("checks") or []
+        baseline = baseline_checks(checks, lambda p: (clone / p).exists())
+        for check in baseline:
+            ok, why = run_contained(run, clone, task["class"], str(check), log)
+            if not ok:
+                return False, f"check fails before any change: {check} ({why})"
+        return True, f"{len(baseline)} baseline checks passed"
+    except Exception:  # noqa: BLE001 (clone failure is infra, not the task's fault)
+        return True, "baseline skipped: clone failed"
+    finally:
+        shutil.rmtree(clone_dir, ignore_errors=True)
+
+
 def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     """Commit the checked patch as ``local/<id>`` in the mini's repo and push it to origin."""
     clone = Path(result["task_dir"]).parent / f"{Path(result['task_dir']).name}-check" / "repo"
@@ -1154,12 +1236,17 @@ def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
     }
 
 
-def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
+def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:  # noqa: C901
     """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
     fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
              "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
     if sh(fetch, log, timeout=180):
         raise AttemptFailed("git fetch of main failed", infra=True)
+    if _needs_preflight(task):
+        passed, note = preflight(task, base, q, log)
+        if not passed:
+            raise AttemptFailed(note, final=True, feedback="")
+        task["baseline_ok"] = True
     result, output = run_agent(task, base, log, q)
     if result is None:
         if "context target" in output:  # the same prompt overflows again: split, don't retry
