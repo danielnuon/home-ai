@@ -29,6 +29,8 @@ checks:
 
 Everything else stays: `"mutation: score 0.92"` for a pass, `"mutation: score 0.6 under 0.8"` when it fails (with `"advisory "` in front when not enforced).
 
+There is no git in this sandbox. Edit existing files in place with small replacements; never rewrite a file you have only partly read.
+
 ## Tests
 Create tests/aiplatform/test_vg4_report_faults.py. Load the module and copy the `_changed` helper the way tests/aiplatform/test_vg2_run_gates.py does. Call `run_gates` with front `{"kind": "feature", "allowed_paths": ["src/aiplatform/x.py", "tests/aiplatform/test_x.py"]}`, a one-line change of src/aiplatform/x.py, protected text `""`, a runner returning `(0, "")` and a `read_report` returning the text below.
 - Each of `""`, `"5"`, `"null"`, `"[]"`, `"[" * 100000`, `'{"score": 1}'`, `'{"passed": "false", "score": 0.1}'`, `'{"passed": null}'`, `'{"passed": 1}'`, and a `read_report` that raises OSError: with the default modes the result is `(True, "advisory mutation: no report")`; with `modes={"diff": "enforce", "red": "enforce", "mutation": "enforce"}` it is `(False, "mutation: no report")`. Parametrize.

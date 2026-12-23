@@ -21,6 +21,8 @@ checks:
 ## Goal
 Write the bodies of `report` and `main` in scripts/local-coder/seeded_review.py. Delete the `_not_written` call and the `_ = ...` line in each body you write. The docstrings are the full rules; follow them exactly.
 
+There is no git in this sandbox. Edit existing files in place with small replacements; never rewrite a file you have only partly read.
+
 ## Read only these
 - `sed -n '/^def parse_results/,/^def build/p' scripts/local-coder/seeded_review.py`
 - `grep -n "^SEEDED" scripts/local-coder/merge_policy.py`

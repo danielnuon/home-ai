@@ -20,6 +20,8 @@ checks:
 ## Goal
 The queue reads front matter with its own small parser, and `run.py` reads the same text with PyYAML. In YAML, `''` inside a single-quoted value means one `'`. `unquote` in scripts/local-coder/task_queue.py keeps both, so the two would run different checks. Change `unquote` only: when it removes a pair of single quotes, also replace every `''` in what is left with `'`. A double-quoted value and an unquoted one stay as they are now. Say so in its docstring in one sentence.
 
+There is no git in this sandbox. Edit existing files in place with small replacements; never rewrite a file you have only partly read.
+
 ## Tests
 Create tests/aiplatform/test_yq1_unquote_doubled.py. Import the queue as tests/aiplatform/test_job_metadata_edges.py does. Do not import yaml: the sandbox has none.
 - `unquote("'it''s'")` is `it's`; `unquote("'a'''")` is `a'`; `unquote("''")` is the empty string.

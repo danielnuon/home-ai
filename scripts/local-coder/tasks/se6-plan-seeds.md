@@ -29,6 +29,8 @@ While a reviewer model is loaded, scripts/local-coder/task_queue.py makes up to 
 3. `plan_seeds(q: Queue, loaded: list[str]) -> None`: `model = local_review.pick_reviewer(loaded, local_review.DEFAULT_CODER)`; return when None. `room` is `local_review.MAX_OPEN` minus the tasks with `job` "review" that are `pending` or `running`; return when it is below 1. Load `seeded_review.load_seeds(HERE.parent.parent)`, take `datetime.date.today()` (`# noqa: DTZ011`, the Mac's own day), and call `add_seed_review` for each pair from `seeded_review.due(...)`.
 4. `plan_reviews`: call `plan_seeds(q, loaded)` just before it asks for `local_review.candidates`, in its own `try/except Exception` that only logs (`# noqa: BLE001`), so a broken seed never stops the other reviews.
 
+There is no git in this sandbox. Edit existing files in place with small replacements; never rewrite a file you have only partly read.
+
 ## Tests
 Create tests/aiplatform/test_se6_plan_seeds.py. Import the module as tests/aiplatform/test_lr7_plan_reviews.py does. Never run git, Docker or a model: monkeypatch `task_queue.seeded_review.build` and `load_seeds`, `task_queue.shim.loaded_models`, and `subprocess.run` for `seed_git` itself. Use four made-up seeds.
 - A loaded reviewer: `plan_seeds` makes two tasks (`MAX_OPEN` is 2), both pending, public and eligible, with every field above. The third comes after one of them is `done`. A fourth call on the same day makes nothing.
