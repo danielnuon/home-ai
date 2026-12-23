@@ -19,7 +19,7 @@ import secrets
 import stat
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 PRIVATE_TITLE = "Private task"
 """The title Brain gets for a private job, and the replacement for a private title in text."""
@@ -39,18 +39,6 @@ notes and titles are cut, so a word can end mid-way)."""
 WORD_CHARS = "A-Za-z0-9_"
 """Characters that may not touch a matched word (``-`` is a boundary, so ``review-<id>`` and
 ``<id>-1.log`` are caught)."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def is_private(task: Mapping[str, Any]) -> bool:
@@ -241,8 +229,48 @@ def private_words(
     Returns:
         Folded, lowercased word mapped to its replacement.
     """
-    _ = tasks, private, salt
-    _not_written("xp1b-redact")
+    import run_export
+
+    # Collect all task ids and public titles for filtering
+    all_ids = {t["id"] for t in tasks}
+    public_titles = {
+        t["title"].strip().lower()
+        for t in tasks
+        if t.get("data_class") == "public" and t.get("title")
+    }
+
+    words: dict[str, str] = {}
+
+    # Map each private id to its neutral id
+    for pid in private:
+        neutral = neutral_id(pid, salt)
+        words[run_export.plain(pid).lower()] = neutral
+
+    # Map private task titles to PRIVATE_TITLE
+    for t in tasks:
+        tid = t["id"]
+        if tid not in private:
+            continue
+        title = t.get("title", "")
+        if not title:
+            continue
+        stripped = title.strip()
+        if len(stripped) < MIN_TITLE_REDACT:
+            continue
+        stripped_lower = stripped.lower()
+        # Title must not equal any task's id (ignoring case)
+        if stripped_lower in {i.lower() for i in all_ids}:
+            continue
+        # Title must not equal any public task's title (ignoring case)
+        if stripped_lower in public_titles:
+            continue
+        folded = run_export.plain(stripped).lower()
+        # An id always wins over a title
+        if folded in words:
+            continue
+        words[folded] = PRIVATE_TITLE
+
+    return words
 
 
 def redact(text: str, words: Mapping[str, str]) -> str:
@@ -267,8 +295,48 @@ def redact(text: str, words: Mapping[str, str]) -> str:
     Returns:
         The redacted text.
     """
-    _ = text, words
-    _not_written("xp1b-redact")
+    import re
+
+    import run_export
+
+    text = run_export.plain(text)
+
+    if not words:
+        return text
+
+    # Sort words longest first
+    sorted_words = sorted(words.keys(), key=len, reverse=True)
+
+    # Build alternation pattern
+    parts = []
+    for word in sorted_words:
+        prefix = r"(?<![A-Za-z0-9_])"
+        suffix = r"(?![A-Za-z0-9_])" if words[word] != PRIVATE_TITLE else ""
+        parts.append(prefix + re.escape(word) + suffix)
+
+    pattern = re.compile("|".join(parts), re.IGNORECASE)
+
+    def _replace(m: re.Match[str]) -> str:
+        return words.get(m.group(0).lower(), PRIVATE_TITLE)
+
+    text = pattern.sub(_replace, text)
+
+    # Cut rule: for each word, longest first, check if text ends with a prefix
+    for word in sorted_words:
+        replacement = words[word]
+        for plen in range(len(word) - 1, MIN_CUT - 1, -1):
+            prefix = word[:plen]
+            if len(prefix) < MIN_CUT:
+                break
+            if not text.lower().endswith(prefix):
+                continue
+            start = len(text) - plen
+            if start > 0 and text[start - 1] in "A-Za-z0-9_":
+                continue
+            text = text[:start] + replacement
+            break
+
+    return text
 
 
 def redact_lines(text: str, words: Mapping[str, str]) -> str:
@@ -286,5 +354,13 @@ def redact_lines(text: str, words: Mapping[str, str]) -> str:
     Returns:
         The remaining lines.
     """
-    _ = text, words
-    _not_written("xp1b-redact")
+    import run_export
+
+    lines = text.split("\n")
+    result = []
+    for line in lines:
+        redacted = redact(line, words)
+        if redacted != run_export.plain(line):
+            continue
+        result.append(line)
+    return "\n".join(result)
