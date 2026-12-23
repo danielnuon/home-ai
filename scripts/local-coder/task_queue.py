@@ -1067,6 +1067,8 @@ def draft_attempt(task: Task, q: Queue, log: Path) -> Outcome:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=task["minutes"] * 60,
             env={"PATH": os.environ.get("PATH", ""), "AIPLATFORM_SHIM_KEY": key},
         )
