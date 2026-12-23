@@ -143,10 +143,7 @@ def kv_bytes(lock: ModelsLock, name: str) -> int:
     """
     served = [fam for fam, a in lock.assignments.items() if name in (a.model, a.strong_model)]
     longest = max((lock.context_for(fam) for fam in served), default=0)
-    entry = lock.catalog.get(name)
-    if entry is None:
-        return 0
-    return longest * entry.kv_bytes_per_token
+    return longest * lock.catalog[name].kv_bytes_per_token
 
 
 def footprint(lock: ModelsLock, names: list[str]) -> int:

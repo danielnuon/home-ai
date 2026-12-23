@@ -67,22 +67,29 @@ def test_back_to_l():
     assert engine.loaded == {"conv", "embed"}
 
 
-def test_kv_bytes_strong_model_only():
-    """kv_bytes(lock, 'coder') is the REVIEW context times the per-token bytes.
-
-    When coder is only a strong model, it is the REVIEW context times the
-    per-token bytes; it is 0 for a model no family names.
-    """
+def test_kv_bytes_counts_a_strong_model():
+    """kv_bytes(lock, 'coder') is the REVIEW context times the per-token bytes."""
     lock = _make_review_lock()
-    # REVIEW has context_target=0, so context_for falls back to SPECS[REVIEW].context_target=32768
+    lock.assignments[Family.REVIEW] = Assignment(
+        "conv", strong_model="coder", context_target=50_000
+    )
+    assert lock.context_for(Family.REVIEW) == 50_000
+    for fam, a in lock.assignments.items():
+        if fam is not Family.REVIEW:
+            assert a.context_target != 50_000
     coder_kv = kv_bytes(lock, "coder")
-    review_context = lock.context_for(Family.REVIEW)
-    coder_entry = lock.catalog["coder"]
-    expected = review_context * coder_entry.kv_bytes_per_token
+    expected = 50_000 * lock.catalog["coder"].kv_bytes_per_token
     assert coder_kv == expected
+    assert coder_kv > 0
 
-    # A model no family names should have 0 kv_bytes
-    assert kv_bytes(lock, "nonexistent") == 0
+
+def test_kv_bytes_of_a_model_nobody_uses():
+    """A model nobody uses returns 0; a nonexistent model raises KeyError."""
+    lock = _make_review_lock()
+    assert "small" in lock.catalog
+    assert kv_bytes(lock, "small") == 0
+    with pytest.raises(KeyError):
+        kv_bytes(lock, "nonexistent")
 
 
 def test_load_failure_preserves_state():
