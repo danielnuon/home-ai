@@ -422,9 +422,10 @@ class Queue:
                 return f"refs/heads/{other['branch']}"
         return "origin/main"
 
-    def claim(self, task: Task) -> Task:
+    def claim(self, task: Task, worker: int | None = None) -> Task:
         """Mark a task running for a new attempt."""
         task.update(state="running", attempts=task["attempts"] + 1, started=now(), pid=None)
+        task["worker"] = worker
         self.save(task, "claimed", f"attempt {task['attempts']}")
         return task
 
@@ -718,6 +719,11 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
     """One task as Brain sees it: an allowlist of fields, never the state file as it is."""
     last = (task.get("history") or [{}])[-1]
     waiting = q.waiting_reason(task, by_id) if task["state"] == "pending" else None
+    w = task.get("worker")
+    if task["state"] == "running" and type(w) is int and w >= 1:
+        worker_field: int | None = w
+    else:
+        worker_field = None
     return {
         "id": clean(task["id"], 64),
         "title": clean(task.get("title") or task["id"]),
@@ -737,6 +743,7 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
         "created": clean(task.get("created"), 40) or None,
         "started": clean(task.get("started"), 40) or None,
         "updated": clean(task.get("updated"), 40) or None,
+        "worker": worker_field,
         "last_attempt": {
             "ok": bool(last.get("ok")),
             "exit_status": clean(last.get("exit_status"), 40) or None,
@@ -1273,6 +1280,7 @@ def supervise(
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
     running: dict[str, Future[Outcome]] = {}
+    slots: dict[str, int] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         last_sample: float | None = None
         draining: str | None = None
@@ -1288,8 +1296,14 @@ def supervise(
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
             for task in [] if draining else ready[: workers - len(running)]:
+                # Drop ids no longer in running
+                slots = {tid: w for tid, w in slots.items() if tid in running}
+                # Find lowest free worker number
+                used = set(slots.values())
+                worker = next(i for i in range(1, workers + 1) if i not in used)
                 base = q.base_for(task)
-                running[task["id"]] = pool.submit(runner, q.claim(task), base, q)
+                running[task["id"]] = pool.submit(runner, q.claim(task, worker), base, q)
+                slots[task["id"]] = worker
             if not running:
                 _finish(q, draining)
                 return
