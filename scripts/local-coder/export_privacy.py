@@ -89,15 +89,16 @@ def private_ids(tasks: Iterable[Mapping[str, Any]]) -> set[str]:
 
     def _has_private_dep(tid: str, t: Mapping[str, Any]) -> bool:
         """Whether tid depends on a private or unknown id."""
-        return any(dep not in task_map or dep in private for dep in t.get("depends_on", []))
+        return any(dep not in task_map or dep in private for dep in t.get("depends_on") or [])
 
     def _is_replaced_by_private(tid: str) -> bool:
         """Whether tid is named in a private task's replaced_by."""
         return any(
-            ptid in private and tid in pt.get("replaced_by", []) for ptid, pt in task_map.items()
+            ptid in private and tid in (pt.get("replaced_by") or [])
+            for ptid, pt in task_map.items()
         )
 
-    private = {t["id"] for t in tasks if is_private(t)}
+    private = {t["id"] for t in task_map.values() if is_private(t)}
     changed = True
     while changed:
         changed = False
