@@ -10,9 +10,10 @@ bodies; the docstrings, signatures and constants are pinned in
 ``tests/aiplatform/test_factory_contracts.py``.
 """
 
+import json
 import shlex
 from collections.abc import Callable, Mapping
-from typing import Any, NoReturn
+from typing import Any
 
 GATE_MODES = {"diff": "enforce", "red": "enforce", "mutation": "advisory"}
 """Per gate: ``"enforce"`` fails the attempt, ``"advisory"`` only adds the result to the note.
@@ -35,16 +36,37 @@ the task's base with only the patch's test files applied (the red check); otherw
 base with the whole patch applied. A timeout returns exit code 124."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _diff_step(
+    patch: str,
+    risk: str,
+    protected_text: str,
+    mode: str,
+) -> tuple[bool, str | None]:
+    """Run the diff gate and return (failed, note_text).
 
     Args:
-        task: The queue task id.
+        patch: The task's ``patch.diff`` text.
+        risk: The task's risk front matter.
+        protected_text: Protected paths text.
+        mode: ``"enforce"`` or ``"advisory"``.
 
-    Raises:
-        NotImplementedError: Always.
+    Returns:
+        (failed, note_text).
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    import gates
+
+    try:
+        problems = gates.gate_problems(patch, risk, protected_text)
+    except ValueError:
+        return True, "protected list refused"
+
+    if not problems:
+        return False, None
+
+    note = "gate: " + "; ".join(problems)
+    if mode == "enforce":
+        return True, note
+    return False, "advisory " + note
 
 
 def red_command(front: Mapping[str, Any], patch: str) -> str | None:
@@ -78,6 +100,43 @@ def red_command(front: Mapping[str, Any], patch: str) -> str | None:
     return "python -m pytest -q -p no:cacheprovider " + " ".join(test_files)
 
 
+def _red_step(
+    front: Mapping[str, Any],
+    patch: str,
+    run: Runner,
+    mode: str,
+) -> tuple[bool, str | None]:
+    """Run the red check and return (failed, note_text).
+
+    Args:
+        front: The spec's front matter.
+        patch: The task's ``patch.diff`` text.
+        run: The runner callable.
+        mode: ``"enforce"`` or ``"advisory"``.
+
+    Returns:
+        (failed, note_text).
+    """
+    import diffcheck
+
+    try:
+        cmd = red_command(front, patch)
+    except ValueError as exc:
+        return True, str(exc)
+
+    if cmd is None:
+        return False, None
+
+    code, output = run(cmd, True, RED_TIMEOUT_S)
+    passed, reason = diffcheck.red_ok(code, output)
+    if not passed:
+        note = "red check: " + reason
+        if mode == "enforce":
+            return True, note
+        return False, "advisory " + note
+    return False, "red check: " + reason
+
+
 def mutation_command(front: Mapping[str, Any], patch: str) -> str | None:
     """The mutation gate's command, or None when the gate does not apply.
 
@@ -105,6 +164,77 @@ def mutation_command(front: Mapping[str, Any], patch: str) -> str | None:
     if args is None:
         return None
     return "python " + MUTATE_SCRIPT + " " + shlex.join(args)
+
+
+def _mutation_step(
+    front: Mapping[str, Any],
+    patch: str,
+    run: Runner,
+    read_report: Callable[[], str],
+    mode: str,
+) -> tuple[bool, str | None]:
+    """Run the mutation gate and return (failed, note_text).
+
+    Args:
+        front: The spec's front matter.
+        patch: The task's ``patch.diff`` text.
+        run: The runner callable.
+        read_report: Returns the mutation report text.
+        mode: ``"enforce"`` or ``"advisory"``.
+
+    Returns:
+        (failed, note_text).
+    """
+    cmd = mutation_command(front, patch)
+    if cmd is None:
+        return False, None
+
+    code, _ = run(cmd, False, MUTATION_TIMEOUT_S)
+    if code == 124:
+        note = "mutation: timed out"
+        if mode == "enforce":
+            return True, note
+        return False, "advisory " + note
+
+    failed, mut_note = _read_mutation_report(read_report, mode)
+    return failed, mut_note
+
+
+def _read_mutation_report(
+    read_report: Callable[[], str],
+    mode: str,
+) -> tuple[bool, str | None]:
+    """Read and evaluate the mutation report.
+
+    Args:
+        read_report: Returns the mutation report text.
+        mode: ``"enforce"`` or ``"advisory"``.
+
+    Returns:
+        (failed, note_text).
+    """
+    try:
+        report_text = read_report()
+    except OSError:
+        return True, "mutation: no report"
+
+    try:
+        report = json.loads(report_text)
+    except (json.JSONDecodeError, ValueError):
+        return True, "mutation: no report"
+
+    if "passed" not in report:
+        return True, "mutation: no report"
+
+    if not report["passed"]:
+        score = report.get("score", "?")
+        min_score = report.get("min", "?")
+        note = f"mutation: score {score} under {min_score}"
+        if mode == "enforce":
+            return True, note
+        return False, "advisory " + note
+
+    return False, f"mutation: score {report.get('score', '?')}"
 
 
 def run_gates(  # noqa: PLR0913
@@ -146,5 +276,40 @@ def run_gates(  # noqa: PLR0913
     Returns:
         (passed, note).
     """
-    _ = front, patch, protected_text, run, read_report, modes
-    _not_written("vg2-run-gates")
+    risk = str(front.get("risk", "R1"))
+    diff_mode = modes.get("diff", "enforce")
+    red_mode = modes.get("red", "enforce")
+    mut_mode = modes.get("mutation", "advisory")
+
+    notes: list[str] = []
+
+    # Step 1: diff gate
+    diff_failed, diff_note = _diff_step(patch, risk, protected_text, diff_mode)
+    if diff_failed:
+        assert diff_note is not None
+        return False, diff_note[:NOTE_CAP]
+    if diff_note is not None:
+        notes.append(diff_note)
+
+    # Step 2: red gate
+    red_failed, red_note = _red_step(front, patch, run, red_mode)
+    if red_failed:
+        assert red_note is not None
+        return False, red_note[:NOTE_CAP]
+    if red_note is not None:
+        notes.append(red_note)
+
+    # Step 3: mutation gate
+    mut_failed, mut_note = _mutation_step(front, patch, run, read_report, mut_mode)
+    if mut_failed:
+        assert mut_note is not None
+        return False, mut_note[:NOTE_CAP]
+    if mut_note is not None:
+        notes.append(mut_note)
+
+    # R2 tasks get a review note appended
+    if risk == "R2":
+        notes.append("R2: waits for independent review")
+
+    note = "; ".join(notes)
+    return True, note[:NOTE_CAP]
