@@ -172,7 +172,8 @@ Queue tasks wp1 to wp5 connect them; until then nothing calls them.
    that must fail first, and a code task that can't touch the tests; then a note in `docs/changes/`.
    The planner can't choose checks, ids or order, or name a protected file.
 5. Each task builds on the one before, so the last branch holds the whole item. Only that branch is
-   reviewed and merged. Findings become a fix task on top of it, at most twice; then the item parks.
+   reviewed and merged. Findings, or a failed CI job named in `ci.json`, become a fix task on top of
+   it, at most twice; then the item parks.
 
 Limits today: Python under `src/`, tests and docs only, no web pages. A task that fails for good
 parks its item instead of being split. A local review decides only while the Owner's

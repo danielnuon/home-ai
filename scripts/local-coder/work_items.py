@@ -32,6 +32,9 @@ SHOWN = "requirements.md"
 """``work_plan.requirements_text`` of :data:`REQUIREMENTS`: what the Owner reads and approves."""
 PLAN = "plan.json"
 """``{"version": 1, "slices": [...]}``, as ``work_plan.parse_plan`` accepted them."""
+CI = "ci.json"
+"""``{"version": 1, "sha", "jobs"}``: the CI jobs that failed on the branch at ``sha``, written by
+the factory pass that opened its pull request."""
 STATE = "state.json"
 """``{"version": 1, "state", "note", "updated"}``, for Brain."""
 MAX_REQUEST = 16_000
@@ -212,6 +215,30 @@ def task_states(ids: Sequence[str], by_id: Mapping[str, Mapping[str, Any]]) -> t
     return tuple(out)
 
 
+def failed_jobs(folder: Path, sha: object) -> list[str]:
+    """The CI jobs that failed on the item's branch at ``sha``.
+
+    Read from :data:`CI`, a ``work_plan.read_object`` with exactly ``version``, ``sha`` and
+    ``jobs``.
+
+    Args:
+        folder: The item's folder.
+        sha: The commit of the item's last branch.
+
+    Returns:
+        The job names; an empty list when the file is missing, unreadable, about another commit,
+        or its ``jobs`` is not a list of strings.
+    """
+    try:
+        found = work_plan.read_object(read_file(folder / CI) or "", ("version", "sha", "jobs"))
+    except ValueError:
+        return []
+    jobs = found["jobs"]
+    if not sha or found["sha"] != sha or not isinstance(jobs, list):
+        return []
+    return jobs if all(isinstance(j, str) for j in jobs) else []
+
+
 def facts(folder: Path, by_id: Mapping[str, Mapping[str, Any]], act: bool) -> work_plan.Facts:
     """What is true of one item now, for ``work_plan.decide``.
 
@@ -220,7 +247,7 @@ def facts(folder: Path, by_id: Mapping[str, Mapping[str, Any]], act: bool) -> wo
     ``<item>-plan``. ``tasks`` are :func:`task_states` of :func:`chain`. ``verdict`` is the
     ``verdict`` of the last chain task's ``local_review``, but only when that record's ``sha``
     is the task's own ``sha`` and is not empty; an ``approve`` whose ``blocks`` is not False
-    counts as ``changes``.
+    counts as ``changes``. ``ci`` comes from :func:`failed_jobs` of that task's ``sha``.
 
     Args:
         folder: The item's folder.
@@ -233,6 +260,8 @@ def facts(folder: Path, by_id: Mapping[str, Mapping[str, Any]], act: bool) -> wo
     name = folder.name
     ids = chain(folder, by_id)
     review = (by_id.get(ids[-1]) or {}).get("local_review") if ids else None
+    jobs = failed_jobs(folder, by_id[ids[-1]].get("sha")) if ids and ids[-1] in by_id else []
+    ci = "" if not jobs else "fixable" if set(jobs) <= set(work_plan.CI_JOBS) else "other"
     verdict = ""
     if review and review.get("sha") and review["sha"] == by_id[ids[-1]].get("sha"):
         verdict = str(review.get("verdict") or "none")
@@ -247,6 +276,7 @@ def facts(folder: Path, by_id: Mapping[str, Mapping[str, Any]], act: bool) -> wo
         plan_job=str((by_id.get(f"{name}-plan") or {}).get("state", "")),
         tasks=task_states(ids, by_id),
         verdict=verdict,
+        ci=ci,
         fixes=sum(i.startswith(f"{name}-fix") for i in ids),
         act=act,
     )
@@ -288,7 +318,8 @@ def next_specs(
       <text of SHOWN>)])``. The request itself never reaches this step.
     - ``queue_slices``: ``work_plan.slice_specs`` for the ids ``by_id`` does not have yet.
     - ``queue_fix``: ``work_plan.fix_spec`` after the last task of :func:`chain`, numbered one
-      more than its fixes, with the findings of that task's ``local_review``.
+      more than its fixes, with the findings of that task's ``local_review`` and the
+      :func:`failed_jobs` of its ``sha``.
     - Any other action: an empty list.
 
     Args:
@@ -319,8 +350,10 @@ def next_specs(
     if action == "queue_fix":
         ids = chain(folder, by_id)
         number = 1 + sum(i.startswith(f"{name}-fix") for i in ids)
-        found = by_id[ids[-1]]["local_review"]["findings"]
-        return [work_plan.fix_spec(name, number, ids[-1], plan, found)]
+        last = by_id[ids[-1]]
+        jobs = failed_jobs(folder, last.get("sha"))
+        found = last["local_review"]["findings"]
+        return [work_plan.fix_spec(name, number, ids[-1], plan, found, jobs)]
     return []
 
 

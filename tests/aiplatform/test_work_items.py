@@ -129,6 +129,25 @@ def test_an_item_is_reviewed_fixed_and_merged_as_one_branch(item: Path) -> None:
     assert go(item, tasks) == [] and state(item) == ("merged", "merged")
 
 
+def test_a_failed_ci_run_comes_back_as_a_fix(item: Path) -> None:
+    """An approved branch whose CI fails gets a fix task; a file about another commit does not."""
+    tasks = built(item)
+    reviewed(tasks["idea-1-note"], "approve", False)
+
+    def failed(sha: str, *jobs: object) -> None:
+        (item / "ci.json").write_text(json.dumps({"version": 1, "sha": sha, "jobs": jobs}))
+
+    failed("b" * 40, "test")
+    assert go(item, tasks) == ["idea-1-note"]
+    failed("a" * 40, "test", 3)
+    assert go(item, tasks) == ["idea-1-note"]
+    failed("a" * 40, "test", "CodeQL")
+    assert go(item, tasks) == [] and state(item)[0] == "parked"
+    failed("a" * 40, "test")
+    assert go(item, tasks) == [] and state(item) == ("building", "fixing what CI found")
+    assert "CI's `test` job failed" in tasks["idea-1-fix1"]["spec"]
+
+
 def test_a_split_task_counts_as_its_parts(item: Path) -> None:
     """The item waits for the replacements of a superseded task."""
     tasks = built(item)

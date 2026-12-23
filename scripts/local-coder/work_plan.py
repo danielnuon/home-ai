@@ -46,6 +46,13 @@ MAX_STUB = 6000
 """Characters of one slice's interface."""
 MAX_READ_LINES = 200
 KINDS = ("code", "tests", "docs")
+CI_JOBS = {
+    "lint": "ruff check . && ruff format --check . && pydoclint src && vulture",
+    "test": "python -m pytest -q -x tests",
+}
+"""CI jobs a fix task can repeat in its sandbox. Another job that fails parks the item."""
+DOCS_CHECK = "python -m pytest -q tests/test_docs_frontmatter.py"
+"""What every changed document must pass."""
 CHANGES = "docs/changes/"
 """Where every item adds ``<item>.md``. CI takes it for the item's line in ``docs/STATUS.md``, so
 items built side by side never edit the same file."""
@@ -79,6 +86,8 @@ class Facts:
             counts as its replacements.
         verdict: What the review of the last branch said: ``""`` (none yet), ``"approve"``,
             ``"changes"`` or ``"none"`` (unreadable).
+        ci: Whether CI failed on the last branch: ``""`` (no), ``"fixable"`` (only jobs of
+            :data:`CI_JOBS`) or ``"other"``.
         fixes: How many fix tasks it already has.
         act: Whether local reviews may decide (the Owner's switch).
     """
@@ -91,6 +100,7 @@ class Facts:
     plan_job: str = ""
     tasks: tuple[str, ...] = ()
     verdict: str = ""
+    ci: str = ""
     fixes: int = 0
     act: bool = False
 
@@ -614,7 +624,7 @@ def slice_specs(
     ``<item>-<n>t``     tests       the test file         ruff, format, ``pytest --collect-only``
     ``<item>-<n>c``     feature     the file              the test file, then as for ``i``
     ``<item>-<n>``      tests       the file              the file's tests, ruff, format
-    ``<item>-<n>``      docs        the file              ``test -s <file>``
+    ``<item>-<n>``      docs        the file              :data:`DOCS_CHECK`
     ==================  ==========  ====================  =====================================
 
     The last task, ``<item>-note`` (kind docs), creates ``docs/changes/<item>.md``. Each task
@@ -731,8 +741,11 @@ def _code_tasks(stem: str, one: Mapping[str, Any], context: tuple[str, str]) -> 
 def _plain_task(stem: str, one: Mapping[str, Any], context: tuple[str, str]) -> list[Made]:
     """The single task of a tests or docs slice."""
     path = one["file"]
-    checks = [f"test -s {path}"]
-    goal = f"Change or create {path} as listed below."
+    checks = [DOCS_CHECK]
+    goal = (
+        f"Change or create {path} as listed below. A new document starts with the same front "
+        "matter fields as docs/engineering/onboarding.md."
+    )
     if one["kind"] == "tests":
         checks = [f"python -m pytest -q {path}", *_style(path)]
         goal = f"Create {path} with the tests below. They test code that already works."
@@ -759,12 +772,13 @@ def _note_task(item: str, title: str) -> Made:
             [("Goal", goal)])  # fmt: skip
 
 
-def fix_spec(
+def fix_spec(  # noqa: PLR0913,PLR0917 the reviewed branch and all that is wrong with it
     item: str,
     number: int,
     last: str,
     slices: Sequence[Mapping[str, Any]],
     findings: Sequence[Mapping[str, Any]],
+    jobs: Sequence[str] = (),
 ) -> tuple[str, str]:
     """The task that fixes what the review of the item's last branch found.
 
@@ -772,10 +786,12 @@ def fix_spec(
     ``steps: 90``, ``minutes: 60``, ``depends_on`` the task ``last``, ``tests`` with the slices'
     test files (left out when there are none), ``allowed_paths`` with every file and test file of
     the slices (sorted, each once) and as checks one pytest run over the test files, then per
-    Python file the lint checks and, under ``src/``, the type checks. The body lists the
-    blocking findings, one bullet each: ``<file>:<line>: <why>`` on one line, cut to
-    :data:`MAX_LINE` characters, at most 20 of them. The findings are a model's words about the
-    code: the spec says to check each one and to add a test for each real one.
+    Python file the lint checks and, under ``src/``, the type checks, and :data:`DOCS_CHECK` when a
+    document is among them. The body lists the blocking findings, one bullet each:
+    ``<file>:<line>: <why>`` on one line, cut to :data:`MAX_LINE` characters, at most 20 of them;
+    then one bullet per CI job of ``jobs`` that :data:`CI_JOBS` knows, with the command that
+    repeats it. The findings are a model's words about the code: the spec says to check each one
+    and to add a test for each real one.
 
     Args:
         item: The work item's id.
@@ -783,6 +799,7 @@ def fix_spec(
         last: The id of the task whose branch was reviewed.
         slices: From :func:`parse_plan`.
         findings: The review record's findings (``file``, ``line``, ``severity``, ``why``).
+        jobs: CI jobs that failed on that branch.
 
     Returns:
         ``(task id, spec)``.
@@ -793,6 +810,8 @@ def fix_spec(
     for path in files:
         if path.endswith(".py"):
             checks += _typed(path) if path.startswith("src/") else _style(path)
+    if any(path.endswith(".md") for path in files):
+        checks.append(DOCS_CHECK)
     front: dict[str, Any] = {
         "id": f"{item}-fix{number}",
         "kind": "fix",
@@ -804,12 +823,14 @@ def fix_spec(
         **({"tests": tests} if tests else {}),
         "depends_on": [last],
         "allowed_paths": files,
-        "checks": checks or [f"test -s {path}" for path in files],
+        "checks": checks,
     }
     blocking = [f for f in findings if f["severity"] == "blocking"][:20]
     said = [" ".join(f"{f['file']}:{f['line']}: {f['why']}".split())[:MAX_LINE] for f in blocking]
+    said += [f"CI's `{job}` job failed. Repeat it with `{CI_JOBS[job]}` and fix what this change "
+             "broke." for job in CI_JOBS if job in jobs]  # fmt: skip
     goal = (
-        "A reviewer read the finished change and found the problems below. Check each against the "
+        "The finished change has the problems below. Check each a reviewer named against the "
         "docstrings. For each real one, add a test that fails now, then fix the code. Leave the "
         "rest alone and say why when you submit. You may add tests; never remove or loosen one."
     )
@@ -843,11 +864,12 @@ def decide(facts: Facts) -> tuple[str, str]:
     8. Any task neither ``review`` nor ``done``: ``wait`` ("<n> of <total> tasks built", counting
        ``review`` and ``done``).
     9. Not ``act``, or no ``verdict`` yet: ``wait`` ("built; waits for a review").
-    10. ``verdict`` ``approve``: ``approve`` ("the review passed").
-    11. ``verdict`` ``changes`` and ``fixes`` below :data:`MAX_FIXES`: ``queue_fix`` ("fixing what
-        the review found").
-    12. Otherwise ``park`` ("the review could not be read" for ``none``, else "still not right
-        after <fixes> fixes").
+    10. ``verdict`` ``approve`` and no ``ci``: ``approve`` ("the review passed").
+    11. ``verdict`` ``none``: ``park`` ("the review could not be read"). ``verdict`` ``approve`` and
+        ``ci`` ``other``: ``park`` ("a CI job failed that the factory can't repeat").
+    12. ``fixes`` below :data:`MAX_FIXES`: ``queue_fix`` ("fixing what the review found", or
+        "fixing what CI found" when the verdict is ``approve``).
+    13. Otherwise ``park`` ("still not right after <fixes> fixes").
 
     Args:
         facts: What is true of the item.
@@ -894,10 +916,13 @@ def _built(facts: Facts) -> tuple[str, str]:
 
 def _reviewed(facts: Facts) -> tuple[str, str]:
     """What a review of the whole item leads to."""
-    if facts.verdict == "approve":
+    passed = facts.verdict == "approve"
+    if passed and not facts.ci:
         return ("approve", "the review passed")
     if facts.verdict == "none":
         return ("park", "the review could not be read")
+    if passed and facts.ci == "other":
+        return ("park", "a CI job failed that the factory can't repeat")
     if facts.fixes < MAX_FIXES:
-        return ("queue_fix", "fixing what the review found")
+        return ("queue_fix", f"fixing what {'CI' if passed else 'the review'} found")
     return ("park", f"still not right after {facts.fixes} fixes")

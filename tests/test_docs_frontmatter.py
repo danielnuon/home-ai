@@ -5,7 +5,12 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCUMENTS = [ROOT / "ARCHITECTURE.md", *sorted((ROOT / "docs").rglob("*.md"))]
+CHANGES = ROOT / "docs" / "changes"
+"""Three-line notes the local factory adds per change: a log, not engineering documents."""
+DOCUMENTS = [
+    ROOT / "ARCHITECTURE.md",
+    *sorted(p for p in (ROOT / "docs").rglob("*.md") if p.parent != CHANGES),
+]
 REQUIRED = {
     "id",
     "title",

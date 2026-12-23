@@ -246,6 +246,7 @@ def test_slices_become_one_chain_of_tests_first_tasks() -> None:
     for _, text in specs:
         assert spec_check.problems(text, lambda _path: True) == []
         assert not spec_check.warnings(text, lambda _path: 500)
+    assert fronts[3]["checks"] == [wp.DOCS_CHECK]
     assert "Count the open states." not in specs[1][1]  # the test author never sees the steps
     assert "    # Count open notes" in specs[1][1]
 
@@ -276,9 +277,18 @@ def test_a_fix_builds_on_the_reviewed_branch() -> None:
     assert front["depends_on"] == ["idea-1-fix1"]
     assert front["allowed_paths"] == sorted([CODE["file"], CODE["test_file"], DOCS["file"]])
     assert front["tests"] == [CODE["test_file"]]
+    assert front["checks"][-1] == wp.DOCS_CHECK
     assert "\n- src/a.py:3: wrong ## Do xxx" in text and "a nit" not in text
     assert max(len(line) for line in text.splitlines() if line.startswith("- src/a")) == 302
     assert spec_check.problems(text, lambda _path: True) == []
+
+
+def test_a_fix_repeats_the_ci_jobs_it_can() -> None:
+    """A failed CI job becomes the command that shows the failure, never CI's own words."""
+    _, text = wp.fix_spec("a", 1, "a-note", plan(DOCS), [], ["test", "`rm`"])
+    assert "- CI's `test` job failed. Repeat it with `python -m pytest -q -x tests`" in text
+    assert "rm" not in text.split("## Findings")[1].split("##")[0]
+    assert "job failed" not in wp.fix_spec("a", 1, "a-note", plan(DOCS), [])[1]
 
 
 F = wp.Facts
@@ -308,6 +318,12 @@ BUILT = {"requirements": True, "approved": True, "plan": True}
         (F(**BUILT, tasks=("review",), act=True), "wait", "built; waits for a review"),
         (F(**BUILT, tasks=("review",), act=True, verdict="approve"), "approve",
          "the review passed"),
+        (F(**BUILT, tasks=("review",), act=True, verdict="approve", ci="fixable"), "queue_fix",
+         "fixing what CI found"),
+        (F(**BUILT, tasks=("review",), act=True, verdict="approve", ci="fixable", fixes=2), "park",
+         "still not right after 2 fixes"),
+        (F(**BUILT, tasks=("review",), act=True, verdict="approve", ci="other"), "park",
+         "a CI job failed that the factory can't repeat"),
         (F(**BUILT, tasks=("review",), act=True, verdict="none"), "park",
          "the review could not be read"),
         (F(**BUILT, tasks=("review",), act=True, verdict="changes", fixes=1), "queue_fix",
