@@ -27,12 +27,13 @@ MODULE_CONTRACTS = {
     "aiplatform.vault.watch": "24c67f2d047b85fe",
     "aiplatform.aivault.client": "13cdff0ac43b2a94",
     "aiplatform.tool_server.vault_tools": "9038d57f97374314",
-    "aiplatform.aivault.service": "3d411319bf0850a0",
+    "aiplatform.aivault.service": "c1d45ac25d47918e",
     "aiplatform.jobs.__main__": "547af982ee2ef605",
     "aiplatform.inference.mlx_batch": "0b220a5d59062478",
     "aiplatform.jobs.idea_chat": "0ea5529fb8e095df",
     "aiplatform.jobs.idea_sessions": "97f0579dbfc2d4fd",
     "control_center.backends.mock.ideas": "11d1cacab38d9141",
+    "control_center.backends.outbox": "92bad6839860b378",
     "control_center.backends.ideas": "a980223d6fcfca11",
 }
 OCCUPANCY = "f836fe4b40e81128"

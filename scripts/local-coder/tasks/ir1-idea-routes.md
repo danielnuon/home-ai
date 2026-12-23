@@ -18,11 +18,11 @@ checks:
 
 ## Goal
 Create tests/control_center/test_ir1_idea_routes.py that drives the idea routes in src/control_center/routes/ideas.py through the app with the mock backends, the same way an existing route test does (copy the client fixture from the file named below). Tests:
-- POST /api/v1/ideas {"text": "Track my reading"} returns 200 with state "asking" and one planner turn.
-- GET /api/v1/ideas/<id> returns the same body; GET /api/v1/ideas/idea-mock-99 returns 404.
+- POST /api/v1/idea-chats {"text": "Track my reading"} returns 200 with state "asking" and one planner turn.
+- GET /api/v1/idea-chats/<id> returns the same body; GET /api/v1/idea-chats/idea-mock-99 returns 404.
 - POST .../answer {"text": "frame it"} returns state "framed"; POST .../confirm returns "confirmed" and a non-empty request_rel; a second confirm returns 409.
 - POST .../frame on an asking idea returns "framed".
-- POST /api/v1/ideas with "" or a 4001-character text returns 422.
+- POST /api/v1/idea-chats with "" or a 4001-character text returns 422.
 - POST .../answer on a framed idea returns 409.
 
 ## Read only these

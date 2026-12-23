@@ -1,8 +1,12 @@
 """The Work boards and the Directory: ideas, work items, products, moves and suggested roles."""
 
+from importlib import import_module
 from typing import Any
 
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+
+from control_center.page_sources import ROUTE_MODULES
 
 API = "/api/v1"
 
@@ -138,3 +142,13 @@ def test_every_employee_has_a_pipeline_and_a_lead(client: TestClient) -> None:
     assert leads == {"PO-1", "GOV-1", "IDEA-1", "MNT-1"}
     assert all(e["pipeline"] for e in employees)
     assert all(e["reports_to"] in leads for e in employees if e["reports_to"])
+
+
+def test_no_two_routes_share_a_method_and_path() -> None:
+    """FastAPI serves the first of two equal routes and never says that the other is dead."""
+    seen: list[tuple[str, str]] = []
+    for name in ROUTE_MODULES:
+        router = import_module(f"control_center.routes.{name}").router
+        seen += [(m, r.path) for r in router.routes if isinstance(r, APIRoute) for m in r.methods]
+    assert sorted({pair for pair in seen if seen.count(pair) > 1}) == []
+    assert ("POST", "/idea-chats") in seen
