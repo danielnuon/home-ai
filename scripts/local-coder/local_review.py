@@ -23,6 +23,7 @@ lr4 write the bodies; the docstrings, signatures and constants are the contract 
 ``test_factory_contracts.py``).
 """
 
+import json
 import re
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -413,8 +414,44 @@ def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
         The records by id, the last valid line winning, and one ``"line <n>: <why>"`` per bad
         line (1-based; ``why`` never quotes the line).
     """
-    _ = text
-    _not_written("lr3-compare")
+    lines = text.split("\n")
+    records: dict[str, dict[str, Any]] = {}
+    problems: list[str] = []
+
+    for lineno, line in enumerate(lines, start=1):
+        if line == "":
+            continue
+        try:
+            data = json.loads(line)
+        except (ValueError, RecursionError):
+            problems.append(f"line {lineno}: not JSON")
+            continue
+        if not isinstance(data, dict):
+            problems.append(f"line {lineno}: not an object")
+            continue
+        if not data.keys() <= set(FRONTIER_KEYS):
+            problems.append(f"line {lineno}: unknown key")
+            continue
+        checks: dict[str, bool] = {}
+        checks["id"] = bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", str(data.get("id", ""))))
+        checks["verdict"] = data.get("verdict") in FRONTIER_VERDICTS
+        sha_val = data.get("sha")
+        checks["sha"] = sha_val is None or (
+            isinstance(sha_val, str) and re.fullmatch(r"[0-9a-f]{40}", sha_val) is not None
+        )
+        conf = data.get("confirmed")
+        checks["confirmed"] = conf is None or type(conf) is bool
+        checks["reviewer"] = data.get("reviewer") is None or isinstance(data.get("reviewer"), str)
+        checks["time"] = data.get("time") is None or isinstance(data.get("time"), str)
+        checks["defect"] = data.get("defect") is None or isinstance(data.get("defect"), str)
+        for field_name, valid in checks.items():
+            if not valid:
+                problems.append(f"line {lineno}: bad {field_name}")
+                break
+        else:
+            records[data["id"]] = data
+
+    return records, problems
 
 
 def compare(frontier: Mapping[str, Any], local: Mapping[str, Any] | None) -> str:
@@ -440,8 +477,26 @@ def compare(frontier: Mapping[str, Any], local: Mapping[str, Any] | None) -> str
     Returns:
         One of :data:`OUTCOMES`.
     """
-    _ = (frontier, local)
-    _not_written("lr3-compare")
+    if not local:
+        return "no_local"
+    f_sha = frontier.get("sha")
+    l_sha = local.get("sha")
+    if f_sha is not None and l_sha is not None and f_sha != l_sha:
+        return "other_commit"
+    if local.get("verdict") not in verdict.VERDICTS:
+        return "unreadable"
+    blocks = local.get("blocks") is True
+    if not blocks:
+        return "agree" if frontier.get("verdict") == "as_is" else "miss"
+    confirmed = frontier.get("confirmed")
+    if confirmed is None:
+        return "to_confirm"
+    fv = frontier.get("verdict")
+    return (
+        ("extra_catch", "false_alarm")[not confirmed]
+        if fv == "as_is"
+        else ("catch", "wrong_reason")[not confirmed]
+    )
 
 
 def rates(outcomes: Iterable[str]) -> dict[str, tuple[int, int]]:
@@ -457,8 +512,12 @@ def rates(outcomes: Iterable[str]) -> dict[str, tuple[int, int]]:
     Returns:
         ``{"caught": (n, of), "false_alarms": (n, of)}``.
     """
-    _ = outcomes
-    _not_written("lr3-compare")
+    outcomes_list = list(outcomes)
+    caught_n = sum(1 for o in outcomes_list if o in ("catch", "miss", "wrong_reason"))
+    caught_of = sum(1 for o in outcomes_list if o == "catch")
+    fa_n = sum(1 for o in outcomes_list if o in ("agree", "false_alarm", "extra_catch"))
+    fa_of = sum(1 for o in outcomes_list if o == "false_alarm")
+    return {"caught": (caught_of, caught_n), "false_alarms": (fa_of, fa_n)}
 
 
 def report(
