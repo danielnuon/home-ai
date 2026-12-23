@@ -25,39 +25,39 @@ from pathlib import Path
 
 path = Path("scripts/local-coder/local_review.py")
 text = path.read_text()
-old = '''        checks["id"] = bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", str(data.get("id", ""))))
-'''
-new = '''        id_val = data.get("id")
+old = """        checks["id"] = bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", str(data.get("id", ""))))
+"""
+new = """        id_val = data.get("id")
         checks["id"] = (
             isinstance(id_val, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", id_val) is not None
         )
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''        if line == "":
+old = """        if line == "":
             continue
         try:
             data = json.loads(line)
-'''
-new = '''        if not line.strip():
+"""
+new = """        if not line.strip():
             continue
         try:
             data = json.loads(line)
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''    caught_n = sum(1 for o in outcomes_list if o in ("catch", "miss", "wrong_reason"))
+old = """    caught_n = sum(1 for o in outcomes_list if o in ("catch", "miss", "wrong_reason"))
     caught_of = sum(1 for o in outcomes_list if o == "catch")
     fa_n = sum(1 for o in outcomes_list if o in ("agree", "false_alarm", "extra_catch"))
     fa_of = sum(1 for o in outcomes_list if o == "false_alarm")
     return {"caught": (caught_of, caught_n), "false_alarms": (fa_of, fa_n)}
-'''
-new = '''    caught = outcomes_list.count("catch")
+"""
+new = """    caught = outcomes_list.count("catch")
     defective = sum(1 for o in outcomes_list if o in ("catch", "miss", "wrong_reason"))
     alarms = outcomes_list.count("false_alarm")
     accepted = sum(1 for o in outcomes_list if o in ("agree", "false_alarm", "extra_catch"))
     return {"caught": (caught, defective), "false_alarms": (alarms, accepted)}
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 path.write_text(text)

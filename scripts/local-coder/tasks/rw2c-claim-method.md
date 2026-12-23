@@ -23,16 +23,16 @@ from pathlib import Path
 
 path = Path("src/aiplatform/inference/worker.py")
 text = path.read_text()
-old = '''        self.active = 0
+old = """        self.active = 0
         self.long_active = 0
-'''
-new = '''        self.active = 0
+"""
+new = """        self.active = 0
         self.switching = False  # true while a mode switch waits or runs; nothing sets it yet
         self.long_active = 0
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''        model = call.model or self.arbiter.serving_model(call.family)
+old = """        model = call.model or self.arbiter.serving_model(call.family)
         if model is None or model not in self.arbiter.state.loaded:
             raise NotLoaded(f"{call.family} waits for its batch window")
         queued = time.perf_counter()
@@ -42,7 +42,7 @@ old = '''        model = call.model or self.arbiter.serving_model(call.family)
             return self._stream(call, model, seed, queued)
 
     def _interactive(self, call: Call, model: str, seed: int, queued: float) -> CallRecord:
-'''
+"""
 new = '''        queued = time.perf_counter()
         if call.priority is Priority.INTERACTIVE:
             return self._interactive(call, seed, queued)
@@ -63,21 +63,21 @@ new = '''        queued = time.perf_counter()
 '''
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''            return self._stream(call, model, seed, queued)
+old = """            return self._stream(call, model, seed, queued)
         finally:
-'''
-new = '''            return self._stream(call, seed, queued)
+"""
+new = """            return self._stream(call, seed, queued)
         finally:
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''    def _stream(self, call: Call, model: str, seed: int, queued: float) -> CallRecord:
-'''
-new = '''    def _stream(self, call: Call, seed: int, queued: float) -> CallRecord:
-'''
+old = """    def _stream(self, call: Call, model: str, seed: int, queued: float) -> CallRecord:
+"""
+new = """    def _stream(self, call: Call, seed: int, queued: float) -> CallRecord:
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''        prefill_ms = self.engine.prefill_ms(model, prefill_tokens)
+old = """        prefill_ms = self.engine.prefill_ms(model, prefill_tokens)
         with self.cond:
             self.active += 1
             streams = self.active
@@ -87,8 +87,8 @@ old = '''        prefill_ms = self.engine.prefill_ms(model, prefill_tokens)
         finally:
             with self.cond:
                 self.active -= 1
-'''
-new = '''        counts = _Counts()
+"""
+new = """        counts = _Counts()
         model, streams = self._claim(call)
         try:
             start = time.perf_counter()
@@ -98,14 +98,14 @@ new = '''        counts = _Counts()
             with self.cond:
                 self.active -= 1
                 self.cond.notify_all()
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''        start = time.perf_counter()
+old = """        start = time.perf_counter()
         spec = SPECS[call.family]
-'''
-new = '''        spec = SPECS[call.family]
-'''
+"""
+new = """        spec = SPECS[call.family]
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 path.write_text(text)

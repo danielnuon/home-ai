@@ -24,24 +24,24 @@ from pathlib import Path
 
 path = Path("src/control_center/backends/engine/status.py")
 text = path.read_text()
-old = '''The pool's mode and the models the lock keeps resident, for the System page.'''
-new = '''The pool's mode and the models that are loaded now, for the System page.'''
+old = """The pool's mode and the models the lock keeps resident, for the System page."""
+new = """The pool's mode and the models that are loaded now, for the System page."""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''        arbiter = self._engine.arbiter
+old = """        arbiter = self._engine.arbiter
         mode = arbiter.mode.value
         return PoolState(
-'''
-new = '''        state = self._engine.arbiter.state
+"""
+new = """        state = self._engine.arbiter.state
         mode = state.mode.value
         return PoolState(
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''            loaded=list(arbiter.lock.resident_set),
-'''
-new = '''            loaded=sorted(state.loaded),
-'''
+old = """            loaded=list(arbiter.lock.resident_set),
+"""
+new = """            loaded=sorted(state.loaded),
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 path.write_text(text)

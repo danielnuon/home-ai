@@ -23,13 +23,13 @@ from pathlib import Path
 
 path = Path("tests/aiplatform/test_lr3_compare.py")
 text = path.read_text()
-old = '''    secret = "made-up-secret"
+old = """    secret = "made-up-secret"
     for desc, line_content, _ in BAD_LINE_CASES:
         _records, problems = lr.frontier_records(line_content)
         for p in problems:
             assert secret not in p, f"Problem text for {desc} contains secret"
-'''
-new = '''    secret = "Made-up-secret"
+"""
+new = """    secret = "Made-up-secret"
     lines = [secret, json.dumps([secret]), _make_record(**{secret: 1})]
     lines += [_make_record(**{key: secret}) for key in ("id", "verdict", "sha", "confirmed")]
     for line in lines:
@@ -37,10 +37,10 @@ new = '''    secret = "Made-up-secret"
         assert records == {}
         assert len(problems) == 1
         assert secret.lower() not in problems[0].lower()
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''OUTCOMES = (
+old = """OUTCOMES = (
     "agree",
     "catch",
     "miss",
@@ -53,16 +53,16 @@ old = '''OUTCOMES = (
     "no_local",
 )
 
-'''
-new = ''''''
+"""
+new = """"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''        line = _make_record(id="a1", verdict="fix", confirmed=True)
+old = """        line = _make_record(id="a1", verdict="fix", confirmed=True)
         records, _problems = lr.frontier_records("\\n\\n" + line)
         assert "a1" in records
-'''
-new = '''        assert lr.frontier_records("\\n\\nnot json") == ({}, ["line 3: not JSON"])
-'''
+"""
+new = """        assert lr.frontier_records("\\n\\nnot json") == ({}, ["line 3: not JSON"])
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 path.write_text(text)

@@ -43,7 +43,7 @@ def _make_disqualify_tests() -> list[tuple[str, dict[str, object]]]:
 
 
 '''
-new = ''''''
+new = """"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 old = '''def test_disqualify_cases(case: str, over: dict[str, object]) -> None:
@@ -69,19 +69,19 @@ def test_disqualify_cases(case: str, over: dict[str, object]) -> None:
 '''
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''    a = task("a", **over)
+old = """    a = task("a", **over)
     assert lr.candidates([a], {}) == []
-'''
-new = '''    a = task("a", **over)
+"""
+new = """    a = task("a", **over)
     assert lr.candidates([a], {}) == [], case
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''import local_review as lr
-'''
-new = '''import local_review as lr
+old = """import local_review as lr
+"""
+new = """import local_review as lr
 import pytest
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 path.write_text(text)

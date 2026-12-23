@@ -24,10 +24,10 @@ from pathlib import Path
 
 path = Path("scripts/local-coder/review_window.py")
 text = path.read_text()
-old = '''    _ = text
+old = """    _ = text
     _not_written("rw4-window-phases")
-'''
-new = '''    try:
+"""
+new = """    try:
         raw = json.loads(text)
     except (ValueError, RecursionError):
         return Settings()
@@ -38,14 +38,14 @@ new = '''    try:
     if not typed or not 0 <= start <= 23 or not 1 <= hours <= MAX_HOURS:
         return Settings()
     return Settings(enabled, start, hours)
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''import datetime
-'''
-new = '''import datetime
+old = """import datetime
+"""
+new = """import datetime
 import json
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 path.write_text(text)

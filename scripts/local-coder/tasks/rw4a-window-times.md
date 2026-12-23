@@ -25,8 +25,8 @@ from pathlib import Path
 
 path = Path("scripts/local-coder/review_window.py")
 text = path.read_text()
-old = '''def night(now: datetime.datetime, settings: Settings) -> str:
-'''
+old = """def night(now: datetime.datetime, settings: Settings) -> str:
+"""
 new = '''def _start(now: datetime.datetime, settings: Settings) -> datetime.datetime | None:
     """The start of the window ``now`` is in, or None."""
     if not settings.enabled:
@@ -54,13 +54,13 @@ new = '''        The date, or ``""``.
 '''
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''    _ = (phase, job)
+old = """    _ = (phase, job)
     _not_written("rw4-window-phases")
-'''
-new = '''    if phase == "review":
+"""
+new = """    if phase == "review":
         return job == "review"
     return phase == "code" and job != "review"
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 old = '''0 outside the window.
@@ -78,11 +78,11 @@ new = '''0 outside the window.
 '''
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = '''import json
-'''
-new = '''import json
+old = """import json
+"""
+new = """import json
 import math
-'''
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 path.write_text(text)
