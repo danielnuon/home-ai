@@ -9,7 +9,7 @@ bodies; the docstrings, signatures and constants are pinned in
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
-from typing import Any, NoReturn
+from typing import Any
 
 OUTPUT_CAP = 4000
 """Characters kept from each end of a failed check's output in the evidence."""
@@ -31,18 +31,6 @@ ACTIONS = {
     "infra": "backoff",
 }
 """Queue failure cause to next action (the §9.3.7 table)."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def normalize(line: str) -> str:
@@ -267,5 +255,14 @@ def limits_ok(cases: Sequence[Mapping[str, Any]], sig: str, now: datetime) -> bo
     Returns:
         True when the attempt may go ahead.
     """
-    _ = cases, sig, now
-    _not_written("hl5-limits-ok")
+    sig_attempts = 0
+    other_open = 0
+    for case in cases:
+        if case["signature"] == sig:
+            if case["time"] > now or now - case["time"] < ATTEMPT_WINDOW:
+                sig_attempts += 1
+        elif case.get("open", False):
+            other_open += 1
+    if sig_attempts >= MAX_ATTEMPTS:
+        return False
+    return not other_open >= MAX_OPEN
