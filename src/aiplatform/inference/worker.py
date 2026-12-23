@@ -134,6 +134,7 @@ class Worker:
         self.cond = threading.Condition()
         self.interactive = 0
         self.active = 0
+        self.switching = False  # true while a mode switch waits or runs; nothing sets it yet
         self.long_active = 0
         self.long_wait_s = LONG_WAIT_S
 
@@ -163,29 +164,35 @@ class Worker:
 
     def _attempt(self, call: Call, seed: int) -> CallRecord:
         """One stream, start to stop, inside the right queue slot."""
-        model = call.model or self.arbiter.serving_model(call.family)
-        if model is None or model not in self.arbiter.state.loaded:
-            raise NotLoaded(f"{call.family} waits for its batch window")
         queued = time.perf_counter()
         if call.priority is Priority.INTERACTIVE:
-            return self._interactive(call, model, seed, queued)
+            return self._interactive(call, seed, queued)
         with self.batch_slots:
-            return self._stream(call, model, seed, queued)
+            return self._stream(call, seed, queued)
 
-    def _interactive(self, call: Call, model: str, seed: int, queued: float) -> CallRecord:
+    def _claim(self, call: Call) -> tuple[str, int]:
+        """Find the call's model and count the call, so that no switch falls in between."""
+        with self.cond:
+            self.cond.wait_for(lambda: not self.switching)
+            model = call.model or self.arbiter.serving_model(call.family)
+            if model is None or model not in self.arbiter.state.loaded:
+                raise NotLoaded(f"{call.family} waits for its batch window")
+            self.active += 1
+            return model, self.active
+
+    def _interactive(self, call: Call, seed: int, queued: float) -> CallRecord:
         """Owner chat: batch streams pause while it runs."""
         with self.cond:
             self.interactive += 1
         try:
-            return self._stream(call, model, seed, queued)
+            return self._stream(call, seed, queued)
         finally:
             with self.cond:
                 self.interactive -= 1
                 self.cond.notify_all()
 
-    def _stream(self, call: Call, model: str, seed: int, queued: float) -> CallRecord:
+    def _stream(self, call: Call, seed: int, queued: float) -> CallRecord:
         """Generate, enforcing caps, the loop guard, pause and preemption."""
-        start = time.perf_counter()
         spec = SPECS[call.family]
         budget = spec.reasoning_ceiling if call.reasoning_budget is None else call.reasoning_budget
         think = call.think and budget > 0
@@ -201,16 +208,16 @@ class Worker:
             cache_key=call.task_id or "",
         )
         prefill_tokens = max(call.prompt_tokens - call.cached_tokens, 0)
-        prefill_ms = self.engine.prefill_ms(model, prefill_tokens)
-        with self.cond:
-            self.active += 1
-            streams = self.active
         counts = _Counts()
+        model, streams = self._claim(call)
         try:
+            start = time.perf_counter()
+            prefill_ms = self.engine.prefill_ms(model, prefill_tokens)
             stop = self._consume(call, model, request, (budget, spec.output_cap, counts))
         finally:
             with self.cond:
                 self.active -= 1
+                self.cond.notify_all()
         decode_ms = (time.perf_counter() - start) * 1000 - counts.paused_ms
         if counts.prompt_tokens:  # a real engine measured its own prefill (Token docstring)
             prefill_tokens = counts.prompt_tokens - counts.cached_tokens
