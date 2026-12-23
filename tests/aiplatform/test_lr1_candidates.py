@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
 import local_review as lr
+import pytest
 
 
 def task(id: str, **over: object) -> dict[str, object]:
@@ -226,29 +227,25 @@ def test_three_pending_reviews() -> None:
 # ── candidates: disqualifying cases (parametrized) ─────────────────────────
 
 
-def test_disqualify_cases(case: str, over: dict[str, object]) -> None:
+@pytest.mark.parametrize(
+    "over",
+    [
+        pytest.param({"data_class": "internal"}, id="data_class_internal"),
+        pytest.param({"data_class": None}, id="data_class_none"),
+        pytest.param({"was_private": True}, id="was_private"),
+        pytest.param({"branch": None}, id="branch_none"),
+        pytest.param({"state": "blocked"}, id="state_blocked"),
+        pytest.param({"state": "done"}, id="state_done_no_frontier"),
+        pytest.param({"state": "cancelled"}, id="state_cancelled_no_frontier"),
+        pytest.param({"job": "draft"}, id="job_draft"),
+        pytest.param({"local_review": {"sha": "abc"}}, id="local_review_no_sha"),
+        pytest.param({"local_review": {"sha": "xyz"}, "sha": "xyz"}, id="local_review_own_sha"),
+    ],
+)
+def test_disqualify(over: dict[str, object]) -> None:
     """Parametrized disqualifying cases."""
     a = task("a", **over)
     assert lr.candidates([a], {}) == []
-
-
-test_disqualify_cases.__test__ = False  # prevent pytest from collecting as test
-
-
-def _make_disqualify_tests() -> list[tuple[str, dict[str, object]]]:
-    """Generate parametrized test cases."""
-    return [
-        ("data_class_internal", {"data_class": "internal"}),
-        ("data_class_none", {"data_class": None}),
-        ("was_private", {"was_private": True}),
-        ("branch_none", {"branch": None}),
-        ("state_blocked", {"state": "blocked"}),
-        ("state_done_no_frontier", {"state": "done"}),
-        ("state_cancelled_no_frontier", {"state": "cancelled"}),
-        ("job_draft", {"job": "draft"}),
-        ("local_review_no_sha", {"local_review": {"sha": "abc"}}),
-        ("local_review_own_sha", {"local_review": {"sha": "xyz"}, "sha": "xyz"}),
-    ]
 
 
 # ── candidates: frontier states that qualify ───────────────────────────────
@@ -355,7 +352,7 @@ def test_candidates_ties_same_updated_id_order() -> None:
 
 def test_candidates_ties_newer_updated_first() -> None:
     """A newer updated comes first."""
-    a = task("a", updated="5")
-    b = task("b", updated="10")
+    a = task("a", updated="2026-01-01T00:00:00+00:00")
+    b = task("b", updated="2026-01-02T00:00:00+00:00")
     result = lr.candidates([a, b], {})
-    assert result == ["a", "b"]
+    assert result == ["b", "a"]
