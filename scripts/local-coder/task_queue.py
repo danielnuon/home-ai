@@ -1415,26 +1415,36 @@ def _log_occupancy(q: Queue, running: int, ready: list[Task]) -> None:
         pass
 
 
-def supervise(q: Queue, workers: int, runner: Runner, idle_poll_s: float = 10) -> None:
+def supervise(
+    q: Queue,
+    workers: int,
+    runner: Runner,
+    idle_poll_s: float = 10,
+    *,
+    update_check: Callable[[], str | None] = lambda: None,
+) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
     running: dict[str, Future[Outcome]] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         last_sample: float | None = None
+        draining: str | None = None
+        last_check = time.monotonic()
         while True:
             q.ingest()
             q.apply_controls()
             collect(q, running)
+            last_check, draining = _poll_update(q, update_check, last_check, draining)
             ready = q.eligible()
             now_mono = time.monotonic()
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
-            for task in ready[: workers - len(running)]:
+            for task in [] if draining else ready[: workers - len(running)]:
                 base = q.base_for(task)
                 running[task["id"]] = pool.submit(runner, q.claim(task), base, q)
             if not running:
-                q.write_status()
+                _finish(q, draining)
                 return
             time.sleep(idle_poll_s)
 
@@ -1534,6 +1544,32 @@ def update_ready(worktree: Path) -> str | None:
     return None
 
 
+def _poll_update(
+    q: "Queue",
+    update_check: Callable[[], str | None],
+    last_check: float,
+    draining: str | None,
+) -> tuple[float, str | None]:
+    """Check for queue code updates, respecting the cooldown and draining state."""
+    now = time.monotonic()
+    if draining is not None or (now - last_check) < UPDATE_CHECK_S:
+        return (last_check, draining)
+    sha = update_check()
+    if sha is not None:
+        q.log(f"queue code changed on main ({sha[:12]}); finishing running tasks, then restarting")
+    return (now, sha)
+
+
+def _finish(q: "Queue", draining: str | None) -> None:
+    """Write status and, if draining, signal supervisor to restart."""
+    q.write_status()
+    if draining is not None:
+        q.log("exiting to pick up new queue code")
+        control_dir = q.root / "control"
+        control_dir.mkdir(parents=True, exist_ok=True)
+        (control_dir / "supervisor.restart").touch()
+
+
 def main() -> None:
     """``run`` the supervisor or print ``status``."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -1550,7 +1586,7 @@ def main() -> None:
     q.log(f"supervisor start, pid {os.getpid()}")
     for folder in (q.root / "runs", EXPORT_DIR / "runs"):
         run_export.prune(folder)  # timelines are kept 90 days (decision 257)
-    supervise(q, args.workers, execute)
+    supervise(q, args.workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
     q.log("supervisor idle; exiting")
     lock.close()
 
