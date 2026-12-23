@@ -69,6 +69,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`).
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). `ap1` names the check behind a rolled-back install.
+- The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
+  passkey rule as the Finance page (`finance_closes.py`); the page itself waits for a picture.
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
   real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.

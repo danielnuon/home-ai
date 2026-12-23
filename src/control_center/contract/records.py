@@ -263,6 +263,19 @@ class StatementImported(ContractModel):
     message: str
 
 
+class FinanceCloses(ContractModel):
+    """The months with a filed monthly close, newest first (spec 20.9)."""
+
+    months: list[str]
+
+
+class FinanceClose(ContractModel):
+    """One month's filed close, shown as the Markdown it was filed as."""
+
+    month: str
+    text: str
+
+
 # Setup ----------------------------------------------------------------------------------------
 
 
