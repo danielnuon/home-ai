@@ -6,12 +6,11 @@ priority: 67
 steps: 70
 minutes: 45
 data_class: public
-gates: [done:rfv3-speech-client, done:rfv4-speech-contract, done:vt3-local-speech-turn]
+gates: [done:rfv3-speech-client, done:rfv6-speech-routes, done:vt3-local-speech-turn]
 allowed_paths:
   - src/control_center/backends/local_speech.py
   - src/control_center/wiring.py
   - tests/control_center/test_page_sources.py
-  - docs/STATUS.md
   - tests/control_center/test_rfv5_local_speech.py
 checks:
   - python -m pytest -q tests/control_center/test_rfv5_local_speech.py tests/control_center/test_page_sources.py
@@ -29,7 +28,7 @@ Create src/control_center/backends/local_speech.py with `class LocalSpeech`, Bra
 - `speak`: run `speech_chunks(body.text)` and `voice.speech.speak(chunk, voice, tts)` for each piece, in order, and return the clips as base64. No pieces gives an empty list. When a piece fails with `SpeechUnavailable`, raise `ConflictError("Reading aloud isn't available right now. The reply is on screen.")`.
 - One request at a time: a second `speak` or `transcribe` while one runs raises `ConflictError("Still busy with the last recording.")` without waiting.
 - Never log the audio, the text or a path.
-In src/control_center/wiring.py use `LocalSpeech(kokoro_runner(), None)` when `live`, else `MockSpeech()`. The Mac speech bridge does not exist yet, so dictation answers "isn't set up" for now. In tests/control_center/test_page_sources.py change `EXPECTED["/speech"]` to "partial"; no other state changes. In docs/STATUS.md, in the Phase 2 row of the table, add one sentence: Brain can read replies aloud through a local speech server when one runs; dictation, the server itself and the Chat buttons are still open.
+In src/control_center/wiring.py use `LocalSpeech(kokoro_runner(), None)` when `live`, else `MockSpeech()`. The Mac speech bridge does not exist yet, so dictation answers "isn't set up" for now. In tests/control_center/test_page_sources.py change `EXPECTED["/speech"]` to "partial"; no other state changes.
 
 ## Tests
 Create tests/control_center/test_rfv5_local_speech.py:

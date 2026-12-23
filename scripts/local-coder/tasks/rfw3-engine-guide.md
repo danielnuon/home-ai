@@ -36,6 +36,7 @@ Use a fake library and a fake ask.
 - An answer with two labels has two sources; two labels with one href have one; a label without an entry has none.
 - No hits: the fixed answer, and `ask` was not called. Blank and long questions: ConflictError.
 - Each of the seven model errors gives the plain ConflictError.
+- The role table has "Wayfinder": `HELPER_ROLES` in pipeline_engine/local.py.
 - Another method (`maintenance`) still reaches the inner backend.
 - `defining_class` in page_sources names EngineGuide for `engine.guide_ask` on a composed object, and `is_real` is True for it (use the helpers as tests/control_center/test_page_sources.py does).
 

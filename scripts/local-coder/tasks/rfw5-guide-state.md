@@ -10,7 +10,6 @@ depends_on: [rfw3-engine-guide]
 allowed_paths:
   - src/control_center/build.py
   - tests/control_center/test_page_sources.py
-  - docs/STATUS.md
   - tests/control_center/test_rfw5_guide_state.py
 checks:
   - python -m pytest -q tests/control_center/test_rfw5_guide_state.py tests/control_center/test_page_sources.py
@@ -25,7 +24,6 @@ checks:
 With the real backend wired, the page state must follow.
 - In src/control_center/build.py change the `/search` area's phase to "Phase 9 and stage W1 (spec v2 14)". Keep its description and paths.
 - The installed Brain runs the "local" engine, but the page-state test builds the "standin" one, where the Guide stays on the mock. In tests/control_center/test_page_sources.py leave `EXPECTED` for that composition alone. Add one test that takes the `installed` backends, replaces `engine` with `EngineGuide(installed.engine, <fake library>, <fake ask>)` through `dataclasses.replace`, derives the states and expects "/search" to be "built" and `refusal("POST", "/guide/ask")` to be None.
-- In docs/STATUS.md, in the Phase 2 row of the table, add one sentence: Wayfinder answers in the Guide panel from the public documents on the local model, read-only.
 
 ## Tests
 Create tests/control_center/test_rfw5_guide_state.py:

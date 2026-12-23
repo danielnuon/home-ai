@@ -10,7 +10,6 @@ gates: [done:rfm7-night-scan-hook, done:rfm8-import-scan]
 allowed_paths:
   - src/control_center/backends/engine/maintenance.py
   - src/control_center/build.py
-  - docs/STATUS.md
   - tests/control_center/test_engine_maintenance.py
   - tests/control_center/test_rfm9_scan_summary.py
 checks:
@@ -30,7 +29,6 @@ The page's layout stays as it is; only its summary text and state notes change.
    - `NO_SCANS` becomes "No scans yet. The first one runs overnight."
    - Update the module docstring to match.
 2. In src/control_center/build.py set the `/maintenance` area's `to_come` to "The weekly triage arrives with stage MT1.". The page stays partial.
-3. In docs/STATUS.md, in the Phase 2 row of the table, add one sentence: the queue scans main once a night in its sandbox and Brain's Maintenance page imports the result.
 
 ## Tests
 Create tests/control_center/test_rfm9_scan_summary.py:

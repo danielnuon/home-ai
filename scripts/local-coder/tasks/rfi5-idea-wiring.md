@@ -10,7 +10,6 @@ gates: [done:ia1-session-ideas, done:ob3-brain-outbox, done:rfi1-idea-ask, done:
 allowed_paths:
   - src/control_center/backends/live_ideas.py
   - src/control_center/wiring.py
-  - docs/STATUS.md
   - tests/control_center/test_rfi5_idea_wiring.py
 checks:
   - python -m pytest -q tests/control_center/test_rfi5_idea_wiring.py tests/control_center/test_page_sources.py
@@ -25,7 +24,6 @@ checks:
 1. Create src/control_center/backends/live_ideas.py with `live_ideas(router: Router, vault: AivaultVault, data_dir: Path, request: Callable[[str, str], str]) -> SessionIdeas`. It builds `IdeaSessions(data_dir / "ideas", <the wrapped router_ask(router)>, vault.save_idea, request, now)` with `now` giving the current UTC time, and wraps it in `SessionIdeas`.
 2. The planner can stop without an answer. Wrap the `router_ask` function so that `ModelStopped`, `Deferred`, `EngineUnavailable`, `EngineFailed`, `NotLoaded` and `SwitchRefused` become `ConflictError("The local model didn't finish. Try again.")`, and `ContextTooLong` becomes `ConflictError("This idea chat is too long for the local model. Frame it or start a new one.")`. `ContextTooLong` is a `ValueError`, so without this `SessionIdeas` would call it an unreadable reply. Brain's outbox already raises Brain's own errors; do not wrap it.
 3. In src/control_center/wiring.py use `live_ideas(local.router, vault, <the engine data folder>, Outbox().request)` (`Outbox` from control_center/backends/outbox.py) when `engine == "local"` and `live`, with the same `AivaultVault` the `vault` field gets. Every other composition keeps `MockIdeas()`. Replace the comment on that line.
-4. In docs/STATUS.md, in the Phase 2 row of the table, add one sentence: the idea chat runs on the local model behind `/api/v1/idea-chats`; its page waits for the Owner's design review.
 No page changes here. The page-state test runs the stand-in engine, so its `EXPECTED` table stays as it is. Leave the idea chat's page entry in build.py uncleared; that waits for the page.
 
 ## Tests

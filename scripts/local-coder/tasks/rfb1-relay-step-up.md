@@ -16,7 +16,7 @@ checks:
 # Browser relay: turning it on needs a passkey
 
 ## Goal
-Tests only. `browser.session_relay` is off by default, and spec v2 14 says turning it on is a passkey step-up. Prove that for the real settings path and change no code. If a test shows the rule does not hold, leave that test failing and say so in the hand-in: the fix is security work for a frontier session.
+Tests only. `browser.session_relay` is off by default, and spec v2 14 says turning it on is a passkey step-up. Prove that for the real settings path and change no code. If a test shows the rule does not hold, leave that test failing and say so in the hand-in. The queue then blocks this task, which is the wanted signal, and the reviewer reads its log: the fix is security work for a frontier session.
 
 ## Tests
 Create tests/aiplatform/test_rfb1_relay_step_up.py.
