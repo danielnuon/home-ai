@@ -1262,26 +1262,36 @@ def _log_occupancy(q: Queue, running: int, ready: list[Task]) -> None:
         pass
 
 
-def supervise(q: Queue, workers: int, runner: Runner, idle_poll_s: float = 10) -> None:
+def supervise(
+    q: Queue,
+    workers: int,
+    runner: Runner,
+    idle_poll_s: float = 10,
+    *,
+    update_check: Callable[[], str | None] = lambda: None,
+) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
     running: dict[str, Future[Outcome]] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         last_sample: float | None = None
+        draining: str | None = None
+        last_check = time.monotonic()
         while True:
             q.ingest()
             q.apply_controls()
             collect(q, running)
+            last_check, draining = _poll_update(q, update_check, last_check, draining)
             ready = q.eligible()
             now_mono = time.monotonic()
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
-            for task in ready[: workers - len(running)]:
+            for task in [] if draining else ready[: workers - len(running)]:
                 base = q.base_for(task)
                 running[task["id"]] = pool.submit(runner, q.claim(task), base, q)
             if not running:
-                q.write_status()
+                _finish(q, draining)
                 return
             time.sleep(idle_poll_s)
 
@@ -1423,7 +1433,7 @@ def main() -> None:
     q.log(f"supervisor start, pid {os.getpid()}")
     for folder in (q.root / "runs", EXPORT_DIR / "runs"):
         run_export.prune(folder)  # timelines are kept 90 days (decision 257)
-    supervise(q, args.workers, execute)
+    supervise(q, args.workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
     q.log("supervisor idle; exiting")
     lock.close()
 
