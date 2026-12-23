@@ -16,11 +16,12 @@ interface PickerProps {
   areas: NonNullable<AreasOverview["destinations"]>;
   area: string;
   setArea: (area: string) => void;
+  classes: CaptureClass[];
   cls: CaptureClass;
   setCls: (cls: CaptureClass) => void;
 }
 
-function AreaAndClass({ areas, area, setArea, cls, setCls }: PickerProps) {
+function AreaAndClass({ areas, area, setArea, classes, cls, setCls }: PickerProps) {
   return (
     <>
       <select
@@ -41,17 +42,21 @@ function AreaAndClass({ areas, area, setArea, cls, setCls }: PickerProps) {
         value={cls}
         onChange={(event) => setCls(event.target.value === "public" ? "public" : "internal")}
       >
-        <option value="internal">Internal</option>
-        <option value="public">Public</option>
+        {classes.map((c) => (
+          <option key={c} value={c}>
+            {c === "internal" ? "Internal" : "Public"}
+          </option>
+        ))}
       </select>
     </>
   );
 }
 
 function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations"]> }) {
-  const [cls, setCls] = useState<CaptureClass>("internal");
+  const classes = (["internal", "public"] as const).filter((c) => areas.some((a) => a.cls === c));
+  const [cls, setCls] = useState<CaptureClass>(classes[0] ?? "internal");
   const [area, setArea] = useState(
-    areas.filter((item) => item.cls === "internal")[0]?.slug ?? ""
+    areas.filter((item) => item.cls === cls)[0]?.slug ?? ""
   );
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
@@ -82,9 +87,18 @@ function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations
 
   return (
     <form className="card stack" onSubmit={(event) => void submit(event)}>
-      {options.length === 0 && <p className="list empty">No areas match the selected class.</p>}
-      {options.length > 0 && (
-        <AreaAndClass areas={options} area={area} setArea={setArea} cls={cls} setCls={handleClassChange} />
+      {areas.length === 0 && (
+        <p className="list empty">The vault has no areas yet.</p>
+      )}
+      {areas.length > 0 && (
+        <AreaAndClass
+          areas={options}
+          area={area}
+          setArea={setArea}
+          classes={classes}
+          cls={cls}
+          setCls={handleClassChange}
+        />
       )}
       <input
         className="field"
@@ -104,7 +118,11 @@ function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      <button type="submit" className="btn primary" disabled={save.busy || !text.trim() || !valid}>
+      <button
+        type="submit"
+        className="btn primary"
+        disabled={save.busy || !text.trim() || !valid}
+      >
         Save capture
       </button>
     </form>
@@ -119,7 +137,9 @@ export default function Capture() {
       title="Capture"
       subtitle="Saved as a new note in the vault's captures folder. A triage job can suggest where to file it."
     >
-      <QueryState query={areas}>{(overview) => <CaptureForm areas={overview.destinations ?? []} />}</QueryState>
+      <QueryState query={areas}>
+        {(overview) => <CaptureForm areas={overview.destinations ?? []} />}
+      </QueryState>
     </Page>
   );
 }
