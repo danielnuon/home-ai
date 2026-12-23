@@ -520,6 +520,34 @@ def rates(outcomes: Iterable[str]) -> dict[str, tuple[int, int]]:
     return {"caught": (caught_of, caught_n), "false_alarms": (fa_of, fa_n)}
 
 
+def _share(pair: tuple[int, int]) -> str:
+    """Return a share string for the Owner.
+
+    Args:
+        pair: A (count, total) tuple.
+
+    Returns:
+        ``no data yet`` when total is 0, otherwise ``<n> of <of> (<percent>%)``.
+    """
+    n, of = pair
+    if of == 0:
+        return "no data yet"
+    return f"{n} of {of} ({round(100 * n / of)}%)"
+
+
+def _cell(value: object) -> str:
+    """Format a table cell.
+
+    Args:
+        value: The value to format.
+
+    Returns:
+        A single-line string with whitespace collapsed, ``|`` replaced by ``/``,
+        truncated to 120 characters.
+    """
+    return " ".join(str(value or "").split()).replace("|", "/")[:120]
+
+
 def report(
     tasks: Iterable[Mapping[str, Any]],
     frontier: Mapping[str, Mapping[str, Any]],
@@ -551,8 +579,68 @@ def report(
     Returns:
         The Markdown, ending with one newline.
     """
-    _ = (tasks, frontier, problems)
-    _not_written("lr4-report")
+    by_id = {task["id"]: task["local_review"] for task in tasks}
+    results = [(fid, compare(frontier[fid], by_id.get(fid))) for fid in sorted(frontier)]
+
+    found = rates(result for _, result in results)
+
+    caught = found["caught"]
+    false_alarms = found["false_alarms"]
+    to_confirm_count = sum(1 for _, r in results if r == "to_confirm")
+
+    parts: list[str] = []
+    parts.append("# Local reviewer compared with the frontier reviews")
+    parts.append(
+        f"- Defects it caught: {_share(caught)}\n"
+        f"- False alarms on good branches: {_share(false_alarms)}\n"
+        f"- Waiting for someone to compare the findings: {to_confirm_count}"
+    )
+
+    # Totals
+    outcome_counts: dict[str, int] = {}
+    for _, r in results:
+        outcome_counts[r] = outcome_counts.get(r, 0) + 1
+
+    totals_lines = []
+    for outcome in OUTCOMES:
+        if outcome_counts.get(outcome, 0) > 0:
+            totals_lines.append(f"- {outcome}: {outcome_counts[outcome]}")
+
+    parts.append("## Totals")
+    if totals_lines:
+        parts.append("\n".join(totals_lines))
+    else:
+        parts.append("- nothing reviewed yet")
+
+    # By task table
+    parts.append("## By task")
+
+    rows: list[str] = []
+    for fid in sorted(frontier):
+        local = by_id.get(fid)
+        if local:
+            row = [
+                fid,
+                frontier[fid].get("verdict", ""),
+                local.get("verdict", ""),
+                compare(frontier[fid], local),
+                frontier[fid].get("defect", ""),
+            ]
+            rows.append("| " + " | ".join(_cell(v) for v in row) + " |")
+
+    if rows:
+        header = "| Task | Frontier | Local | Result | Defect |"
+        rule = "|---|---|---|---|---|"
+        parts.append("\n".join([header, rule, *rows]))
+    else:
+        parts.append("Nothing yet.")
+
+    # Problems
+    if problems:
+        parts.append("## Lines that could not be read")
+        parts.extend(f"- {_cell(p)}" for p in problems)
+
+    return "\n\n".join(parts) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
