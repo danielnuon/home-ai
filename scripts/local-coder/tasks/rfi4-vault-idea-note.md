@@ -36,13 +36,14 @@ Build the service and a temporary vault as tests/aiplatform/test_aivault_service
 - With IDEA_VERSIONS notes taken, different text is refused.
 - "x.md", "../idea-20260101-000000-abcdef.md", "idea-20260101-000000-abcdef.md\n", the same name with Arabic-Indic digits (U+0660 to U+0669) in the date, a blank text and a note with `type: note` are refused.
 - With the daily limit reached (monkeypatch it to 2) a third note is refused; notes modified yesterday do not count.
-- A note text made by `aiplatform.jobs.idea_frame` for a made-up idea is accepted and `parse_note` reads the saved file with type `idea`; a note that does not parse would be saved but never listed.
+- A note made by `note_text` in aiplatform.jobs.idea_sessions for a made-up session is accepted and `parse_note` reads the saved file with type `idea`; a note that does not parse would be saved but never listed.
 - `cls: "restricted"` in the request still writes to internal.
 - The tools, jobs and an unknown user ID get "forbidden".
 - The audit gets one line per call with the name as path and never the text.
 - `save_idea` sends the right op and fields and returns the rel (monkeypatch `call` in vault_client); a refusal raises the mapped error.
 
 ## Read only these
+- `sed -n '/^def note_text/,/^def /p' src/aiplatform/jobs/idea_sessions.py`
 - `sed -n '/^IDEA_NAME/,/^_CONTROL/p;/^def _text/,/^def _add/p' src/aiplatform/aivault/service.py`
 - `sed -n '/    def handle(/,/    # --- Brain/p' src/aiplatform/aivault/service.py`
 - `sed -n '/    def job_draft/,$p' src/aiplatform/aivault/service.py`
