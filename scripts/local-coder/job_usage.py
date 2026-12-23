@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from bench_parallel import parse_shim_line
 
@@ -135,7 +136,7 @@ def latest_speed(log_path: Path) -> float | None:
 
     # If the read started in the middle of the file, drop the first
     # possibly cut line.
-    if start > 0 and len(lines) > 1:
+    if start > 0:
         lines = lines[1:]
 
     last_record = _find_last_record(lines)
@@ -145,7 +146,7 @@ def latest_speed(log_path: Path) -> float | None:
     return _compute_speed(last_record)
 
 
-def _find_last_record(lines):
+def _find_last_record(lines: list[str]) -> dict[str, Any] | None:
     """Find the last parseable shim call record in *lines*."""
     last = None
     for line in lines:
@@ -158,7 +159,7 @@ def _find_last_record(lines):
     return last
 
 
-def _compute_speed(record):
+def _compute_speed(record: dict[str, Any]) -> float | None:
     """Compute speed from a parsed record, or None if invalid."""
     think = record["think"]
     answer = record["answer"]

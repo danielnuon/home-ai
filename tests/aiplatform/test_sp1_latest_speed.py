@@ -111,7 +111,7 @@ def test_file_longer_than_65536_last_line_good(tmp_path: Path) -> None:
     # Build a file > 65536 bytes with a good call at the end
     padding = "x" * 65_600
     good_line = _make_line(think=30, answer=10, decode_ms=1000)
-    data = (padding + good_line).encode()
+    data = (padding + "\n" + good_line).encode()
     _write_bytes(log, data)
     assert job_usage.latest_speed(log) == 40.0
 
@@ -124,4 +124,39 @@ def test_only_call_before_last_65536(tmp_path: Path) -> None:
     padding = "z" * 70_000
     data = (good_line + padding).encode()
     _write_bytes(log, data)
+    assert job_usage.latest_speed(log) is None
+
+
+def test_65600_padding_one_line_good(tmp_path: Path) -> None:
+    """65,600 padding characters and a good call on one single line: None."""
+    log = tmp_path / "log.txt"
+    padding = "x" * 65_600
+    good_line = _make_line(think=30, answer=10, decode_ms=1000)
+    data = (padding + good_line).encode()
+    _write_bytes(log, data)
+    assert job_usage.latest_speed(log) is None
+
+
+def test_exactly_65536_first_line_only_call(tmp_path: Path) -> None:
+    """A file of exactly 65,536 bytes whose first line is its only call line: that call's speed."""
+    log = tmp_path / "log.txt"
+    good_line = _make_line(think=30, answer=10, decode_ms=1000)
+    # good_line is 100 bytes (with newline), pad to exactly 65536
+    padding = "x" * (65_536 - len(good_line.encode()))
+    data = (padding + good_line).encode()
+    _write_bytes(log, data)
+    assert job_usage.latest_speed(log) == 40.0
+
+
+def test_1000_tokens_1000_ms(tmp_path: Path) -> None:
+    """1000 tokens in 1000 ms: 1000.0."""
+    log = tmp_path / "log.txt"
+    _write_bytes(log, _make_line(think=500, answer=500, decode_ms=1000).encode())
+    assert job_usage.latest_speed(log) == 1000.0
+
+
+def test_1001_tokens_1000_ms(tmp_path: Path) -> None:
+    """1001 tokens in 1000 ms: None."""
+    log = tmp_path / "log.txt"
+    _write_bytes(log, _make_line(think=500, answer=501, decode_ms=1000).encode())
     assert job_usage.latest_speed(log) is None
