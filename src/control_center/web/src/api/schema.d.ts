@@ -1727,6 +1727,86 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Requests
+     * @description Every request the queue last reported, the latest change first.
+     */
+    get: operations["requests_api_v1_requests_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/requests/{request_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Request
+     * @description One request with its requirements and their digest; 404 when the queue reports none.
+     */
+    get: operations["request_api_v1_requests__request_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/requests/{request_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve Request
+     * @description Approve the requirements the Owner read; 409 when they changed or aren't waiting.
+     */
+    post: operations["approve_request_api_v1_requests__request_id__approve_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/requests/{request_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel Request
+     * @description Stop work on a request; 409 when it is already merged or cancelled.
+     */
+    post: operations["cancel_request_api_v1_requests__request_id__cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/memory": {
     parameters: {
       query?: never;
@@ -3438,7 +3518,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Ideas
+     * @description The newest idea conversations, newest first.
+     */
+    get: operations["ideas_api_v1_idea_chats_get"];
     put?: never;
     /**
      * Start Idea
@@ -3505,6 +3589,26 @@ export interface paths {
      * @description Frame the idea now and save its note.
      */
     post: operations["frame_idea_api_v1_idea_chats__idea_id__frame_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/idea-chats/{idea_id}/revise": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Revise Idea
+     * @description Say what to change in a framed idea; the planner frames it again. 409 unless framed.
+     */
+    post: operations["revise_idea_api_v1_idea_chats__idea_id__revise_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5225,8 +5329,33 @@ export interface components {
       summary: string;
     };
     /**
+     * IdeaList
+     * @description The newest ``IDEAS_SHOWN`` conversations, newest first.
+     */
+    IdeaList: {
+      /** Ideas */
+      ideas: components["schemas"]["IdeaRow"][];
+    };
+    /**
+     * IdeaRow
+     * @description One conversation in the list: enough to recognise it and see what it waits for.
+     */
+    IdeaRow: {
+      /** Id */
+      id: string;
+      /** Title */
+      title: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "asking" | "framed" | "confirmed";
+    };
+    /**
      * IdeaText
-     * @description The Owner's idea, or an answer to the planner (``frame it`` frames at once).
+     * @description The Owner's idea, an answer to the planner, or a change to a framed idea.
+     *
+     *     ``frame it`` as an answer frames at once.
      */
     IdeaText: {
       /** Text */
@@ -6944,6 +7073,70 @@ export interface components {
       commit: string;
       /** Notes */
       notes: string;
+    };
+    /**
+     * RequestApproval
+     * @description The Owner approves exactly the requirements with this digest.
+     *
+     *     Approved requirements end up in the public repository, so the page says so beside the button.
+     */
+    RequestApproval: {
+      /** Digest */
+      digest: string;
+    };
+    /**
+     * RequestList
+     * @description The requests as of the queue's last report, the latest change first.
+     */
+    RequestList: {
+      /** Available */
+      available: boolean;
+      /** Problem */
+      problem: string;
+      /** Requests */
+      requests: components["schemas"]["RequestRow"][];
+    };
+    /**
+     * RequestRow
+     * @description One request in the list.
+     */
+    RequestRow: {
+      /** Id */
+      id: string;
+      /** Title */
+      title: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "planning" | "wait_owner" | "building" | "review" | "merged" | "parked" | "cancelled";
+      /** Note */
+      note: string;
+      /** Updated */
+      updated: string | null;
+    };
+    /**
+     * RequestView
+     * @description One request with the text the Owner approves.
+     */
+    RequestView: {
+      /** Id */
+      id: string;
+      /** Title */
+      title: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "planning" | "wait_owner" | "building" | "review" | "merged" | "parked" | "cancelled";
+      /** Note */
+      note: string;
+      /** Updated */
+      updated: string | null;
+      /** Requirements */
+      requirements: string;
+      /** Digest */
+      digest: string;
     };
     /**
      * RestoreAccepted
@@ -11809,6 +12002,148 @@ export interface operations {
       };
     };
   };
+  requests_api_v1_requests_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RequestList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  request_api_v1_requests__request_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        request_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RequestView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  approve_request_api_v1_requests__request_id__approve_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        request_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RequestApproval"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cancel_request_api_v1_requests__request_id__cancel_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        request_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   memory_api_v1_memory_get: {
     parameters: {
       query?: never;
@@ -14916,6 +15251,40 @@ export interface operations {
       };
     };
   };
+  ideas_api_v1_idea_chats_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   start_idea_api_v1_idea_chats_post: {
     parameters: {
       query?: never;
@@ -15045,6 +15414,46 @@ export interface operations {
       };
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revise_idea_api_v1_idea_chats__idea_id__revise_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        idea_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IdeaText"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

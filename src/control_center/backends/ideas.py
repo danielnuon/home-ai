@@ -8,7 +8,7 @@ backend errors, so the routes stay free of rules.
 from typing import NoReturn
 
 from aiplatform.jobs.idea_sessions import IdeaSession, IdeaSessions
-from control_center.contract.ideas import IdeaView
+from control_center.contract.ideas import IdeaList, IdeaView
 
 
 def _not_written(task: str) -> NoReturn:
@@ -59,6 +59,14 @@ class SessionIdeas:
             sessions: The wired state machine.
         """
         self._sessions = sessions
+
+    def recent(self) -> IdeaList:
+        """The newest ``IDEAS_SHOWN`` conversations; the title is ``idea_title`` of the idea."""
+        raise NotImplementedError("written by queue task ia2-session-recent")
+
+    def revise(self, idea_id: str, text: str) -> IdeaView:
+        """Add the Owner's change to a framed idea and frame it again."""
+        raise NotImplementedError("written by queue task ia2-session-recent")
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation."""

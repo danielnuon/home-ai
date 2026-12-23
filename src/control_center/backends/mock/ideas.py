@@ -6,7 +6,8 @@ chat stays "Not built yet" until ``SessionIdeas`` over the local planner replace
 
 from typing import NoReturn
 
-from control_center.contract.ideas import IdeaView
+from aiplatform.jobs.idea_sessions import idea_title
+from control_center.contract.ideas import IDEAS_SHOWN, IdeaList, IdeaRow, IdeaView
 
 MOCK_QUESTIONS = ("Who is it for?", "What does done look like?", "What must it never do?")
 """The canned planner questions, asked in this order each round."""
@@ -46,6 +47,16 @@ class MockIdeas:
     def __init__(self) -> None:
         """Start with no ideas."""
         self._ideas: dict[str, IdeaView] = {}
+
+    def recent(self) -> IdeaList:
+        """The newest ``IDEAS_SHOWN`` conversations, newest first."""
+        newest = list(reversed(self._ideas.values()))[:IDEAS_SHOWN]
+        rows = [IdeaRow(id=i.id, title=idea_title(i.idea), state=i.state) for i in newest]
+        return IdeaList(ideas=rows)
+
+    def revise(self, idea_id: str, text: str) -> IdeaView:
+        """Add the framed text and the change as turns, and frame with the canned body again."""
+        raise NotImplementedError("written by queue task im2-mock-revise")
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation with the canned questions."""

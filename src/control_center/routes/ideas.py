@@ -1,4 +1,4 @@
-"""Idea chat routes (spec v2 §14): start, answer, frame now, confirm, and read one idea.
+"""Idea chat routes (spec v2 §14): start, answer, frame, revise, confirm, list and read.
 
 They live under ``/idea-chats`` because the old Work board already owns ``/ideas``: both used to
 declare ``POST /ideas``, the board's came first, and no idea chat could be started.
@@ -6,7 +6,7 @@ declare ``POST /ideas``, the board's came first, and no idea chat could be start
 
 from fastapi import APIRouter
 
-from control_center.contract.ideas import IdeaText, IdeaView
+from control_center.contract.ideas import IdeaList, IdeaText, IdeaView
 from control_center.routes import BackendsDep
 
 router = APIRouter()
@@ -16,6 +16,12 @@ router = APIRouter()
 def start_idea(body: IdeaText, backends: BackendsDep) -> IdeaView:
     """Start a conversation from a loose idea; the planner answers with its first questions."""
     return backends.ideas.start(body.text)
+
+
+@router.get("/idea-chats")
+def ideas(backends: BackendsDep) -> IdeaList:
+    """The newest idea conversations, newest first."""
+    return backends.ideas.recent()
 
 
 @router.get("/idea-chats/{idea_id}")
@@ -34,6 +40,12 @@ def answer_idea(idea_id: str, body: IdeaText, backends: BackendsDep) -> IdeaView
 def frame_idea(idea_id: str, backends: BackendsDep) -> IdeaView:
     """Frame the idea now and save its note."""
     return backends.ideas.frame(idea_id)
+
+
+@router.post("/idea-chats/{idea_id}/revise")
+def revise_idea(idea_id: str, body: IdeaText, backends: BackendsDep) -> IdeaView:
+    """Say what to change in a framed idea; the planner frames it again. 409 unless framed."""
+    return backends.ideas.revise(idea_id, body.text)
 
 
 @router.post("/idea-chats/{idea_id}/confirm")

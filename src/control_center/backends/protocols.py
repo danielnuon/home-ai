@@ -58,7 +58,7 @@ from control_center.contract.gate import (
     StepUpChallenge,
     StepUpProof,
 )
-from control_center.contract.ideas import IdeaView
+from control_center.contract.ideas import IdeaList, IdeaView
 from control_center.contract.local_queue import LocalQueueOverview, QueueDecisions, QueueRun
 from control_center.contract.memory import MemoryKind, MemoryOverview
 from control_center.contract.people import (
@@ -100,6 +100,7 @@ from control_center.contract.records import (
     StatementImportRequest,
 )
 from control_center.contract.release import UpdateChallenge, UpdatesOverview
+from control_center.contract.requests import RequestList, RequestView
 from control_center.contract.shell import (
     ArkDriveStarted,
     DocChangeRequested,
@@ -974,6 +975,39 @@ class Ideas(Protocol):
         """Write the factory request for a framed idea."""
         ...
 
+    def recent(self) -> IdeaList:
+        """The newest `IDEAS_SHOWN` conversations, newest first."""
+        ...
+
+    def revise(self, idea_id: str, text: str) -> IdeaView:
+        """Frame a framed idea again with the Owner's change; the change joins the turns."""
+        ...
+
+
+class Requests(Protocol):
+    """What the local queue made of each confirmed idea, and the Owner's say on it (spec v2 §9.3).
+
+    `NotFoundError` for a request the queue doesn't report; `ConflictError` when its state doesn't
+    allow the action, the digest isn't that of the requirements now shown, or the queue can't be
+    reached.
+    """
+
+    def overview(self) -> RequestList:
+        """Every reported request, the latest change first, or why there is none."""
+        ...
+
+    def get(self, request_id: str) -> RequestView:
+        """One request with its requirements and their digest."""
+        ...
+
+    def approve(self, request_id: str, digest: str) -> None:
+        """Hand the queue the approval of the requirements with this digest."""
+        ...
+
+    def cancel(self, request_id: str) -> None:
+        """Tell the queue to stop work on this request."""
+        ...
+
 
 @dataclass(frozen=True)
 class Backends:
@@ -990,3 +1024,4 @@ class Backends:
     personas: Personas
     vault: Vault
     ideas: Ideas
+    requests: Requests

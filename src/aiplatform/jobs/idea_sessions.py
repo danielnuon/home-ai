@@ -35,6 +35,12 @@ FRAME_PROMPT = (
     "tools. Never promote the idea, start work or say it is approved."
 )
 """The planner's system text for framing."""
+REVISE_PROMPT = FRAME_PROMPT + (
+    " The last planner turn is your earlier frame and the last owner turn is the change the Owner "
+    "wants in it. Write the whole frame again with that change, keep the rest, and use the same "
+    "line format."
+)
+"""The planner's system text for framing again after the Owner asked for a change."""
 
 Ask = Callable[[list[dict[str, str]]], str]
 """Sends chat messages to the planner's local model and returns its reply text."""
@@ -305,6 +311,18 @@ def parse_frame(reply: str) -> tuple[str, list[tuple[str, str]], str]:
     return (problem, assumptions[:MAX_ASSUMPTIONS], first_recommendation)
 
 
+def idea_title(idea: str) -> str:
+    """The first non-blank line of an idea, stripped and cut to 80 characters.
+
+    Args:
+        idea: The Owner's idea text.
+
+    Returns:
+        The title, or ``""`` for a blank idea.
+    """
+    return next((line.strip()[:80] for line in idea.splitlines() if line.strip()), "")
+
+
 def note_text(session: IdeaSession, framed: str, now: datetime) -> str:
     r"""The idea note saved through the vault.
 
@@ -320,13 +338,7 @@ def note_text(session: IdeaSession, framed: str, now: datetime) -> str:
     Returns:
         The note text, ending with one newline.
     """
-    lines = session.idea.splitlines()
-    title = ""
-    for line in lines:
-        stripped = line.strip()
-        if stripped:
-            title = stripped[:80]
-            break
+    title = idea_title(session.idea)
     front = f"---\ntype: idea\nid: {session.id}\ncreated: {now.isoformat()}\n---\n# {title}\n\n"
     return front + framed
 
@@ -356,6 +368,46 @@ class IdeaSessions:
         self._save_note = save_note
         self._write_request = write_request
         self._now = now
+
+    def recent(self, limit: int) -> list[IdeaSession]:
+        """The newest stored sessions, newest first.
+
+        Takes the file names in ``store`` that are ``<id>.json`` with an id this module makes
+        (``idea-``, 8 digits, ``-``, 6 digits, ``-``, 6 lowercase hex; ASCII only), sorts the ids
+        from last to first (they start with the time) and reads files until ``limit`` sessions
+        are read. A file that can't be opened, isn't UTF-8, fails :func:`from_json` or holds
+        another id is skipped. A missing ``store`` gives ``[]``. Nothing is written.
+
+        Args:
+            limit: The most sessions to return.
+
+        Returns:
+            The sessions.
+        """  # noqa: DOC501, DOC503 the queue task writing the body removes the raise
+        raise NotImplementedError("written by queue task is7-recent")
+
+    def revise(self, session_id: str, text: str) -> IdeaSession:
+        """Frame a framed idea again with the Owner's change.
+
+        The new turns are the old ones, a planner turn holding the present ``framed`` text and an
+        owner turn holding ``text``. Asks the model with :func:`frame_messages` of those turns,
+        its system text replaced by :data:`REVISE_PROMPT`, then parses, renders, saves the note
+        and saves the session as :meth:`frame` does, with the new turns. Nothing is saved if the
+        model call or the parse raises.
+
+        Args:
+            session_id: The session.
+            text: What the Owner wants changed.
+
+        Returns:
+            The session, framed again.
+
+        Raises:
+            KeyError: As :meth:`get`.
+            ValueError: Blank text, a session that is not ``"framed"``, or a reply that can't be
+                parsed.
+        """  # noqa: DOC502, DOC503 the queue task writing the body raises these
+        raise NotImplementedError("written by queue task is8-revise")
 
     def get(self, session_id: str) -> IdeaSession:
         """A stored session.
