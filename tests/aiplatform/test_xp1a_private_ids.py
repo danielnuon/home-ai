@@ -125,6 +125,27 @@ class TestPrivateIds:
         assert "pub-1" in private
         assert "pub-2" in private
 
+    def test_generator_tasks_private_ids(self) -> None:
+        """Three tasks as a generator give the same private ids as a list."""
+        tasks = [
+            {"id": "p", "data_class": "public", "depends_on": ["r"]},
+            {"id": "r", "data_class": "restricted", "replaced_by": ["q"]},
+            {"id": "q", "data_class": "public"},
+        ]
+        private_gen = export_privacy.private_ids(t for t in tasks)
+        private_list = export_privacy.private_ids(tasks)
+        assert private_gen == {"p", "q", "r"}
+        assert private_list == {"p", "q", "r"}
+
+    def test_none_depends_on_replaced_by(self) -> None:
+        """Restricted task with None deps/replaced_by is the only private one."""
+        tasks = [
+            {"id": "pub", "data_class": "public", "depends_on": None, "replaced_by": None},
+            {"id": "rest", "data_class": "restricted", "depends_on": None, "replaced_by": None},
+        ]
+        private = export_privacy.private_ids(tasks)
+        assert private == {"rest"}
+
 
 class TestNeutralId:
     """Tests for neutral_id function."""
