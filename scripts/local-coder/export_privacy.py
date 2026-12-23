@@ -71,7 +71,9 @@ def private_ids(tasks: Iterable[Mapping[str, Any]]) -> set[str]:
 
     Starts from the tasks :func:`is_private` accepts, then repeatedly adds any task whose
     ``depends_on`` names a private id or an id with no task record (it starts from that
-    branch, so its words may carry the other job's), until nothing changes.
+    branch, so its words may carry the other job's), and any task a private task's
+    ``replaced_by`` names (a replacement is often named after the job it replaces), until
+    nothing changes.
 
     Args:
         tasks: Every task record.
@@ -149,10 +151,11 @@ def private_words(
 ) -> dict[str, str]:
     """What to replace in exported text, keyed by the lowercased word.
 
-    Every id in ``private`` maps to :func:`neutral_id`. Then each private task's ``title``,
-    stripped and lowercased, maps to :data:`PRIVATE_TITLE` when it has at least
-    :data:`MIN_TITLE_REDACT` characters, does not equal (ignoring case) any task's id, and
-    does not equal (ignoring case) any public task's title. An id always wins over a title.
+    Keys are folded with ``run_export.plain`` and then lowercased. Every id in ``private``
+    maps to :func:`neutral_id`. Then each private task's ``title``, stripped, maps to
+    :data:`PRIVATE_TITLE` when it has at least :data:`MIN_TITLE_REDACT` characters, does not
+    equal (ignoring case) any task's id, and does not equal (ignoring case) any public task's
+    title. An id always wins over a title.
 
     Args:
         tasks: Every task record.
@@ -160,7 +163,7 @@ def private_words(
         salt: From :func:`load_salt`.
 
     Returns:
-        Lowercased word mapped to its replacement.
+        Folded, lowercased word mapped to its replacement.
     """
     _ = tasks, private, salt
     _not_written("xp1b-redact")
@@ -169,15 +172,17 @@ def private_words(
 def redact(text: str, words: Mapping[str, str]) -> str:
     """``text`` with every private word replaced, in one pass.
 
-    First removes control characters other than newline and tab (so one inside a word cannot
-    hide it). Then one ``re.sub`` with a single alternation of all words, longest first,
-    case-insensitive, replaces each match with ``words[match.lower()]``. A word must not be
-    preceded by a :data:`WORD_CHARS` character; an id (a word whose replacement is not
-    :data:`PRIVATE_TITLE`) must not be followed by one either, so ``fin1`` does not change
-    ``fin10`` but does change ``fin1-tax`` (over-redacting is the safe side); a title needs no
-    end boundary. Finally, when the text ends with a prefix of a word at least :data:`MIN_CUT`
-    characters long that starts at a boundary, that prefix is replaced too (stored notes are
-    cut). Apply it to the raw text before any length cap.
+    First folds the text with ``run_export.plain`` (NFKC; control and invisible format
+    characters removed, so one inside a word cannot hide it). Then one ``re.sub`` with a single
+    alternation of all words, longest first, case-insensitive, replaces each match with
+    ``words.get(match.lower(), PRIVATE_TITLE)`` (case folding can match a character whose
+    ``lower()`` differs, such as the long s; the fallback still hides it, never raises). A
+    word must not be preceded by a :data:`WORD_CHARS` character; an id (a word whose
+    replacement is not :data:`PRIVATE_TITLE`) must not be followed by one either, so ``fin1``
+    does not change ``fin10`` but does change ``fin1-tax`` (over-redacting is the safe side); a
+    title needs no end boundary. Finally, when the text ends with a prefix of a word at least
+    :data:`MIN_CUT` characters long that starts at a boundary, that prefix is replaced too
+    (stored notes are cut). Apply it to the raw text before any length cap.
 
     Args:
         text: Any exported text.
