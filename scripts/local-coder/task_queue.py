@@ -560,10 +560,10 @@ class Queue:
         if exit_status == "TimeExceeded":
             return True
         if exit_status == "LimitsExceeded":
-            history = task.get("history", [])
-            for entry in history[:-1]:
-                if entry.get("exit_status") == "LimitsExceeded":
-                    return True
+            # attempts restarts at 0 for a new spec or a retry, so older entries don't count.
+            earlier = [e for e in task.get("history", [])[:-1] if not e.get("infra")]
+            recent = earlier[-(task["attempts"] - 1) :] if task["attempts"] > 1 else []
+            return any(e.get("exit_status") == "LimitsExceeded" for e in recent)
         return False
 
     def finish(self, task: Task, outcome: Outcome) -> None:
