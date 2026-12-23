@@ -44,6 +44,7 @@ from minisweagent.models.litellm_model import LitellmModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from job_usage import latest_speed, usage_for_run
+from review_diff import write_change
 from shim import PLATFORM_PY, start_shim, worker_up
 from timeline import Timeline, stated_reason
 
@@ -343,6 +344,7 @@ def parse_args() -> argparse.Namespace:
         default="",
         help="review with this worker model instead of the coder's",
     )
+    ap.add_argument("--review-base", default="", help="the commit the reviewed change starts from")
     return ap.parse_args()
 
 
@@ -381,6 +383,8 @@ def main() -> None:
     git(repo, "remote", "remove", "origin")
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
     git_config = (repo / ".git" / "config").read_bytes()
+    if args.review_model:
+        write_change(repo, args.review_base, base_sha)
 
     server, api_key, port = start_server(task_dir / "model-server.log", args.review_model)
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
