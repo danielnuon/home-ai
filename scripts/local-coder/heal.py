@@ -191,9 +191,20 @@ def load_infra_patterns(text: str) -> list[str]:
 
     Raises:
         ValueError: A pattern under 4 characters, naming its line number.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text
-    _not_written("hl3-triage")
+    """
+    patterns: list[str] = []
+    seen: set[str] = set()
+    for lineno, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        pattern = line.lower()
+        if len(pattern) < 4:
+            raise ValueError(f"pattern too short (3 chars) at line {lineno}")
+        if pattern not in seen:
+            seen.add(pattern)
+            patterns.append(pattern)
+    return patterns
 
 
 def triage(output: str, patterns: Sequence[str]) -> str:
@@ -206,8 +217,11 @@ def triage(output: str, patterns: Sequence[str]) -> str:
     Returns:
         ``"infra"`` when ``output.lower()`` contains any pattern, else ``"real"``.
     """
-    _ = output, patterns
-    _not_written("hl3-triage")
+    lower_output = output.lower()
+    for pattern in patterns:
+        if pattern in lower_output:
+            return "infra"
+    return "real"
 
 
 def next_action(cause: str, lineage_repairs: int) -> str:
