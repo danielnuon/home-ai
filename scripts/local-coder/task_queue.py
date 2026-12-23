@@ -112,6 +112,20 @@ GATE_RE = re.compile(r"^(done:)?[a-z0-9][a-z0-9-]{0,63}$")
 Task = dict[str, Any]
 Outcome = dict[str, Any]
 
+UPDATE_CHECK_S = 600
+"""Seconds between checks for merged queue code."""
+CI_CHECKS_URL = (
+    "https://api.github.com/repos/danielnuon/home-ai/commits/{sha}/check-runs?check_name=ci"
+)
+"""GitHub's check runs named ``ci`` for one commit (public repository, no token). Wrap the string
+with implicit concatenation to keep lines under 100 characters, here and in ``CODE_PATHS``."""
+CODE_PATHS = [
+    "scripts/local-coder/",
+    ":(exclude)scripts/local-coder/tasks/",
+    ":(exclude)scripts/local-coder/README.md",
+]
+"""What counts as the queue's own code; task specs and the README do not."""
+
 
 def now() -> str:
     """The current time, ISO 8601 in UTC, to the second."""
@@ -1271,6 +1285,95 @@ def supervise(q: Queue, workers: int, runner: Runner, idle_poll_s: float = 10) -
                 q.write_status()
                 return
             time.sleep(idle_poll_s)
+
+
+def queue_code_update(worktree: Path) -> str | None:
+    """Fetch origin/main and check if queue code differs from HEAD.
+
+    Returns the new sha if the code differs, or None otherwise.
+    """
+    result = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(worktree),
+            "fetch",
+            "-q",
+            "origin",
+            "+refs/heads/main:refs/remotes/origin/main",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    if result.returncode != 0:
+        return None
+    result = subprocess.run(
+        ["git", "-C", str(worktree), "rev-parse", "refs/remotes/origin/main"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    if result.returncode != 0:
+        return None
+    sha = result.stdout.strip()
+    result = subprocess.run(
+        ["git", "-C", str(worktree), "diff", "--quiet", "HEAD", sha, "--", *CODE_PATHS],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    if result.returncode == 1:
+        return sha
+    return None
+
+
+def main_ci_green(sha: str, fetch: Callable[[str], bytes] | None = None) -> bool:
+    """Check that the ``ci`` check run for *sha* completed successfully.
+
+    Returns True only when there is at least one ``ci`` entry with
+    ``status == "completed"`` and ``conclusion == "success"``, and no
+    ``ci`` entry with any other conclusion.
+    """
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return False
+    if fetch is None:
+        import urllib.request
+
+        def _fetch(url: str) -> bytes:
+            return urllib.request.urlopen(url, timeout=20).read()  # type: ignore[no-any-return]
+
+        fetch = _fetch
+    try:
+        url = CI_CHECKS_URL.format(sha=sha)
+        body = fetch(url)
+        data = json.loads(body)
+    except (json.JSONDecodeError, OSError):
+        return False
+    check_runs = data.get("check_runs")
+    if not isinstance(check_runs, list):
+        return False
+    ci_entries = [cr for cr in check_runs if cr.get("name") == "ci"]
+    if not ci_entries:
+        return False
+    has_success = any(
+        cr.get("status") == "completed" and cr.get("conclusion") == "success" for cr in ci_entries
+    )
+    has_other = any(
+        cr.get("status") == "completed" and cr.get("conclusion") != "success" for cr in ci_entries
+    )
+    return has_success and not has_other
+
+
+def update_ready(worktree: Path) -> str | None:
+    """Return the new sha when queue code is updated and CI is green."""
+    sha = queue_code_update(worktree)
+    if sha is not None and main_ci_green(sha):
+        return sha
+    return None
 
 
 def main() -> None:
