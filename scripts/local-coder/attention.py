@@ -1,8 +1,8 @@
 """What the Owner should be told about the factory, for Brain's Today page (spec v2 9.3.7).
 
 The queue adds these rows to its export (``queue.json``), and Brain shows them as alerts. Each
-row comes from a file another part already writes: the heal case of ``main``, its closed cases,
-the last check of an install, and the work items. Titles and details are fixed words here or a
+row comes from a file another part already writes: the heal case of ``main``, the time of its last
+look, the last check of an install, and the work items. Titles and details are fixed words here or a
 note Brain already gets; no log, no command output and no path goes out.
 
 Queue tasks at1 and at2 write the bodies; the docstrings and constants are the contract (pinned
@@ -16,8 +16,8 @@ from typing import Any, NoReturn
 
 LIMIT = 20
 """Most rows in one export."""
-UNDONE_FOR = timedelta(days=7)
-"""How long an undone merge is mentioned."""
+SILENT_FOR = timedelta(hours=6)
+"""How long the factory pass may go without a look at ``main`` that worked."""
 TEXTS = {
     "fix": (
         "Main's checks are failing",
@@ -26,11 +26,13 @@ TEXTS = {
     ),
     "parked": (
         "Main's checks are failing",
-        "The system could not repair them. Nothing merges by itself until they pass.",
+        "The system could not repair them, or they never finished. Nothing merges by itself "
+        "until they pass.",
     ),
-    "undone": (
-        "A merged change was undone",
-        "Main's checks failed after it. Ask for the change again if you still want it.",
+    "silent": (
+        "Main isn't being watched",
+        "The factory pass has not been able to check main for six hours, so nothing merges by "
+        "itself. Its log on the Mac says why.",
     ),
     "install": ("The installed release needs a look", ""),
     "item": ("A request is stuck", ""),
@@ -51,27 +53,27 @@ def _not_written(task: str) -> NoReturn:
 
 
 def main_rows(
-    case: Mapping[str, Any] | None, closed: Sequence[Mapping[str, Any]], now: datetime
+    case: Mapping[str, Any] | None, checked: datetime | None, now: datetime
 ) -> list[dict[str, str]]:
-    """The rows about ``main``.
+    """The rows about ``main``, at most one of each kind.
 
-    A ``case`` whose ``step`` is ``"fix"`` or ``"parked"`` gives one row: ``id``
+    A ``case`` whose ``step`` is ``"fix"`` or ``"parked"`` gives a row: ``id``
     ``"main-<first 12 digits of first>-<step>"``, so an alert the Owner dismissed comes back
-    when the case parks, and ``since`` its ``opened``. Then every closed case with ``reverted``
-    True whose ``closed`` time is less than :data:`UNDONE_FOR` before ``now``, newest first:
-    ``id`` ``"undone-<first 12 digits of first>"``, ``since`` its ``closed``. ``title`` and
-    ``detail`` come from :data:`TEXTS`; ``page`` is ``"jobs"``. A closed case with a missing or
-    unreadable field is skipped.
+    when the case parks, and ``since`` its ``since``. When ``checked`` is more than
+    :data:`SILENT_FOR` before ``now``, a row follows with ``id`` ``"silent-<checked as YYYYMMDD,
+    in UTC>"`` and ``since`` ``checked`` in ISO 8601. ``title`` and ``detail`` come from
+    :data:`TEXTS`; ``page`` is ``"jobs"``.
 
     Args:
         case: ``main_heal.read_case``.
-        closed: The decoded lines of ``main_heal.CLOSED``, oldest first.
+        checked: When the last look that worked was, timezone-aware; None when that isn't known
+            or the factory is switched off.
         now: The time, timezone-aware.
 
     Returns:
         Rows with exactly ``id``, ``title``, ``detail``, ``since`` and ``page``.
     """
-    _ = case, closed, now
+    _ = case, checked, now
     _not_written("at1-attention-rows")
 
 
@@ -116,13 +118,13 @@ def item_rows(items: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
 def rows(root: Path, now: datetime) -> list[dict[str, str]]:
     """Every row for the export, at most :data:`LIMIT`.
 
-    In this order: :func:`main_rows` of ``main_heal.read_case(root)`` and the last 200 lines of
-    ``main_heal.CLOSED`` that are JSON objects; :func:`install_row` of ``validation.json`` with
-    its modification time in UTC; :func:`item_rows` of ``work_items.view(root)``. Files are read
-    with ``work_items.read_file``, which refuses links and large files; for
-    ``main_heal.CLOSED``, which may grow, the last 65,536 bytes of a regular file that is no
-    link. A source that is missing, unreadable or malformed gives no row and never stops the
-    others: this runs inside the queue's export.
+    In this order: :func:`main_rows` of ``main_heal.read_case(root)`` and the modification time of
+    ``main_heal.CHECKED``, which counts only while ``main_heal.SWITCH`` is a regular file and no
+    link; :func:`install_row` of ``validation.json`` with its modification time in UTC;
+    :func:`item_rows` of ``work_items.view(root)``. ``validation.json`` is read with
+    ``work_items.read_file``, which refuses links and large files. A source that is missing,
+    unreadable or malformed gives no row and never stops the others: this runs inside the queue's
+    export.
 
     Args:
         root: The queue folder.

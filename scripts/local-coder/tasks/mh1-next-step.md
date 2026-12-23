@@ -3,8 +3,8 @@ id: mh1-next-step
 kind: feature
 risk: R2
 priority: 7
-steps: 45
-minutes: 30
+steps: 50
+minutes: 35
 data_class: public
 gates: [done:hl5-limits-ok]
 allowed_paths:
@@ -20,20 +20,19 @@ checks:
 # Heal main: what to do next
 
 ## Goal
-Write the body of `next_step` in scripts/local-coder/main_heal.py, exactly as its docstring says, rule by rule and in that order. Import `work_plan` inside the function. Delete only that function's `_ = ...` and `_not_written(...)` lines and, where present, the `# noqa: DOC502 ...` comment; keep `_not_written` for the other stubs.
+Write the bodies of `red_stretch` and `next_step` in scripts/local-coder/main_heal.py, exactly as their docstrings say, rule by rule and in that order. Import `work_plan` inside `next_step`. Delete only each function's `_ = ...` and `_not_written(...)` lines and, where present, the `# noqa: DOC502 ...` comment; keep `_not_written` for the other stubs.
 
 ## Tests
 Create tests/aiplatform/test_mh1_next_step.py.
-Import the module as tests/aiplatform/test_factory_contracts.py does: copy its `LOCAL_CODER` and `sys.path.insert` lines, then `import main_heal`. Use ids like "a" * 40. A helper builds a case with `first`, `head`, `step` and `tries`.
-- No case, and a case with another `first`, give "rerun", also when `allowed` is False.
-- Steps "fix" and "parked" give "wait", also when the head moved.
-- Step "rerun": every commit in `factory` gives "revert"; one commit outside with jobs ["lint"] gives "fix"; with [] or ["lint", "motion"] gives "park"; `allowed` False gives "park".
-- Step "revert" with the same head: "success" gives "merge"; "pending", "missing" and "" give "wait"; "failure" gives "fix" with ["test"] and "park" with ["motion"]; tries 3 gives "park" even with "success".
-- Step "revert" with a new head outside `factory`: "fix" or "park" by the jobs, and never "merge", even with "success".
+Import the module as tests/aiplatform/test_factory_contracts.py does: copy its `LOCAL_CODER` and `sys.path.insert` lines, then `import main_heal`. Use ids like "a" * 40. A helper builds a case with `first`, `head` and `step`.
+- `red_stretch`: red, red, green gives two ids, oldest first; red, pending, red gives one; green or pending first gives (); all red gives all.
+- Green: "close" with a case of any step, "wait" without.
+- Pending: no case gives "watch"; step "waiting" with another head gives "watch", also when overdue; with the same head "wait", and "park" when overdue; step "rerun" gives "wait", and "park" when overdue; "fix" and "parked" give "wait", also when overdue.
+- Red: no case, step "waiting", and another `first` with each of the other steps give "rerun", also when `allowed` is False. Steps "fix" and "parked" with the same `first` give "wait", also with a new head. Step "rerun": ["lint"] and ["test", "lint"] give "fix"; [] and ["lint", "motion (1/8)"] give "park"; `allowed` False gives "park".
 
 ## Read only these
-- `sed -n '/^def next_step(/,/^def fix_item(/p' scripts/local-coder/main_heal.py`
-- `sed -n '/^MAX_TRIES/,/^Git/p' scripts/local-coder/main_heal.py`
+- `sed -n '/^def red_stretch(/,/^def fix_item(/p' scripts/local-coder/main_heal.py`
+- `sed -n '/^STEPS/,/^class Tools/p' scripts/local-coder/main_heal.py`
 - `grep -n '^CI_JOBS' -A4 scripts/local-coder/work_plan.py`
 - `sed -n 1,25p tests/aiplatform/test_factory_contracts.py`
 

@@ -20,14 +20,14 @@ checks:
 
 ## Goal
 When an install rolls back, Brain only says "A check failed". The installer's log says which one: lines that start with two spaces and `FAIL`. In src/aiplatform/release/applier.py:
-1. Add a private function `_failed_check(log: Path) -> str`. It reads at most the last 65,536 bytes of the log, decoded with `errors="replace"`, and takes the first line that matches `r" +FAIL +(\S.*)"` in full. From that text it removes characters that are not printable, and replaces every match of `r"(?:/(?:Users|var|private|tmp|opt|Volumes|home)/|~/)\S*"` with "a file". It returns at most 160 characters, stripped; "" when there is no such line or the log can't be read (`OSError`).
+1. Add a private function `_failed_check(log: Path) -> str`. It reads at most the last 65,536 bytes of the log, decoded with `errors="replace"`, and takes the first line that matches `r" +FAIL +(\S.*)"` in full. From that text it removes characters that are not printable, and replaces every match of `r"(?:/(?:Users|var|private|tmp|opt|Volumes|home)/|~/)[^\s),]*"` with "a file". It returns at most 160 characters, stripped; "" when there is no such line or the log can't be read (`OSError`).
 2. In `_roll_back`, call it before the rollback's `_installer`, because the rollback writes to the same log. When it is not empty, the message of the "rolled_back" status starts with `f"This check failed: {check}. The previous release is back in place. Nothing else changed."`; otherwise it stays as it is.
 Nothing else changes: not the audit events, not the "failed" message, not what is installed.
 
 ## Tests
 Create tests/aiplatform/test_ap1_name_failed_check.py.
 Use the `bench` fixture and helpers of tests/aiplatform/test_release.py (import what you need from tests.aiplatform.test_release).
-- `_failed_check` on made-up logs: two FAIL lines give the first; "ok" lines and a line with FAIL in the middle give ""; control characters are gone; "/Users/someone/x.log" becomes "a file"; 300 characters are cut to 160; a FAIL line older than the last 65,536 bytes isn't found and doesn't raise; bytes that aren't UTF-8 don't raise; a missing log gives "".
+- `_failed_check` on made-up logs: two FAIL lines give the first; "ok" lines and a line with FAIL in the middle give ""; control characters are gone; "(see /Users/someone/x.log)" becomes "(see a file)"; 300 characters are cut to 160; a FAIL line older than the last 65,536 bytes isn't found and doesn't raise; bytes that aren't UTF-8 don't raise; a missing log gives "".
 - An install that fails after its log got "  FAIL    the gate does not answer": the status is "rolled_back", and its message names that check. A FAIL line written during the rollback isn't the one named.
 - An install that fails without such a line: the message is the old one.
 - Every existing test in test_release.py still passes unchanged.

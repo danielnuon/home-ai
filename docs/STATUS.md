@@ -62,9 +62,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
-- Nothing repairs `main` when its checks fail. `mh1` to `mh7` (`scripts/local-coder/main_heal.py`)
-  run the failed jobs once more, then undo factory merges with a revert or ask for a fix as a work
-  item. They run in the factory pass, so they are off until it is on.
+- Nothing repairs `main` when its checks fail. `mh1` to `mh6` (`scripts/local-coder/main_heal.py`)
+  run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
+  the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
+  9.3.2) is left for the stage where R1 merges by itself.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`).
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week

@@ -1,21 +1,21 @@
-"""Heals ``main`` when its CI goes red (spec v2 9.3.2 and 9.3.7, decision 262).
+"""Heals ``main`` when its CI goes red (spec v2 9.3.7, decision 262).
 
 The factory pass runs :func:`watch` every ten minutes, behind the same switch as its merges. One
-red window (the commits since the last green one) is one case, kept in :data:`CASE`. The failed
-jobs run once more first, which answers a flaky check. If they fail again, factory merges are
-undone by a revert pull request; anyone else's merge gets a work item that fixes forward. When
-neither can work the case parks and the Owner is told (``attention.py``).
+red stretch of ``main`` is one case, kept in :data:`CASE`. The failed jobs run once more first,
+which answers a flaky check. If they fail again and the factory can repeat them, a work item fixes
+them. Otherwise the case parks and the Owner is told (``attention.py``).
 
-Known limit: the integrator merges nothing while ``main`` is red, so the fix of a work item waits
-for a merge by hand. A revert merges by itself once its own CI is green.
+Nothing is reverted here. A green check on a revert proves little when CI skips the jobs that
+failed, and a check can turn red with no change at all, so an undone merge could be an innocent
+one. While ``main`` is red the integrator merges nothing, so a fix waits for a merge by hand.
 
-Queue tasks mh1 to mh6 write the bodies; the docstrings and constants are the contract (pinned in
+Queue tasks mh1 to mh4 write the bodies; the docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
 import dataclasses
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -23,40 +23,35 @@ SWITCH = "factory.enabled"
 """The same switch file as ``factory_pass.SWITCH``."""
 CASE = "heal/main.json"
 """The open case, in the queue folder: exactly the keys ``version`` (1), ``signature``, ``first``
-and ``head`` (the oldest and newest red commit), ``jobs``, ``opened`` (ISO time), ``step`` (one of
-:data:`STEPS`), ``revert`` (the revert's commit, or ``""``), ``tries`` (failed merges of it) and
-``reverted``."""
+and ``head`` (the oldest and newest commit of the red stretch), ``jobs``, ``opened`` (ISO time),
+``step`` (one of :data:`STEPS`) and ``since`` (ISO time the step began)."""
 CLOSED = "heal/closed.jsonl"
 """One line per closed case: ``version`` (1), ``signature``, ``source`` (``"ci"``), ``first``,
-``opened`` and ``closed`` (ISO times), ``state`` (``"flaky"``, ``"healed"`` or ``"parked"``) and
-``reverted``."""
-STEPS = ("rerun", "revert", "fix", "parked")
-"""How far a case is: the jobs run again, a revert waits for its CI, a work item is fixing it, or
-it needs the Owner."""
-MAX_TRIES = 3
-"""Failed attempts to merge one revert before the case parks."""
-
-Git = Callable[[Sequence[str]], str]
-"""Runs ``git`` with the given arguments in the queue's checkout and returns stripped output;
-raises ``OSError`` when git fails."""
+``opened`` and ``closed`` (ISO times) and ``state`` (one of :data:`ENDS`)."""
+CHECKED = "heal/checked"
+"""An empty file; its modification time is the last look that worked."""
+STEPS = ("waiting", "rerun", "fix", "parked")
+"""How far a case is: CI hasn't answered for the newest commit yet, the failed jobs run again, a
+work item is fixing it, or it needs the Owner."""
+ENDS = ("flaky", "healed", "cleared", "parked")
+"""How a case ended: green after the rerun, green by the fix, green without it, or green after it
+had parked."""
+DEADLINE = timedelta(hours=6)
+"""How long CI may stay without an answer before the case parks."""
 
 
 @dataclasses.dataclass(frozen=True)
 class Tools:
-    """What :func:`watch` needs from GitHub and git, so tests need neither.
+    """What :func:`watch` needs from GitHub, so tests need no network.
 
-    ``history`` gives ``main``'s commits as ``main_watch`` reads them. ``failed_jobs``,
-    ``rerun``, ``check_state``, ``open_pr`` and ``merge`` are the ``GitHub`` methods of those
-    names (``rerun`` is ``rerun_failed``). ``push_revert`` is :func:`push_revert` with its git.
+    ``history`` gives ``main``'s commits, newest first, as ``(commit, first parent, state)`` with
+    ``state`` ``"green"``, ``"red"`` or ``"pending"``. ``failed_jobs`` and ``rerun`` are
+    ``GitHub.failed_jobs`` and ``GitHub.rerun_failed``.
     """
 
     history: Callable[[], list[tuple[str, str, str]]]
     failed_jobs: Callable[[str], list[str]]
     rerun: Callable[[str], None]
-    check_state: Callable[[str], str]
-    push_revert: Callable[[Sequence[str]], str]
-    open_pr: Callable[[str, str, str], int]
-    merge: Callable[[int, str], str]
 
 
 def _not_written(task: str) -> NoReturn:
@@ -71,40 +66,54 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def red_stretch(rows: Sequence[tuple[str, str, str]]) -> tuple[str, ...]:
+    """The red commits from ``main``'s newest one back to the first that is not red.
+
+    Args:
+        rows: From ``Tools.history``, newest first.
+
+    Returns:
+        Their ids, oldest first; empty when the newest commit is not red.
+    """
+    _ = rows
+    _not_written("mh1-next-step")
+
+
 def next_step(  # noqa: PLR0913,PLR0917 the case and all that is known about it
     case: Mapping[str, Any] | None,
-    window: Sequence[str],
-    factory: set[str],
+    state: str,
+    head: str,
+    first: str,
     jobs: Sequence[str],
     allowed: bool,
-    revert_state: str,
+    overdue: bool,
 ) -> str:
-    """What to do about a red ``main`` now.
+    """What to do about ``main`` now.
 
-    The first rule that applies wins:
+    ``state`` ``"green"``: ``"close"`` with a case, else ``"wait"``.
 
-    1. No ``case``, or its ``first`` is not ``window[0]``: ``"rerun"``.
-    2. Its ``step`` is ``"fix"`` or ``"parked"``: ``"wait"``.
-    3. Its ``step`` is ``"revert"`` and its ``head`` is still ``window[-1]``: when ``tries`` is
-       :data:`MAX_TRIES` or more, ``"park"``; else by ``revert_state``: ``"success"`` gives
-       ``"merge"``, ``"failure"`` goes on with rule 6, anything else gives ``"wait"``.
-    4. Not ``allowed``: ``"park"``.
-    5. Every commit of ``window`` is in ``factory``: ``"revert"``.
-    6. ``jobs`` is not empty and every job is in ``work_plan.CI_JOBS``: ``"fix"``.
-    7. Otherwise ``"park"``.
+    ``state`` ``"pending"``, the first that applies: no case, or its ``step`` is ``"waiting"``
+    and its ``head`` is not ``head``: ``"watch"``. Its ``step`` is ``"fix"`` or ``"parked"``:
+    ``"wait"``. ``overdue``: ``"park"``. Otherwise ``"wait"``.
+
+    ``state`` ``"red"``, the first that applies: no case, or its ``step`` is ``"waiting"``, or its
+    ``first`` is not ``first``: ``"rerun"``. Its ``step`` is ``"fix"`` or ``"parked"``: ``"wait"``.
+    Not ``allowed``: ``"park"``. ``jobs`` is not empty and every job is in
+    ``work_plan.CI_JOBS``: ``"fix"``. Otherwise ``"park"``.
 
     Args:
         case: The open case, or None.
-        window: The red commits since the last green one, oldest first; never empty.
-        factory: The commits the integrator merged.
-        jobs: The CI jobs that failed on the newest red commit.
-        allowed: Whether ``heal.limits_ok`` allows one more attempt.
-        revert_state: ``check_state`` of the case's revert, ``""`` when there is none.
+        state: The CI state of ``main``'s newest commit.
+        head: That commit.
+        first: The oldest commit of the red stretch, ``""`` when the newest commit is not red.
+        jobs: The CI jobs that failed on the newest commit.
+        allowed: Whether ``heal.limits_ok`` allows one more fix.
+        overdue: Whether the case's step began more than :data:`DEADLINE` ago.
 
     Returns:
-        ``"rerun"``, ``"revert"``, ``"merge"``, ``"fix"``, ``"park"`` or ``"wait"``.
+        ``"close"``, ``"watch"``, ``"rerun"``, ``"fix"``, ``"park"`` or ``"wait"``.
     """
-    _ = case, window, factory, jobs, allowed, revert_state
+    _ = case, state, head, first, jobs, allowed, overdue
     _not_written("mh1-next-step")
 
 
@@ -148,46 +157,24 @@ def fix_item(queue: Path, first: str, jobs: Sequence[str]) -> bool:
     _not_written("mh2-fix-item")
 
 
-def revert_name(head: str) -> str:
-    """The branch that undoes the red window ending at ``head``.
+def drop_item(queue: Path, first: str) -> bool:
+    """Whether the fix reached ``main``; when it did not, stop its work item.
+
+    The fix reached ``main`` when a task in ``queue / "status.json"`` has this item's id as
+    ``work_item`` and the ``state`` ``"done"``. Otherwise ``work_items.CANCELLED`` with
+    ``{"version": 1}`` goes into the item's folder with ``work_items.write_file``. Someone else
+    repaired ``main``, and an approved item that went on could merge a change nobody needs.
 
     Args:
-        head: The newest red commit.
+        queue: The queue folder.
+        first: The case's oldest red commit.
 
     Returns:
-        ``"local/revert-<first 12 digits>"``.
+        True when the fix was merged. A missing or unreadable status file counts as not merged,
+        and so does a missing folder, where nothing is written.
     """
-    return f"local/revert-{head[:12]}"
-
-
-def push_revert(git: Git, shas: Sequence[str]) -> str:
-    """Push one commit that undoes ``shas`` and return its id.
-
-    In order: ``fetch -q origin main``; then in a new temporary folder, never in the checkout's
-    own files, ``worktree add -q --detach <folder>/tree <shas[0]>``. The rest runs with
-    ``-C <folder>/tree`` in front: ``revert --no-commit <shas>``; ``commit -q -m <message>``;
-    ``rev-parse HEAD``; ``push -q origin +HEAD:refs/heads/<revert_name(shas[0])>``. The message
-    is ``"Revert <n> factory merge(s) that broke main"``, an empty line, one full commit id per
-    line, an empty line and ``"Status-Unchanged: undoes merged work"``. The forced push only ever
-    touches this one name, which nothing else uses.
-
-    ``worktree remove --force <folder>/tree`` always runs at the end, also after a failure, and
-    its own failure is ignored.
-
-    Args:
-        git: Runs git in the queue's checkout.
-        shas: The commits to undo, newest first; ``shas[0]`` is ``main``'s newest commit.
-
-    Returns:
-        The full id of the pushed commit.
-
-    Raises:
-        ValueError: ``shas`` is empty or one is not 40 lowercase hex digits. Git isn't called.
-        OSError: A git step failed, such as a revert that conflicts. Nothing was pushed, or the
-            push itself failed.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = git, shas
-    _not_written("mh3-push-revert")
+    _ = queue, first
+    _not_written("mh2-fix-item")
 
 
 def read_case(queue: Path) -> dict[str, Any] | None:
@@ -202,7 +189,7 @@ def read_case(queue: Path) -> dict[str, Any] | None:
         unknown.
     """
     _ = queue
-    _not_written("mh4-case-file")
+    _not_written("mh3-case-file")
 
 
 def save_case(queue: Path, case: Mapping[str, Any]) -> None:
@@ -216,15 +203,17 @@ def save_case(queue: Path, case: Mapping[str, Any]) -> None:
         OSError: ``heal`` is a symbolic link, or the write failed.
     """  # noqa: DOC502 the queue task writing the body raises it
     _ = queue, case
-    _not_written("mh4-case-file")
+    _not_written("mh3-case-file")
 
 
 def close_case(queue: Path, case: Mapping[str, Any], now: datetime) -> None:
     """Record a case whose ``main`` is green again, then delete :data:`CASE`.
 
-    Appends one line to :data:`CLOSED`. ``state`` is ``"flaky"`` when the case's ``step`` is
-    ``"rerun"``, ``"parked"`` when it is ``"parked"``, else ``"healed"``. The line is written
-    first: a crash between the two gives a second line, never a lost case.
+    A case whose ``step`` is ``"waiting"`` is only deleted: nothing had failed. Otherwise one
+    line goes to :data:`CLOSED`, with ``state`` ``"flaky"`` for ``"rerun"``, ``"parked"`` for
+    ``"parked"``, and for ``"fix"`` ``"healed"`` when :func:`drop_item` says it was merged, else
+    ``"cleared"``. The line is written before the file is deleted: a crash between the two gives a
+    second line, never a lost case.
 
     Args:
         queue: The queue folder.
@@ -232,7 +221,7 @@ def close_case(queue: Path, case: Mapping[str, Any], now: datetime) -> None:
         now: The time, timezone-aware.
     """
     _ = queue, case, now
-    _not_written("mh4-case-file")
+    _not_written("mh3-case-file")
 
 
 def past_cases(queue: Path) -> list[dict[str, Any]]:
@@ -244,10 +233,11 @@ def past_cases(queue: Path) -> list[dict[str, Any]]:
     Returns:
         One ``{"signature", "time", "open"}`` per readable line among the last 200 of
         :data:`CLOSED`, with ``time`` its ``opened`` as a timezone-aware datetime and ``open``
-        False. Other lines are skipped; no file, or a symbolic link, gives an empty list.
+        False. Lines whose ``state`` is ``"flaky"`` are left out, because the limit counts fixes.
+        Other lines are skipped; no file, or a symbolic link, gives an empty list.
     """
     _ = queue
-    _not_written("mh4-case-file")
+    _not_written("mh3-case-file")
 
 
 def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
@@ -255,42 +245,36 @@ def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
 
     1. No regular file ``queue / SWITCH`` (a symbolic link doesn't count): ``[]``, and no tool is
        called.
-    2. ``rows = tools.history()``; the window is ``main_watch.since_last_green(rows,
-       rows[0][0])``. None (CI still runs, or no green commit in sight): ``[]``. Empty: close an
-       open case and return ``["main: green again"]``, or ``[]`` when there is none.
-    3. The jobs are ``tools.failed_jobs(rows[0][0])``, the signature is ``heal.signature("main",
-       ",".join(jobs))``, ``allowed`` is ``heal.limits_ok(past_cases(queue), signature, now)``,
-       and ``factory`` holds the ``sha`` of every merge in ``integrator.load_ledger(queue /
-       "ledger.json")``. ``tools.check_state`` is asked only about the ``revert`` of a case that
-       has one. Then :func:`next_step`.
-    4. ``rerun``: save a new case first (``step`` ``"rerun"``), then ``tools.rerun(head)``. The
+    2. ``rows = tools.history()``: the head is ``rows[0][0]``, its state ``rows[0][2]``, and
+       ``first`` the first of :func:`red_stretch`. Only for a red head: the jobs are
+       ``tools.failed_jobs(head)``, the signature is ``heal.signature("main", ",".join(jobs))``
+       and ``allowed`` is ``heal.limits_ok(past_cases(queue), signature, now)``. Then
+       :func:`next_step`.
+    3. ``watch``: save a new case with ``step`` ``"waiting"``, ``first`` and ``head`` the head, no
+       jobs and signature ``""``; ``[]``.
+    4. ``rerun``: save a new case with ``step`` ``"rerun"`` first, then ``tools.rerun(head)``. The
        line is ``"main: checks run again"``, or ``"main: rerun refused"`` after an ``Exception``;
-       either way the next pass treats a red ``main`` as really broken.
-    5. ``revert``: ``tools.push_revert`` with the window newest first, then ``tools.open_pr``
-       with :func:`revert_name`, the title ``"Revert factory merges that broke main"`` and the
-       window's commit ids, one per line, as the body. Save ``step`` ``"revert"``, ``head``,
-       ``revert`` and ``tries`` 0. The line is ``"main: revert proposed"``. An ``Exception``
-       (such as a conflict) does what rules 6 and 7 of :func:`next_step` say instead.
-    6. ``merge``: set ``reverted`` true on the window's merges in the ledger and save it with
-       ``integrator.save_ledger`` before merging, because a merge without the mark would hide a
-       bad change from the quality brake. Then ``tools.open_pr`` again (it finds the open one)
-       and ``tools.merge(number, revert)``; save ``reverted`` true. The line is ``"main: merges
-       undone"``. An ``Exception`` adds one to ``tries`` and gives ``"main: revert not merged"``.
-    7. ``fix``: :func:`fix_item`, save ``step`` ``"fix"``; ``"main: fix requested"``. When it
+       either way a ``main`` that is still red at the next look counts as really broken.
+    5. ``fix``: :func:`fix_item`, then save ``step`` ``"fix"``; ``"main: fix requested"``. When it
        answers False, or raises, park instead.
-       ``park``: save ``step`` ``"parked"``; ``"main: needs the Owner"``. ``wait``: ``[]``.
+    6. ``park``: save ``step`` ``"parked"``; ``"main: needs the Owner"``.
+    7. ``close``: :func:`close_case`; ``"main: green again"``, or ``[]`` for a case that was only
+       waiting. ``wait``: ``[]``.
+    8. After any of these, make :data:`CHECKED` or set its time to now.
 
-    Steps 5 to 7 keep the case's ``first``, ``opened`` and ``signature`` and refresh ``jobs`` and
-    ``head``. An ``Exception`` anywhere else gives ``["main: not checked"]``. No line holds a job
-    name, a commit or an exception's text.
+    A new case has ``opened`` and ``since`` ``now``. Steps 5 and 6 keep the case's ``first``,
+    ``opened`` and, for a head that is not red, its ``signature`` and ``jobs``; they set ``head``
+    and ``since``. An ``Exception`` not named above gives ``["main: not checked"]`` and leaves
+    :data:`CHECKED` alone, so ``attention.py`` can tell the Owner when no look works any more. No
+    line holds a job name, a commit or an exception's text.
 
     Args:
         queue: The queue folder.
-        tools: GitHub and git.
+        tools: GitHub.
         now: The time, timezone-aware.
 
     Returns:
         The log lines, at most one.
     """
     _ = queue, tools, now
-    _not_written("mh5-watch")
+    _not_written("mh4-watch")

@@ -3,8 +3,8 @@ id: mh2-fix-item
 kind: feature
 risk: R2
 priority: 7
-steps: 60
-minutes: 40
+steps: 70
+minutes: 45
 data_class: public
 depends_on: [mh1-next-step]
 allowed_paths:
@@ -20,7 +20,7 @@ checks:
 # Heal main: the work item that fixes it
 
 ## Goal
-Write the body of `fix_item` in scripts/local-coder/main_heal.py, exactly as its docstring says. Import `work_items` and `work_plan` inside the function and use `work_items.store_answer`, `work_items.write_file` and `work_plan.requirements_text`; the digest is the sha256 hex of the bytes of the stored `work_items.SHOWN`. The temporary folder is made with `tempfile.mkdtemp(prefix=".heal-", dir=<queue>/work)` and removed with `shutil.rmtree` when anything fails. Delete only that function's `_ = ...` and `_not_written(...)` lines and, where present, the `# noqa: DOC502 ...` comment; keep `_not_written` for the other stubs.
+Write the bodies of `fix_item` and `drop_item` in scripts/local-coder/main_heal.py, exactly as their docstrings say. Import `work_items` and `work_plan` inside the functions and use `work_items.store_answer`, `work_items.write_file` and `work_plan.requirements_text`; the digest is the sha256 hex of the bytes of the stored `work_items.SHOWN`. The temporary folder is made with `tempfile.mkdtemp(prefix=".heal-", dir=<queue>/work)` and removed with `shutil.rmtree` when anything fails. Delete only each function's `_ = ...` and `_not_written(...)` lines and, where present, the `# noqa: DOC502 ...` comment; keep `_not_written` for the other stubs.
 
 ## Tests
 Create tests/aiplatform/test_mh2_fix_item.py.
@@ -32,9 +32,10 @@ Import the module as tests/aiplatform/test_factory_contracts.py does: copy its `
 - `work` missing: it is made. `work` a symbolic link to another folder: False, and nothing is written there.
 - `work_items.store_answer` patched to raise OSError: the error comes out and `work` holds nothing, no temporary folder either.
 - ValueError for a short `first`, an uppercase one, jobs [] and jobs ["motion"].
+- `drop_item`: with a task of this item in state "done" it is True and nothing is written. With its tasks in "review", with another item's done task, and with no or a broken status.json it is False, and `work_plan.decide(work_items.facts(folder, {}, True))` is ("none", "cancelled"). No folder: False, and none is made.
 
 ## Read only these
-- `sed -n '/^def fix_item(/,/^def revert_name(/p' scripts/local-coder/main_heal.py`
+- `sed -n '/^def fix_item(/,/^def read_case(/p' scripts/local-coder/main_heal.py`
 - `sed -n '/^def write_file/,/^def items/p;/^def approved/,/^def slices/p;/^def store_answer/,/^def next_specs/p' scripts/local-coder/work_items.py`
 - `sed -n '/^def requirements_text(/,/^def planner_spec(/p' scripts/local-coder/work_plan.py`
 - `sed -n 1,25p tests/aiplatform/test_factory_contracts.py`

@@ -1,5 +1,5 @@
 ---
-id: mh6-rerun-failed
+id: mh5-rerun-failed
 kind: feature
 risk: R2
 priority: 7
@@ -9,11 +9,11 @@ data_class: public
 gates: [done:wp7-failed-jobs]
 allowed_paths:
   - scripts/local-coder/github_client.py
-  - tests/aiplatform/test_mh6_rerun_failed.py
+  - tests/aiplatform/test_mh5_rerun_failed.py
 checks:
-  - python -m pytest -q tests/aiplatform/test_mh6_rerun_failed.py tests/aiplatform/test_wp7_failed_jobs.py tests/aiplatform/test_factory_github_merge.py tests/aiplatform/test_factory_contracts.py
-  - ruff check scripts/local-coder/github_client.py tests/aiplatform/test_mh6_rerun_failed.py
-  - ruff format --check scripts/local-coder/github_client.py tests/aiplatform/test_mh6_rerun_failed.py
+  - python -m pytest -q tests/aiplatform/test_mh5_rerun_failed.py tests/aiplatform/test_wp7_failed_jobs.py tests/aiplatform/test_factory_github_merge.py tests/aiplatform/test_factory_contracts.py
+  - ruff check scripts/local-coder/github_client.py tests/aiplatform/test_mh5_rerun_failed.py
+  - ruff format --check scripts/local-coder/github_client.py tests/aiplatform/test_mh5_rerun_failed.py
   - mypy --follow-imports=silent scripts/local-coder/github_client.py
 ---
 # GitHub: run the failed jobs again
@@ -28,7 +28,7 @@ Add a public method to class `GitHub` in scripts/local-coder/github_client.py, a
 4. For each different id, in ascending order: `self._request("POST", f"/repos/{self.repo}/actions/runs/{id}/rerun-failed-jobs", None, 201)`. The token may lack this right; the error of `_request` then comes out.
 
 ## Tests
-Create tests/aiplatform/test_mh6_rerun_failed.py.
+Create tests/aiplatform/test_mh5_rerun_failed.py.
 Use `_make_github` and `GitHubError` from tests.aiplatform.test_factory_github_pr.
 - Two failed jobs of run 7 and one of run 12: exactly one POST for 7, then one for 12, and one GET.
 - A run in progress, a success, another app and another `head_sha` are left out; when only those exist: "no failed run" and no POST.
