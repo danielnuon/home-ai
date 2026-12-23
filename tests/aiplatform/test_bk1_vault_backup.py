@@ -3,60 +3,182 @@
 import subprocess
 from pathlib import Path
 
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/phase0/starter-backup.sh"
+
+
+def _assert_one_match(text: str, pattern: str, label: str) -> None:
+    """Assert that pattern appears exactly once in text."""
+    count = text.count(pattern)
+    assert count == 1, f"{label} found {count} times (expected 1): {text!r}"
+
+
+def _extract_config_lines(script_lines: list[str]) -> list[str]:
+    """Extract config lines starting with SQLITE_COPIES=, VAULT=, INTERNAL_SET=, EXCLUDES=."""
+    config_lines: list[str] = []
+    for line in script_lines:
+        stripped = line.strip()
+        if (
+            stripped.startswith("SQLITE_COPIES=")
+            or stripped.startswith("VAULT=")
+            or stripped.startswith("INTERNAL_SET=")
+            or stripped.startswith("EXCLUDES=")
+        ):
+            config_lines.append(line)
+    return config_lines
+
+
+def _extract_log_line(script_lines: list[str]) -> str | None:
+    """Extract the log() function line."""
+    for line in script_lines:
+        if line.strip().startswith("log() {"):
+            return line
+    return None
+
+
+def _extract_backup_func(script_lines: list[str]) -> list[str]:
+    """Extract the backup() function from first line to next line that is only }."""
+    backup_func: list[str] = []
+    in_backup = False
+    for line in script_lines:
+        if line.startswith("backup() {"):
+            in_backup = True
+        if in_backup:
+            backup_func.append(line)
+            if line.strip() == "}" and len(backup_func) > 1:
+                break
+    return backup_func
+
+
+def _extract_main_func(script_lines: list[str]) -> list[str]:
+    """Extract the main() function from first line to next line that is only }."""
+    main_func: list[str] = []
+    in_main = False
+    for line in script_lines:
+        if line.startswith("main() {"):
+            in_main = True
+        if in_main:
+            main_func.append(line)
+            if line.strip() == "}" and len(main_func) > 1:
+                break
+    return main_func
+
+
+def _apply_replacements(line: str, replacements: dict[str, str]) -> str:
+    """Apply path replacements to a single line."""
+    for old, new in replacements.items():
+        line = line.replace(old, new)
+    return line
+
+
+def _build_stubs(tmp_path: Path) -> list[str]:
+    """Build the stub section of the test script."""
+    parts: list[str] = []
+    parts.append("#!/bin/bash")
+    parts.append("set -Eeuo pipefail")
+    parts.append("")
+    parts.append("ensure_repo() { :; }")
+    parts.append("")
+    parts.append(f'RESTIC_CALLS_FILE="{tmp_path}/restic_calls.txt"')
+    parts.append('> "$RESTIC_CALLS_FILE"')
+    parts.append("restic_stub() {")
+    parts.append('    echo "RESTIC_CALL_START" >> "$RESTIC_CALLS_FILE"')
+    parts.append('    printf \'%s\\n\' "$@" >> "$RESTIC_CALLS_FILE"')
+    parts.append("}")
+    parts.append("RESTIC=restic_stub")
+    parts.append("")
+    parts.append(f'WRITE_STATUS_FILE="{tmp_path}/write_status_calls.txt"')
+    parts.append('> "$WRITE_STATUS_FILE"')
+    parts.append("write_status() {")
+    parts.append('    printf \'%s %s\\n\' "$1" "$2" >> "$WRITE_STATUS_FILE"')
+    parts.append("}")
+    parts.append("")
+    parts.append("mode=same-disk")
+    parts.append("")
+    return parts
+
+
+def _build_config_section(config_lines: list[str], tmp_path: Path, vault_dir: str) -> list[str]:
+    """Build the config section with path replacements."""
+    vault_path = vault_dir
+    sqlite_copies_path = str(tmp_path / "var_backups_aiplatform_sqlite")
+    etc_aiplatform_path = str(tmp_path / "etc_aiplatform")
+    var_lib_aiplatform_path = str(tmp_path / "var_lib_aiplatform")
+    var_aiplatform_gate_path = str(tmp_path / "var_aiplatform_gate")
+    var_log_aiplatform_audit_path = str(tmp_path / "var_log_aiplatform_audit")
+
+    replacements = {
+        "/Users/owner/Vault": vault_path,
+        "/etc/aiplatform": etc_aiplatform_path,
+        "/var/lib/aiplatform": var_lib_aiplatform_path,
+        "/var/aiplatform/gate": var_aiplatform_gate_path,
+        "/var/log/aiplatform/audit": var_log_aiplatform_audit_path,
+        "/var/backups/aiplatform/sqlite": sqlite_copies_path,
+    }
+
+    parts: list[str] = []
+    for line in config_lines:
+        parts.append(_apply_replacements(line, replacements))
+    parts.append("")
+    return parts
+
+
+def _build_main_section(tmp_path: Path) -> list[str]:
+    """Build the main section with stubs and variables."""
+    parts: list[str] = []
+    parts.append("due() { return 0; }")
+    parts.append("data_mounted() { return 1; }")
+    parts.append("copy_databases() { :; }")
+    parts.append("")
+    parts.append(f'REPO_SAME_DISK="{tmp_path}/restic-same-disk"')
+    parts.append(f'REPO_INTERNAL_OF_DATA="{tmp_path}/restic-of-working-drive"')
+    parts.append(f'REPO_DATA_OF_INTERNAL="{tmp_path}/backups/restic-of-internal"')
+    parts.append(f'DATA="{tmp_path}/data"')
+    parts.append("CRITICAL_SET_LIMIT_GB=100")
+    parts.append(f'STATUS_DIR="{tmp_path}/status"')
+    parts.append('STATUS="${STATUS_DIR}/starter-backup-last.json"')
+    parts.append("")
+    return parts
+
 
 def _build_script(tmp_path: Path, vault_dir: str) -> str:
     """Build a self-contained bash script from the backup script sections."""
-    p = tmp_path
-    s = (
-        "#!/bin/bash\nset -Eeuo pipefail\n\n"
-        "ensure_repo() { :; }\n\n"
-        f'RESTIC_CALLS_FILE="{p}/restic_calls.txt"\n'
-        '> "$RESTIC_CALLS_FILE"\n'
-        "restic_stub() {\n"
-        '    echo "RESTIC_CALL_START" >> "$RESTIC_CALLS_FILE"\n'
-        '    printf \'%s\\n\' "$@" >> "$RESTIC_CALLS_FILE"\n'
-        "}\nRESTIC=restic_stub\n\n"
-        f'WRITE_STATUS_FILE="{p}/write_status_calls.txt"\n'
-        '> "$WRITE_STATUS_FILE"\n'
-        "write_status() {\n"
-        '    printf \'%s %s\\n\' "$1" "$2" >> "$WRITE_STATUS_FILE"\n'
-        "}\n\n"
-        f'LOG_FILE="{p}/log_lines.txt"\n'
-        '> "$LOG_FILE"\n'
-        'log() { printf \'%s %s\\n\' "$(date -u +%FT%TZ)" "$*" >> "$LOG_FILE"; }\n\n'
-        "SQLITE_COPIES=/var/backups/aiplatform/sqlite\n"
-        f'VAULT="{vault_dir}"\n'
-        "INTERNAL_SET=(/etc/aiplatform /var/lib/aiplatform "
-        "/var/aiplatform/gate /var/log/aiplatform/audit "
-        '"${VAULT}" "${SQLITE_COPIES}")\n'
-        "EXCLUDES=(--exclude '*.db' --exclude '*.db-wal' "
-        "--exclude '*.db-shm' --exclude '*.db-journal' "
-        '--exclude "${VAULT}/_system")\n\n'
-        "backup() {  # repo tag paths...\n"
-        '  local repo="$1" tag="$2"; shift 2\n'
-        '  ensure_repo "${repo}"\n'
-        "  local existing=()\n"
-        '  for p in "$@"; do '
-        'if [[ -e "${p}" ]]; then '
-        'existing+=("${p}"); '
-        'elif [[ "${p}" == "${VAULT}" ]]; then '
-        'log "WARN ${VAULT} is missing: not backed up"; '
-        "fi; done\n"
-        '  "${RESTIC}" -r "${repo}" backup '
-        '--tag "${tag}" "${EXCLUDES[@]}" '
-        '${existing[@]+"${existing[@]}"}\n'
-        '  "${RESTIC}" -r "${repo}" forget '
-        '--tag "${tag}" --keep-within 7d '
-        "--keep-daily 30 --prune\n"
-        "}\n\n"
-        'backup /some/repo test-mode "${INTERNAL_SET[@]}"\n\n'
-        'if [[ -d "${VAULT}" ]]; then '
-        'write_status "same-disk" ok; '
-        'else write_status "same-disk" failed; '
-        "fi  # a failed result makes due run the backup every hour "
-        "until the vault is back, which is intended\n"
-    )
-    return s
+    script_text = SCRIPT.read_text()
+    script_lines = script_text.split("\n")
+
+    # Extract sections from the actual script
+    config_lines = _extract_config_lines(script_lines)
+    log_line = _extract_log_line(script_lines)
+    backup_func = _extract_backup_func(script_lines)
+    main_func = _extract_main_func(script_lines)
+
+    # Build the test script
+    parts: list[str] = []
+    parts.extend(_build_stubs(tmp_path))
+    parts.extend(_build_config_section(config_lines, tmp_path, vault_dir))
+
+    # Log line (prints to stdout)
+    if log_line:
+        parts.append(log_line)
+    parts.append("")
+
+    # Backup function
+    for line in backup_func:
+        parts.append(line)
+    parts.append("")
+
+    # Main section with stubs
+    parts.extend(_build_main_section(tmp_path))
+
+    # Main function
+    for line in main_func:
+        parts.append(line)
+    parts.append("")
+
+    # Call main
+    parts.append('main "$@"')
+    parts.append("")
+
+    return "\n".join(parts)
 
 
 def _parse_restic_calls(tmp_path: Path) -> list[list[str]]:
@@ -82,15 +204,9 @@ def _parse_restic_calls(tmp_path: Path) -> list[list[str]]:
     return restic_calls
 
 
-def _parse_log_lines(tmp_path: Path) -> list[str]:
-    """Parse the log file into lines."""
-    f = tmp_path / "log_lines.txt"
-    if not f.exists():
-        return []
-    content = f.read_text().strip()
-    if not content:
-        return []
-    return [e for e in content.split("\n") if e]
+def _parse_log_lines(stdout: str) -> list[str]:
+    """Parse log lines from stdout."""
+    return [e for e in stdout.split("\n") if e]
 
 
 def _parse_write_status(tmp_path: Path) -> list[tuple[str, str]]:
@@ -144,7 +260,7 @@ def _run_script(tmp_path: Path, vault_exists: bool) -> dict:
     assert result.returncode == 0, f"Script failed: {result.stderr}"
     return {
         "restic_calls": _parse_restic_calls(tmp_path),
-        "log_lines": _parse_log_lines(tmp_path),
+        "log_lines": _parse_log_lines(result.stdout),
         "write_status_calls": _parse_write_status(tmp_path),
     }
 
@@ -156,6 +272,12 @@ class TestVaultBackup:
         """Vault present: backup call gets vault path and --exclude."""
         vault_dir = tmp_path / "Vault"
         vault_dir.mkdir()
+        # Create all INTERNAL_SET paths so they exist for the backup check
+        (tmp_path / "etc_aiplatform").mkdir()
+        (tmp_path / "var_lib_aiplatform").mkdir()
+        (tmp_path / "var_aiplatform_gate").mkdir()
+        (tmp_path / "var_log_aiplatform_audit").mkdir()
+        (tmp_path / "var_backups_aiplatform_sqlite").mkdir()
         result = _run_script(tmp_path, vault_exists=True)
         backup_call = result["restic_calls"][0]
         vault_str = str(vault_dir)
@@ -169,6 +291,12 @@ class TestVaultBackup:
 
     def test_vault_missing_warns(self, tmp_path: Path) -> None:
         """Vault missing: no vault path in call and WARN line is printed."""
+        # Create all INTERNAL_SET paths except Vault so they exist for the backup check
+        (tmp_path / "etc_aiplatform").mkdir()
+        (tmp_path / "var_lib_aiplatform").mkdir()
+        (tmp_path / "var_aiplatform_gate").mkdir()
+        (tmp_path / "var_log_aiplatform_audit").mkdir()
+        (tmp_path / "var_backups_aiplatform_sqlite").mkdir()
         result = _run_script(tmp_path, vault_exists=False)
         vault_dir = tmp_path / "Vault_missing"
         vault_str = str(vault_dir)
@@ -184,6 +312,12 @@ class TestVaultBackup:
         """write_status writes 'ok' when the vault is a folder."""
         vault_dir = tmp_path / "Vault"
         vault_dir.mkdir()
+        # Create all INTERNAL_SET paths so they exist for the backup check
+        (tmp_path / "etc_aiplatform").mkdir()
+        (tmp_path / "var_lib_aiplatform").mkdir()
+        (tmp_path / "var_aiplatform_gate").mkdir()
+        (tmp_path / "var_log_aiplatform_audit").mkdir()
+        (tmp_path / "var_backups_aiplatform_sqlite").mkdir()
         result = _run_script(tmp_path, vault_exists=True)
         assert result["write_status_calls"] == [("same-disk", "ok")], (
             f"Expected ok, got: {result['write_status_calls']}"
@@ -191,6 +325,12 @@ class TestVaultBackup:
 
     def test_result_failed_when_vault_missing(self, tmp_path: Path) -> None:
         """write_status writes 'failed' when the vault is missing."""
+        # Create all INTERNAL_SET paths except Vault so they exist for the backup check
+        (tmp_path / "etc_aiplatform").mkdir()
+        (tmp_path / "var_lib_aiplatform").mkdir()
+        (tmp_path / "var_aiplatform_gate").mkdir()
+        (tmp_path / "var_log_aiplatform_audit").mkdir()
+        (tmp_path / "var_backups_aiplatform_sqlite").mkdir()
         result = _run_script(tmp_path, vault_exists=False)
         assert result["write_status_calls"] == [("same-disk", "failed")], (
             f"Expected failed, got: {result['write_status_calls']}"
@@ -200,6 +340,12 @@ class TestVaultBackup:
         """*.db is still excluded."""
         vault_dir = tmp_path / "Vault"
         vault_dir.mkdir()
+        # Create all INTERNAL_SET paths so they exist for the backup check
+        (tmp_path / "etc_aiplatform").mkdir()
+        (tmp_path / "var_lib_aiplatform").mkdir()
+        (tmp_path / "var_aiplatform_gate").mkdir()
+        (tmp_path / "var_log_aiplatform_audit").mkdir()
+        (tmp_path / "var_backups_aiplatform_sqlite").mkdir()
         result = _run_script(tmp_path, vault_exists=True)
         backup_call = result["restic_calls"][0]
         assert _has_exclude_pair(backup_call, "*.db"), (
@@ -210,6 +356,12 @@ class TestVaultBackup:
         """The forget call still has --keep-within 7d --keep-daily 30."""
         vault_dir = tmp_path / "Vault"
         vault_dir.mkdir()
+        # Create all INTERNAL_SET paths so they exist for the backup check
+        (tmp_path / "etc_aiplatform").mkdir()
+        (tmp_path / "var_lib_aiplatform").mkdir()
+        (tmp_path / "var_aiplatform_gate").mkdir()
+        (tmp_path / "var_log_aiplatform_audit").mkdir()
+        (tmp_path / "var_backups_aiplatform_sqlite").mkdir()
         result = _run_script(tmp_path, vault_exists=True)
         forget_call = result["restic_calls"][1]
         assert "--keep-within" in forget_call, (
@@ -225,12 +377,18 @@ class TestVaultBackup:
         """In the script's text main still passes INTERNAL_SET in same-disk mode."""
         vault_dir = tmp_path / "Vault"
         vault_dir.mkdir()
+        # Create all INTERNAL_SET paths so they exist for the backup check
+        (tmp_path / "etc_aiplatform").mkdir()
+        (tmp_path / "var_lib_aiplatform").mkdir()
+        (tmp_path / "var_aiplatform_gate").mkdir()
+        (tmp_path / "var_log_aiplatform_audit").mkdir()
+        (tmp_path / "var_backups_aiplatform_sqlite").mkdir()
         result = _run_script(tmp_path, vault_exists=True)
         backup_call = result["restic_calls"][0]
         vault_str = str(vault_dir)
         assert any(vault_str in arg for arg in backup_call), (
             f"VAULT path {vault_str} not in backup call: {backup_call}"
         )
-        assert "/etc/aiplatform" in backup_call, (
+        assert str(tmp_path / "etc_aiplatform") in backup_call, (
             f"/etc/aiplatform not in backup call: {backup_call}"
         )

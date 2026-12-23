@@ -73,12 +73,19 @@ backup() {  # repo tag paths...
   local repo="$1" tag="$2"; shift 2
   ensure_repo "${repo}"
   local existing=()
-  for p in "$@"; do if [[ -e "${p}" ]]; then existing+=("${p}"); elif [[ "${p}" == "${VAULT}" ]]; then log "WARN ${VAULT} is missing: not backed up"; fi; done
+  for p in "$@"; do
+    if [[ -e "${p}" ]]; then
+      existing+=("${p}")
+    elif [[ "${p}" == "${VAULT}" ]]; then
+      log "WARN ${VAULT} is missing: not backed up"
+    fi
+  done
   "${RESTIC}" -r "${repo}" backup --tag "${tag}" "${EXCLUDES[@]}" ${existing[@]+"${existing[@]}"}
   "${RESTIC}" -r "${repo}" forget --tag "${tag}" --keep-within 7d --keep-daily 30 --prune
 }
 
-write_status() {  # mode result
+# mode result
+write_status() {
   mkdir -p "${STATUS_DIR}"
   printf '{"time": "%s", "mode": "%s", "result": "%s", "restic": "%s"}\n' \
     "$(date -u +%FT%TZ)" "$1" "$2" "$("${RESTIC}" version | awk '{print $2}')" > "${STATUS}.tmp"
