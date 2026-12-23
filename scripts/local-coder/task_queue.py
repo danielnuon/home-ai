@@ -573,6 +573,8 @@ class Queue:
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
+            task.update({k: outcome[k] for k in ("sha", "risk") if k in outcome})
+            task.pop("review", None)  # an approval was for the commit before this one
             self.save(task, "review", task["note"])
             return
         if outcome.get("infra"):
@@ -1227,6 +1229,34 @@ def _publish_or_fail(task: Task, result: dict[str, Any], log: Path) -> str:
     raise AttemptFailed(where, infra=True)
 
 
+def published_commit(branch: str) -> str:
+    """The commit ``branch`` points to in the mini's own repo.
+
+    Read there, never from the clone that ran the tests: the queue has just pushed it.
+
+    Args:
+        branch: The branch :func:`publish` pushed, ``local/<id>``.
+
+    Returns:
+        The full commit id.
+
+    Raises:
+        AttemptFailed: Git gave no full commit id; the attempt is tried again later.
+    """
+    cmd = ["git", "-C", str(REPO), "rev-parse", "--verify", f"refs/heads/{branch}"]
+    done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+    sha = done.stdout.strip()
+    if done.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise AttemptFailed("failed: rev-parse", infra=True)
+    return sha
+
+
+def risk_of(spec: str) -> str:
+    """The risk a spec's front matter names: ``R0``, ``R1`` or ``R2``; anything else is ``R1``."""
+    risk = parse_front(spec).get("risk")
+    return risk if risk in ("R0", "R1", "R2") else "R1"
+
+
 class AttemptFailed(Exception):
     """An attempt ended without a branch.
 
@@ -1386,7 +1416,9 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     if not passed:
         raise AttemptFailed(note)
     where = _publish_or_fail(task, result, log)
-    return {"ok": True, "branch": where, "note": note}
+    risk = risk_of((q.root / "tasks" / f"{task['id']}.md").read_text())
+    sha = published_commit(where)
+    return {"ok": True, "branch": where, "sha": sha, "risk": risk, "note": note}
 
 
 def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
