@@ -137,8 +137,11 @@ def model_bytes(lock: ModelsLock, name: str) -> int:
 
 
 def kv_bytes(lock: ModelsLock, name: str) -> int:
-    """The KV budget a model needs at the longest context of the families it serves."""
-    served = [fam for fam, a in lock.assignments.items() if a.model == name]
+    """The KV budget a model needs at the longest context of the families it serves.
+
+    A model serves a family when it is its ``model`` or its ``strong_model``.
+    """
+    served = [fam for fam, a in lock.assignments.items() if name in (a.model, a.strong_model)]
     longest = max((lock.context_for(fam) for fam in served), default=0)
     return longest * lock.catalog[name].kv_bytes_per_token
 
