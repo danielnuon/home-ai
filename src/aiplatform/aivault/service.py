@@ -167,6 +167,8 @@ def _clean(text: str) -> str:
 JOBS_CLASSES = (DataClass.PUBLIC, DataClass.INTERNAL)
 """Classes the queue's non-code job runner may read and draft in; restricted jobs are refused."""
 JOB_OPS = ("job.read", "job.list", "job.search", "job.draft")
+SUGGEST_OPS = ("job.candidates", "job.suggest")
+"""Atlas's suggestions (spec v2 section 15), for the queue's account only, never the tool server."""
 AUDITED = (
     "job.read",
     "job.list",
@@ -177,6 +179,10 @@ AUDITED = (
     "brain.file",
     "brain.undo",
     "brain.forget",
+    "job.suggest",
+    "brain.approve_suggestion",
+    "brain.dismiss_suggestion",
+    "brain.pause_atlas",
 )
 """Ops that leave an audit line (design R8); Brain reads are not logged."""
 

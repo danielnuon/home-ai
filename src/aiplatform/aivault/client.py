@@ -5,6 +5,7 @@ sends one request per call and turns a refusal into :class:`VaultCallError`. It 
 vault file itself. Queue task ac1 writes the bodies; the contract below is Claude's.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,10 @@ class AivaultClient:
       ``{"hits": [{"rel", "title", "snippet"}, ...]}``.
     - ``draft(cls, name, text)`` -> op ``job.draft`` with ``name`` and ``text``; answer
       ``{"rel", "cls"}``.
+    - ``candidates()`` -> op ``job.candidates``, for the internal class; answer
+      ``{"candidates": [{"rule", "cls", "rel", "title", "area", "detail"}, ...], "watch"}``.
+    - ``suggest(items)`` -> op ``job.suggest`` with ``items``, for the internal class; answer
+      ``{"stored", "left_out"}``. Only the queue's account may use these two.
     """
 
     path: Path = DEFAULT_SOCKET
@@ -82,6 +87,14 @@ class AivaultClient:
     def draft(self, cls: DataClass, name: str, text: str) -> dict[str, Any]:
         """A new note in ``<cls>/drafts/``."""
         return self._call("job.draft", cls, name=name, text=text)
+
+    def candidates(self) -> dict[str, Any]:
+        """The notes worth a look and the Owner's watch list."""
+        return self._call("job.candidates", DataClass.INTERNAL)
+
+    def suggest(self, items: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        """Offer Atlas's suggestions; the vault service checks and builds each one."""
+        return self._call("job.suggest", DataClass.INTERNAL, items=items)
 
 
 @dataclass(frozen=True)
