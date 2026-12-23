@@ -10,15 +10,15 @@ import { Avatar } from "../../components/Avatar";
 import { QueryState } from "../../components/QueryState";
 import { JobsDeck } from "./JobsDeck";
 import { Doing, NothingRunning, Speed } from "./Working";
-import { ago, agentOf, jobLink, SHOWN, titleOf } from "./words";
+import { ago, type Agent, crew, jobLink, SHOWN, titleOf } from "./words";
 
 /** One working job: its agent, what the agent last said, and how fast it writes. */
-function Line({ task }: { task: QueueTask }) {
+function Line({ task, agent }: { task: QueueTask; agent?: Agent }) {
   const { data: run } = useLocalQueueRun(
     SHOWN.has(task.data_class) ? task.id : null,
     task.attempts,
   );
-  const agent = agentOf(task);
+  if (!agent) return null;
   return (
     <Link to={jobLink(task)} className="list-row">
       <Avatar
@@ -46,6 +46,7 @@ function Line({ task }: { task: QueueTask }) {
 function Body({ overview }: { overview: LocalQueueOverview }) {
   const running = overview.tasks.filter((task) => task.state === "running");
   const waiting = overview.counts.pending ?? 0;
+  const agents = crew(overview.tasks);
   if (!overview.available) return <p className="muted small">{overview.problem}</p>;
   return (
     <>
@@ -60,7 +61,7 @@ function Body({ overview }: { overview: LocalQueueOverview }) {
       ) : (
         <div className="list">
           {running.map((task) => (
-            <Line key={task.id} task={task} />
+            <Line key={task.id} task={task} agent={agents.get(task.id)} />
           ))}
         </div>
       )}

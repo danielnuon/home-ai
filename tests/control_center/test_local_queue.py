@@ -56,6 +56,20 @@ def test_fixture_parses_into_each_state() -> None:
     assert view.reviews[0].name == "REVIEW-phase11"
 
 
+def test_the_worker_is_read_only_for_a_running_task() -> None:
+    """A worker number reaches a running task; an odd value or a stopped task has none."""
+
+    def worker(state: str, **raw: Any) -> int | None:
+        task = next(t for t in fixture(NOW)["tasks"] if t["state"] == state)
+        return parse_export(export(tasks=[task | raw]), NOW).tasks[0].worker
+
+    assert worker("running", worker=2) == 2
+    assert worker("running") is None
+    for odd in ("2", True, 0, -1, 1.5, None):
+        assert worker("running", worker=odd) is None
+    assert worker("review", worker=2) is None
+
+
 def test_missing_export_says_not_reported(tmp_path: Path) -> None:
     """No file yet: an empty page that says the queue has not reported."""
     view = FileLocalQueue(tmp_path / "queue.json").overview()

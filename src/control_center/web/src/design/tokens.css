@@ -40,6 +40,7 @@
   /* Department fills for avatars (spec 7.12, "Avatars") */
   --dept-personal: var(--accent-fill);
   --dept-foundation: #8f7b6b;
+  --dept-mantle: #b06a45;
   --dept-engineering: var(--mist-fill);
   --dept-quality: var(--data-1);
   --dept-ideation: var(--data-2);

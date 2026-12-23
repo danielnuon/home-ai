@@ -29,6 +29,17 @@ const PERSONAS: PersonaDetail[] = [
     prompt: "You are Bedrock, the builder who was here before the system and the rest of the team.",
   },
   {
+    id: "eng-0-mantle",
+    name: "Mantle",
+    profile: "P09",
+    class_max: "internal",
+    model_family: "CODE",
+    burst: false,
+    context_cap: null,
+    grants: ["fs.patch", "fs.read", "git.commit"],
+    prompt: "You are Mantle, the builder from the layer under Bedrock.",
+  },
+  {
     id: "qa-3-redline",
     name: "Redline",
     profile: "P10",

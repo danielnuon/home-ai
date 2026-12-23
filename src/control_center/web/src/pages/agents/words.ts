@@ -166,16 +166,43 @@ export function roughly(minutes: number): string {
 }
 
 /** An agent as a job card shows it: its name, its face and its Personas page. */
-interface Agent {
+export interface Agent {
   name: string;
   department: FaceGroup;
   id: string;
 }
 
+/** Who runs everyday jobs. */
 const ATLAS: Agent = { name: "Atlas", department: "personal", id: "po-1-atlas" };
 const BEDROCK: Agent = { name: "Bedrock", department: "foundation", id: "eng-0-bedrock" };
+const MANTLE: Agent = { name: "Mantle", department: "mantle", id: "eng-0-mantle" };
 /** Who gets a finished build job next. */
 export const REDLINE: Agent = { name: "Redline", department: "quality", id: "qa-3-redline" };
 
-/** The agent whose face a job wears: Bedrock for a build job, Atlas for everyday work. */
-export const agentOf = (task: QueueTask): Agent => (task.job === "code" ? BEDROCK : ATLAS);
+/** The agents that build, one for each worker of the queue, in the workers' order. */
+const BUILDERS = [BEDROCK, MANTLE];
+/** Everyone the deck shows; whoever has no job sleeps. */
+export const TEAM = [...BUILDERS, ATLAS, REDLINE];
+
+/**
+ * Who has each running job, by job id. A build job belongs to the worker the queue names; from a
+ * queue that names none, the job that started first is Bedrock's. Two build jobs never share an
+ * agent. Everyday jobs are Atlas's.
+ */
+export function crew(tasks: QueueTask[]): Map<string, Agent> {
+  const running = tasks.filter((task) => task.state === "running");
+  const agents = new Map(running.map((task) => [task.id, ATLAS]));
+  const free = [...BUILDERS];
+  const take = (task: QueueTask, agent: Agent | undefined) => {
+    if (!agent || !free.includes(agent)) return false;
+    free.splice(free.indexOf(agent), 1);
+    agents.set(task.id, agent);
+    return true;
+  };
+  const building = running
+    .filter((task) => task.job === "code")
+    .sort((a, b) => (a.started ?? "").localeCompare(b.started ?? "") || a.id.localeCompare(b.id));
+  const unnamed = building.filter((task) => !take(task, BUILDERS[(task.worker ?? 0) - 1]));
+  for (const task of unnamed) if (!take(task, free[0])) agents.set(task.id, BEDROCK);
+  return agents;
+}

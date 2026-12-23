@@ -149,6 +149,11 @@ def _persona(value: Any) -> str | None:
     return text if PERSONA_ID.fullmatch(text) else None
 
 
+def _worker(value: Any) -> int | None:
+    number = _int(value)
+    return number if number > 0 else None
+
+
 def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
     last = raw.get("last_attempt")
     started = _when(raw.get("started"))
@@ -174,6 +179,7 @@ def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
         note=_text(raw.get("note")),
         started=started,
         updated=_when(raw.get("updated")),
+        worker=_worker(raw.get("worker")) if state == "running" else None,
         overdue=state == "running" and started is not None and now - started > limit,
         last_attempt=_attempt(last) if isinstance(last, dict) else None,
     )
