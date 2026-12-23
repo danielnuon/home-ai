@@ -27,6 +27,8 @@ import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, NoReturn
 
+import review_job
+
 REVIEWERS = (("qwen3.6-27b", "mlx-community/Qwen3.6-27B-OptiQ-4bit"),)
 """Models that may review, best first: the name in ``models.lock`` and the repository."""
 DEFAULT_CODER = "mlx-community/Qwen3.6-35B-A3B-OptiQ-4bit"
@@ -67,6 +69,93 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _qualifies_basic(t: Mapping[str, Any]) -> bool:
+    """Check basic qualification: job, data_class, was_private, branch, state."""
+    tid = t.get("id", "")
+    if t.get("job") not in (None, "code"):
+        return False
+    if t.get("data_class") != "public":
+        return False
+    if t.get("was_private"):
+        return False
+    if t.get("branch") != "local/" + tid:
+        return False
+    state = t.get("state")
+    if state == "review":
+        return True
+    return state in ("done", "cancelled", "superseded")
+
+
+def _qualifies_state(t: Mapping[str, Any], frontier: Mapping[str, Mapping[str, Any]]) -> bool:
+    """Check state qualification: done/cancelled/superseded need frontier record."""
+    state = t.get("state")
+    if state == "review":
+        return True
+    if state in ("done", "cancelled", "superseded"):
+        tid = t.get("id", "")
+        return tid in frontier
+    return False
+
+
+def _qualifies_local_review(t: Mapping[str, Any]) -> bool:
+    """Check local_review sha does not match task sha."""
+    lr = t.get("local_review")
+    if lr is not None:
+        task_sha = t.get("sha")
+        if task_sha is None:
+            return False
+        if lr.get("sha") == task_sha:
+            return False
+    return True
+
+
+def _qualifies_review_task(
+    t: Mapping[str, Any],
+    all_ids: set[str],
+    id_to_task: dict[str, Mapping[str, Any]],
+) -> bool:
+    """Check no review task blocks this task.
+
+    A review task blocks unless it has reviews==this_id, is not
+    pending/running, and its review_sha differs from the task's sha
+    (the task must have one).
+    """
+    tid = t.get("id", "")
+    rid = review_job.review_id(tid)
+    if rid in all_ids:
+        rev_task = id_to_task[rid]
+        reviews = rev_task.get("reviews")
+        state = rev_task.get("state")
+        task_sha = t.get("sha")
+        review_sha = rev_task.get("review_sha")
+        # Only blocks if reviews is set to this_id
+        if reviews is not None and reviews == tid:
+            if state in ("pending", "running"):
+                return False
+            # task must have sha and review_sha must differ
+            return bool(task_sha and review_sha != task_sha)
+        elif reviews is not None and reviews != tid:
+            # reviews is set but not for this task -> blocks
+            return False
+    return True
+
+
+def _task_qualifies(
+    t: Mapping[str, Any],
+    frontier: Mapping[str, Mapping[str, Any]],
+    all_ids: set[str],
+    id_to_task: dict[str, Mapping[str, Any]],
+) -> bool:
+    """Check whether a task qualifies for review."""
+    if not _qualifies_basic(t):
+        return False
+    if not _qualifies_state(t, frontier):
+        return False
+    if not _qualifies_local_review(t):
+        return False
+    return _qualifies_review_task(t, all_ids, id_to_task)
+
+
 def pick_reviewer(loaded: Collection[str], coder: str) -> str | None:
     """The model that reviews a task ``coder`` wrote, or None when no review can run now.
 
@@ -80,8 +169,10 @@ def pick_reviewer(loaded: Collection[str], coder: str) -> str | None:
     Returns:
         The reviewer's name in ``models.lock``, or None.
     """
-    _ = (loaded, coder)
-    _not_written("lr1-candidates")
+    for name, repo in REVIEWERS:
+        if name in loaded and repo != coder:
+            return name
+    return None
 
 
 def coder_of(task: Mapping[str, Any]) -> str:
@@ -96,8 +187,13 @@ def coder_of(task: Mapping[str, Any]) -> str:
     Returns:
         The model repository.
     """
-    _ = task
-    _not_written("lr1-candidates")
+    history = task.get("history") or []
+    for entry in reversed(history):
+        if entry.get("ok") is True:
+            model = entry.get("model")
+            if model:
+                return str(model)
+    return DEFAULT_CODER
 
 
 def candidates(
@@ -130,8 +226,35 @@ def candidates(
     Returns:
         The ids, best first.
     """
-    _ = (tasks, frontier)
-    _not_written("lr1-candidates")
+    # Calculate room: MAX_OPEN minus review tasks that are pending or running
+    open_count = sum(
+        1 for t in tasks if t.get("job") == "review" and t.get("state") in ("pending", "running")
+    )
+    room = MAX_OPEN - open_count
+
+    # Build a lookup: task_id -> task, and a set of all task ids
+    all_ids = {t.get("id", "") for t in tasks}
+    id_to_task: dict[str, Mapping[str, Any]] = {t.get("id", ""): t for t in tasks}
+
+    qualified = [t for t in tasks if _task_qualifies(t, frontier, all_ids, id_to_task)]
+
+    # Sort with three stable sorts: by id, then by updated desc, then by group
+    # Group: fix/rejected=0, other frontier=1, rest=2
+    def _group(t: Mapping[str, Any]) -> int:
+        tid = t.get("id", "")
+        f = frontier.get(tid)
+        if f is not None:
+            verdict = f.get("verdict", "")
+            if verdict in ("fix", "rejected"):
+                return 0
+            return 1
+        return 2
+
+    qualified.sort(key=lambda t: t.get("id", ""))
+    qualified.sort(key=lambda t: str(t.get("updated") or ""), reverse=True)
+    qualified.sort(key=_group)
+
+    return [t.get("id", "") for t in qualified[:room]]
 
 
 def verdict_text(patch: str) -> str:
