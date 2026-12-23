@@ -36,11 +36,23 @@ def paired_runs(
     *,
     reverse_first: bool = False,
 ) -> tuple[tuple[str, str, str, str], ...]:
-    """Run paired engine comparisons for the first five cases.
+    """Build paired engine runs from approved build-replay cases.
 
-    Each case produces two runs, one per engine.  The engines alternate
-    mini-swe-agent / opencode (or the reverse order when *reverse_first*
-    is ``True``).
+    Args:
+        cases: Ten unique nonblank task_id, full lowercase 40-hex base_sha,
+            full lowercase 40-hex reference_sha (different from base_sha),
+            and 64-hex spec_digest tuples.
+        reverse_first: When True, *opencode* runs before *mini-swe-agent*
+            for every case.  Defaults to False.
+
+    Returns:
+        Ten flat (task_id, engine, base_sha, digest) entries derived from
+        the first five cases, two consecutive engines per item.
+
+    Raises:
+        ValueError: If *cases* is not exactly ten items, contains duplicate
+            task ids, blank task ids, malformed hex values, identical base
+            and reference shas, or *reverse_first* is not a bool.
     """
     if not isinstance(reverse_first, bool):
         raise ValueError("reverse_first must be a bool")
