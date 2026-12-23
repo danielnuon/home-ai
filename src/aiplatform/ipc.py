@@ -24,6 +24,8 @@ type Handler = Callable[[int, Json], Json]
 
 MAX_LINE = 64 * 1024
 """The longest request line accepted, in bytes; a longer one closes the connection."""
+_BUSY = b'{"ok":false,"error":"busy"}\n'
+
 
 # macOS: getsockopt(SOL_LOCAL, LOCAL_PEERCRED) returns struct xucred
 # (cr_version, cr_uid, cr_ngroups, two bytes of padding, cr_groups[16]).
@@ -161,8 +163,31 @@ def remove_stale_socket(path: Path) -> None:
     path.unlink()
 
 
+def _refused_busy(sock: socket.socket) -> bool:
+    """Check if the socket already received the busy response.
+
+    Never waits and never sends.  Returns True only when the exact busy
+    message has been read from the socket.
+    """
+    sock.setblocking(False)
+    reply = b""
+    while not reply.endswith(b"\n") and len(reply) <= len(_BUSY):
+        try:
+            chunk = sock.recv(len(_BUSY) + 1 - len(reply))
+        except OSError:
+            break
+        if not chunk:
+            break
+        reply += chunk
+    return reply == _BUSY
+
+
 def call(path: Path, request: Json, *, timeout: float = 5.0) -> Json:
     """Send one request to a daemon's socket and return its answer.
+
+    A service at its connection cap may answer `busy` and close before the
+    request is sent; that answer is returned, and the request is never sent
+    twice.
 
     Args:
         path: The daemon's socket.
@@ -174,11 +199,19 @@ def call(path: Path, request: Json, *, timeout: float = 5.0) -> Json:
 
     Raises:
         ConnectionError: The daemon closed without answering, or answered with a non-object.
+        BrokenPipeError: The connection was closed before the request was sent and the
+            response was not the busy message.
+        ConnectionResetError: Same as BrokenPipeError.
     """
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(timeout)
         sock.connect(str(path))
-        sock.sendall(json.dumps(request, separators=(",", ":")).encode() + b"\n")
+        try:
+            sock.sendall(json.dumps(request, separators=(",", ":")).encode() + b"\n")
+        except (BrokenPipeError, ConnectionResetError):
+            if _refused_busy(sock):
+                return {"ok": False, "error": "busy"}
+            raise
         reply = b""
         while not reply.endswith(b"\n"):
             chunk = sock.recv(65536)
