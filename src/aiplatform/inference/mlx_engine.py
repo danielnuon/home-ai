@@ -27,6 +27,7 @@ The 8.5 \[CHECK\] items, as built:
   built yet (open item in 27.3).
 """
 
+import contextlib
 import gc
 import time
 from collections import OrderedDict, deque
@@ -252,6 +253,11 @@ class MlxLmEngine:
 
         Greedy streams share one sampler object, so the batch samples them in one call.
         """
+        # A failed driver keeps its exception; the failed sequences are still in that generator.
+        if loaded.driver is not None and loaded.driver.error is not None:
+            failed, loaded.driver = loaded.driver, None
+            with contextlib.suppress(Exception):
+                failed.gen.close()
         if loaded.driver is None:
             loaded.driver = BatchDriver(self.lm.batch_generator(loaded.model, loaded.tokenizer))
         if request.seed:
