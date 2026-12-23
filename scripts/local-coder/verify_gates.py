@@ -200,6 +200,31 @@ def _mutation_step(
     return failed, mut_note
 
 
+def _format_num(value: Any) -> str:
+    """Format a score/min value: int or float but not bool, else ``?``."""
+    if isinstance(value, bool):
+        return "?"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return "?"
+
+
+def _no_report(mode: str) -> tuple[bool, str]:
+    """Return the no-report result for the given mode."""
+    if mode == "enforce":
+        return True, "mutation: no report"
+    return False, "advisory mutation: no report"
+
+
+def _validate_report(report: Any) -> bool:
+    """Return True when *report* is a valid mutation report dict."""
+    if not isinstance(report, dict):
+        return False
+    if "passed" not in report:
+        return False
+    return isinstance(report.get("passed"), bool)
+
+
 def _read_mutation_report(
     read_report: Callable[[], str],
     mode: str,
@@ -216,25 +241,25 @@ def _read_mutation_report(
     try:
         report_text = read_report()
     except OSError:
-        return True, "mutation: no report"
+        return _no_report(mode)
 
     try:
         report = json.loads(report_text)
-    except (json.JSONDecodeError, ValueError):
-        return True, "mutation: no report"
+    except (json.JSONDecodeError, ValueError, RecursionError):
+        return _no_report(mode)
 
-    if "passed" not in report:
-        return True, "mutation: no report"
+    if not _validate_report(report):
+        return _no_report(mode)
 
     if not report["passed"]:
-        score = report.get("score", "?")
-        min_score = report.get("min", "?")
+        score = _format_num(report.get("score"))
+        min_score = _format_num(report.get("min"))
         note = f"mutation: score {score} under {min_score}"
         if mode == "enforce":
             return True, note
         return False, "advisory " + note
 
-    return False, f"mutation: score {report.get('score', '?')}"
+    return False, f"mutation: score {_format_num(report.get('score'))}"
 
 
 def run_gates(  # noqa: PLR0913
