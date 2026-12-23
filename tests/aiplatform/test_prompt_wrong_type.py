@@ -26,4 +26,4 @@ def test_within_budget_negative_count_in_excerpt_not_hidden():
     counter = Mock(side_effect=counts)
     with pytest.raises(ValueError):
         prompt_budget.within_budget(spec, ["excerpt1", "excerpt2", "excerpt3"], 1000, counter)
-    counter.assert_not_called()
+    assert counter.call_count == 3

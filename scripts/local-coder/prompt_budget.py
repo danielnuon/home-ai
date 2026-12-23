@@ -56,11 +56,13 @@ def within_budget(
         total token count is strictly below 60 % of *cap*.
 
     Raises:
-        ValueError: When *spec* is blank, *cap* is not a positive integer, any
+        ValueError: When *spec* is not a non-blank string, *cap* is not a positive integer, any
             excerpt is not a string, *excerpts* is a string itself, or
             *count_tokens* returns an invalid value.
     """
     # --- validate spec ---
+    if not isinstance(spec, str):
+        raise ValueError("spec must be a string")
     if not spec or not spec.strip():
         raise ValueError("spec must be non-blank")
 
