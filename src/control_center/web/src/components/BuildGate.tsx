@@ -28,6 +28,13 @@ export function useFlag(path: string): AreaStatus | undefined {
   return area && area.status !== "built" ? area : undefined;
 }
 
+/** Whether another page may link to `path`: known to be open, so nothing leads to a panel. */
+export function useOpen(path: string): boolean {
+  const known = useBuild().data !== undefined;
+  const flag = useFlag(path);
+  return known && flag?.status !== "not_built";
+}
+
 /** Pages that work today, linked from every "Not built yet" panel. */
 function WorksNow({ areas }: { areas: readonly AreaStatus[] }) {
   const rows = areas
