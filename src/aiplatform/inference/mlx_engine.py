@@ -27,6 +27,7 @@ The 8.5 \[CHECK\] items, as built:
   built yet (open item in 27.3).
 """
 
+import contextlib
 import gc
 import time
 from collections import OrderedDict, deque
@@ -65,6 +66,8 @@ class _Loaded:
     tokenizer: Any
     size_bytes: int
     caches: OrderedDict[str, _Cached] = field(default_factory=OrderedDict)
+    driver: Any = None
+    """The model's batch driver once a batched stream has run on it (R-64)."""
 
 
 class MlxLmEngine:
@@ -72,14 +75,21 @@ class MlxLmEngine:
 
     name = "mlx-lm"
 
-    def __init__(self, paths: dict[str, str], mlx: Any = None, mlx_lm: Any = None) -> None:
-        """Bind catalog names to model folders; ``mlx`` and ``mlx_lm`` default to the real ones."""
+    def __init__(
+        self, paths: dict[str, str], mlx: Any = None, mlx_lm: Any = None, batch: bool = False
+    ) -> None:
+        """Bind catalog names to model folders; ``mlx`` and ``mlx_lm`` default to the real ones.
+
+        ``batch`` decodes concurrent streams in one batch (R-64).
+        """
         self.paths = paths
         self.mx = mlx if mlx is not None else import_module("mlx.core")
         self.lm = mlx_lm if mlx_lm is not None else _mlx_lm()
         self.models: dict[str, _Loaded] = {}
         self.thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx")
         self.limit = 0
+        self.batch = batch
+        self.greedy: Any = None
 
     def _on_mlx[T](self, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         """Run ``fn`` on the engine's one MLX thread and wait for it."""
@@ -124,6 +134,8 @@ class MlxLmEngine:
         loaded = self.models.pop(model, None)
         if loaded is None:
             return
+        if loaded.driver is not None:
+            self._on_mlx(loaded.driver.gen.close)
         loaded.caches.clear()
         del loaded
         self._on_mlx(self._free)
@@ -213,18 +225,49 @@ class MlxLmEngine:
         Also returns how many prompt tokens the session's cache already held.
         """
         cache, cached = self._prefilled(loaded, request.cache_key, prompt)
-        sampler = self.lm.make_sampler(temp=0.0 if not request.seed else 0.7)
         if request.seed:
             self.mx.random.seed(request.seed)
+        max_tokens = request.max_tokens or 2048
+        if self.batch:
+            return self._batched(loaded, request, prompt, cache, max_tokens), cached
+        sampler = self.lm.make_sampler(temp=0.0 if not request.seed else 0.7)
         steps: Iterator[Any] = self.lm.stream_generate(
             loaded.model,
             loaded.tokenizer,
             prompt[-1:],
-            max_tokens=request.max_tokens or 2048,
+            max_tokens=max_tokens,
             sampler=sampler,
             prompt_cache=cache,
         )
         return steps, cached
+
+    def _batched(
+        self,
+        loaded: _Loaded,
+        request: EngineRequest,
+        prompt: list[int],
+        cache: list[Any],
+        max_tokens: int,
+    ) -> "_BatchSteps":
+        """On the MLX thread: add the stream to the model's batch (R-64).
+
+        Greedy streams share one sampler object, so the batch samples them in one call.
+        """
+        # A failed driver keeps its exception; the failed sequences are still in that generator.
+        if loaded.driver is not None and loaded.driver.error is not None:
+            failed, loaded.driver = loaded.driver, None
+            with contextlib.suppress(Exception):
+                failed.gen.close()
+        if loaded.driver is None:
+            loaded.driver = BatchDriver(self.lm.batch_generator(loaded.model, loaded.tokenizer))
+        if request.seed:
+            sampler = self.lm.make_sampler(temp=0.7)
+        else:
+            if self.greedy is None:
+                self.greedy = self.lm.make_sampler(temp=0.0)
+            sampler = self.greedy
+        stream = loaded.driver.add(prompt[-1], cache, max_tokens, sampler)
+        return _BatchSteps(loaded.driver, stream, loaded.tokenizer.detokenizer)
 
     def _prompt_ids(self, loaded: _Loaded, request: EngineRequest) -> list[int]:
         """The chat rendered by the model's own template, as token ids."""
