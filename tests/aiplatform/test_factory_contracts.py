@@ -34,7 +34,7 @@ CONTRACTS = {
     "heal": "1e31b1d08283613a",
     "repo_map": "15df2bb502364bc1",
     "verify_gates": "a4b94e8383ec31e8",
-    "export_privacy": "6d713e88dca06722",
+    "export_privacy": "a01106866a8ca092",
 }
 SRC_CONTRACTS = {
     "aiplatform.voice.speech": "6f8955f634cfd068",

@@ -5,9 +5,11 @@ restricted job's title, notes and id on screen, but the file itself carried them
 let the export leave a private job's words out and replace its id, everywhere it appears (its
 own entry, other tasks' dependencies and waiting reasons, events, review lists), with a stable
 neutral id that cannot be guessed from the real one. A job is private when its data class is
-not one Brain may show (``run_export.SHOWN_CLASSES``); an unknown class is private, so the rule
-fails closed. Queue tasks xp1 and xp2 write the bodies; the docstrings, signatures and constants
-are pinned in ``tests/aiplatform/test_factory_contracts.py``.
+not ``public``, when it was ever private, or when it depends on a private or unknown job; an
+id the queue has no record of is treated as private too, so every rule fails closed. This
+covers ``queue.json`` only: public jobs' timelines (``runs/``) go through the scrubber, not
+these helpers. Queue tasks xp1a, xp1b and xp2 write the bodies; the docstrings, signatures and
+constants are pinned in ``tests/aiplatform/test_factory_contracts.py``.
 """
 
 from collections.abc import Iterable, Mapping
@@ -15,7 +17,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 PRIVATE_TITLE = "Private task"
-"""The title Brain gets for a private job."""
+"""The title Brain gets for a private job, and the replacement for a private title in text."""
 PRIVATE_PREFIX = "private-"
 """Start of every neutral id."""
 NEUTRAL_HEX = 12
@@ -26,6 +28,12 @@ SALT_BYTES = 32
 """Length of the key."""
 MIN_TITLE_REDACT = 8
 """Private titles shorter than this are not searched for in free text (too common to match)."""
+MIN_CUT = 6
+"""Shortest end-of-text prefix of a private word that :func:`redact` still replaces (stored
+notes and titles are cut, so a word can end mid-way)."""
+WORD_CHARS = "A-Za-z0-9_"
+"""Characters that may not touch a matched word (``-`` is a boundary, so ``review-<id>`` and
+``<id>-1.log`` are caught)."""
 
 
 def _not_written(task: str) -> NoReturn:
@@ -41,10 +49,12 @@ def _not_written(task: str) -> NoReturn:
 
 
 def is_private(task: Mapping[str, Any]) -> bool:
-    """Whether Brain may not see this job's words.
+    """Whether this job's own record says Brain may not see its words.
 
-    True when ``task.get("data_class", "public")`` is not in ``run_export.SHOWN_CLASSES``
-    (compared exactly: ``"Public"`` or ``None`` is private).
+    True when ``task.get("data_class")`` is not exactly ``"public"`` (a missing key, ``None``,
+    ``"Public"`` or ``"unknown"`` is private), or when ``task.get("was_private")`` is true (a
+    job once queued as private stays private after it is re-queued as public, because its
+    history and events hold its old words).
 
     Args:
         task: A queue task record.
@@ -53,16 +63,37 @@ def is_private(task: Mapping[str, Any]) -> bool:
         Whether the task is private.
     """
     _ = task
-    _not_written("xp1-private-ids")
+    _not_written("xp1a-private-ids")
+
+
+def private_ids(tasks: Iterable[Mapping[str, Any]]) -> set[str]:
+    """The ids of every private task, following dependencies.
+
+    Starts from the tasks :func:`is_private` accepts, then repeatedly adds any task whose
+    ``depends_on`` names a private id or an id with no task record (it starts from that
+    branch, so its words may carry the other job's), until nothing changes.
+
+    Args:
+        tasks: Every task record.
+
+    Returns:
+        The private ids.
+    """
+    _ = tasks
+    _not_written("xp1a-private-ids")
 
 
 def load_salt(root: Path) -> bytes:
     """The queue's neutral-id key from ``root / SALT_FILE``, made on first use.
 
-    Reads the file with ``O_NOFOLLOW``; it must be a regular file of exactly
-    :data:`SALT_BYTES` bytes. When it does not exist, creates it with
-    ``O_CREAT | O_EXCL | O_NOFOLLOW`` and mode 600, writes ``secrets.token_bytes(SALT_BYTES)``
-    and returns them; if another process created it first (``FileExistsError``), reads that one.
+    Reads with ``O_RDONLY | O_NOFOLLOW | O_NONBLOCK`` (a FIFO must not hang the queue) and
+    ``os.fstat``: the file must be a regular file owned by ``os.getuid()``, with no group or
+    other permission bits (``st_mode & 0o077 == 0``) and exactly :data:`SALT_BYTES` bytes.
+    When it does not exist, writes ``secrets.token_bytes(SALT_BYTES)`` to a temporary file in
+    ``root`` (``O_CREAT | O_EXCL | O_NOFOLLOW``, mode 600, name starting ``.export-salt.tmp.``),
+    ``os.link``s it to ``SALT_FILE`` and removes the temporary name, so a crash never leaves a
+    short key in place. If the link fails because the file appeared (``FileExistsError``),
+    reads that one.
 
     Args:
         root: The queue folder.
@@ -71,11 +102,12 @@ def load_salt(root: Path) -> bytes:
         The key.
 
     Raises:
-        OSError: The file is a symlink, not a regular file, the wrong size or unreadable. The
-            export is then skipped, never written without the key.
+        OSError: The file is a symlink, not a regular file, owned by someone else, readable by
+            others, the wrong size, unreadable, or ``root`` is missing. The message names the
+            problem, never the bytes. The export is then skipped and the old file removed.
     """  # noqa: DOC502 the queue task writing the body raises it
     _ = root
-    _not_written("xp1-private-ids")
+    _not_written("xp1a-private-ids")
 
 
 def neutral_id(task_id: str, salt: bytes) -> str:
@@ -92,34 +124,60 @@ def neutral_id(task_id: str, salt: bytes) -> str:
         The neutral id.
     """
     _ = task_id, salt
-    _not_written("xp1-private-ids")
+    _not_written("xp1a-private-ids")
 
 
-def private_words(tasks: Iterable[Mapping[str, Any]], salt: bytes) -> dict[str, str]:
-    """What to replace in exported text: each private id and long private title.
-
-    For every private task (:func:`is_private`): its ``id`` maps to :func:`neutral_id`, and its
-    ``title``, stripped, maps to :data:`PRIVATE_TITLE` when it has at least
-    :data:`MIN_TITLE_REDACT` characters and is not also a public task's title.
+def export_id(task_id: str, known: Mapping[str, Any], private: set[str], salt: bytes) -> str:
+    """The id Brain gets for ``task_id``: itself if known and public, else its neutral id.
 
     Args:
-        tasks: Every task record.
+        task_id: Any id the export mentions (a task's, a dependency's, an event's).
+        known: Task records by id.
+        private: From :func:`private_ids`.
         salt: From :func:`load_salt`.
 
     Returns:
-        Text to find mapped to its replacement.
+        ``task_id`` when it is a key of ``known`` and not in ``private``, else
+        :func:`neutral_id`.
     """
-    _ = tasks, salt
-    _not_written("xp1-private-ids")
+    _ = task_id, known, private, salt
+    _not_written("xp1a-private-ids")
+
+
+def private_words(
+    tasks: Iterable[Mapping[str, Any]], private: set[str], salt: bytes
+) -> dict[str, str]:
+    """What to replace in exported text, keyed by the lowercased word.
+
+    Every id in ``private`` maps to :func:`neutral_id`. Then each private task's ``title``,
+    stripped and lowercased, maps to :data:`PRIVATE_TITLE` when it has at least
+    :data:`MIN_TITLE_REDACT` characters, does not equal (ignoring case) any task's id, and
+    does not equal (ignoring case) any public task's title. An id always wins over a title.
+
+    Args:
+        tasks: Every task record.
+        private: From :func:`private_ids`.
+        salt: From :func:`load_salt`.
+
+    Returns:
+        Lowercased word mapped to its replacement.
+    """
+    _ = tasks, private, salt
+    _not_written("xp1b-redact")
 
 
 def redact(text: str, words: Mapping[str, str]) -> str:
-    """``text`` with every private word replaced, longest word first.
+    """``text`` with every private word replaced, in one pass.
 
-    A word matches only where it is not next to a letter, digit, ``_`` or ``-`` on either side
-    (``(?<![A-Za-z0-9_-])`` and ``(?![A-Za-z0-9_-])`` around ``re.escape(word)``), so the id
-    ``fin1`` does not change ``fin10``. Matching is case-sensitive. Apply it to the raw text
-    before any length cap, so a cut can never leave part of a word behind.
+    First removes control characters other than newline and tab (so one inside a word cannot
+    hide it). Then one ``re.sub`` with a single alternation of all words, longest first,
+    case-insensitive, replaces each match with ``words[match.lower()]``. A word must not be
+    preceded by a :data:`WORD_CHARS` character; an id (a word whose replacement is not
+    :data:`PRIVATE_TITLE`) must not be followed by one either, so ``fin1`` does not change
+    ``fin10`` but does change ``fin1-tax`` (over-redacting is the safe side); a title needs no
+    end boundary. Finally, when the text ends with a prefix of a word at least :data:`MIN_CUT`
+    characters long that starts at a boundary, that prefix is replaced too (stored notes are
+    cut). Apply it to the raw text before any length cap.
 
     Args:
         text: Any exported text.
@@ -129,4 +187,22 @@ def redact(text: str, words: Mapping[str, str]) -> str:
         The redacted text.
     """
     _ = text, words
-    _not_written("xp1-private-ids")
+    _not_written("xp1b-redact")
+
+
+def redact_lines(text: str, words: Mapping[str, str]) -> str:
+    r"""Hand-written prose with every line that names a private word left out.
+
+    A line is dropped when :func:`redact` would change it; the other lines are kept as they
+    are, joined with ``"\n"``. Used for review lists, where a sentence around an id can say
+    as much as the id.
+
+    Args:
+        text: The prose.
+        words: From :func:`private_words`.
+
+    Returns:
+        The remaining lines.
+    """
+    _ = text, words
+    _not_written("xp1b-redact")

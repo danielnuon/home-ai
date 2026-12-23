@@ -1,0 +1,46 @@
+---
+id: pc1-public-push-only
+kind: fix
+risk: R2
+priority: 1
+steps: 80
+minutes: 50
+data_class: public
+allowed_paths:
+  - scripts/local-coder/spec_check.py
+  - scripts/local-coder/task_queue.py
+  - tests/aiplatform/test_pc1_public_push_only.py
+checks:
+  - python -m pytest -q tests/aiplatform/test_pc1_public_push_only.py tests/aiplatform/test_local_queue_self_help.py tests/aiplatform/test_local_queue.py
+  - ruff check scripts/local-coder/spec_check.py scripts/local-coder/task_queue.py tests/aiplatform/test_pc1_public_push_only.py
+  - ruff format --check scripts/local-coder/spec_check.py scripts/local-coder/task_queue.py tests/aiplatform/test_pc1_public_push_only.py
+  - mypy --follow-imports=silent scripts/local-coder/spec_check.py scripts/local-coder/task_queue.py
+---
+# Queue: only public code jobs may be queued or pushed
+
+## Goal
+A code job's branch is pushed to origin, which is a public repository, and its commit message carries the task id and title. Nothing checks the job's data class first: `publish` in scripts/local-coder/task_queue.py pushes whatever passed its checks, and a spec without `data_class:` is stored as `public` by default. Close this in two places. Both files are protected: an independent reviewer reads every line.
+
+1. Arrival, in scripts/local-coder/spec_check.py `problems`: for a code job (`_code_job(lines)` true), add the problem `"a code job must say data_class: public (its branch is pushed to a public repository)"` unless the front matter's `data_class` value is exactly `public` (after stripping spaces and one pair of surrounding quotes). A missing key, an empty value, `internal`, `restricted`, `Public` or anything else is a problem. Update the docstring's "Checked:" sentence to name this check. Do not change other checks.
+2. Push, in scripts/local-coder/task_queue.py `publish`: before any git command, if `task.get("data_class") != "public"` (a missing key counts as not public), return `(False, "refused: only public code jobs are pushed")` without running anything. In `attempt`, that refusal must block the task at once rather than retry: when `publish` returns that note, raise `AttemptFailed(where, final=True)` (not `infra=True`). Other `publish` failures keep raising `AttemptFailed(where, infra=True)` as today.
+3. Do not change `new_task`'s default: a draft or other non-code job keeps its own rules. Do not touch any other function.
+
+Create tests/aiplatform/test_pc1_public_push_only.py. Import the modules the way tests/aiplatform/test_local_queue_self_help.py does (read its first 40 lines: it reaches spec_check as `tq.spec_check`). Never run git: monkeypatch `tq.sh` with a fake that records calls. Tests:
+- `problems` on a minimal valid code spec with `data_class: public` has no data-class problem; with `data_class: "public"` (quoted) none either.
+- Missing `data_class`, `data_class: internal`, `data_class: restricted`, `data_class: Public` and `data_class:` (empty) each give exactly the new problem text once.
+- A spec with `job: draft` and `data_class: internal` gets no data-class problem.
+- `publish` with `data_class` `"internal"`, `"restricted"`, `"unknown"` or missing returns `(False, "refused: only public code jobs are pushed")` and the fake `sh` was never called.
+- `publish` with `"public"` calls `sh` (stub it to return 0) and returns `(True, "local/<id>")`.
+- `attempt`'s handling: write a small helper in the test that builds the inputs as test_local_queue_self_help.py does, or monkeypatch `tq.run_agent`, `tq.verify` and `tq.sh` so `attempt` reaches `publish` with an internal task; the raised `AttemptFailed` has `final=True` and `infra=False`.
+
+## Read only these
+- `sed -n '/^def _code_job(/,/^def read_lines(/p' scripts/local-coder/spec_check.py`
+- `sed -n '/^def publish(/,/^class AttemptFailed/p' scripts/local-coder/task_queue.py`
+- `sed -n '/^def attempt(/,/^def execute(/p' scripts/local-coder/task_queue.py`
+- `sed -n 1,40p tests/aiplatform/test_local_queue_self_help.py`
+
+## Boundaries
+Only the listed paths. No network, no new packages, only made-up values.
+
+## Done when
+All checks pass.
