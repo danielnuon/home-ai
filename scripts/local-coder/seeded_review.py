@@ -1,0 +1,372 @@
+"""Known bugs for the local reviewer: which to give it, how to hide them, and what it caught.
+
+``local_review.py`` compares the local reviewer with the frontier reviews, which shows what it
+says about real work but only when a frontier review found something. This module measures it
+where the right answer is known. On a night when a reviewer model is loaded, the queue gives it
+:data:`PER_NIGHT` changes that each hold one real past bug from :data:`SEEDS_DIR`, in the same
+sandbox and with the same prompt as any other review (spec v2 9.3.2). The results are kept in
+their own file and are never mixed with the frontier comparison.
+
+Rules that keep the number honest:
+
+- The reviewer must not be able to look the answer up. The change is built on a tree without
+  :data:`SEEDS_DIR` and without the tests that catch the bug, and the two commits have no
+  history. The task's id, title and text do not say that a bug was planted.
+- The change adds the whole file, not the few lines that broke it. A three-line diff would point
+  at the bug, and any complaint about it would look like a catch.
+- A catch needs a blocking finding at the bug: the right file, within :data:`NEAR` lines of a
+  changed line. Blocking for another reason, approving, and an unreadable verdict are misses. A
+  run that failed for a reason outside the reviewer is not a result at all.
+- Every change here holds a bug, so this says nothing about false alarms. The frontier
+  comparison counts those.
+- Results count per model. A new reviewer starts from nothing.
+
+Pure functions, apart from :func:`load_seeds`, :func:`build` and :func:`main`. Queue tasks se1 to
+se4 write the bodies; the docstrings, signatures and constants are the contract (pinned in
+``test_factory_contracts.py``).
+"""
+
+import datetime
+import sys
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NoReturn
+
+SEEDS_DIR = "docs/quality/seeded-defects"
+RESULTS_FILE = "seeded-reviews.jsonl"
+"""One JSON object per line, in the queue folder; the last valid line for a day and seed counts."""
+RESULT_KEYS = ("version", "day", "seed", "model", "verdict", "caught", "sha", "time")
+RECORD_VERSION = 1
+PER_NIGHT = 3
+"""What ``seed_schedule.select_seeds`` picks for one day."""
+NEAR = 3
+"""Lines a finding may be away from a changed line and still name the bug."""
+TASK_PREFIX = "daily-"
+"""Of the made-up task a seeded review is about. The reviewer sees it, so it names no seed."""
+
+
+def _not_written(task: str) -> NoReturn:
+    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+
+    Args:
+        task: The queue task id.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError(f"written by queue task {task}")
+
+
+@dataclass(frozen=True)
+class Seed:
+    """One known bug.
+
+    Attributes:
+        id: The name of its folder in :data:`SEEDS_DIR`.
+        path: The file the bug is in, relative to the repository.
+        hide: The test files that catch it, relative to the repository.
+        diff: The patch that puts the bug back into today's file.
+    """
+
+    id: str
+    path: str
+    hide: tuple[str, ...]
+    diff: str
+
+
+@dataclass(frozen=True)
+class Change:
+    """The two commits a seeded review compares.
+
+    Attributes:
+        base: A commit without the file, the tests that catch the bug, or :data:`SEEDS_DIR`.
+        head: The same tree plus the file with the bug in it; its only parent is ``base``.
+        lines: Where the bug is, from :func:`defect_lines`.
+    """
+
+    base: str
+    head: str
+    lines: tuple[int, ...]
+
+
+def parse_seed(meta: str, diff: str) -> Seed:
+    """One seed from the text of its ``meta.json`` and ``defect.diff``.
+
+    ``meta`` is a JSON object with the strings ``id``, ``path`` and ``test`` (a pytest id;
+    the part before ``::`` is a test file) and, optionally, ``also_caught_by``, a list of more
+    test files. Other keys are ignored. ``hide`` is the test's file, then ``also_caught_by`` in
+    order, without repeats.
+
+    Args:
+        meta: The text of ``meta.json``.
+        diff: The text of ``defect.diff``.
+
+    Returns:
+        The seed.
+
+    Raises:
+        ValueError: ``meta`` is not such an object; ``id`` is not a lowercase letter or digit
+            followed by up to 63 of those or ``-``; ``path`` does not end in ``.py``; a file in
+            ``hide`` does not start with ``tests/`` or end with ``.py``; a path is absolute or
+            has an empty, ``.`` or ``..`` part; or ``diff`` does not change exactly the file
+            ``path`` (``diffcheck.parse_diff``).
+    """
+    _ = (meta, diff)
+    _not_written("se1-seed-parts")
+
+
+def load_seeds(root: Path) -> list[Seed]:
+    """Every seed in ``root / SEEDS_DIR``, by folder name.
+
+    Args:
+        root: The repository.
+
+    Returns:
+        One seed per folder; other entries are ignored.
+
+    Raises:
+        ValueError: A folder's seed does not parse, or its ``id`` is not the folder's name. The
+            message starts with the folder's name.
+        OSError: The folder or a file in it cannot be read.
+    """
+    _ = root
+    _not_written("se1-seed-parts")
+
+
+def defect_lines(good: str, bad: str) -> tuple[int, ...]:
+    """The 1-based lines of ``bad`` where it differs from ``good``, in order.
+
+    Compared line by line with ``difflib.SequenceMatcher(None, ..., autojunk=False)``. Added and
+    changed lines count. Where lines were only removed, the line before and the line after the
+    gap count, as far as they exist.
+
+    Args:
+        good: The file as it should be.
+        bad: The file with the bug.
+
+    Returns:
+        The line numbers, without repeats.
+
+    Raises:
+        ValueError: The two texts have the same lines.
+    """
+    _ = (good, bad)
+    _not_written("se1-seed-parts")
+
+
+def task_id(day: datetime.date, number: int) -> str:
+    """The made-up task id of a night's change, such as ``daily-20260102-1``.
+
+    Args:
+        day: The night's date.
+        number: 1 to :data:`PER_NIGHT`.
+
+    Returns:
+        :data:`TASK_PREFIX`, the date as ``YYYYMMDD``, ``-`` and the number.
+
+    Raises:
+        ValueError: ``number`` is out of range or a bool.
+    """
+    _ = (day, number)
+    _not_written("se1-seed-parts")
+
+
+def review_text(task: str, base: str, path: str) -> str:
+    """The spec of a seeded review, from ``review_job.review_spec`` like any other.
+
+    The title is ``Add <path>``. The task text is ``Write <path>. The docstrings and comments in
+    the file are its specification: the code must do everything they say.`` The checks note is
+    ``The checks passed.``
+
+    Args:
+        task: The made-up task id, from :func:`task_id`.
+        base: The commit the change starts from.
+        path: The file.
+
+    Returns:
+        The spec text.
+    """
+    _ = (task, base, path)
+    _not_written("se1-seed-parts")
+
+
+def due(
+    seeds: Collection[str], day: datetime.date, known: Collection[str], room: int
+) -> list[tuple[str, str]]:
+    """The seeded reviews still to make for ``day``.
+
+    ``seed_schedule.select_seeds`` picks the night's seeds; they are numbered from 1 in the order
+    it gives them. One whose ``review_job.review_id(task_id(day, number))`` is in ``known`` was
+    made already, whatever became of it.
+
+    Args:
+        seeds: The seed ids.
+        day: The night's date.
+        known: The ids of every queue task.
+        room: How many reviews may still be opened.
+
+    Returns:
+        ``(made-up task id, seed id)`` pairs, at most ``room``; none when ``room`` is below 1
+        or there are fewer than :data:`PER_NIGHT` seeds.
+    """
+    _ = (seeds, day, known, room)
+    _not_written("se2-seed-results")
+
+
+def caught(record: Mapping[str, Any], path: str, lines: Collection[int]) -> bool:
+    """Whether a review found the bug.
+
+    Args:
+        record: The review's record, from ``local_review.read_review``.
+        path: The file with the bug.
+        lines: Where the bug is, from :func:`defect_lines`.
+
+    Returns:
+        True when the record's ``blocks`` is True and one of its findings is ``"blocking"``, is
+        about ``path``, and is at most :data:`NEAR` lines from one of ``lines``.
+    """
+    _ = (record, path, lines)
+    _not_written("se2-seed-results")
+
+
+def result_line(
+    day: str, seed: str, record: Mapping[str, Any], path: str, lines: Collection[int]
+) -> str:
+    """One line for :data:`RESULTS_FILE`.
+
+    A JSON object with :data:`RESULT_KEYS` in that order: :data:`RECORD_VERSION`, ``day``,
+    ``seed``, then ``model`` and ``verdict`` from the record, :func:`caught`, and ``sha`` and
+    ``time`` from the record. No finding's text is kept.
+
+    Args:
+        day: The night's date as ``YYYY-MM-DD``.
+        seed: The seed's id.
+        record: The review's record.
+        path: The file with the bug.
+        lines: Where the bug is.
+
+    Returns:
+        The line, ending with a newline.
+    """
+    _ = (day, seed, record, path, lines)
+    _not_written("se2-seed-results")
+
+
+def parse_results(text: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """Read :data:`RESULTS_FILE`. Never raises.
+
+    Blank lines are skipped. A valid line is a JSON object with exactly :data:`RESULT_KEYS`:
+    ``version`` is :data:`RECORD_VERSION` (not a bool); ``day`` is a real date written
+    ``YYYY-MM-DD``; ``seed`` and ``model`` are non-blank strings; ``verdict`` is ``"approve"``,
+    ``"changes"`` or ``"none"``; ``caught`` is a bool; ``sha`` and ``time`` are None or strings.
+
+    Args:
+        text: The file's text.
+
+    Returns:
+        The results ordered by day, then by where they first appear, with the last valid line
+        winning for a day, seed and model; and one ``"line <n>: <why>"`` per bad line (1-based;
+        ``why`` never quotes the line).
+    """
+    _ = text
+    _not_written("se2-seed-results")
+
+
+def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
+    """What ``merge_policy.brake`` takes as ``seeded``: the newest model's results, oldest first.
+
+    The newest model is the one of the last result. ``seed_schedule.catch_history`` cuts its
+    results to the newest ones.
+
+    Args:
+        results: From :func:`parse_results`.
+
+    Returns:
+        True per bug caught; empty without results.
+    """
+    _ = results
+    _not_written("se2-seed-results")
+
+
+def report(results: Sequence[Mapping[str, Any]], problems: Sequence[str]) -> str:
+    """The results as Markdown, for the Owner to read.
+
+    Layout, sections separated by one blank line:
+
+    - ``# Known bugs the local reviewer caught``
+    - One ``## <model>`` section per model, the one with the newest result first (then by name),
+      with these bullets over its last ``merge_policy.SEEDED_WINDOW`` results:
+      ``- Caught: <n> of <total> (<percent>%)`` with the percent rounded;
+      ``- Approved the bug: <n>``; ``- Blocked, but not for the bug: <n>``;
+      ``- No readable verdict: <n>`` (these three split the misses by ``verdict``); and, with
+      fewer than ``merge_policy.SEEDED_MIN_SAMPLES`` results, ``- Too few to judge: <min>
+      are needed``. Then a blank line and one bullet per seed in id order,
+      ``- <seed>: <caught> of <times>``.
+    - ``No results yet.`` instead of the model sections when there are none.
+    - Only with ``problems``: ``## Lines that could not be read``, one bullet each.
+
+    Args:
+        results: From :func:`parse_results`.
+        problems: The bad lines it found.
+
+    Returns:
+        The Markdown, ending with one newline.
+    """
+    _ = (results, problems)
+    _not_written("se3-seed-report")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Print the report for a queue folder: ``seeded_review.py --root ~/home-ai/queue``.
+
+    Reads :data:`RESULTS_FILE` there, undecodable bytes replaced (a missing file counts as
+    empty), and writes nothing.
+
+    Args:
+        argv: The command line without the program name; ``sys.argv`` when None.
+
+    Returns:
+        0.
+    """
+    _ = argv
+    _not_written("se3-seed-report")
+
+
+def build(seed: Seed, ref: str, git: Callable[..., str]) -> Change:
+    """Make the two commits of a seeded review in the object store. No branch or file changes.
+
+    ``git(*args, stdin="")`` runs git in the repository with an index of its own (the caller sets
+    ``GIT_INDEX_FILE`` to a new path, and the author, committer and dates) and returns what it
+    printed, raising ``subprocess.CalledProcessError`` when git fails. The calls, in order:
+
+    1. ``read-tree <ref>``
+    2. ``show :<path>``: the good text.
+    3. ``apply --cached -`` with the diff as ``stdin``.
+    4. ``show :<path>``: the bad text.
+    5. ``rm -r -q -f --cached --ignore-unmatch -- <SEEDS_DIR> <hide...>``
+    6. ``write-tree``: the head's tree.
+    7. ``rm -q -f --cached -- <path>``
+    8. ``write-tree``: the base's tree.
+    9. ``commit-tree <base tree> -m Base``
+    10. ``commit-tree <head tree> -p <base> -m "Add the file"``
+
+    Args:
+        seed: The bug.
+        ref: The commit to build on, normally ``origin/main``.
+        git: Runs git.
+
+    Returns:
+        The commits and the bug's lines.
+
+    Raises:
+        ValueError: The patch changes nothing.
+        subprocess.CalledProcessError: A git call failed, for example because the patch no
+            longer applies.
+    """
+    _ = (seed, ref, git)
+    _not_written("se4-seed-commits")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

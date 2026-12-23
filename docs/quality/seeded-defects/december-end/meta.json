@@ -1,1 +1,1 @@
-{"id": "december-end", "path": "src/aiplatform/personal/recurrence.py", "commit_fixed": "36a8c4fa39c633a4f39a7452e1d7f856e98c0d53", "test": "tests/aiplatform/test_personal_recurrence.py::TestNextDue::test_december_and_year_end"}
+{"id": "december-end", "path": "src/aiplatform/personal/recurrence.py", "commit_fixed": "36a8c4fa39c633a4f39a7452e1d7f856e98c0d53", "test": "tests/aiplatform/test_personal_recurrence.py::TestNextDue::test_december_and_year_end", "also_caught_by": ["tests/aiplatform/test_personal_recurrence_props.py"]}

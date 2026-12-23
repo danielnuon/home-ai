@@ -157,6 +157,27 @@ Queue tasks rw1 to rw7 build it; the contract is `review_window.py`.
   first night's window opened, that chat answers during one, and how long a swap takes, which is
   not measured yet.
 
+### Known bugs: a catch rate with a known answer
+
+The frontier comparison shows how the reviewer does on real work. `seeded_review.py` measures it on
+bugs we already know. Queue tasks se1 to se6 build it, after lr7.
+
+- **What it reviews:** three of the past bugs in `docs/quality/seeded-defects/` a day, in rotation,
+  put back into today's code. They run only when the review window opens for other work.
+- **Hidden answers:** the reviewed commits hold neither that folder nor the tests that catch the bug,
+  and nothing in the task says a bug was planted. The change adds the whole file, so the diff does
+  not point at the broken lines. The task's clone still holds the queue repository's older commits,
+  but its sandbox has no git to read them with.
+- **What counts:** a blocking finding in the right file within three lines of the bug. Anything else
+  is a miss, except a run that failed for a reason outside the reviewer, which is no result.
+- **Where it goes:** `queue/seeded-reviews.jsonl`, apart from the frontier comparison.
+  `seeded_review.py --root ~/home-ai/queue` prints the rate per model and per bug. It says nothing
+  about false alarms, because every change holds a bug.
+- **Later:** the integrator's brake needs these results in its ledger (`brake_results` gives them in
+  the form it takes). Until then its list stays empty and the brake stays on.
+- **A new bug:** add a folder with `bug.md`, `defect.diff` and `meta.json`. List every other test file
+  that fails on it in `also_caught_by`.
+
 ## Work items: from a request to one branch
 
 The factory's planning steps (spec v2 §9.3.1, steps 1 to 6 and 8). The contract is `work_plan.py`
