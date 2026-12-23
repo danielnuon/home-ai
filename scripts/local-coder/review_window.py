@@ -25,6 +25,7 @@ docstrings, signatures and constants are the contract (pinned in ``test_factory_
 """
 
 import datetime
+import json
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -98,8 +99,17 @@ def parse_settings(text: str) -> Settings:
     Returns:
         The settings.
     """
-    _ = text
-    _not_written("rw4-window-phases")
+    try:
+        raw = json.loads(text)
+    except (ValueError, RecursionError):
+        return Settings()
+    if not isinstance(raw, dict) or set(raw) != {"enabled", "start_hour", "hours"}:
+        return Settings()
+    enabled, start, hours = raw["enabled"], raw["start_hour"], raw["hours"]
+    typed = type(enabled) is bool and type(start) is int and type(hours) is int
+    if not typed or not 0 <= start <= 23 or not 1 <= hours <= MAX_HOURS:
+        return Settings()
+    return Settings(enabled, start, hours)
 
 
 def night(now: datetime.datetime, settings: Settings) -> str:
