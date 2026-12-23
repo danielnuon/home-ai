@@ -188,7 +188,7 @@ def load_infra_patterns(text: str) -> list[str]:
             continue
         pattern = line.lower()
         if len(pattern) < 4:
-            raise ValueError(f"pattern too short (3 chars) at line {lineno}")
+            raise ValueError(f"line {lineno}: pattern under 4 characters ({len(pattern)})")
         if pattern not in seen:
             seen.add(pattern)
             patterns.append(pattern)
