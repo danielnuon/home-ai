@@ -43,6 +43,9 @@ CONTRACTS = {
     "outbox": "6f3ca5de7d78855e",
     "ci_report": "01e0d083590621e1",
     "factory_pass": "fadefdabdb967c27",
+    "main_heal": "b0c915a12a41d0d2",
+    "attention": "486231be29ad0c53",
+    "weekly_numbers": "f262b100ebaa7861",
 }
 SRC_CONTRACTS = {
     "aiplatform.voice.speech": "6f8955f634cfd068",

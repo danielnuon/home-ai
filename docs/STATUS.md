@@ -62,6 +62,14 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
+- Nothing repairs `main` when its checks fail. `mh1` to `mh7` (`scripts/local-coder/main_heal.py`)
+  run the failed jobs once more, then undo factory merges with a revert or ask for a fix as a work
+  item. They run in the factory pass, so they are off until it is on.
+- Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
+  (`attention.py`) and show it as Today's alerts (`queue_alerts.py`).
+- Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
+  (`weekly_numbers.py`). `ap1` names the check behind a rolled-back install, and `fb1` matches
+  transfers and bills after a statement import.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),

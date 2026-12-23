@@ -22,6 +22,7 @@ from aiplatform.personas import Persona
 from aiplatform.tool_server.identity import DataClass
 
 MODULE_CONTRACTS = {
+    "control_center.backends.queue_alerts": "6f6ecdc0c770375d",
     "aiplatform.vault.memory_export": "4833c46fc76ea50c",
     "aiplatform.jobs.draft_runner": "17015a7a19fd2cea",
     "aiplatform.vault.watch": "24c67f2d047b85fe",
