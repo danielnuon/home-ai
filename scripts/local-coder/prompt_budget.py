@@ -139,3 +139,67 @@ def within_budget(
     # total < 60% of cap, using exact integer arithmetic:
     # total / cap < 60 / 100  <=>  total * 100 < cap * 60
     return total * 100 < cap * 60
+
+
+def ranges_fit(
+    spec: str,
+    ranges: Iterable[tuple[str, int, int]],
+    cap: int,
+    count_tokens: Callable[[str], int],
+    source_for: Callable[[str], str],
+) -> bool:
+    """Return True when the spec plus named-file excerpts fit under 60 % of *cap*.
+
+    This is a thin bridge over :func:`within_budget` that materialises excerpts
+    from a list of trusted ``(key, first, last)`` rows.  No parsing, path
+    handling or file reads are performed here.
+
+    Args:
+        spec: The spec text.  Must be non-blank.
+        ranges: An iterable of 3-tuples ``(key, first, last)`` where *key* is
+            an opaque non-empty non-whitespace string, and *first* and *last*
+            are 1-based inclusive line indices.  Order and repetitions are
+            preserved.
+        cap: The context cap in tokens.  Must be a positive plain integer
+            (``bool`` is rejected).
+        count_tokens: A callable that returns the token count of a string.
+            Failures are propagated.
+        source_for: A callable that maps a *key* to its source text.
+            Failures are propagated.
+
+    Returns:
+        True only when *spec* is non-blank, *cap* is a positive integer and the
+        total token count is strictly below 60 % of *cap*.
+
+    Raises:
+        ValueError: When *spec* is not a non-blank string, *cap* is not a
+            positive integer, *ranges* is a string or bytes instead of an
+            iterable, any row is not a 3-tuple, or *count_tokens* /
+            *source_for* raise.
+    """
+    # --- validate cap (within_budget also checks spec, but we validate ranges first) ---
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap <= 0:
+        raise ValueError("cap must be a positive integer")
+
+    # --- ranges must be an iterable, not a string or bytes ---
+    if isinstance(ranges, (str, bytes)):
+        raise ValueError("ranges must be an iterable of 3-tuples, not a string or bytes")
+
+    # --- materialise excerpts, validating each row ---
+    excerpts: list[str] = []
+    for row in ranges:
+        if not isinstance(row, tuple) or len(row) != 3:
+            raise ValueError("each row must be a 3-tuple (key, first, last)")
+        key, first, last = row
+        # key must be a non-empty non-whitespace string
+        if not isinstance(key, str) or not key or not key.strip():
+            raise ValueError("key must be a non-empty non-whitespace string")
+        # first and last must be plain ints (bools rejected)
+        if isinstance(first, bool) or not isinstance(first, int):
+            raise ValueError("first must be a plain int")
+        if isinstance(last, bool) or not isinstance(last, int):
+            raise ValueError("last must be a plain int")
+        src = source_for(key)
+        excerpts.append(excerpt(src, first, last))
+
+    return within_budget(spec, excerpts, cap, count_tokens)
