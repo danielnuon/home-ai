@@ -38,6 +38,7 @@ CONTRACTS = {
     "local_review": "93227492a1a42def",
     "review_window": "ae6e09bd370e0472",
     "outbox": "6f3ca5de7d78855e",
+    "ci_report": "01e0d083590621e1",
     "factory_pass": "fadefdabdb967c27",
 }
 SRC_CONTRACTS = {

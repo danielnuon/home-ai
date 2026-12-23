@@ -56,7 +56,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
   `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties.
 - Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
-  switched off.
+  switched off. `fw4` lets it tell a work item that CI failed on its branch.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. Its bodies and page are still to come.
 
