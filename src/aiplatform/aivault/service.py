@@ -227,11 +227,12 @@ class VaultService:
         Returns:
             The classes whose rollup was written.
         """
-        todo, self._stamps = changed(self.root, self._stamps)
+        today = self.today()
+        todo, new_stamps = changed(self.root, self._stamps)
         # Track which classes need scanning (from changed())
         scanned = set(todo)
         # Re-roll classes already indexed if the day changed
-        if self._rolled_on is not None and self.today() != self._rolled_on:
+        if self._rolled_on is not None and today != self._rolled_on:
             for cls in list(self._indexes):
                 if cls not in todo:
                     todo.append(cls)
@@ -240,12 +241,13 @@ class VaultService:
             with self._locks[cls]:
                 if cls in scanned:
                     scan_class(self.root, cls, index)
-                data = to_json(rollup(index, self.today()))
+                data = to_json(rollup(index, today))
             path = self._system() / f"rollup-{cls.name.lower()}.json"
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, allow_nan=False))
             os.replace(tmp, path)
-        self._rolled_on = self.today()
+        self._stamps = new_stamps
+        self._rolled_on = today
         return todo
 
     def _rollup(self, cls: DataClass) -> tuple[dict[str, Any], datetime | None]:
