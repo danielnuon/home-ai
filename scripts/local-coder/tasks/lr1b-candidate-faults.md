@@ -2,11 +2,11 @@
 id: lr1b-candidate-faults
 kind: feature
 risk: R1
-priority: 4
+priority: 2
 steps: 60
 minutes: 40
 data_class: public
-depends_on: [lr4-report]
+depends_on: [lr4d-report-main]
 allowed_paths:
   - scripts/local-coder/local_review.py
   - tests/aiplatform/test_lr1_candidates.py

@@ -2,7 +2,7 @@
 id: wp4-export-items
 kind: feature
 risk: R2
-priority: 5
+priority: 3
 steps: 60
 minutes: 40
 data_class: public

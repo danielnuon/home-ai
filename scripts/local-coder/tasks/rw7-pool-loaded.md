@@ -2,9 +2,9 @@
 id: rw7-pool-loaded
 kind: feature
 risk: R1
-priority: 8
+priority: 2
 steps: 40
-minutes: 25
+minutes: 30
 data_class: public
 allowed_paths:
   - src/control_center/backends/engine/status.py

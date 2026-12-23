@@ -2,9 +2,9 @@
 id: rw1-strong-window
 kind: feature
 risk: R2
-priority: 6
-steps: 60
-minutes: 40
+priority: 2
+steps: 80
+minutes: 60
 data_class: public
 allowed_paths:
   - src/aiplatform/inference/arbiter.py

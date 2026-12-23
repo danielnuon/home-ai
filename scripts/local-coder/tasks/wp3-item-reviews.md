@@ -2,7 +2,7 @@
 id: wp3-item-reviews
 kind: feature
 risk: R2
-priority: 5
+priority: 3
 steps: 80
 minutes: 50
 data_class: public
@@ -26,7 +26,7 @@ The tasks of a work item form a chain of branches, and the last branch holds all
 3. `Queue.add_review`: when the task has a `work_item` and the folder `self.root / work_items.FOLDER / <work_item>` is in `work_items.items(self.root)`, then inside the existing `try` the base is `item_base(<commit>)` in place of the parent commit, the body is `work_items.review_brief(folder)` in place of the task's own spec, and the title is the item's first requirements line without "# ". Everything else stays, and other tasks behave as before.
 
 ## Tests
-Create tests/aiplatform/test_wp3_item_reviews.py. Import the queue as tests/aiplatform/test_lr7_plan_reviews.py does and reuse how it fakes `branch_commits` and `shim.loaded_models`. Build an item as tests/aiplatform/test_wp2_step_items.py does, with every task in `review` with a `branch` and a `sha`.
+Create tests/aiplatform/test_wp3_item_reviews.py. Import the queue as tests/aiplatform/test_lr7a_add_review.py does and reuse how it fakes `branch_commits` and `shim.loaded_models`. Build an item as tests/aiplatform/test_wp2_step_items.py does, with every task in `review` with a `branch` and a `sha`.
 - Only the last task gets a review task. Its spec holds "## Slice 1: Count", the requirements and the fake merge base, not the parent commit.
 - While one task of the item is pending: no review task for any of them.
 - A task outside an item is still reviewed from its parent commit with its own spec.
@@ -38,7 +38,7 @@ Create tests/aiplatform/test_wp3_item_reviews.py. Import the queue as tests/aipl
 - `sed -n '/    def add_review(/,/^    def /p' scripts/local-coder/task_queue.py`
 - `sed -n '/^def plan_reviews(/,/^def /p' scripts/local-coder/task_queue.py`
 - `sed -n '/^def not_reviewed_alone/,/^def to_cancel/p' scripts/local-coder/work_items.py`
-- `sed -n 1,80p tests/aiplatform/test_lr7_plan_reviews.py`
+- `sed -n 1,80p tests/aiplatform/test_lr7a_add_review.py`
 - `sed -n 1,70p tests/aiplatform/test_wp2_step_items.py`
 
 ## Boundaries
