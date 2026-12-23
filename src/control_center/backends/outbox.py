@@ -9,8 +9,14 @@ Queue tasks ob3-ob4 write the bodies; the docstrings and constants are the contr
 ``test_pivot_contracts.py``). The file names and shapes must match the queue's side.
 """
 
+import contextlib
+import os
+import re
+import secrets
 from pathlib import Path
 from typing import NoReturn
+
+from control_center.backends.errors import ConflictError, RefusedError
 
 OUTBOX = Path("/var/aiplatform/requests")
 """Made by install.sh as ``owner:aiportal 770``: Brain adds files, the queue removes them."""
@@ -68,8 +74,86 @@ class Outbox:
         Returns:
             Where the request will be, for display: ``f"queue/work/{item}/request.md"``.
         """
-        _ = item, text
-        _not_written("ob3-brain-outbox")
+        self._validate_request(item, text)
+        return self._drop(item, "request", text)
+
+    def _validate_request(self, item: str, text: str) -> None:
+        """Validate request arguments, raising RefusedError on bad input.
+
+        Args:
+            item: The work item id to validate.
+            text: The request text to validate.
+
+        Raises:
+            RefusedError: If item or text is invalid.
+        """
+        if not re.fullmatch(ID_PATTERN, item):
+            raise RefusedError("invalid work item id")
+        if not text:
+            raise RefusedError("request text must not be blank")
+        if "\x00" in text:
+            raise RefusedError("request text must not contain NUL")
+        if len(text) > MAX_REQUEST_CHARS:
+            raise RefusedError("request text too long")
+
+    def _drop(self, item: str, kind: str, text: str) -> str:
+        """Atomically write ``<item>.<kind>.md`` in the outbox folder.
+
+        Writes to a temporary file with random hex name, sets mode 0o644,
+        fsyncs, then renames to the final name. Raises ConflictError on
+        any OS error or if the final name already exists.
+
+        Args:
+            item: The work item id.
+            kind: The file kind, e.g. ``"request"``.
+            text: The UTF-8 text content.
+
+        Returns:
+            The display path ``f"queue/work/{item}/{kind}.md"``.
+
+        Raises:
+            ConflictError: If the folder is unreachable or the file already exists.
+        """
+        filename = f"{item}.{kind}.md"
+        final_path = self._folder / filename
+
+        # Check if final name already exists (not a symlink, just lexists)
+        if os.path.lexists(final_path):
+            raise ConflictError("That is already waiting for the queue.")
+
+        tmp_name = f".tmp-{secrets.token_hex(8)}"
+        tmp_path = self._folder / tmp_name
+        text_bytes = text.encode("utf-8")
+
+        try:
+            fd = os.open(
+                str(tmp_path),
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+                0o644,
+            )
+            try:
+                os.write(fd, text_bytes)
+                os.fchmod(fd, 0o644)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+            raise ConflictError(
+                "Brain couldn't reach the queue's folder. Try again in a minute."
+            ) from exc
+
+        try:
+            os.rename(str(tmp_path), str(final_path))
+        except OSError as exc:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+            raise ConflictError(
+                "Brain couldn't reach the queue's folder. Try again in a minute."
+            ) from exc
+
+        return f"queue/work/{item}/{kind}.md"
 
     def approve(self, item: str, digest: str) -> None:
         """Approve the requirements the Owner was shown, as ``<item>.approved.json``.
