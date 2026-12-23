@@ -16,7 +16,7 @@ _SPEC.loader.exec_module(tq)
 
 def spec(task_id: str, extra: str = "", title: str = "A task") -> str:
     """A minimal task spec with front matter."""
-    return f"---\nid: {task_id}\n{extra}---\n# {title}\n\nBody.\n"
+    return f"---\nid: {task_id}\ndata_class: public\n{extra}---\n# {title}\n\nBody.\n"
 
 
 def queue_with(tmp_path: Path, **specs: str) -> Any:
@@ -40,7 +40,7 @@ def test_successful_outcome_writes_review_line(tmp_path: Path) -> None:
     """Test 1: successful outcome writes one line with result 'review'."""
     q = queue_with(
         tmp_path,
-        a=spec("a", "persona: po-9-ledger\ndata_class: restricted\n"),
+        a=spec("a", "persona: po-9-ledger\njob: draft\ndata_class: restricted\n"),
     )
     t = q.claim(q.load("a"))
     q.finish(
@@ -65,7 +65,7 @@ def test_successful_outcome_writes_review_line(tmp_path: Path) -> None:
     assert m["minutes"] == 3.5
     assert m["exit_status"] == "Submitted"
     assert m["id"] == "a"
-    assert m["job"] == "code"
+    assert m["job"] == "draft"
 
 
 def test_infra_outcome_gives_result_infra(tmp_path: Path) -> None:

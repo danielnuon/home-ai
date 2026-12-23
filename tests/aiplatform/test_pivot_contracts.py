@@ -27,13 +27,21 @@ MODULE_CONTRACTS = {
     "aiplatform.vault.watch": "24c67f2d047b85fe",
     "aiplatform.aivault.client": "13cdff0ac43b2a94",
     "aiplatform.tool_server.vault_tools": "9038d57f97374314",
-    "aiplatform.aivault.service": "3d411319bf0850a0",
+    "aiplatform.aivault.service": "c1d45ac25d47918e",
     "aiplatform.jobs.__main__": "547af982ee2ef605",
     "aiplatform.inference.mlx_batch": "0b220a5d59062478",
     "aiplatform.jobs.idea_chat": "0ea5529fb8e095df",
     "aiplatform.jobs.idea_sessions": "97f0579dbfc2d4fd",
     "control_center.backends.mock.ideas": "11d1cacab38d9141",
+    "control_center.backends.outbox": "92bad6839860b378",
     "control_center.backends.ideas": "a980223d6fcfca11",
+    "aiplatform.aivault.listings": "75a7ba38751e93a2",
+    "aiplatform.personal.vault_source": "d83d33d11d3e09b8",
+    "aiplatform.vault.acceptance": "83ea032892b3c0ce",
+    "aiplatform.vault.cutover": "42bc14e9a5b00672",
+    "aiplatform.vault.migration_run": "7ea3cf3e6654930c",
+    "aiplatform.vault.migration_source": "456c49c56c0c2dcb",
+    "aiplatform.vault.migration_write": "51cfd84fc6ae3927",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""
