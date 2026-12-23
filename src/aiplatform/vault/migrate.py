@@ -51,6 +51,20 @@ NOTE_TYPES: dict[str, str] = {
     "leads": "note",
 }
 MAX_SLUG = 60
+KEPT: dict[str, tuple[str, ...]] = {
+    "cases": (
+        "principal", "status", "due", "assignee", "source", "expected_amount", "links_json",
+        "thread_id", "created",
+    ),
+    "obligations": ("principal", "next_due", "last_done", "asset_id", "document_id"),
+    "assets": ("principal", "kind"),
+    "projects": ("principal", "status", "due", "client_contact_id", "created"),
+    "leads": ("principal", "status", "contact_id", "created"),
+}  # fmt: skip
+"""Columns with no front matter key, or whose front matter value is coarser than the column.
+
+:func:`render` writes them in the note's body so moving a row loses nothing.
+"""
 
 Row = Mapping[str, object]
 
@@ -244,8 +258,12 @@ def render(table: str, row: Row, *, asset_slugs: Mapping[str, str]) -> tuple[str
     characters, when present). After it: a blank line, ``# <title>``, a blank line, and a
     body: cases and leads their ``notes`` or ``next_action`` text if any; assets a line per
     key of ``details_json`` (``- key: value``, keys sorted) plus ``- warranty_end: <date>`` and
-    ``- odometer: <n>`` when set; then a last line ``Migrated from personal.db <table>
-    <id>.``
+    ``- odometer: <n>`` when set; then, for every table, a ``- <column>: <value>`` line for each
+    column of :data:`KEPT` that is present, not None and not ``""``, in that order (every run of
+    whitespace in the value becomes one space; ``links_json`` equal to ``{}`` is left out);
+    then a last line ``Migrated from personal.db <table> <id>.`` Every run of whitespace in
+    the title becomes one space, and ``next_action`` in the front matter is cut to
+    :data:`aiplatform.vault.notes.MAX_VALUE_CHARS` characters (the body keeps it whole).
 
     Args:
         table: The source table.

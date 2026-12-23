@@ -34,6 +34,13 @@ MODULE_CONTRACTS = {
     "aiplatform.jobs.idea_sessions": "97f0579dbfc2d4fd",
     "control_center.backends.mock.ideas": "11d1cacab38d9141",
     "control_center.backends.ideas": "a980223d6fcfca11",
+    "aiplatform.aivault.listings": "32b961291e5258a4",
+    "aiplatform.personal.vault_source": "d83d33d11d3e09b8",
+    "aiplatform.vault.acceptance": "83ea032892b3c0ce",
+    "aiplatform.vault.cutover": "42bc14e9a5b00672",
+    "aiplatform.vault.migration_run": "e357aeb7d232bd50",
+    "aiplatform.vault.migration_source": "66002101c47816b7",
+    "aiplatform.vault.migration_write": "e7992c46a7469aed",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""

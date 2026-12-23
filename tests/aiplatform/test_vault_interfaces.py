@@ -114,7 +114,7 @@ def test_index_migrate_is_unchanged() -> None:
 
 MODULE_CONTRACTS = {
     "rollup": "750c677844e33626",
-    "migrate": "d5efa49309c232aa",
+    "migrate": "418fbdab20692201",
     "scan": "9b1ed38cfb1be8e9",
 }
 """Digest of every public docstring, signature and UPPER constant in each module."""
