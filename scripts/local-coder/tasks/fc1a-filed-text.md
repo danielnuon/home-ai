@@ -19,7 +19,7 @@ checks:
 # Filing a capture: the note's new text
 
 ## Goal
-In src/aiplatform/aivault/filing.py write the body of `filed_text`, exactly as its docstring says. Delete only its `_ = ...` and `_not_written(...)` lines and its `# noqa: DOC502 ...` comment. Leave `file_capture` and `_not_written` alone.
+In src/aiplatform/aivault/filing.py write the body of `filed_text`, exactly as its docstring says. Delete only its `_ = ...` and `_not_written(...)` lines and its `# noqa: DOC502 ...` comment. Leave `filing_edits` and `_not_written` alone.
 
 How: change `\r\n` first, call `notes.split_front_matter` on the text to check it, then split on `"\n"`. The first line is front matter when `line.rstrip(" ") == "---"`; it ends at the next line that is exactly `---`. Check the finished text with `notes.parse_note(result, rel="notes/x.md", cls=DataClass.INTERNAL)`, compare its type, area, status and due with what was asked, and turn a `notes.NoteError` or a difference into the last `FilingError` in the docstring, `from None`. Import with `from aiplatform.vault import notes`.
 
