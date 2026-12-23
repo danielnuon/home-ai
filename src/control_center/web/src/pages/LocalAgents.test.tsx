@@ -3,7 +3,7 @@
  * private jobs stay private; a stale report is flagged; and nothing changes the queue (decisions
  * 230, 257).
  */
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { LocalQueueOverview, QueueRun, QueueTask } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
@@ -506,4 +506,35 @@ test("a multi-line command shows its first line and a count; the model drops its
   expect(routeLine({ route: "local", model: "mlx-community/Qwen3-4bit" } as QueueRun)).toBe(
     "Local · Qwen3-4bit",
   );
+});
+
+test("New work and the requests show only while the idea chat is open", async () => {
+  const answers = (status: string) => ({
+    "GET /api/v1/local-queue": () => overview(),
+    "GET /api/v1/build": () => ({
+      live: true,
+      areas: [{ path: "/idea-chats", name: "Idea chat", phase: "", note: "", status }],
+    }),
+    "GET /api/v1/idea-chats": () => ({
+      ideas: [{ id: "idea-1", title: "Plants", state: "asking" }],
+    }),
+    "GET /api/v1/requests": () => ({ available: false, problem: "None yet.", requests: [] }),
+  });
+  fakeServer(answers("built"));
+  const view = renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("link", { name: "New work" })).toHaveAttribute(
+    "href",
+    "/idea-chats",
+  );
+  expect(await screen.findByRole("link", { name: /Plants/ })).toHaveAttribute(
+    "href",
+    "/idea-chats/idea-1",
+  );
+  view.unmount();
+  const sent = fakeServer(answers("not_built"));
+  renderPage(<LocalAgents />, "/agents");
+  await screen.findByRole("heading", { level: 1, name: "Jobs" });
+  await waitFor(() => expect(sent.some((one) => one.path === "/api/v1/build")).toBe(true));
+  expect(screen.queryByRole("link", { name: "New work" })).not.toBeInTheDocument();
+  expect(sent.some((one) => one.path === "/api/v1/idea-chats")).toBe(false);
 });

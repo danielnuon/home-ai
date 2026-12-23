@@ -19,6 +19,7 @@ const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const UNLISTED = [
   "/more",
   "/voice",
+  "/idea-chats",
   "/search?q=patel",
   "/docs/infra",
   "/trash",

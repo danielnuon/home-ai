@@ -3,12 +3,15 @@
  * queue). The Live deck and the numbers come first, then the working jobs, what failed, what just
  * finished, what is next and the last day. Everything that looks pressable opens something.
  *
- * Read-only by design. The queue runs as the Owner and exports a copy of its state for Brain; this
- * page shows that copy and has no control that starts, stops or edits a job.
+ * The queue runs as the Owner and exports a copy of its state for Brain. This page shows that copy
+ * and has no control that starts, stops or edits a job. New work and the requests open the idea
+ * chat, and show only once that page is open.
  */
-import { useSearchParams } from "react-router-dom";
+import { Plus } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useLocalQueue } from "../api/queries";
 import type { LocalQueueOverview } from "../api/types";
+import { useOpen } from "../components/BuildGate";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { RowList } from "../components/Rows";
@@ -27,9 +30,11 @@ import { Numbers } from "./agents/Numbers";
 import { TimelineSheet } from "./agents/Timeline";
 import { Working } from "./agents/Working";
 import { ago, finished, upNext } from "./agents/words";
+import { Requests } from "./ideas/Requests";
 
 const JUST_FINISHED = 5;
 const NEXT_UP = 3;
+const REQUESTS_SHOWN = 4;
 
 /** The jobs that failed; the section is there only when one has. */
 function Attention({ overview }: { overview: LocalQueueOverview }) {
@@ -48,10 +53,12 @@ function Attention({ overview }: { overview: LocalQueueOverview }) {
 function Glance({ overview }: { overview: LocalQueueOverview }) {
   const { tasks } = overview;
   const next = upNext(tasks);
+  const ideas = useOpen("/idea-chats");
   return (
     <>
       <JobsDeck tasks={tasks} />
       <Numbers overview={overview} />
+      {ideas && <Requests limit={REQUESTS_SHOWN} quiet />}
       <div className="jobs-columns">
         <div>
           <Section title="Working now">
@@ -86,6 +93,17 @@ function Glance({ overview }: { overview: LocalQueueOverview }) {
   );
 }
 
+/** Starts an idea chat, once that page is open. */
+function NewWork({ hidden }: { hidden: boolean }) {
+  const open = useOpen("/idea-chats");
+  if (!open || hidden) return null;
+  return (
+    <Link to="/idea-chats" className="btn primary">
+      <Plus size={16} aria-hidden="true" /> New work
+    </Link>
+  );
+}
+
 /** What the address asks for: one full list and hour, or the glance; and the open job. */
 function useAsked() {
   const [params, setParams] = useSearchParams();
@@ -111,6 +129,7 @@ export default function LocalAgents() {
       {(overview) => (
         <Page
           title={show ? SHOW_WORDS[show] : "Jobs"}
+          actions={<NewWork hidden={show !== null} />}
           subtitle={show ? undefined : <>What your agents are doing, and what they finished.</>}
         >
           {!overview.available && <p className="card muted">{overview.problem}</p>}

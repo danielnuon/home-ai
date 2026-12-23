@@ -18,6 +18,7 @@ import * as shell from "./shell";
 import * as status from "./status";
 import { buildToday } from "./today";
 import * as personas from "./personas";
+import * as ideas from "./ideas";
 import * as vault from "./vault";
 import * as work from "./work";
 import type { MockWorld } from "./world";
@@ -70,6 +71,10 @@ const GET: Record<string, Handler> = {
   "/local-queue/runs/:id/:attempt": (_world, { params }) =>
     queue.localQueueRun(params.id ?? "", Number(params.attempt)),
   "/local-queue/decisions": () => ({ decisions: [], jobs_read: 0 }),
+  "/idea-chats": () => ideas.ideaList(),
+  "/idea-chats/:id": (_w, c) => ideas.ideaView(p(c, "id")),
+  "/requests": () => ideas.requestList(),
+  "/requests/:id": (_w, c) => ideas.requestView(p(c, "id")),
   "/personas": () => personas.personasOverview(),
   "/personas/:id": (_w, c) => personas.persona(p(c, "id")),
   // The build's progress ships with each release; the preview shows a short sample (decision 249).
@@ -316,6 +321,19 @@ const POST: Record<string, Handler> = {
     ),
   "/exports": (w, c) => accounts.exportData(w, str(c.body.scope), c.stepUp),
   "/capture": (_w, c) => vault.capture(c.body),
+  "/idea-chats": (_w, c) => ideas.startIdea(str(c.body.text)),
+  "/idea-chats/:id/answer": (_w, c) => ideas.answerIdea(p(c, "id"), str(c.body.text)),
+  "/idea-chats/:id/frame": (_w, c) => ideas.frameIdea(p(c, "id")),
+  "/idea-chats/:id/revise": (_w, c) => ideas.reviseIdea(p(c, "id"), str(c.body.text)),
+  "/idea-chats/:id/confirm": (_w, c) => ideas.confirmIdea(p(c, "id")),
+  "/requests/:id/approve": (_w, c) => {
+    ideas.approveRequest(p(c, "id"), str(c.body.digest));
+    return NO_CONTENT;
+  },
+  "/requests/:id/cancel": (_w, c) => {
+    ideas.cancelRequest(p(c, "id"));
+    return NO_CONTENT;
+  },
 };
 
 const priority = (call: Call) => str(call.body.priority) as "normal";
