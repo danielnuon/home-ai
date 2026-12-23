@@ -41,6 +41,7 @@ CONTRACTS = {
     "work_plan": "753504c5695e3722",
     "work_items": "734384442461410e",
     "outbox": "6f3ca5de7d78855e",
+    "ci_report": "01e0d083590621e1",
     "factory_pass": "fadefdabdb967c27",
 }
 SRC_CONTRACTS = {
