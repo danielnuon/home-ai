@@ -11,16 +11,7 @@ import { useSyncExternalStore } from "react";
 
 /** Every widget Today can show. */
 export type WidgetId =
-  | "build"
-  | "agents"
-  | "needs"
-  | "live"
-  | "agenda"
-  | "work"
-  | "team"
-  | "away"
-  | "health"
-  | "systems";
+  "build" | "needs" | "live" | "agenda" | "work" | "team" | "away" | "health" | "systems";
 
 /** Small is one column of four, medium two, large the whole row. */
 export type WidgetSize = "s" | "m" | "l";
@@ -57,13 +48,6 @@ export const WIDGETS: Record<WidgetId, WidgetInfo> = {
     defaultSize: "l",
     temporary: true,
   },
-  agents: {
-    name: "Jobs",
-    description: "What the local coding agents are working on",
-    sizes: ["m", "l"],
-    defaultSize: "l",
-    temporary: true,
-  },
   needs: {
     name: "Needs you",
     description: "Approvals and threads waiting on you",
@@ -73,7 +57,7 @@ export const WIDGETS: Record<WidgetId, WidgetInfo> = {
   },
   live: {
     name: "Live",
-    description: "What the team is doing right now",
+    description: "What the agents are doing right now",
     sizes: ["m", "l"],
     defaultSize: "m",
   },
@@ -166,18 +150,33 @@ export function showWidget(layout: HomeLayout, id: WidgetId): HomeLayout {
   return { ...layout, order, hidden: layout.hidden.filter((other) => other !== id) };
 }
 
+/**
+ * Live takes the place of the retired Jobs widget ("agents"), which showed the same work. A layout
+ * stored while both existed may show Jobs and hide Live; dropping Jobs alone would leave neither.
+ */
+function withoutJobs(order: unknown, hidden: unknown): { order: unknown[]; hidden: unknown[] } {
+  const ids = Array.isArray(order) ? order : [];
+  const off = Array.isArray(hidden) ? hidden : [];
+  if (!ids.includes("agents") || off.includes("agents")) return { order: ids, hidden: off };
+  return {
+    order: ids.filter((id) => id !== "live").map((id) => (id === "agents" ? "live" : id)),
+    hidden: off.filter((id) => id !== "live"),
+  };
+}
+
 /** Reads a stored layout, repairing anything unexpected. */
 export function parseLayout(raw: string | null): HomeLayout {
   if (!raw) return DEFAULT_LAYOUT;
   try {
     const stored = JSON.parse(raw) as Partial<HomeLayout>;
-    const known = (ids: unknown): WidgetId[] =>
-      Array.isArray(ids) ? ids.filter((id): id is WidgetId => IDS.includes(id as WidgetId)) : [];
-    const order = [...new Set(known(stored.order))];
+    const kept = withoutJobs(stored.order, stored.hidden);
+    const known = (ids: unknown[]): WidgetId[] =>
+      ids.filter((id): id is WidgetId => IDS.includes(id as WidgetId));
+    const order = [...new Set(known(kept.order))];
     const added = IDS.filter((id) => !order.includes(id));
     const fresh = added.filter((id) => WIDGETS[id].temporary);
     const later = added.filter((id) => !WIDGETS[id].temporary);
-    const hidden = [...known(stored.hidden), ...later].filter((id) => !WIDGETS[id].pinned);
+    const hidden = [...known(kept.hidden), ...later].filter((id) => !WIDGETS[id].pinned);
     const size: HomeLayout["size"] = {};
     for (const id of IDS) {
       const value = stored.size?.[id];

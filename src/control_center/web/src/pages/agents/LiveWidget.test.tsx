@@ -1,0 +1,56 @@
+/**
+ * @file Today's Live widget (decision 126) on real jobs: it opens Jobs, each row opens its job, and
+ * it says why when there is nothing to show.
+ */
+import { screen, waitFor } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { localQueue, localQueueRun } from "../../preview/queue";
+import { fakeServer, renderPage } from "../../test/render";
+import { LiveWidget } from "./LiveWidget";
+
+const RUNS = {
+  "GET /api/v1/local-queue/runs/garden-1/1": () => localQueueRun("garden-1", 1),
+  "GET /api/v1/local-queue/runs/plants-1/1": () => localQueueRun("plants-1", 1),
+};
+
+test("the widget shows who is doing what, and every row opens its job", async () => {
+  const sent = fakeServer({ "GET /api/v1/local-queue": localQueue, ...RUNS });
+  renderPage(<LiveWidget />);
+  expect(await screen.findByRole("link", { name: /Live.*2 working · 2 waiting/ })).toHaveAttribute(
+    "href",
+    "/agents",
+  );
+  expect(screen.getByRole("link", { name: /Bedrock · Garden app/ })).toHaveAttribute(
+    "href",
+    "/agents?job=garden-1",
+  );
+  await waitFor(() => expect(screen.getAllByText("38 tok/s")).toHaveLength(2));
+  expect(screen.getAllByText(/The date was never saved/)).toHaveLength(2);
+  expect(sent.every((request) => request.method === "GET")).toBe(true);
+});
+
+test("with nothing running it says how many wait", async () => {
+  const quiet = localQueue();
+  quiet.tasks = quiet.tasks.filter((task) => task.state !== "running");
+  fakeServer({ "GET /api/v1/local-queue": () => quiet });
+  renderPage(<LiveWidget />);
+  expect(await screen.findByText(/Nothing is running\. 2 waiting to start\./)).toBeInTheDocument();
+});
+
+test("without a report it says why, and an old report is flagged", async () => {
+  fakeServer({
+    "GET /api/v1/local-queue": () => ({
+      ...localQueue(),
+      available: false,
+      problem: "No report yet.",
+      tasks: [],
+      counts: {},
+    }),
+  });
+  const { unmount } = renderPage(<LiveWidget />);
+  expect(await screen.findByText("No report yet.")).toBeInTheDocument();
+  unmount();
+  fakeServer({ "GET /api/v1/local-queue": () => ({ ...localQueue(), stale: true }), ...RUNS });
+  renderPage(<LiveWidget />);
+  expect(await screen.findByText(/No news from the agents since/)).toBeInTheDocument();
+});

@@ -11,7 +11,7 @@ import { FilterChips, optionsOf, useFilters } from "../components/FilterChips";
 import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { RowList } from "../components/Rows";
-import { ago } from "./LocalAgents";
+import { ago } from "./agents/words";
 
 const ROUTE_LABELS: Record<QueueDecision["route"], string> = { local: "Local", burst: "Burst" };
 

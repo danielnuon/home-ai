@@ -1,22 +1,17 @@
 /**
- * @file Today's two temporary widgets while the system is being built (decision 249): where the
- * build stands, phase by phase, and what the local coding agents are doing now.
+ * @file Today's temporary System build widget (decision 249): where the build stands, phase by
+ * phase.
  *
- * To retire them once the system is built, delete this file and build.css (and its import in
- * styles.ts), the `build` and `agents` entries in homeLayout.ts and their cases in Today.tsx.
- * Stored layouts drop the unknown ids on their own. The Local agents page and GET /build-progress
- * can go at the same time.
+ * To retire it once the system is built, delete this file and build.css (and its import in
+ * styles.ts), the `build` entry in homeLayout.ts and its case in Today.tsx. Stored layouts drop the
+ * unknown id on their own. GET /build-progress can go at the same time.
  */
-import { useBuildProgress, useLocalQueue } from "../../api/queries";
-import type { BuildPhase, BuildProgress, LocalQueueOverview } from "../../api/types";
+import { useBuildProgress } from "../../api/queries";
+import type { BuildPhase, BuildProgress } from "../../api/types";
 import { Section } from "../../components/Page";
 import { QueryState } from "../../components/QueryState";
-import { StatusText } from "../../design/status";
 import { useLayout } from "../../design/useLayout";
-import { ago } from "../LocalAgents";
-import { LiveRuns, QueueBar } from "../agents/Visuals";
 import { CompactCard } from "./Compact";
-import type { WidgetId } from "./homeLayout";
 
 /** Each phase state in words. */
 const STATE_WORDS: Record<BuildPhase["state"], string> = {
@@ -159,75 +154,7 @@ function BuildWidget({ compact }: { compact: boolean }) {
   );
 }
 
-/** "Live" or "Not reporting", with when the queue last reported. */
-function QueueLive({ overview }: { overview: LocalQueueOverview }) {
-  return (
-    <span className="muted small">
-      <span className={`live-dot${overview.stale ? " stale" : ""}`} aria-hidden="true" />
-      {overview.stale ? "Not reporting" : "Live"} · reported {ago(overview.updated)}
-    </span>
-  );
-}
-
-/** The counts that need a look: running, ready for review, failed, queued. */
-function QueueCounts({ overview }: { overview: LocalQueueOverview }) {
-  const n = (state: string) => overview.counts[state] ?? 0;
-  const counts = [
-    { label: "Running", count: n("running"), tone: "status-in_progress" },
-    { label: "Review", count: n("review"), tone: "status-healthy" },
-    { label: "Failed", count: n("blocked"), tone: "status-problem" },
-    { label: "Queued", count: n("pending"), tone: "status-neutral" },
-  ];
-  return (
-    <div className="compact-counts">
-      {counts.map((item) => (
-        <span key={item.label} className="compact-count">
-          <span className={`tile-value ${item.count ? item.tone : "muted"}`}>{item.count}</span>
-          <span className="tiny muted">{item.label}</span>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** The local agents: live state, counts, the queue bar and each running agent's clock. */
-function AgentsWidget({ compact }: { compact: boolean }) {
-  return (
-    <QueryState query={useLocalQueue()}>
-      {(overview) => {
-        if (!overview.available) {
-          return (
-            <CompactCard title="Jobs" to="/agents" cue="Open">
-              <StatusText
-                value={{ status: "neutral", label: overview.problem ?? "No report yet" }}
-              />
-            </CompactCard>
-          );
-        }
-        if (compact) {
-          return (
-            <CompactCard title="Jobs" to="/agents" cue={<QueueLive overview={overview} />}>
-              <QueueCounts overview={overview} />
-            </CompactCard>
-          );
-        }
-        return (
-          <Section title="Jobs" to={{ path: "/agents", label: "All tasks" }}>
-            <div className="card stack">
-              <QueueLive overview={overview} />
-              <QueueCounts overview={overview} />
-              <QueueBar counts={overview.counts} bare />
-            </div>
-            <LiveRuns tasks={overview.tasks} />
-          </Section>
-        );
-      }}
-    </QueryState>
-  );
-}
-
-/** A temporary build widget, in its short form on a phone (decision 206). */
-export function TemporaryWidget({ id }: { id: WidgetId }) {
-  const compact = useLayout() === "phone";
-  return id === "build" ? <BuildWidget compact={compact} /> : <AgentsWidget compact={compact} />;
+/** The temporary System build widget, in its short form on a phone (decision 206). */
+export function TemporaryWidget() {
+  return <BuildWidget compact={useLayout() === "phone"} />;
 }

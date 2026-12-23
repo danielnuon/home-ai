@@ -6,7 +6,7 @@ status: approved
 owner_role: KNW-1
 approver: owner
 created: 2026-12-17
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-22
 review_cadence_days: 90
 risk_class: R1
 work_item: null
@@ -276,18 +276,18 @@ Checklists (`- [ ] item`) in a body are tasks. The indexer reads them with their
 
 | Page | What it becomes |
 | --- | --- |
-| **Today** | Becomes the cross-area rollup: due and overdue, waiting on others, approvals, running jobs, the brief. The System build widget is removed after the pivot. |
+| **Today** | Becomes the cross-area rollup: due and overdue, waiting on others, approvals, running jobs (the Live widget, which opens Jobs), the brief. The System build widget is removed after the pivot. |
 | **Areas** (new; replaces Personal and DomainRecords) | One card per area from `rollup.json`; open an area → its projects and tasks; open a note read-only (rendered Markdown, the safe renderer from PR 154) with an "open in editor" link |
 | **Capture** (new; small) | Text, photo or voice note → `vault/<class>/captures/` with the area picked; a triage job can propose filing |
 | **Approvals** | As built (decision 247) |
-| **Jobs** (LocalAgents renamed) | **Now running** at the top (decision 257): each running job's current step out of its step limit, elapsed time, where it runs (local worker or burst endpoint) with the model id, and its latest actions, updating live. Tapping a running or finished job opens its **timeline**: every step the agent took, in order, with its stated reason, the command or tool call, a capped excerpt of the result, files changed, approvals asked and how they were answered; it streams while the job runs and stays as history after. Below: queue state, history, review list, burst vs. local per job |
+| **Jobs** (LocalAgents renamed) | **The Live deck** at the top (decisions 125, 257 and 263): total speed, its waveform and each job's agent in orbit. Then **eight numbers** (working, waiting, in review, failed; finished, pass rate, time per job and time left over the last 24 hours), the **working jobs** as cards (title, time, step, who has it and who is next, what the agent last said and its speed), what failed, what just finished, what is next and a 24-hour chart. Everything that looks pressable opens the jobs, job or agent behind it. A waiting job opens to what it waits for and what waits on it. Tapping a running or finished job opens its **timeline**: every step the agent took, in order, with its stated reason, the command or tool call, a capped excerpt of the result, files changed, approvals asked and how they were answered; it streams while the job runs and stays as history after. Ids, model, burst or local and branch sit under Technical details |
 | **Chat** | Chat with a chosen persona in a chosen class |
 | **Finance** | As built, read-only rollup |
 | **System** | Services, Models, Backups, Updates, Security, Settings, ServiceLogs combined under one System section |
 | **Personas** (restored read-only, decision 258) | One card per persona file (`personas/<id>.md`, §6): name, profile, highest class, model family, burst and grants; open one to read its prompt. Read-only: a persona changes only by editing its file at the desk. Brain reads the installed release's copy (`/opt/aiplatform/current/src/personas`); a file that fails the loader's checks is listed as unreadable, never shown half-parsed |
 | **Decisions** (rebuilt, decision 258) | The agents' stated reasons from job timelines (decision 257), newest first, filterable by job, route and text; each opens its step in the job's timeline. Same export and classes as timelines (`public` and `internal`; `restricted` waits for the step-up path). It replaces the v1 critical-decision log page, which is not restored |
 
-**Removed from navigation (code removed in the cleanup step):** Work, WorkItem, the v1 critical-decision log (the Decisions name now belongs to the view above), Directory, Live (its live view moves into Jobs, decision 257), OfflinePack, Spend (until burst is on), Library, Docs and DocReader (the vault replaces them), Contacts (until contacts move to the vault), Schedule (folded into System), Setup (folded into System). Maintenance, Models and Voice stay (decision 261, §14).
+**Removed from navigation (code removed in the cleanup step):** Work, WorkItem, the v1 critical-decision log (the Decisions name now belongs to the view above), Directory, Live (its page goes; its deck, cards and faces stay in use on Jobs and Today, decisions 257 and 263), OfflinePack, Spend (until burst is on), Library, Docs and DocReader (the vault replaces them), Contacts (until contacts move to the vault), Schedule (folded into System), Setup (folded into System). Maintenance, Models and Voice stay (decision 261, §14).
 
 ### 8.2 Rules kept
 
@@ -478,7 +478,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 26–27 (decisions, sources) | Kept; decisions 251 and 256 added |
 | 28 (out of scope) | Plus: OpenClaw core, marketplace skills, Discord, multi-front-end parity |
 
-## 12. Decisions 251, 256–262 (also in v1 §26)
+## 12. Decisions 251, 256–263 (also in v1 §26)
 
 | 251 | Lean pivot, 2026-12-16/17 (the Owner delegated the call). After an adversarial review (OpenClaw record: 211 advisories by 2026-11, gateway RCE CVE-2026-25593, one trust boundary per gateway, ClawHub infostealers per Unit 42; OpenCode CVE-2026-22812 showing that thin CLIs need containment too), the platform keeps its built security glue and runs on mlx-lm, mini-swe-agent in Colima, a class-split Markdown vault and a slimmed Brain. OpenClaw is not adopted (quarantined messaging lane only on request). Pipelines A–D, the roster and gates G1–G7 are superseded: frozen now, removed in Phase 3. External free models see `public` data only by default; `internal` needs zero-retention enforcement and the scrubber; `restricted` never. | Fits 1–2 sequential jobs and one Owner; keeps everything built for security; stops review cost on unused process | v2 §1–12 |
 | 256 | Parallel burst lane, 2026-12-17 (the Owner's 2026-12-12 request; approved on the decision card "Write it as proposed"). Adds up to 2 free-model cloud slots beside the 2 local workers for `public` code jobs only, opted in per spec, behind a path denylist, pre-flight scrub, review-backlog cap, per-endpoint daily budget and breaker, one attempt then local, model-id and diff checks. `internal` stays off for the lane. Built only if a week of queue data shows ≥ 3 runnable eligible jobs ≥ 20% of active time. | Adds capacity where the local model is saturated without sending anything private out; daily caps and Claude review, not the model, limit it | v2 §4.4.1, §9.1, §9.2, Appendix A.8 |
@@ -488,6 +488,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 260 | Local image and video generation restored, 2026-12-18 (the Owner: "restore both"). Local only, $0, in a media mode that never preempts coding; image unfrozen on decision 242's queue with the real mflux engine still to wire; video as an overnight batch that must first qualify on this Mac | Owner request; local-only keeps the $0 default and keeps media prompts on the Mac | v2 §5.1 |
 | 261 | Pivot cuts reviewed against decision 259, 2026-12-18 (the Owner: "bring back those items you mentioned", "fully drop discord", "bring it back" for Wayfinder). Restored in lean form: ideation, maintenance, the selector, the difficulty router (local tiers), a different-family local reviewer, the lean life cycle, voice with Atlas, the browser relay (off), Wayfinder. Discord is dropped entirely; Brain is the only front end | Each restored item supports running without Claude or was asked for by name; Discord duplicated Brain | v2 §14, §11 |
 | 262 | Self-healing failed checks, 2026-12-18 (the Owner: "can we have a pipeline that self heals a failing check", after an install rolled back). Failures from the queue, CI, the applier, the validator and maintenance scans become evidence files; known infrastructure failures get one rerun; real failures are diagnosed by a local `healer` and fixed through the factory with the failing check as the red check; heals may never touch the check, tests, CI or protected paths; 3 attempts per failure in 48 h, then park and alert the Owner. Installs still need the passkey | Closes the loop the rollback opened, without Claude and without letting the factory weaken its own checks | v2 §9.3.7, Appendix A.9 |
+| 263 | Jobs redesign and the Live widget, 2026-12-22 (the Owner: Jobs stays for good and needs a full redesign; bring back the old Live design; show high-level numbers at a glance; "any surface that looks like it can be interacted with should be able to"). Jobs opens with the old Live deck on real jobs, then eight numbers, then the lists (§8.1). Today's Live widget returns on the same data and replaces the temporary Jobs widget; a stored layout that showed Jobs shows Live in its place. Every build job wears one agent, **Bedrock** (`eng-0-bedrock`), named for what was there before the system and the other agents; everyday jobs wear Atlas. A job whose class is not `public` or `internal` shows as "Private job" with no title or steps. A speed nobody reported shows as a dash, never zero. Phase 3 deletes the Live page but keeps `LiveDeck`, the avatars and the card styles. | The Owner runs everyday jobs here after the build, so the page leads with what is happening and what needs a look, in plain words | §8.1 |
 
 ## 13. Open items
 

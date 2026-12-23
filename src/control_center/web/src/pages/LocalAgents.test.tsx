@@ -1,15 +1,17 @@
 /**
- * @file Local agents: each task under its state, failures with their attempts, Claude's review
- * lists, a stale report flagged, and no control that changes the queue (decision 230).
+ * @file Jobs: the deck, the eight numbers, the working cards and every list open the job they show;
+ * private jobs stay private; a stale report is flagged; and nothing changes the queue (decisions
+ * 230, 257).
  */
-import { screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { LocalQueueOverview, QueueRun, QueueTask } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
+import { jobsFor } from "./agents/JobLists";
+import { pace } from "./agents/Numbers";
 import { commandLine, routeLine } from "./agents/Timeline";
-import { clock } from "./agents/Visuals";
-import LocalAgents, { ago, countLine, jobLabel, taskMeta, taskStatus } from "./LocalAgents";
+import { ago, agentOf, outcome, roughly, titleOf, waitsFor, whyFailed } from "./agents/words";
+import LocalAgents from "./LocalAgents";
 
 const NOW = new Date().toISOString();
 
@@ -60,7 +62,12 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
         time: NOW,
       },
     }),
-    task({ id: "i2", title: "List ideas", waiting: "waits for i1 (running)" }),
+    task({
+      id: "i2",
+      title: "List ideas",
+      depends_on: ["i1"],
+      waiting: "waits for i1 (running)",
+    }),
     task({ id: "wi1", title: "Create a work item", state: "done" }),
     task({
       id: "p1",
@@ -88,6 +95,7 @@ const run = (overrides: Partial<QueueRun> = {}): QueueRun => ({
   step_limit: 60,
   route: "local",
   model: "Qwen3.6-35B (local)",
+  tokens_per_second: 41.4,
   steps: [
     {
       step: 1,
@@ -116,45 +124,156 @@ const run = (overrides: Partial<QueueRun> = {}): QueueRun => ({
 const section = (name: string) =>
   screen.getByRole("heading", { name }).closest("section") as HTMLElement;
 
-test("each task shows under its state, with what it waits on and how it failed", async () => {
-  const sent = fakeServer({
-    "GET /api/v1/local-queue": () => overview(),
-    "GET /api/v1/local-queue/runs/i1/1": () => run(),
-  });
+const queueAnd = (runs: Record<string, () => unknown> = {}, over = {}) =>
+  fakeServer({ "GET /api/v1/local-queue": () => overview(over), ...runs });
+const RUN = { "GET /api/v1/local-queue/runs/i1/1": () => run() };
+const link = (name: RegExp) => screen.getByRole("link", { name });
+
+test("everything on the page opens what it shows, and nothing changes the queue", async () => {
+  const sent = queueAnd(RUN);
   renderPage(<LocalAgents />, "/agents");
   expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
-  const working = section("Now running");
-  expect(within(working).getByText("Create an idea")).toBeInTheDocument();
-  expect(within(working).getByRole("timer")).toHaveTextContent(/^\d\d:\d\d$/);
-  // Tiles, the state bar's legend and the 24-hour chart carry their numbers in words.
-  expect(screen.getByText("4 finished in 24 h")).toBeInTheDocument();
-  expect(screen.getByText("Failed · 1")).toBeInTheDocument();
-  expect(screen.getByText("Split · 1")).toBeInTheDocument();
-  expect(within(section("Last 24 hours")).getByText("Failed attempts · 1")).toBeInTheDocument();
-  expect(within(section("Ready for Claude's review")).getByText(/local\/wi2/)).toBeInTheDocument();
-  const failed = section("Failed");
-  expect(within(failed).getByText(/LimitsExceeded/)).toBeInTheDocument();
-  expect(within(failed).getByText(/tried 2 of 2/)).toBeInTheDocument();
-  expect(within(section("Queued")).getByText(/waits for i1 \(running\)/)).toBeInTheDocument();
-  expect(screen.getByText(/# Phase 11/)).toBeInTheDocument();
-  expect(screen.getByText("1 merged or cancelled")).toBeInTheDocument();
-  // A split task leaves Failed and names what replaced it.
-  expect(within(failed).queryByText("Parse bank CSVs")).not.toBeInTheDocument();
+  const deck = screen.getByRole("region", { name: "Everything running now" });
+  expect(await within(deck).findByText("tok/s right now")).toBeInTheDocument();
+  expect(within(deck).getByRole("link", { name: "Open Create an idea" })).toHaveAttribute(
+    "href",
+    "/agents?job=i1",
+  );
+  // The working card: its job, who has it, who is next, and what the agent says.
+  const card = screen.getByRole("article", { name: "Create an idea" });
+  expect(within(card).getByRole("link", { name: /Create an idea/ })).toHaveAttribute(
+    "href",
+    "/agents?job=i1",
+  );
+  expect(within(card).getByRole("link", { name: /Bedrock/ })).toHaveAttribute(
+    "href",
+    "/personas/eng-0-bedrock",
+  );
+  expect(within(card).getByRole("link", { name: /Redline/ })).toHaveAttribute(
+    "href",
+    "/personas/qa-3-redline",
+  );
+  expect(within(card).getByText("Run the checks.")).toBeInTheDocument();
+  expect(within(card).getByText("41 tok/s")).toBeInTheDocument();
+  // The lists.
+  const failed = within(section("Needs a look")).getByRole("link", { name: /Parse OFX/ });
+  expect(failed).toHaveAttribute("href", "/agents?job=p2");
+  expect(failed).toHaveTextContent("Ran out of steps before it finished · tried 2 times");
   expect(
-    within(section("Split into smaller tasks")).getByText(/split into p1a, p1b/),
-  ).toBeInTheDocument();
-  // Read-only: the only buttons open a running job's timeline, and nothing but GETs were sent.
-  const buttons = screen.getAllByRole("button");
-  expect(buttons).toHaveLength(1);
-  expect(buttons[0]).toHaveAccessibleName(/Create an idea.*Open its timeline/);
-  expect(sent.every((r) => r.method === "GET")).toBe(true);
+    within(section("Just finished")).getByRole("link", { name: /List work items/ }),
+  ).toHaveTextContent("In review");
+  const next = within(section("Up next")).getByRole("link", { name: /List ideas/ });
+  expect(next).toHaveAttribute("href", "/agents?job=i2");
+  expect(next).toHaveTextContent("After “Create an idea”");
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(sent.every((request) => request.method === "GET")).toBe(true);
+});
+
+test("each number opens the jobs behind it", async () => {
+  queueAnd(RUN);
+  renderPage(<LocalAgents />, "/agents");
+  await screen.findByRole("heading", { name: "Jobs" });
+  const tile = (name: string, list: string) =>
+    expect(link(new RegExp(`^${name}$`))).toHaveAttribute("href", `/agents?show=${list}`);
+  tile("1 Working", "working");
+  tile("1 Waiting", "next");
+  tile("1 In review", "review");
+  tile("1 Failed", "failed");
+  tile("4 Finished", "day");
+  tile("80% Passed", "day");
+  tile("30 min Per job", "day");
+  // One waiting job of 30 min at an 80% pass rate, two at a time: 30 / 0.8 / 2.
+  tile("~19 min Time left", "next");
+});
+
+test("a list shows its jobs under the filters and searches them", async () => {
+  queueAnd();
+  renderPage(<LocalAgents />, "/agents?show=finished");
+  expect(await screen.findByRole("heading", { name: "Finished" })).toBeInTheDocument();
+  const filters = screen.getByRole("navigation", { name: "Which jobs" });
+  expect(within(filters).getByRole("link", { name: "Finished 2" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(screen.getByText("Create a work item")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "LIST" } });
+  expect(screen.queryByText("Create a work item")).toBeNull();
+  expect(screen.getByText("List work items")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } });
+  expect(screen.getByText("No job matches.")).toBeInTheDocument();
+});
+
+test("picking an hour on the chart opens that hour's jobs", async () => {
+  const first = "2026-12-22T09:00:00+00:00";
+  const second = "2026-12-22T10:00:00+00:00";
+  queueAnd(RUN, {
+    activity: [
+      { hour: first, started: 1, finished: 2, failed: 1 },
+      { hour: second, started: 1, finished: 5, failed: 0 },
+    ],
+  });
+  renderPage(<LocalAgents />, "/agents");
+  await screen.findByRole("heading", { name: "Jobs" });
+  expect(link(/All 24 hours/)).toHaveAttribute("href", "/agents?show=day");
+  fireEvent.change(screen.getByRole("slider", { name: "Hour" }), { target: { value: "0" } });
+  const row = link(/2 finished, 1 failed/);
+  expect(row).toHaveAttribute("href", `/agents?show=day&hour=${encodeURIComponent(first)}`);
+  expect(screen.getByRole("slider")).toHaveAttribute(
+    "aria-valuetext",
+    expect.stringContaining("2 finished, 1 failed"),
+  );
+});
+
+test("the deck says when no speed was reported instead of showing zero", async () => {
+  queueAnd({ "GET /api/v1/local-queue/runs/i1/1": () => run({ tokens_per_second: null }) });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByText("speed not reported")).toBeInTheDocument();
+  expect(screen.queryByText(/tok\/s/)).toBeNull();
+});
+
+test("a private job shows neither its title nor its steps", async () => {
+  const secret = task({
+    id: "f1",
+    title: "Close the month",
+    state: "running",
+    data_class: "restricted",
+    job: "draft",
+    attempts: 1,
+    started: NOW,
+  });
+  const sent = queueAnd({}, { tasks: [secret] });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("article", { name: "Private job" })).toHaveTextContent(
+    "Its steps stay on the Mac.",
+  );
+  expect(screen.queryByText(/Close the month/)).toBeNull();
+  expect(sent.some((request) => request.path.includes("/runs/"))).toBe(false);
+});
+
+test("a waiting job opens to what it waits for and what waits on it", async () => {
+  queueAnd(
+    {},
+    {
+      tasks: [
+        ...overview().tasks,
+        task({ id: "i3", title: "Show ideas", depends_on: ["i2"], waiting: "waits for i2" }),
+      ],
+    },
+  );
+  renderPage(<LocalAgents />, "/agents?job=i2");
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByRole("link", { name: /Create an idea/ })).toHaveAttribute(
+    "href",
+    "/agents?job=i1",
+  );
+  expect(within(sheet).getByRole("link", { name: /Show ideas/ })).toBeInTheDocument();
 });
 
 test("a stale report is flagged", async () => {
   const old = new Date(Date.now() - 3 * 3600_000).toISOString();
   fakeServer({ "GET /api/v1/local-queue": () => overview({ stale: true, updated: old }) });
   renderPage(<LocalAgents />, "/agents");
-  expect(await screen.findByText(/has not reported since 3 h ago/)).toBeInTheDocument();
+  expect(await screen.findByText(/No news from the agents since 3 h ago/)).toBeInTheDocument();
 });
 
 test("with no report, the page says why instead of showing tasks", async () => {
@@ -164,60 +283,54 @@ test("with no report, the page says why instead of showing tasks", async () => {
   });
   renderPage(<LocalAgents />, "/agents");
   expect(await screen.findByText("The queue has not reported yet.")).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Now running" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Working now" })).not.toBeInTheDocument();
 });
 
-test("the run clock counts minutes and hours", () => {
-  const start = "2026-12-10T19:00:00Z";
-  expect(clock(start, Date.parse("2026-12-10T19:12:05Z"))).toBe("12:05");
-  expect(clock(start, Date.parse("2026-12-10T21:03:09Z"))).toBe("2:03:09");
-  expect(clock(start, Date.parse("2026-12-10T18:00:00Z"))).toBe("00:00");
-});
-
-test("words for times, counts and states", () => {
+test("words for times, states and waits", () => {
   const now = Date.parse("2026-12-10T19:00:00Z");
   expect(ago("2026-12-10T18:48:00Z", now)).toBe("12 min ago");
   expect(ago("2026-12-10T16:00:00Z", now)).toBe("3 h ago");
   expect(ago(null, now)).toBe("never");
-  expect(countLine({ running: 2, pending: 31, blocked: 7 })).toBe(
-    "2 running · 31 queued · 7 failed",
+  expect(roughly(0.2)).toBe("1 min");
+  expect(roughly(89)).toBe("89 min");
+  expect(roughly(420)).toBe("7 h");
+  expect(titleOf(task({ title: "Add `x` to y" }))).toBe("Add x to y");
+  expect(outcome(task({ state: "running", overdue: true })).label).toBe("Taking long");
+  expect(outcome(task({ state: "review" })).label).toBe("In review");
+  expect(outcome(task({ state: "review", job: "draft" })).label).toBe("Ready to read");
+  expect(whyFailed(task({ note: "checks failed", attempts: 1 }))).toBe("Checks failed");
+  expect(whyFailed(task({ note: "rent roll", data_class: "restricted" }))).toBe(
+    "It stopped without saying why",
   );
-  expect(countLine({})).toBe("No tasks");
-  expect(taskStatus(task({ state: "running", overdue: true })).label).toBe("Running long");
-  expect(taskMeta(task({ attempts: 1, waiting: null }))).toBe(
-    "t1 · next in line · attempt 1 of 2 failed",
-  );
-
-  // jobLabel tests
-  expect(jobLabel(task({ job: "code", persona: null }))).toBe("");
-  expect(taskMeta(task({ job: "code", persona: null, attempts: 1, waiting: null }))).toBe(
-    "t1 · next in line · attempt 1 of 2 failed",
-  );
-  expect(jobLabel(task({ job: "draft", persona: null }))).toBe("Draft");
-  expect(jobLabel(task({ job: "code", persona: "eng-1-bolt" }))).toBe("as eng-1-bolt");
-  expect(taskMeta(task({ job: "triage", persona: "x", attempts: 1, waiting: null }))).toBe(
-    "Triage · as x · t1 · next in line · attempt 1 of 2 failed",
-  );
+  expect(waitsFor(task({}), [])).toBe("Next in line");
+  expect(waitsFor(task({ waiting: "gate" }), [])).toBe("On hold");
+  expect(agentOf(task({})).name).toBe("Bedrock");
+  expect(agentOf(task({ job: "draft" })).name).toBe("Atlas");
 });
 
-test("a running job shows its step, route and latest commands, and opens its timeline", async () => {
-  const sent = fakeServer({
-    "GET /api/v1/local-queue": () => overview(),
-    "GET /api/v1/local-queue/runs/i1/1": () => run(),
-  });
-  renderPage(<LocalAgents />, "/agents");
-  await screen.findByRole("heading", { name: "Now running" });
-  const now = section("Now running");
-  expect(
-    await within(now).findByText("Step 2 of 60 · Local · Qwen3.6-35B (local)"),
-  ).toBeInTheDocument();
-  expect(within(now).getByText("pytest -q")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /Create an idea.*Open its timeline/ }));
-  const sheet = await screen.findByRole("dialog");
-  expect(within(sheet).getByText("Run the checks.")).toBeInTheDocument();
-  expect(within(sheet).getByText("exit 1")).toBeInTheDocument();
-  expect(within(sheet).getByText(/\[redacted aws_key\]/)).toBeInTheDocument();
-  expect(sent.every((r) => r.method === "GET")).toBe(true);
+test("the pace is unknown, not zero, when nothing ended in the last day", () => {
+  const quiet = overview({ activity: [], tasks: [] });
+  expect(pace(quiet)).toEqual({ passed: 0, share: null, average: null, left: null });
+});
+
+test("an hour's jobs are those whose last try ended in it, the end left out", () => {
+  const hour = "2026-12-22T10:00:00+00:00";
+  const at = (id: string, time: string) =>
+    task({
+      id,
+      state: "done",
+      last_attempt: { ok: true, exit_status: "Submitted", steps: 1, minutes: 1, note: "", time },
+    });
+  const tasks = [
+    at("before", "2026-12-22T09:59:59Z"),
+    at("start", "2026-12-22T10:00:00Z"),
+    at("late", "2026-12-22T10:59:59Z"),
+    at("after", "2026-12-22T11:00:00Z"),
+  ];
+  const activity = [{ hour: "2026-12-22T09:00:00+00:00", started: 0, finished: 4, failed: 0 }];
+  const view = overview({ tasks, activity });
+  expect(jobsFor("day", view, hour).map((each) => each.id)).toEqual(["late", "start"]);
+  expect(jobsFor("day", view)).toHaveLength(4);
 });
 
 test("a finished job's timeline lists the files it changed", async () => {
@@ -246,9 +359,9 @@ test("a finished job's timeline lists the files it changed", async () => {
   });
   renderPage(<LocalAgents />, "/agents?job=i1");
   const sheet = await screen.findByRole("dialog");
-  expect(await within(sheet).findByText("src/store.py")).toBeInTheDocument();
+  expect(await within(sheet).findByText("store.py")).toBeInTheDocument();
   expect(within(sheet).getByText("+18 −2")).toBeInTheDocument();
-  expect(within(sheet).getByText(/Finished · Submitted/)).toBeInTheDocument();
+  expect(within(sheet).getByText("In review")).toBeInTheDocument();
 });
 
 test("a restricted job's timeline is not fetched and says it is not built", async () => {

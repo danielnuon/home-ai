@@ -197,7 +197,7 @@ def test_installed_brain_shows_only_real_sections_on_today_and_work() -> None:
         assert areas["/"]["status"] == "partial"
         assert areas["/models"]["status"] == "not_built"
         today = live.get("/api/v1/today").json()
-        assert set(today["unbuilt"]) == {"live", "agenda", "team", "health", "systems"}
+        assert set(today["unbuilt"]) == {"agenda", "team", "health", "systems"}
         for key in ("agenda", "team", "tasks", "tiles", "metrics"):
             assert today[key] == [], key
         assert today["spend_label"] == ""
