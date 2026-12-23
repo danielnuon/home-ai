@@ -67,7 +67,7 @@ class TestReviewSpec:
         assert parsed["checks"] == ["test -s review/verdict.md"]
 
     def test_body_content(self) -> None:
-        """The body contains git diff, title, spec body, checks note, and section headings."""
+        """The body names the diff file and the base, and holds every given text and heading."""
         spec = rj.review_spec(
             "mu1-changed-lines",
             "abc1234",
@@ -75,7 +75,9 @@ class TestReviewSpec:
             "## Goal\nX\n",
             "3 checks passed",
         )
-        assert "git diff abc1234..HEAD" in spec
+        assert rj.DIFF_PATH in spec
+        assert "commit abc1234." in spec
+        assert "git diff" not in spec  # the sandbox has no git
         assert "# Review mu1-changed-lines: Write it" in spec
         assert "## Goal\nX" in spec
         assert "3 checks passed" in spec
@@ -141,4 +143,4 @@ def test_review_target_is_exact_and_valid() -> None:
         assert front["steps"] == "40"
         assert spec.endswith("ok\n")
         assert "Write only review/verdict.md" in spec
-        assert f"git diff {sha}..HEAD" in spec
+        assert f"commit {sha}." in spec

@@ -16,6 +16,10 @@ from typing import Any
 REVIEW_PERSONA = "qa-3-redline"
 VERDICT_PATH = "review/verdict.md"
 """The one file a review task may write; it is never committed or merged."""
+DIFF_PATH = ".git/change.diff"
+"""Where a review finds the change, from the sandbox's ``/work``. ``run.py`` writes it on the host
+before the review starts, because the sandbox has no git. Nothing under ``.git`` can end up in the
+review's patch, and no reviewed branch can put a file or a link there."""
 REVIEW_PREFIX = "rv-"
 REWORK_SUFFIX = "-rw"
 MAX_REWORK = 2
@@ -52,8 +56,10 @@ def review_spec(task_id: str, base: str, title: str, spec_body: str, checks_note
     ``  - test -s review/verdict.md``. Then the body:
 
     - ``# Review <task_id>: <title>``
-    - ``## Your job``: review the change ``git diff <base>..HEAD`` (run exactly that) against the
-      spec below; you did not write it and must not change it. Look for wrong behaviour against
+    - ``## Your job``: review the change in :data:`DIFF_PATH`, which is what the branch adds to
+      ``base``, against the spec below. The sandbox has no git: read that file to its end, at most
+      60 lines at a time. The repository's files are as the change leaves them. You did not write
+      the change and must not change it. Look for wrong behaviour against
       the spec, missing edge cases, tests that cannot fail, and anything the spec's "Do not"
       forbids. Write probe tests for edge cases the tests leave out.
     - ``## Answer format``: write ``review/verdict.md`` containing one fenced ```` ```json ````
@@ -83,8 +89,10 @@ def review_spec(task_id: str, base: str, title: str, spec_body: str, checks_note
 
 ## Your job
 
-Review the change `git diff {base}..HEAD` (run exactly that) against the
-spec below; you did not write it and must not change it. Look for wrong behaviour against
+Review the change in `{DIFF_PATH}` against the spec below. It is what the branch adds to
+commit {base}. This sandbox has no git: read that file to its end, at most 60 lines at a time
+(`sed -n '1,60p' {DIFF_PATH}`, then `61,120p`, and so on). The repository's files are as the
+change leaves them. You did not write it and must not change it. Look for wrong behaviour against
 the spec, missing edge cases, tests that cannot fail, and anything the spec's "Do not"
 forbids. Write probe tests for edge cases the tests leave out.
 
