@@ -309,7 +309,11 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument(
         "--no-excerpts", action="store_true", help="keep no command output (restricted jobs)"
     )
-    ap.add_argument("--review-model", default="")
+    ap.add_argument(
+        "--review-model",
+        default="",
+        help="review with this worker model instead of the coder's",
+    )
     return ap.parse_args()
 
 
@@ -349,7 +353,7 @@ def main() -> None:
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
     git_config = (repo / ".git" / "config").read_bytes()
 
-    server, api_key, port = start_server(task_dir / "model-server.log")
+    server, api_key, port = start_server(task_dir / "model-server.log", args.review_model)
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
     model = LitellmModel(
         model_name=f"openai/{args.review_model or MODEL}",

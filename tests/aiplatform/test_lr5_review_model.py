@@ -1,6 +1,7 @@
 """Tests for the review model feature in worker_shim, shim, and run.py."""
 
-import contextlib
+import ast
+import dataclasses
 import importlib.util
 import json
 import re
@@ -159,19 +160,21 @@ def test_shim_without_review_model_sends_code_calls():
 # --- start_shim ---
 
 
-def test_start_shim_no_review_model(monkeypatch):
+def test_start_shim_no_review_model(monkeypatch, tmp_path: Path):
     """start_shim without review_model does not add --review-model to the command."""
-    token_file = Path("/tmp/test_token")
+    token_file = tmp_path / "token"
     token_file.write_text("fake-token")
     monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
     monkeypatch.setattr(shim_mod, "SHIM_PORT", 0)
     called_cmd = []
 
+    class FakeProc:
+        def poll(self):
+            return None
+
     def fake_popen(cmd, **kwargs):
         called_cmd.append(cmd)
-        p = subprocess.Popen.__new__(subprocess.Popen)
-        p.poll = lambda: None
-        return p
+        return FakeProc()
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
 
@@ -181,28 +184,30 @@ def test_start_shim_no_review_model(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
-    log = Path("/tmp/test.log")
+    log = tmp_path / "test.log"
     log.write_text("")
-    with contextlib.suppress(Exception):
-        shim_mod.start_shim(log)
+    port = shim_mod.start_shim(log)[2]
     assert len(called_cmd) == 1
     cmd = called_cmd[0]
     assert "--review-model" not in cmd
+    assert isinstance(port, int) and port > 0
 
 
-def test_start_shim_with_review_model(monkeypatch):
+def test_start_shim_with_review_model(monkeypatch, tmp_path: Path):
     """start_shim with review_model appends --review-model to the command."""
-    token_file = Path("/tmp/test_token2")
+    token_file = tmp_path / "token"
     token_file.write_text("fake-token")
     monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
     monkeypatch.setattr(shim_mod, "SHIM_PORT", 0)
     called_cmd = []
 
+    class FakeProc:
+        def poll(self):
+            return None
+
     def fake_popen(cmd, **kwargs):
         called_cmd.append(cmd)
-        p = subprocess.Popen.__new__(subprocess.Popen)
-        p.poll = lambda: None
-        return p
+        return FakeProc()
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
 
@@ -212,13 +217,13 @@ def test_start_shim_with_review_model(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
-    log = Path("/tmp/test.log")
+    log = tmp_path / "test.log"
     log.write_text("")
-    with contextlib.suppress(Exception):
-        shim_mod.start_shim(log, review_model="m")
+    port = shim_mod.start_shim(log, review_model="m")[2]
     assert len(called_cmd) == 1
     cmd = called_cmd[0]
     assert cmd[-2:] == ["--review-model", "m"]
+    assert isinstance(port, int) and port > 0
 
 
 # --- loaded_models ---
@@ -246,10 +251,13 @@ def test_loaded_models_header_carries_stripped_token(monkeypatch, tmp_path: Path
     token_file.write_text("  my-token  ")
     monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
 
-    captured_headers = {}
+    captured_headers: dict[str, str] = {}
+    captured_url: str = ""
 
     def fake_urlopen(req, **kwargs):
+        nonlocal captured_url
         captured_headers["auth"] = req.get_header("Authorization")
+        captured_url = req.full_url
         resp = FakeResp(json.dumps({"loaded": []}).encode())
         return resp
 
@@ -257,6 +265,9 @@ def test_loaded_models_header_carries_stripped_token(monkeypatch, tmp_path: Path
 
     shim_mod.loaded_models()
     assert captured_headers["auth"] == "Bearer my-token"
+    assert captured_url == "http://127.0.0.1:8402/v1/status"
+    shim_src = Path(shim_mod.__file__).read_text()
+    assert "timeout=2" in shim_src
 
 
 def test_loaded_models_drops_non_string_entries(monkeypatch, tmp_path: Path):
@@ -355,6 +366,88 @@ def test_loaded_models_missing_token_file_gives_empty(monkeypatch, tmp_path: Pat
     monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
 
     assert shim_mod.loaded_models() == []
+
+
+# --- run.py AST check ---
+
+
+def test_main_passes_review_model_to_start_server():
+    """Main calls start_server with args.review_model as the second argument."""
+    run_py = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "run.py"
+    text = run_py.read_text()
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "main":
+            break
+    else:
+        raise AssertionError("main function not found")
+    calls = [n for n in ast.walk(node) if isinstance(n, ast.Call)]
+    start_calls = [c for c in calls if isinstance(c.func, ast.Name) and c.func.id == "start_server"]
+    assert len(start_calls) == 1
+    call = start_calls[0]
+    assert len(call.args) == 2
+    assert ast.unparse(call.args[1]) == "args.review_model"
+
+
+# --- to_call with messages and tools ---
+
+
+def test_to_call_with_messages_and_tools():
+    """to_call builds a coder call and a review call from a body with messages and tools."""
+    body = {
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [{"type": "function", "function": {"name": "tool1"}}],
+    }
+    coder = ws.to_call(body)
+    review = ws.to_call(body, review_model="qwen3.6-27b")
+    expected = dataclasses.replace(
+        coder, family=Family.REVIEW, model="qwen3.6-27b", reasoning_budget=ws.REVIEW_REASONING
+    )
+    assert review.family == expected.family
+    assert review.model == expected.model
+    assert review.reasoning_budget == expected.reasoning_budget
+    assert review.role == expected.role
+    assert review.prompt_tokens == expected.prompt_tokens
+    assert review.priority == expected.priority
+    assert review.think == expected.think
+    assert review.task_id == expected.task_id
+    assert review.messages == expected.messages
+    assert review.tools == expected.tools
+    assert review.prompt_tokens > 0
+    assert review.prompt_tokens < len(json.dumps(body))
+
+
+# --- worker_shim.main ---
+
+
+def test_worker_shim_main_records_review_model(monkeypatch, tmp_path: Path):
+    """worker_shim.main passes --review-model to the Shim."""
+    monkeypatch.setenv("LOCAL_CODER_SHIM_KEY", "k" * 40)
+    token_file = tmp_path / "token"
+    token_file.write_text("fake-token")
+
+    recorded_args = []
+
+    class FakeServer:
+        def __init__(self, *args, **kwargs):
+            recorded_args.append((args, kwargs))
+
+        def serve_forever(self):
+            pass
+
+    monkeypatch.setattr(ws, "_Server", FakeServer)
+
+    ws.main(["--port", "1", "--token-file", str(token_file), "--review-model", "m"])
+    assert len(recorded_args) == 1
+    shim = recorded_args[0][0][1]
+    assert shim.review_model == "m"
+
+    # Without --review-model it should be ""
+    recorded_args.clear()
+    ws.main(["--port", "2", "--token-file", str(token_file)])
+    assert len(recorded_args) == 1
+    shim = recorded_args[0][0][1]
+    assert shim.review_model == ""
 
 
 # --- run.py checks ---

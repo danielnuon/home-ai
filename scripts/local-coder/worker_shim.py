@@ -91,20 +91,7 @@ def to_call(body: dict[str, Any], review_model: str = "") -> Call:
         messages.append(message)
     tools = body.get("tools") or []
     size = len(json.dumps(messages)) + len(json.dumps(tools))
-    if review_model:
-        return Call(
-            family=Family.REVIEW,
-            model=review_model,
-            reasoning_budget=REVIEW_REASONING,
-            role=ROLE,
-            prompt_tokens=size // CHARS_PER_TOKEN,
-            priority=Priority.BATCH,
-            think=True,
-            task_id=RUN_ID,
-            messages=tuple(messages),
-            tools=tuple(tools),
-        )
-    return Call(
+    call = Call(
         family=Family.CODE,
         role=ROLE,
         prompt_tokens=size // CHARS_PER_TOKEN,
@@ -115,6 +102,11 @@ def to_call(body: dict[str, Any], review_model: str = "") -> Call:
         messages=tuple(messages),
         tools=tuple(tools),
     )
+    if review_model:
+        return dataclasses.replace(
+            call, family=Family.REVIEW, model=review_model, reasoning_budget=REVIEW_REASONING
+        )
+    return call
 
 
 def _decoded(call: dict[str, Any]) -> dict[str, Any]:
