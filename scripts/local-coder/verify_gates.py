@@ -72,8 +72,10 @@ def red_command(front: Mapping[str, Any], patch: str) -> str | None:
 def mutation_command(front: Mapping[str, Any], patch: str) -> str | None:
     """The mutation gate's command, or None when the gate does not apply.
 
-    ``gates.mutation_args(str(front.get("kind", "")), patch, front.get("allowed_paths") or [],
-    MUTATION_REPORT)``; when that is a list, the command is
+    ``gates.mutation_args(str(front.get("kind", "")), patch, paths, MUTATION_REPORT)`` where
+    ``paths`` is the list ``front.get("allowed_paths") or []`` plus the list
+    ``front.get("tests") or []`` (a code task that may not change its tests names them in
+    ``tests:``); when that is a list, the command is
     ``"python " + MUTATE_SCRIPT + " " + shlex.join(args)``.
 
     Args:

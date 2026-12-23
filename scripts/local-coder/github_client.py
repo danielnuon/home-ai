@@ -371,6 +371,32 @@ class GitHub:
         self._guard_merge(number, sha)
         return self._put_merge(number, sha)
 
+    def merged_commit(self, number: int, branch: str, sha: str) -> str | None:
+        """Find the merge commit sha for a PR whose reply was lost.
+
+        ``GET /pulls/<n>`` (200). Returns the merge commit sha if the PR is merged
+        with the expected base and head, or ``None`` if not merged.
+
+        Args:
+            number: The PR number.
+            branch: The expected head branch.
+            sha: The expected head commit.
+
+        Returns:
+            The merge commit sha, or ``None`` if not merged.
+        """
+        data = self._request("GET", f"/repos/{self.repo}/pulls/{_number(number)}", None, 200)
+        merged = data.get("merged")
+        if merged is False:
+            return None
+        if merged is not True:
+            raise GitHubError(200, "unexpected merged pull request")
+        base = _field(data, "base")
+        head = _field(data, "head")
+        if base.get("ref") != "main" or head.get("ref") != branch or head.get("sha") != sha:
+            raise GitHubError(200, "unexpected merged pull request")
+        return _sha(data.get("merge_commit_sha"))
+
     def _guard_merge(self, number: int, sha: str) -> None:
         if _number(number) not in self._heads:
             raise GitHubError(200, "pull request was not opened by this client")
