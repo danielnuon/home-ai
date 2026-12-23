@@ -21,6 +21,8 @@ checks:
 ## Goal
 Write the bodies of `due`, `caught`, `result_line`, `parse_results` and `brake_results` in scripts/local-coder/seeded_review.py. Delete the `_not_written` call and the `_ = ...` line in each body you write. The docstrings are the full rules; follow them exactly.
 
+There is no git in this sandbox. Edit existing files in place with small replacements; never rewrite a file you have only partly read.
+
 ## Read only these
 - `sed -n 30,60p scripts/local-coder/seeded_review.py`, then `sed -n '/^def due/,/^def main/p' scripts/local-coder/seeded_review.py`
 - `sed -n '/^def select_seeds/,/^    """$/p;/^def catch_history/,/^    """$/p' scripts/local-coder/seed_schedule.py`

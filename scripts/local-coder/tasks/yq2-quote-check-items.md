@@ -22,6 +22,8 @@ checks:
 ## Goal
 `task_spec` in scripts/local-coder/work_plan.py writes a task's front matter. A check such as `! grep -q old x.py` is written without quotes, and PyYAML reads a leading `!` as a tag and drops it, so the coding agent runs the opposite check. The docstring of `task_spec` already says the right rule. Make the code follow it: add a private helper `_list_item(value: str) -> str` right before `task_spec` and use it for each list item. It returns the value in single quotes, with each `'` inside doubled, when the value is empty, contains `": "` or `" #"`, ends with `":"`, or its first character is in `YAML_FIRST`; otherwise the value as it is. Change nothing else, and no other docstring or constant: tests/aiplatform/test_factory_contracts.py pins them. Never edit that test.
 
+There is no git in this sandbox. Edit existing files in place with small replacements; never rewrite a file you have only partly read.
+
 ## Tests
 Create tests/aiplatform/test_yq2_quote_check_items.py. Import `work_plan` and `task_queue` as tests/aiplatform/test_work_plan.py does. Do not import yaml: the sandbox has none.
 - The exact line written for each item (parametrize; build a spec with `wp.task_spec({"id": "a1", "checks": [item]}, "T", [("Goal", "g")])`):

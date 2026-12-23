@@ -21,6 +21,8 @@ checks:
 ## Goal
 Write the body of `build` in scripts/local-coder/seeded_review.py, the last one, and delete `_not_written` with the imports only it used. Delete the `_not_written` call and the `_ = ...` line in each body you write. The docstrings are the full rules; follow them exactly.
 
+There is no git in this sandbox. Edit existing files in place with small replacements; never rewrite a file you have only partly read.
+
 ## Read only these
 - `sed -n '/^class Seed/,/^def parse_seed/p;/^def defect_lines/,/^def task_id/p;/^def build/,$p' scripts/local-coder/seeded_review.py`
 
