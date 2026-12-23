@@ -143,29 +143,21 @@ def load_salt(root: Path) -> bytes:
         tmp_path = root / f".export-salt.tmp.{tmp_name}"
         fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
         try:
-            os.write(fd, secrets.token_bytes(SALT_BYTES))
-        finally:
-            os.close(fd)
-        try:
+            data = secrets.token_bytes(SALT_BYTES)
+            written = 0
+            while written < SALT_BYTES:
+                os.lseek(fd, written, os.SEEK_SET)
+                n = os.write(fd, data[written:])
+                written += n
             os.link(str(tmp_path), str(salt_path))
         except FileExistsError:
-            tmp_path.unlink(missing_ok=True)
-            fd = os.open(str(salt_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            try:
-                return _read_salt(fd)
-            finally:
-                os.close(fd)
-        tmp_path.unlink(missing_ok=True)
-        fd = os.open(str(salt_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        try:
-            return _read_salt(fd)
+            pass
+        except OSError:
+            raise
         finally:
+            tmp_path.unlink(missing_ok=True)
             os.close(fd)
-
-    try:
-        fd = os.open(str(salt_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        raise OSError("not a regular file") from None
+    fd = os.open(str(salt_path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         return _read_salt(fd)
     finally:
