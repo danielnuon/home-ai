@@ -577,11 +577,18 @@ def _read_range(text: str, exists: Callable[[str], bool]) -> str:
     return text
 
 
+YAML_FIRST = "!&*%@`{}[],?|>#\"'-:"
+"""First characters that make :func:`task_spec` quote a list item."""
+
+
 def task_spec(front: Mapping[str, Any], title: str, sections: Sequence[tuple[str, str]]) -> str:
     """One queue spec: front matter, title and sections.
 
-    A front matter value that is a list becomes a block list (``  - <item>``, in single quotes
-    when it holds ``": "`` or ``" #"``); any other value is written as it is. Then ``# <title>``
+    A front matter value that is a list becomes a block list (``  - <item>``). An item goes in
+    single quotes, with each ``'`` inside it doubled, when it is empty, holds ``": "`` or
+    ``" #"``, ends with ``":"`` or starts with a character YAML gives a meaning (any of
+    :data:`YAML_FIRST`), so the queue and PyYAML both read back the same text: unquoted,
+    PyYAML drops the ``!`` of ``! grep``. Any other value is written as it is. Then ``# <title>``
     and, for each pair with a non-empty text, ``## <heading>`` with the text on the next line.
     Sections are separated by one blank line.
 
