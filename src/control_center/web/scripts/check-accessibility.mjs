@@ -52,6 +52,18 @@ async function scan(context, path) {
   await page.goto(BASE + path, { waitUntil: "networkidle" });
   // Lazy pages show a placeholder until their chunk and data arrive.
   await page.waitForSelector("main h1", { timeout: 10_000 });
+  // Content fades in over 240 ms even with Reduce Motion, and a busy machine can still be drawing it
+  // here. Half-faded text fails on contrast, so let every fade that ends come to its end.
+  await page.waitForFunction(
+    () =>
+      document
+        .getAnimations()
+        .every(
+          (a) => a.playState !== "running" || a.effect.getComputedTiming().endTime === Infinity,
+        ),
+    null,
+    { timeout: 10_000 },
+  );
   await page.addScriptTag({ content: AXE_SOURCE });
   const violations = await page.evaluate(
     (tags) =>
