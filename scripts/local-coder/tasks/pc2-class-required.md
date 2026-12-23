@@ -6,7 +6,7 @@ priority: 3
 steps: 90
 minutes: 55
 data_class: public
-depends_on: [pc1b-public-push-only]
+depends_on: [pc1c-public-push-only]
 allowed_paths:
   - scripts/local-coder/spec_check.py
   - tests/aiplatform/test_pc2_class_required.py
@@ -34,7 +34,10 @@ Existing tests build code specs without the line and will now be refused at arri
 Create tests/aiplatform/test_pc2_class_required.py. Import the modules the way tests/aiplatform/test_local_queue_self_help.py does (`sc = tq.spec_check`). Tests:
 - A minimal code spec with no `data_class` line gets exactly the problem text once; with `data_class: public` it gets none.
 - `job: draft` with no `data_class` gets no data-class problem from this check.
-- The problem text is the same string pc1b uses (compare with the text in test_pc1_public_push_only.py or a shared constant if pc1b added one).
+- Misspelled class lines are not a class, so each of these code specs gets the problem: `data_class : restricted`, `data-class: restricted`, `"data_class": restricted`.
+- `data_class: 'public'` (single quotes) gets no problem; `data_class: 'public"` (quotes that don't match) gets the problem.
+- `_run_code_path` with an internal task: monkeypatch `tq.sh` (returns 0), `tq.run_agent` (returns a Submitted result with one touched file and no outside paths) and `tq.verify` (returns `(True, "ok")`), and record calls to `tq.publish`'s git steps through the fake `sh`. It raises `AttemptFailed` with `final=True`, and no `git push` command reached `sh`.
+- The problem text is the same string pc1c uses (compare with the text in test_pc1_public_push_only.py).
 
 ## Read only these
 - `sed -n '/^def _code_job(/,/^def read_lines(/p' scripts/local-coder/spec_check.py`
@@ -46,3 +49,5 @@ Only the listed paths. No network, no new packages, only made-up values.
 
 ## Done when
 All checks pass.
+
+Also, in tests/aiplatform/test_local_queue_metrics.py, `test_successful_outcome_writes_review_line` still queues a restricted code job: change that spec to `job: draft` (keep the persona and class), so the test still checks a restricted job's metrics line.

@@ -1049,6 +1049,8 @@ def run_contained(run: Any, check_dir: Path, cls: str, check: str, log: Path) ->
 
 def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     """Commit the checked patch as ``local/<id>`` in the mini's repo and push it to origin."""
+    if task.get("data_class") != "public":
+        return (False, "refused: only public code jobs are pushed")
     clone = Path(result["task_dir"]).parent / f"{Path(result['task_dir']).name}-check" / "repo"
     branch = f"local/{task['id']}"
     title = task.get("title") or task["id"]
@@ -1067,6 +1069,16 @@ def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
         if sh(cmd, log, timeout=180):
             return False, f"failed: {' '.join(cmd[3:5])}"
     return True, branch
+
+
+def _publish_or_fail(task: Task, result: dict[str, Any], log: Path) -> str:
+    """Call publish; return the branch on success, raise AttemptFailed on failure."""
+    pushed, where = publish(task, result, log)
+    if pushed:
+        return where
+    if where == "refused: only public code jobs are pushed":
+        raise AttemptFailed(where, final=True)
+    raise AttemptFailed(where, infra=True)
 
 
 class AttemptFailed(Exception):
@@ -1217,9 +1229,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     passed, note = verify(task, result, log)
     if not passed:
         raise AttemptFailed(note)
-    pushed, where = publish(task, result, log)
-    if not pushed:
-        raise AttemptFailed(where, infra=True)
+    where = _publish_or_fail(task, result, log)
     return {"ok": True, "branch": where, "note": note}
 
 
