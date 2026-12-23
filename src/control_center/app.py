@@ -103,6 +103,20 @@ async def watch_updates(backends: Backends) -> None:
             backends.bus.changed("local-queue")
 
 
+VAULT_POLL_SECONDS = 3.0
+
+
+async def watch_vault(backends: Backends) -> None:
+    """Poll the vault fingerprint and emit bus events on changes."""
+    last = await asyncio.to_thread(backends.vault.fingerprint)
+    while True:
+        await asyncio.sleep(VAULT_POLL_SECONDS)
+        now = await asyncio.to_thread(backends.vault.fingerprint)
+        if now != last:
+            last = now
+            backends.bus.changed("areas", "notes", "vault-today")
+
+
 def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
@@ -128,11 +142,20 @@ def create_app(config: Config) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Nothing is simulated on the installed Brain (decision 222); updates are watched there.
-        task = asyncio.create_task(watch_updates(backends) if live else simulate_activity(world))
-        yield
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        tasks: list[asyncio.Task[None]] = []
+        try:
+            if live:
+                tasks.append(asyncio.create_task(watch_updates(backends)))
+                tasks.append(asyncio.create_task(watch_vault(backends)))
+            else:
+                tasks.append(asyncio.create_task(simulate_activity(world)))
+            yield
+        finally:
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                with suppress(asyncio.CancelledError):
+                    await task
 
     app = FastAPI(
         title="Brain",

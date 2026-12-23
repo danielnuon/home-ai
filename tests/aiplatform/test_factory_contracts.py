@@ -45,7 +45,7 @@ CONTRACTS = {
 }
 SRC_CONTRACTS = {
     "aiplatform.voice.speech": "6f8955f634cfd068",
-    "aiplatform.wayfinder": "6caf073f5ac98626",
+    "aiplatform.wayfinder": "24537f394df4607f",
 }
 """Interface stubs under ``src/`` that queue tasks fill in, by import name."""
 

@@ -52,6 +52,8 @@ class Config:
         ops_socket: The scheduler daemon's socket, used when `ops` is "socket".
         queue_export: The local task queue's export for the Local agents page (decision 230).
         vault_socket: The ``aivault`` service's socket, for the vault pages on live data.
+        build_export: Optional path to write a build export file at startup.
+        build_commit_file: Path to the commit file for the current release.
     """
 
     backends: str
@@ -68,6 +70,8 @@ class Config:
     ops_socket: Path = Path("/var/aiplatform/run/ops.sock")
     queue_export: Path = Path("/var/aiplatform/localqueue/queue.json")
     vault_socket: Path = Path("/var/aiplatform/aivault/aivault.sock")
+    build_export: Path | None = None
+    build_commit_file: Path = Path("/opt/aiplatform/current/COMMIT")
 
 
 ENGINES = ("mock", "standin", "local")
@@ -103,6 +107,10 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         ops_socket=Path(env.get("BRAIN_OPS_SOCKET", "/var/aiplatform/run/ops.sock")),
         queue_export=Path(env.get("BRAIN_QUEUE_EXPORT", "/var/aiplatform/localqueue/queue.json")),
         vault_socket=Path(env.get("BRAIN_VAULT_SOCKET", "/var/aiplatform/aivault/aivault.sock")),
+        build_export=Path(env["BRAIN_BUILD_EXPORT"]) if env.get("BRAIN_BUILD_EXPORT") else None,
+        build_commit_file=Path(
+            env.get("BRAIN_BUILD_COMMIT_FILE", "/opt/aiplatform/current/COMMIT"),
+        ),
     )
     if config.ops not in ("mock", "socket"):
         raise ConfigError("BRAIN_OPS is mock, or socket for the scheduler daemon.")
