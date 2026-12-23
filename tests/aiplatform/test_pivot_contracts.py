@@ -27,7 +27,7 @@ MODULE_CONTRACTS = {
     "aiplatform.vault.watch": "24c67f2d047b85fe",
     "aiplatform.aivault.client": "13cdff0ac43b2a94",
     "aiplatform.tool_server.vault_tools": "9038d57f97374314",
-    "aiplatform.aivault.service": "3177ce4ba2538f86",
+    "aiplatform.aivault.service": "c1d45ac25d47918e",
     "aiplatform.jobs.__main__": "547af982ee2ef605",
     "aiplatform.inference.mlx_batch": "0b220a5d59062478",
     "aiplatform.jobs.idea_chat": "0ea5529fb8e095df",

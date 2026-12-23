@@ -34,8 +34,9 @@ Create tests/aiplatform/test_rfi4_vault_idea_note.py:
 Build the service and a temporary vault as tests/aiplatform/test_aivault_service.py does.
 - A first save writes internal/drafts/<name> with the exact text. Other text gives `-2`, then `-3`; the earlier files keep their bytes.
 - With IDEA_VERSIONS notes taken, different text is refused.
-- "x.md", "../idea-20260101-000000-abcdef.md", "idea-20260101-000000-abcdef.md\n", a blank text and a note with `type: note` are refused.
+- "x.md", "../idea-20260101-000000-abcdef.md", "idea-20260101-000000-abcdef.md\n", the same name with Arabic-Indic digits (U+0660 to U+0669) in the date, a blank text and a note with `type: note` are refused.
 - With the daily limit reached (monkeypatch it to 2) a third note is refused; notes modified yesterday do not count.
+- A note text made by `aiplatform.jobs.idea_frame` for a made-up idea is accepted and `parse_note` reads the saved file with type `idea`; a note that does not parse would be saved but never listed.
 - `cls: "restricted"` in the request still writes to internal.
 - The tools, jobs and an unknown user ID get "forbidden".
 - The audit gets one line per call with the name as path and never the text.

@@ -71,7 +71,7 @@ VIEW_GRANT_S = 300.0
 VIEW_PURPOSE = "restricted_view:vault"
 DRAFT_MAX = 200_000
 DRAFT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}\.md")
-IDEA_NAME = re.compile(r"idea-\d{8}-\d{6}-[0-9a-f]{6}\.md")
+IDEA_NAME = re.compile(r"idea-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}\.md")
 """The note name of a framed idea (``jobs/idea_sessions.py`` makes the id)."""
 IDEA_VERSIONS = 20
 """Notes one idea may leave: the vault never replaces a note, so framing again adds one."""
