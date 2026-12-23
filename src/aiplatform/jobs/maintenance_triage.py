@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
-from aiplatform.maintenance.findings import Finding
+from aiplatform.maintenance.findings import Finding, FindingRecord
 
 
 def weekly_findings(findings: Iterable[Finding], limit: int) -> tuple[str, ...]:
@@ -97,3 +97,36 @@ def triage_messages(finding: Finding) -> list[dict[str, str]]:
         {"role": "system", "content": system_text},
         {"role": "user", "content": user_text},
     ]
+
+
+def record_scan(
+    records: Iterable[FindingRecord],
+    record: Callable[[FindingRecord], tuple[str, bool]],
+) -> tuple[int, int]:
+    """Register deterministic scan findings through the existing register.
+
+    Calls *record* once per unique fingerprint in first-seen order.
+    Returns the counts of new (second result True) and existing (False)
+    findings.  Propagates callback exceptions immediately.
+
+    Args:
+        records: Iterable of parsed FindingRecord objects.
+        record: Callback that registers a single FindingRecord and
+            returns ``(id, was_new)``.
+
+    Returns:
+        A tuple ``(new_count, existing_count)`` of registered findings.
+    """
+    seen: set[str] = set()
+    new_count: int = 0
+    existing_count: int = 0
+    for rec in records:
+        fp = rec.fingerprint
+        if fp not in seen:
+            seen.add(fp)
+            _id, was_new = record(rec)
+            if was_new:
+                new_count += 1
+            else:
+                existing_count += 1
+    return (new_count, existing_count)
