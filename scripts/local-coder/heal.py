@@ -240,9 +240,14 @@ def next_action(cause: str, lineage_repairs: int) -> str:
 
     Raises:
         ValueError: ``lineage_repairs`` is negative.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = cause, lineage_repairs
-    _not_written("hl4-next-action")
+    """
+    if lineage_repairs < 0:
+        raise ValueError("lineage_repairs must be non-negative")
+    if cause == "infra":
+        return "backoff"
+    if lineage_repairs >= MAX_REPAIRS or cause not in ACTIONS:
+        return "park"
+    return ACTIONS[cause]
 
 
 def limits_ok(cases: Sequence[Mapping[str, Any]], sig: str, now: datetime) -> bool:
