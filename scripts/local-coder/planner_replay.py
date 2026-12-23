@@ -1,6 +1,6 @@
 """Evaluate ten paired planner replays against the first-pass floor.
 
-This module provides a single pure-computation function that validates
+This module provides pure-computation functions that validate
 and summarises planner replay data without performing any I/O, scheduling
 replay jobs, or recording timers.
 """
@@ -92,37 +92,6 @@ def _to_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         raise ValueError("All datetimes must be timezone-aware")
     return dt.astimezone(UTC)
-
-
-def _sessions_overlap(
-    s1: tuple[datetime, datetime],
-    s2: tuple[datetime, datetime],
-    window_start: datetime,
-    window_end: datetime,
-) -> bool:
-    """Check if two sessions overlap within a window.
-
-    Zero-length sessions do not overlap.  Sessions entirely outside
-    the window do not overlap.
-
-    Args:
-        s1: First session (start, end) in UTC.
-        s2: Second session (start, end) in UTC.
-        window_start: Window start (UTC).
-        window_end: Window end (UTC).
-
-    Returns:
-        True if the two sessions overlap within the window.
-    """
-    s1_start, s1_end = s1
-    s2_start, s2_end = s2
-    if s1_start == s1_end or s2_start == s2_end:
-        return False
-    if not (s1_start < window_end and s1_end > window_start):
-        return False
-    if not (s2_start < window_end and s2_end > window_start):
-        return False
-    return s1_start < s2_end and s2_start < s1_end
 
 
 def _count_qualifying_requests(
