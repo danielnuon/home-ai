@@ -34,43 +34,6 @@ class FakeResp:
         pass
 
 
-class FakeHTTPError(OSError):
-    """Simulate urllib.error.HTTPError."""
-
-    def __init__(self, url: str, code: int, msg: str, hdrs: Any, fp: Any) -> None:
-        """Simulate urllib.error.HTTPError."""
-        self.url = url
-        self.code = code
-        self.msg = msg
-        self.headers = hdrs
-        self.fp = fp
-
-
-def _make_fake_urlopen(
-    responses: list[tuple[dict[str, Any], int]],
-) -> Any:
-    """Return a fake urlopen that cycles through *responses*.
-
-    Each entry is (body_dict, status_code).  The fake records the last
-    request so the caller can inspect it.
-    """
-    captured: dict[str, Any] = {}
-
-    def fake_urlopen(req: Any, **kwargs: Any) -> FakeResp:
-        nonlocal captured
-        captured["url"] = req.full_url
-        captured["method"] = req.get_method()
-        captured["headers"] = dict(req.headers)
-        captured["data"] = req.data
-        idx = len(captured) % len(responses)
-        body_dict, status = responses[idx]
-        body = json.dumps(body_dict).encode()
-        return FakeResp(body, status=status)
-
-    fake_urlopen.captured = captured
-    return fake_urlopen
-
-
 # ── window_open ──────────────────────────────────────────────────────
 
 
@@ -218,8 +181,10 @@ def test_set_window_http_error_409(monkeypatch, tmp_path: Path):
     token_file.write_text("my-token")
     monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
 
+    from email.message import Message
+
     def fake_urlopen(req, **kwargs):
-        raise FakeHTTPError(req.full_url, 409, "Conflict", None, None)
+        raise urllib.error.HTTPError(req.full_url, 409, "Conflict", Message(), None)
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     assert shim_mod.set_window(270) is False
@@ -243,6 +208,61 @@ def test_set_window_missing_token_file(monkeypatch, tmp_path: Path):
     token_file = tmp_path / "nonexistent"
     monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
     assert shim_mod.set_window(270) is False
+
+
+def test_window_open_loaded_not_list(monkeypatch, tmp_path: Path):
+    """Loaded is a string, not a list → False."""
+    token_file = tmp_path / "token"
+    token_file.write_text("my-token")
+    monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
+
+    def fake_urlopen(req, **kwargs):
+        resp = FakeResp(json.dumps({"mode": "S", "loaded": "model-a"}).encode())
+        return resp
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert shim_mod.window_open(["model-a"]) is False
+
+
+def test_set_window_1_sends_correct_body(monkeypatch, tmp_path: Path):
+    """set_window(1) sends exactly the expected body."""
+    token_file = tmp_path / "token"
+    token_file.write_text("my-token")
+    monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
+
+    captured: dict[str, Any] = {}
+
+    def fake_urlopen(req, **kwargs):
+        nonlocal captured
+        captured["url"] = req.full_url
+        captured["method"] = req.get_method()
+        captured["headers"] = dict(req.headers)
+        captured["data"] = req.data
+        captured["timeout"] = kwargs.get("timeout")
+        return FakeResp(json.dumps({"ok": True}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = shim_mod.set_window(1)
+
+    assert result is True
+    assert captured["url"] == "http://127.0.0.1:8402/v1/mode"
+    assert captured["method"] == "POST"
+    assert captured["timeout"] == 300
+    expected_body = json.dumps({"mode": "S", "family": "REVIEW", "minutes": 1}).encode()
+    assert captured["data"] == expected_body
+
+
+def test_set_window_202_gives_false(monkeypatch, tmp_path: Path):
+    """A 202 answer to set_window(5) gives False."""
+    token_file = tmp_path / "token"
+    token_file.write_text("my-token")
+    monkeypatch.setattr(shim_mod, "WORKER_TOKEN", token_file)
+
+    def fake_urlopen(req, **kwargs):
+        return FakeResp(b"{}", status=202)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert shim_mod.set_window(5) is False
 
 
 # ── loaded_models still works ────────────────────────────────────────

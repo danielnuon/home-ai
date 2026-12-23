@@ -14,6 +14,7 @@ import time
 import urllib.request
 from collections.abc import Collection
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 PLATFORM_PY = "/opt/aiplatform/venv/bin/python"
@@ -68,7 +69,7 @@ def start_shim(log: Path, review_model: str = "") -> tuple[subprocess.Popen[byte
     raise RuntimeError(f"the worker shim did not start; see {log}")
 
 
-def _fetch_status() -> dict | None:
+def _fetch_status() -> dict[str, Any] | None:
     """Return the parsed JSON from /v1/status or None on any error.
 
     Reads the token from ``WORKER_TOKEN``, sends a GET to the status endpoint,
@@ -152,6 +153,6 @@ def set_window(minutes: int) -> bool:
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=300) as resp:
-            return resp.status == 200
+            return bool(resp.status == 200)
     except (OSError, ValueError):
         return False
