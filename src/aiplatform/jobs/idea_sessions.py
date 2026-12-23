@@ -10,6 +10,8 @@ JSON file per session under ``store``.
 """
 
 import hashlib
+import json
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -90,8 +92,8 @@ def new_id(idea: str, now: datetime) -> str:
     Returns:
         The id; it always matches ``idea_chat``'s id rule.
     """
-    _ = idea, now, hashlib
-    _not_written("is1-session-store")
+    h = hashlib.sha256(idea.encode()).hexdigest()[:6]
+    return f"idea-{now.strftime('%Y%m%d-%H%M%S')}-{h}"
 
 
 def to_json(session: IdeaSession) -> str:
@@ -106,8 +108,17 @@ def to_json(session: IdeaSession) -> str:
     Returns:
         The JSON text.
     """
-    _ = session
-    _not_written("is1-session-store")
+    data = {
+        "version": SESSION_VERSION,
+        "id": session.id,
+        "idea": session.idea,
+        "turns": [{"role": t.role, "text": t.text} for t in session.turns],
+        "state": session.state,
+        "framed": session.framed,
+        "note_rel": session.note_rel,
+        "request_rel": session.request_rel,
+    }
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 
 def from_json(text: str) -> IdeaSession:
@@ -124,8 +135,68 @@ def from_json(text: str) -> IdeaSession:
             missing or non-string field, a turn role outside ``idea_chat.ROLES``, or a state
             outside :data:`STATES`. The message names the field, never its value.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text
-    _not_written("is1-session-store")
+    from aiplatform.jobs.idea_chat import ROLES
+
+    data = json.loads(text)
+    _check_dict(data)
+    _check_version(data)
+    _check_str_fields(data)
+    turns = _check_turns(data, ROLES)
+    _check_state(data)
+    return IdeaSession(
+        id=data["id"],
+        idea=data["idea"],
+        turns=turns,
+        state=data["state"],
+        framed=data["framed"],
+        note_rel=data["note_rel"],
+        request_rel=data["request_rel"],
+    )
+
+
+def _check_dict(data: object) -> None:
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+
+
+def _check_version(data: dict[str, object]) -> None:
+    if data.get("version") != SESSION_VERSION:
+        raise ValueError("version")
+
+
+def _check_str_fields(data: dict[str, object]) -> None:
+    for field_name in ("id", "idea", "state", "framed", "note_rel", "request_rel"):
+        val = data.get(field_name)
+        if val is None:
+            raise ValueError(field_name)
+        if not isinstance(val, str):
+            raise ValueError(field_name)
+
+
+def _check_turns(data: dict[str, object], roles: tuple[str, ...]) -> tuple[IdeaTurn, ...]:
+    turns = data.get("turns")
+    if not isinstance(turns, list):
+        raise ValueError("turns")
+    result: list[IdeaTurn] = []
+    for t in turns:
+        if not isinstance(t, dict):
+            raise ValueError("turn")
+        role = t.get("role")
+        if role is None or not isinstance(role, str):
+            raise ValueError("role")
+        if role not in roles:
+            raise ValueError("role")
+        text_val = t.get("text")
+        if text_val is None or not isinstance(text_val, str):
+            raise ValueError("text")
+        result.append(IdeaTurn(role=role, text=text_val))
+    return tuple(result)
+
+
+def _check_state(data: dict[str, object]) -> None:
+    state = data.get("state")
+    if state not in STATES:
+        raise ValueError("state")
 
 
 def frame_messages(idea: str, turns: Sequence[IdeaTurn]) -> list[dict[str, str]]:
@@ -144,9 +215,50 @@ def frame_messages(idea: str, turns: Sequence[IdeaTurn]) -> list[dict[str, str]]
 
     Raises:
         ValueError: ``idea`` is blank.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = idea, turns
-    _not_written("is2-frame-parse")
+    """
+    if not idea.strip():
+        raise ValueError("idea is blank")
+    turns_list = [{"role": t.role, "text": t.text} for t in turns]
+    user_content = json.dumps(
+        {"idea": idea, "turns": turns_list},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return [
+        {"role": "system", "content": FRAME_PROMPT},
+        {"role": "user", "content": user_content},
+    ]
+
+
+def _split_assumption(rest: str) -> tuple[str, str] | None:
+    """Split an assumption line on its first ``| TEST:``.
+
+    Returns ``(assumption, test)`` or ``None`` if no valid split.
+    """
+    m = re.search(r"\s*\|\s*test:", rest, re.IGNORECASE)
+    if m is None:
+        return None
+    abs_idx = m.start()
+    assumption = rest[:abs_idx].strip()
+    test = rest[m.end() :].strip()
+    if assumption and test:
+        return (assumption, test)
+    return None
+
+
+def _parse_line(stripped: str) -> tuple[str | None, str | None, tuple[str, str] | None]:
+    """Parse one stripped line. Returns (problem, recommendation, assumption)."""
+    lower = stripped.lower()
+    if lower.startswith("problem:"):
+        val = stripped[len("problem:") :].strip()
+        return (val, None, None)
+    elif lower.startswith("recommendation:"):
+        return (None, stripped[len("recommendation:") :].strip(), None)
+    elif lower.startswith("assumption:"):
+        result = _split_assumption(stripped[len("assumption:") :].strip())
+        if result is not None:
+            return (None, None, result)
+    return (None, None, None)
 
 
 def parse_frame(reply: str) -> tuple[str, list[tuple[str, str]], str]:
@@ -167,9 +279,30 @@ def parse_frame(reply: str) -> tuple[str, list[tuple[str, str]], str]:
     Raises:
         ValueError: No PROBLEM, no RECOMMENDATION, no complete assumption pair, or a blank
             part.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = reply
-    _not_written("is2-frame-parse")
+    """
+    problem: str | None = None
+    first_recommendation: str | None = None
+    assumptions: list[tuple[str, str]] = []
+    for line in reply.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        p, r, a = _parse_line(stripped)
+        if p is not None and problem is None:
+            problem = p
+        if r is not None and first_recommendation is None:
+            first_recommendation = r
+        if a is not None:
+            assumptions.append(a)
+    if not problem:
+        raise ValueError("no PROBLEM")
+    if first_recommendation is None:
+        raise ValueError("no RECOMMENDATION")
+    if not first_recommendation:
+        raise ValueError("blank RECOMMENDATION")
+    if not assumptions:
+        raise ValueError("no assumption")
+    return (problem, assumptions[:MAX_ASSUMPTIONS], first_recommendation)
 
 
 def note_text(session: IdeaSession, framed: str, now: datetime) -> str:
@@ -187,8 +320,15 @@ def note_text(session: IdeaSession, framed: str, now: datetime) -> str:
     Returns:
         The note text, ending with one newline.
     """
-    _ = session, framed, now
-    _not_written("is2-frame-parse")
+    lines = session.idea.splitlines()
+    title = ""
+    for line in lines:
+        stripped = line.strip()
+        if stripped:
+            title = stripped[:80]
+            break
+    front = f"---\ntype: idea\nid: {session.id}\ncreated: {now.isoformat()}\n---\n# {title}\n\n"
+    return front + framed
 
 
 class IdeaSessions:
