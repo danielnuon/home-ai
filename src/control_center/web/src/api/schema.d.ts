@@ -1379,6 +1379,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/chat/{lead_id}/{thread_id}/messages/{message_id}/later": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Chat Save For After
+     * @description Hold the message being answered until the lead has finished the one before (270).
+     */
+    post: operations["chat_save_for_after_api_v1_chat__lead_id___thread_id__messages__message_id__later_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/chat/{lead_id}/{thread_id}/later/{later_id}/send": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Chat Send Later
+     * @description Send a message that was saved for after now.
+     */
+    post: operations["chat_send_later_api_v1_chat__lead_id___thread_id__later__later_id__send_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/chat/{lead_id}/{thread_id}/later/{later_id}/remove": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Chat Drop Later
+     * @description Remove a message that was saved for after, unsent.
+     */
+    post: operations["chat_drop_later_api_v1_chat__lead_id___thread_id__later__later_id__remove_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/chat/{lead_id}/{thread_id}/messages/{message_id}/branch": {
     parameters: {
       query?: never;
@@ -4383,6 +4443,16 @@ export interface components {
       text: string;
     };
     /**
+     * ChatLater
+     * @description A message saved for after: it is sent by itself once the reply being written has ended.
+     */
+    ChatLater: {
+      /** Id */
+      id: string;
+      /** Text */
+      text: string;
+    };
+    /**
      * ChatLead
      * @description A lead the Owner can chat with (spec 7.8): Atlas, Spark, Foreman, Custodian, Wayfinder.
      *
@@ -4538,7 +4608,8 @@ export interface components {
      *
      *     `threads` is the lead's list: its open threads in state order, then the recently resolved.
      *     `thread` is the one open in the conversation, or None for a new chat that has no thread yet;
-     *     `messages` are that thread's.
+     *     `messages` are that thread's. `later` is what waits to be sent once the lead has answered,
+     *     oldest first; None when messages can't be saved for after (decision 270).
      */
     ChatThread: {
       lead: components["schemas"]["ChatLead"];
@@ -4549,6 +4620,8 @@ export interface components {
       thread: components["schemas"]["Thread"] | null;
       /** Messages */
       messages: components["schemas"]["ChatMessage"][];
+      /** Later */
+      later: components["schemas"]["ChatLater"][] | null;
     };
     /**
      * ChecklistChange
@@ -11471,6 +11544,120 @@ export interface operations {
         lead_id: string;
         thread_id: string;
         message_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_save_for_after_api_v1_chat__lead_id___thread_id__messages__message_id__later_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+        message_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_send_later_api_v1_chat__lead_id___thread_id__later__later_id__send_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+        later_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_drop_later_api_v1_chat__lead_id___thread_id__later__later_id__remove_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+        later_id: string;
       };
       cookie?: {
         brain_session?: string | null;

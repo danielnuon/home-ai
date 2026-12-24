@@ -248,9 +248,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   with the passkey, and the two-week approval rate.
 - **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
-  line that opens into its steps. The page is built; the engine sends no steps until `cs1` to `cs4`
-  are in (`steps.py`), so the line shows only "Thinking" before the first word. Still to come:
-  "Save for after" and attaching files. Not yet looked at in the installed Brain.
+  line that opens into its steps, and a message sent while the lead works can be saved for after.
+  The page is built. The engine sends no steps until `cs1` to `cs4` are in (`steps.py`), so the
+  line shows only "Thinking" before the first word, and "Save for after" stays hidden until `sa1`
+  to `sa3` are in (`later.py`). Attaching files is still to come. Not yet looked at in the
+  installed Brain.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. Queue tasks
   `wl1` to `wl17` write them; nothing runs yet, and chat still has no web tool. It will search up to

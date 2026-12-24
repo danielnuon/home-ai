@@ -139,6 +139,30 @@ def chat_remember(
     return backends.chat.remember(lead_id, thread_id, message_id)
 
 
+@router.post("/chat/{lead_id}/{thread_id}/messages/{message_id}/later")
+async def chat_save_for_after(
+    lead_id: str, thread_id: str, message_id: str, backends: BackendsDep
+) -> ChatThread:
+    """Hold the message being answered until the lead has finished the one before (270)."""
+    return backends.chat.save_for_after(lead_id, thread_id, message_id)
+
+
+@router.post("/chat/{lead_id}/{thread_id}/later/{later_id}/send")
+async def chat_send_later(
+    lead_id: str, thread_id: str, later_id: str, backends: BackendsDep
+) -> ChatThread:
+    """Send a message that was saved for after now."""
+    return backends.chat.send_later(lead_id, thread_id, later_id)
+
+
+@router.post("/chat/{lead_id}/{thread_id}/later/{later_id}/remove")
+def chat_drop_later(
+    lead_id: str, thread_id: str, later_id: str, backends: BackendsDep
+) -> ChatThread:
+    """Remove a message that was saved for after, unsent."""
+    return backends.chat.drop_later(lead_id, thread_id, later_id)
+
+
 @router.post("/chat/{lead_id}/{thread_id}/messages/{message_id}/branch")
 def chat_branch(lead_id: str, thread_id: str, message_id: str, backends: BackendsDep) -> ChatThread:
     """Start a new conversation thread from the branch on show, up to a message."""

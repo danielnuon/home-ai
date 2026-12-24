@@ -3729,6 +3729,7 @@
    "method": "GET",
    "path": "/chat/atlas",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -3888,6 +3889,7 @@
    "method": "GET",
    "path": "/chat/spark",
    "response": {
+    "later": [],
     "lead": {
      "department": "ideation",
      "id": "spark",
@@ -13259,6 +13261,7 @@
    "method": "GET",
    "path": "/chat/atlas?thread=TH-0216",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -13542,6 +13545,7 @@
    "method": "POST",
    "path": "/chat/atlas/TH-0216/messages/M-2/switch",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -13811,6 +13815,7 @@
    "method": "POST",
    "path": "/chat/atlas/TH-0216/messages/M-1/branch",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -14024,6 +14029,42 @@
    "body": null,
    "events": [],
    "method": "POST",
+   "path": "/chat/atlas/TH-0216/messages/M-1/later",
+   "response": {
+    "error": "conflict",
+    "reason": "That message is no longer being answered."
+   },
+   "status": 409,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
+   "path": "/chat/atlas/TH-0216/later/nope/send",
+   "response": {
+    "error": "not_found",
+    "reason": "That message has already been sent or removed."
+   },
+   "status": 404,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
+   "path": "/chat/atlas/TH-0216/later/nope/remove",
+   "response": {
+    "error": "not_found",
+    "reason": "That message has already been sent or removed."
+   },
+   "status": 404,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
    "path": "/chat/atlas/TH-0216/keep",
    "response": {
     "error": "conflict",
@@ -14054,6 +14095,7 @@
    "method": "PUT",
    "path": "/chat/atlas/TH-0216/learning",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",

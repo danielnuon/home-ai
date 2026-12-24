@@ -1152,6 +1152,24 @@ dl.list.facts {
   opacity: 0.9;
 }
 
+/* Saved for after: the same words, not sent yet. */
+.mine .bubble.waiting {
+  background: transparent;
+  border: 1px dashed var(--accent-text);
+  color: var(--text);
+}
+
+.chat-now button {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
 .message-body {
   min-width: 0;
 }

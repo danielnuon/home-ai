@@ -43,6 +43,7 @@ export type NewAccount = Schemas["NewAccount"];
 export type StatementImported = Schemas["StatementImported"];
 export type Case = Schemas["Case"];
 export type ChatMessage = Schemas["ChatMessage"];
+export type ChatLater = Schemas["ChatLater"];
 export type ChatStep = Schemas["ChatStep"];
 export type ChatLead = Schemas["ChatLead"];
 export type ChatThread = Schemas["ChatThread"];

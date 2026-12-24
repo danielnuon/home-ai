@@ -18,7 +18,7 @@ import { ChevronLeft, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useChat } from "../api/queries";
-import type { ChatLead, ChatThread, Thread } from "../api/types";
+import type { ChatLead, ChatMessage, ChatThread, Thread } from "../api/types";
 import { Avatar, STATE_WORDS } from "../components/Avatar";
 import { Segmented } from "../components/Controls";
 import { Page } from "../components/Page";
@@ -30,6 +30,7 @@ import { StatusText } from "../design/status";
 import { useLayout } from "../design/useLayout";
 import { scroller } from "../shell/scroll";
 import { Composer, OnTheScreen } from "./chat/Composer";
+import { LaterMessage, steeringMessage } from "./chat/Later";
 import { Message, useChatControl } from "./chat/Message";
 import { MemoryView } from "./chat/MemoryView";
 import { ChatMenu, PrivateSwitch, TemporaryBanner } from "./chat/Privacy";
@@ -72,18 +73,30 @@ function useFollowNewest(openKey: string, change: unknown, ownerLast: string | u
   return { list, end };
 }
 
+/** What the conversation shows, its newest messages, and a key that changes as its end grows. */
+function feed({ messages, later }: ChatThread) {
+  const newest = (author: ChatMessage["author"]) =>
+    messages.findLast((message) => message.author === author)?.id;
+  const last = messages.at(-1);
+  return {
+    // A reply stopped before its first word, such as by a new message, leaves nothing to read.
+    shown: messages.filter(
+      (message) => !(message.author === "lead" && message.stopped && !message.text),
+    ),
+    latest: newest("lead"),
+    latestMine: newest("owner"),
+    end: [last?.id, last?.text.length, last?.steps.length, later?.length].join(":"),
+  };
+}
+
 /** The conversation's messages, kept scrolled to the newest. */
 function Messages({ thread, control }: { thread: ChatThread; control: Control }) {
-  const latest = thread.messages.findLast((message) => message.author === "lead")?.id;
-  // A reply stopped before its first word, such as by a new message, leaves nothing to read.
-  const shown = thread.messages.filter(
-    (message) => !(message.author === "lead" && message.stopped && !message.text),
-  );
-  const last = thread.messages.at(-1);
+  const { shown, latest, latestMine, end: tail } = feed(thread);
+  const steering = steeringMessage(thread);
   const { list, end } = useFollowNewest(
     thread.thread?.id ?? `${thread.lead.id}:${NEW_CHAT}`,
-    `${last?.id}:${last?.text.length}:${last?.steps.length}`,
-    thread.messages.findLast((message) => message.author === "owner")?.id,
+    tail,
+    latestMine,
   );
   return (
     <ol ref={list} className="messages" aria-live="polite">
@@ -100,7 +113,11 @@ function Messages({ thread, control }: { thread: ChatThread; control: Control })
             chat={thread}
             control={control}
             latest={message.id === latest}
+            steering={message.id === steering}
           />
+        ))}
+        {thread.later?.map((item) => (
+          <LaterMessage key={item.id} item={item} control={control} />
         ))}
       </AnimatePresence>
       <li ref={end} className="messages-end" aria-hidden="true" />

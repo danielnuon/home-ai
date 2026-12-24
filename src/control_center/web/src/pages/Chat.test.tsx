@@ -9,6 +9,7 @@ import { expect, test, vi } from "vitest";
 import type { ChatLead, ChatMessage, ChatStep, ChatThread, Thread } from "../api/types";
 import { fakeServer, renderPage, type SentRequest } from "../test/render";
 import Chat from "./Chat";
+import { steeringMessage } from "./chat/Later";
 import { stepsLine } from "./chat/Steps";
 
 const ATLAS: ChatLead = {
@@ -80,6 +81,7 @@ function chat(lead: ChatLead, threads: Thread[], messages: Record<string, ChatMe
       threads,
       thread: threads.find((t) => t.id === id) ?? null,
       messages: id ? (messages[id] ?? []) : [],
+      later: null,
     };
   };
 }
@@ -161,7 +163,14 @@ test("a reply can be regenerated, its branches switched, and a reply being writt
   let current: ChatMessage[] = [owner, reply];
   const answer = (messages?: ChatMessage[]) => () => {
     current = messages ?? current;
-    return { lead: ATLAS, leads: LEADS, threads: [PASSPORT], thread: PASSPORT, messages: current };
+    return {
+      lead: ATLAS,
+      leads: LEADS,
+      threads: [PASSPORT],
+      thread: PASSPORT,
+      messages: current,
+      later: null,
+    };
   };
   const sent = fakeServer({
     "GET /api/v1/chat/atlas": answer(),
@@ -196,13 +205,20 @@ test("a private chat is temporary until kept, and any chat can stop learning", a
   const answer = (change?: Partial<Thread>) => () => {
     current = { ...current, ...change };
     const messages = [message("M-9", "Gift idea", current.id)];
-    return { lead: ATLAS, leads: LEADS, threads: [current], thread: current, messages };
+    return {
+      lead: ATLAS,
+      leads: LEADS,
+      threads: [current],
+      thread: current,
+      messages,
+      later: null,
+    };
   };
   const sent = fakeServer({
     "GET /api/v1/chat/atlas": ({ query }: SentRequest) =>
       query.get("thread")
         ? answer()()
-        : { lead: ATLAS, leads: LEADS, threads: [], thread: null, messages: [] },
+        : { lead: ATLAS, leads: LEADS, threads: [], thread: null, messages: [], later: null },
     "POST /api/v1/chat/atlas": answer(),
     "POST /api/v1/chat/atlas/TH-7C1D/keep": answer({ temporary_until: null }),
     "PUT /api/v1/chat/atlas/TH-7C1D/learning": answer({ learning: true }),
@@ -335,4 +351,50 @@ test("the step line says what is happening now, then what happened", () => {
   expect(stepsLine(lead({ steps: [step("notes")] }))).toBe("Checked notes");
   expect(stepsLine(lead({ steps: [step("a"), step("b", { look: false })] }))).toBe("Took 2 steps");
   expect(stepsLine(lead({}))).toBeNull();
+});
+
+const cut = lead({ id: "M-2", text: "", stopped: true, parent_id: "M-1" });
+const writing = lead({ id: "M-4", text: "", streaming: true, parent_id: "M-3" });
+const asked = message("M-1", "Check the gutters", "TH-0216");
+const added = message("M-3", "Weekends only", "TH-0216");
+const steered = [asked, cut, added, writing];
+
+/** A chat with these messages, and what waits to be sent after. */
+function chatWith(messages: ChatMessage[], later: ChatThread["later"]): ChatThread {
+  return { lead: ATLAS, leads: LEADS, threads: [PASSPORT], thread: PASSPORT, messages, later };
+}
+
+test("a message sent while the lead works can be saved for after, then sent or removed", async () => {
+  const waiting = [{ id: "L-1", text: "Weekends only" }];
+  let now = chatWith(steered, []);
+  const turnTo = (next: ChatThread) => () => (now = next);
+  const base = "/api/v1/chat/atlas/TH-0216";
+  const first = [asked, { ...writing, id: "M-5", parent_id: "M-1" }];
+  const sent = fakeServer({
+    "GET /api/v1/chat/atlas": () => now,
+    [`POST ${base}/messages/M-3/later`]: turnTo(chatWith(first, waiting)),
+    [`POST ${base}/later/L-1/remove`]: turnTo(chatWith(first, [])),
+  });
+  renderPage(<Chat />, "/chat?lead=atlas&thread=TH-0216");
+
+  expect(await screen.findByText(/Atlas is using this now/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Save for after" }));
+  expect(await screen.findByText(/Saved for after/)).toBeInTheDocument();
+  expect(screen.queryByText(/Atlas is using this now/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Send now" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByText("Weekends only")).not.toBeInTheDocument());
+  expect(sent.filter((r) => r.method === "POST").map((r) => r.path)).toEqual([
+    `${base}/messages/M-3/later`,
+    `${base}/later/L-1/remove`,
+  ]);
+});
+
+test("only a message that cut a reply short, and is being answered, can be saved", () => {
+  expect(steeringMessage(chatWith(steered, []))).toBe("M-3");
+  expect(steeringMessage(chatWith(steered, null))).toBeNull();
+  expect(steeringMessage(chatWith([...steered.slice(0, 3), lead({ id: "M-4" })], []))).toBeNull();
+  const answered = [asked, { ...cut, stopped: false }, added, writing];
+  expect(steeringMessage(chatWith(answered, []))).toBeNull();
+  expect(steeringMessage(chatWith([asked, writing], []))).toBeNull();
 });

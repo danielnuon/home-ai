@@ -166,12 +166,20 @@ class ChatMessage(ContractModel):
     steps: list[ChatStep] = Field(default_factory=list)
 
 
+class ChatLater(ContractModel):
+    """A message saved for after: it is sent by itself once the reply being written has ended."""
+
+    id: str
+    text: str
+
+
 class ChatThread(ContractModel):
     """Chat with one lead (spec 7.16, Chat; 15.8.9).
 
     `threads` is the lead's list: its open threads in state order, then the recently resolved.
     `thread` is the one open in the conversation, or None for a new chat that has no thread yet;
-    `messages` are that thread's.
+    `messages` are that thread's. `later` is what waits to be sent once the lead has answered,
+    oldest first; None when messages can't be saved for after (decision 270).
     """
 
     lead: ChatLead
@@ -179,6 +187,7 @@ class ChatThread(ContractModel):
     threads: list[Thread] = Field(default_factory=list)
     thread: Thread | None = None
     messages: list[ChatMessage]
+    later: list[ChatLater] | None = None
 
 
 class ChatSend(ContractModel):
