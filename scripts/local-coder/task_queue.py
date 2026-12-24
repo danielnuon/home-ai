@@ -74,6 +74,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import host_stats
 import occupancy
 import review_fix
 import run_export
@@ -1543,7 +1544,7 @@ def collect(q: Queue, running: dict[str, Future[Outcome]]) -> None:
 def _log_occupancy(q: Queue, running: int, ready: list[Task]) -> None:
     """Append one JSON line to occupancy.jsonl, best effort on OSError."""
     try:
-        line = json.dumps(occupancy.sample(now(), running, ready))
+        line = json.dumps({**occupancy.sample(now(), running, ready), **host_stats.read_host()})
         with open(q.root / "occupancy.jsonl", "a") as f:
             f.write(line + "\n")
     except OSError:
