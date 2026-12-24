@@ -12,13 +12,14 @@ _DIR = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 
 
 @pytest.fixture(autouse=True)
-def _setup_task_queue(monkeypatch: pytest.MonkeyPatch) -> Any:
+def _setup_task_queue(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     # Insert a fake run module so run_contained can be called without docker
     _fake_run = type(
         "run",
         (),
         {
             "IMAGE": "fake-image",
+            "TASKS": tmp_path / "work",
             "run_args": lambda *a: [],
             "proxy_problems": lambda *a: [],
         },
