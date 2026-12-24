@@ -231,12 +231,14 @@ def private_words(
     """
     import run_export
 
+    records = list(tasks)
+
     # Collect all task ids and public titles for filtering
-    all_ids = {t["id"] for t in tasks}
+    all_ids = {t["id"] for t in records}
     public_titles = {
         t["title"].strip().lower()
-        for t in tasks
-        if t.get("data_class") == "public" and t.get("title")
+        for t in records
+        if t["id"] not in private and t.get("data_class") == "public" and t.get("title")
     }
 
     words: dict[str, str] = {}
@@ -247,7 +249,7 @@ def private_words(
         words[run_export.plain(pid).lower()] = neutral
 
     # Map private task titles to PRIVATE_TITLE
-    for t in tasks:
+    for t in records:
         tid = t["id"]
         if tid not in private:
             continue
@@ -265,6 +267,8 @@ def private_words(
         if stripped_lower in public_titles:
             continue
         folded = run_export.plain(stripped).lower()
+        if len(folded) < MIN_TITLE_REDACT:
+            continue
         # An id always wins over a title
         if folded in words:
             continue
@@ -308,10 +312,11 @@ def redact(text: str, words: Mapping[str, str]) -> str:
     sorted_words = sorted(words.keys(), key=len, reverse=True)
 
     # Build alternation pattern
+    word_char_re = re.compile(f"[{WORD_CHARS}]")
     parts = []
     for word in sorted_words:
-        prefix = r"(?<![A-Za-z0-9_])"
-        suffix = r"(?![A-Za-z0-9_])" if words[word] != PRIVATE_TITLE else ""
+        prefix = f"(?<![{WORD_CHARS}])"
+        suffix = f"(?![{WORD_CHARS}])" if words[word] != PRIVATE_TITLE else ""
         parts.append(prefix + re.escape(word) + suffix)
 
     pattern = re.compile("|".join(parts), re.IGNORECASE)
@@ -326,12 +331,10 @@ def redact(text: str, words: Mapping[str, str]) -> str:
         replacement = words[word]
         for plen in range(len(word) - 1, MIN_CUT - 1, -1):
             prefix = word[:plen]
-            if len(prefix) < MIN_CUT:
-                break
             if not text.lower().endswith(prefix):
                 continue
             start = len(text) - plen
-            if start > 0 and text[start - 1] in "A-Za-z0-9_":
+            if start > 0 and word_char_re.match(text[start - 1]):
                 continue
             text = text[:start] + replacement
             break

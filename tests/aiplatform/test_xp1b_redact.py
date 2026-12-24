@@ -69,6 +69,40 @@ class TestPrivateWords:
         words = export_privacy.private_words(tasks, {"zq-secret-1"}, SALT)
         assert "short" not in words
 
+    def test_private_words_with_generator(self) -> None:
+        """private_words(iter(tasks), ...) gives the same words as with the list."""
+        tasks = [
+            {"id": "zq-secret-1", "title": "Zebra quartz worksheet", "data_class": "restricted"},
+            {"id": "pub-1", "title": "Fix lint", "data_class": "public"},
+        ]
+        words_list = export_privacy.private_words(tasks, {"zq-secret-1"}, SALT)
+        words_gen = export_privacy.private_words(iter(tasks), {"zq-secret-1"}, SALT)
+        assert words_list == words_gen
+
+    def test_public_data_class_but_was_private(self) -> None:
+        """A task with data_class public but was_private True still has its title as a key."""
+        tasks = [
+            {
+                "id": "zq-secret-1",
+                "title": "Zebra quartz worksheet",
+                "data_class": "public",
+                "was_private": True,
+            },
+        ]
+        words = export_privacy.private_words(tasks, {"zq-secret-1"}, SALT)
+        assert words["zq-secret-1"] == NEUTRAL_ZQ
+        assert words["zebra quartz worksheet"] == "Private task"
+
+    def test_zero_width_spaces_title_no_empty_key(self) -> None:
+        """A private title of nine zero-width spaces gives no empty key, and redact stays same."""
+        tasks = [
+            {"id": "zq-secret-1", "title": "\u200b" * 9, "data_class": "restricted"},
+        ]
+        words = export_privacy.private_words(tasks, {"zq-secret-1"}, SALT)
+        assert "" not in words
+        result = export_privacy.redact("plain words", words)
+        assert result == "plain words"
+
 
 class TestRedact:
     """Tests for redact function."""
@@ -144,6 +178,47 @@ class TestRedact:
         result = export_privacy.redact("\u017f", words)
         # NFKC normalizes ſ to s; the key point is it does not raise
         assert isinstance(result, str)
+
+    def test_cut_rule(self) -> None:
+        """Cut rule with the words of _make_words."""
+        words = {
+            "zq-secret-1": NEUTRAL_ZQ,
+            "zebra quartz worksheet": "Private task",
+        }
+        # "failed on zq-secr" gives exactly "failed on " + NEUTRAL_ZQ
+        assert export_privacy.redact("failed on zq-secr", words) == "failed on " + NEUTRAL_ZQ
+        # "review-zq-secr" gives "review-" + NEUTRAL_ZQ
+        assert export_privacy.redact("review-zq-secr", words) == "review-" + NEUTRAL_ZQ
+        # "zq-secr" alone gives NEUTRAL_ZQ
+        assert export_privacy.redact("zq-secr", words) == NEUTRAL_ZQ
+        # "failed on zq-se" (5 characters) stays the same
+        assert export_privacy.redact("failed on zq-se", words) == "failed on zq-se"
+        # "xzq-secr" stays the same
+        assert export_privacy.redact("xzq-secr", words) == "xzq-secr"
+        # "9zq-secr" stays the same
+        assert export_privacy.redact("9zq-secr", words) == "9zq-secr"
+        # "_zq-secr" stays the same
+        assert export_privacy.redact("_zq-secr", words) == "_zq-secr"
+        # "see Zebra qua" gives "see Private task"
+        assert export_privacy.redact("see Zebra qua", words) == "see Private task"
+
+    def test_exact_redact_results(self) -> None:
+        """Exact results where the tests now only look for a part."""
+        words = {
+            "zq-secret-1": NEUTRAL_ZQ,
+            "zebra quartz worksheet": "Private task",
+        }
+        # "waiting on zq-secret-1." gives "waiting on " + NEUTRAL_ZQ + "."
+        assert (
+            export_privacy.redact("waiting on zq-secret-1.", words)
+            == "waiting on " + NEUTRAL_ZQ + "."
+        )
+        # "zq-secret-10" stays the same
+        assert export_privacy.redact("zq-secret-10", words) == "zq-secret-10"
+        # "zq-secret-1_b" stays the same
+        assert export_privacy.redact("zq-secret-1_b", words) == "zq-secret-1_b"
+        # "Zebra quartz worksheets" gives "Private task"
+        assert export_privacy.redact("Zebra quartz worksheets", words) == "Private tasks"
 
 
 class TestRedactLines:
