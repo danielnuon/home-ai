@@ -14,6 +14,7 @@ Each call returns a `CallRecord` with counts and timings only; the router writes
 ledger (8.8.1). The words go to the caller's ``on_token`` as they stream, never to the ledger.
 """
 
+import contextlib
 import threading
 import time
 from collections import deque
@@ -224,11 +225,20 @@ class Worker:
             self.active += 1
             return model, self.active
 
+    def _end_window(self) -> None:
+        """Bring the Owner's usual model back when a review window is open."""
+        with self.cond:
+            self.cond.wait_for(lambda: not self.switching)
+        if self.arbiter.mode is Mode.S:
+            with contextlib.suppress(SwitchRefused):  # the small model answers then
+                self.switch(Mode.L)
+
     def _interactive(self, call: Call, seed: int, queued: float) -> CallRecord:
         """Owner chat: batch streams pause while it runs."""
         with self.cond:
             self.interactive += 1
         try:
+            self._end_window()
             return self._stream(call, seed, queued)
         finally:
             with self.cond:
