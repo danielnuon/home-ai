@@ -342,6 +342,7 @@ class VaultService:
                 "brain.note": self.brain_note,
                 "brain.today": self.brain_today,
                 "brain.capture": self.brain_capture,
+                "brain.idea": self.brain_idea,
             },
             self.tools_uid: {
                 "job.read": self.job_read,
@@ -527,6 +528,45 @@ class VaultService:
             return 0
         return sum(1 for name in names if name.startswith(day))
 
+    def brain_idea(self, request: Json) -> Json:
+        """A framed idea as a new internal note in ``drafts/``; framing again adds a version."""
+        request["cls"] = "internal"  # never the caller's choice, and what the audit line names
+        name = _text(request, "name", 90)
+        if not IDEA_NAME.fullmatch(name):
+            raise Refusal("bad_request", "That is not an idea note's name.")
+        text = _clean(_text(request, "text", DRAFT_MAX))
+        try:
+            text.encode("utf-8")  # half a character pair: refuse before a file is made
+            kind = parse_note(text, rel=f"drafts/{name}", cls=DataClass.INTERNAL).type
+        except (UnicodeEncodeError, NoteError) as exc:
+            raise Refusal("bad_request", "That is not an idea note.") from exc
+        if kind != "idea":
+            raise Refusal("bad_request", "That is not an idea note.")
+        stem = name.removesuffix(".md")
+        with self._capture_lock:
+            if self._ideas_today() >= IDEAS_PER_DAY:
+                raise Refusal("refused", f"{IDEAS_PER_DAY} idea notes today is the limit.")
+            for version in range(1, IDEA_VERSIONS + 1):
+                rel = f"drafts/{stem}.md" if version == 1 else f"drafts/{stem}-{version}.md"
+                try:
+                    _create(self.root, DataClass.INTERNAL, rel, text)
+                    return {"rel": rel, "cls": "internal"}
+                except FileExistsError:
+                    continue
+        raise Refusal("refused", "This idea has too many saved versions.")
+
+    def _ideas_today(self) -> int:
+        """Idea notes in the internal drafts that were written today (UTC)."""
+        folder = class_dir(self.root, DataClass.INTERNAL) / "drafts"
+        try:
+            with os.scandir(folder) as entries:
+                ideas = [entry for entry in entries if entry.name.startswith("idea-")]
+            written = [entry.stat(follow_symlinks=False).st_mtime for entry in ideas]
+        except OSError:
+            return 0
+        today = self.today()
+        return sum(datetime.fromtimestamp(when, UTC).date() == today for when in written)
+
     # --- jobs ----------------------------------------------------------------------------
 
     def _jobs_op(self, request: Json) -> Json:
@@ -583,6 +623,8 @@ class VaultService:
         name = _text(request, "name", 90)
         if not DRAFT_NAME.fullmatch(name):
             raise Refusal("bad_request", "name must be lower-case letters, digits and - ending .md")
+        if name.startswith("idea-"):
+            raise Refusal("bad_request", "Names starting with idea- are for the Owner's ideas.")
         text = _text(request, "text", DRAFT_MAX)
         rel = f"drafts/{name}"
         try:

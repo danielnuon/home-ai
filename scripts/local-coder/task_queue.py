@@ -81,6 +81,7 @@ import review_fix
 import review_job
 import review_window
 import run_export
+import sandbox_kills
 import shim
 import spec_check
 
@@ -185,6 +186,9 @@ CODE_PATHS = [
     ":(exclude)scripts/local-coder/README.md",
 ]
 """What counts as the queue's own code; task specs and the README do not."""
+
+UPDATE_LOOKBACK = 5
+"""Main commits asked about per check: 5 every 10 minutes stays under GitHub's 60 an hour."""
 
 
 def now() -> str:
@@ -524,7 +528,10 @@ class Queue:
         return task
 
     def _usage_fields(self, outcome: Outcome) -> dict[str, Any]:
-        """Return lane, model, calls, tokens_in, cached_tokens, tokens_out from outcome.
+        """Return usage fields from outcome.
+
+        Returns lane, model, calls, tokens_in, cached_tokens, tokens_out,
+        prefill_ms, decode_ms, max_streams.
 
         Model is included only when it is a nonempty ASCII string of letters, digits,
         dots, underscores, slashes or hyphens with length <= 120.  Usage counts come
@@ -560,6 +567,9 @@ class Queue:
             "tokens_in": _int_or_none("tokens_in"),
             "cached_tokens": _int_or_none("cached_tokens"),
             "tokens_out": _int_or_none("tokens_out"),
+            "prefill_ms": _int_or_none("prefill_ms"),
+            "decode_ms": _int_or_none("decode_ms"),
+            "max_streams": _int_or_none("max_streams"),
         }
 
     def _write_metrics(self, task: Task, outcome: Outcome) -> None:
@@ -589,6 +599,7 @@ class Queue:
             "minutes": outcome.get("minutes"),
             "exit_status": outcome.get("exit_status"),
             **self._usage_fields(outcome),
+            **sandbox_kills.metrics_fields(outcome),
         }
         try:
             with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
@@ -1619,7 +1630,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     brief.update(
         {
             k: result.get(k)
-            for k in ("exit_status", "steps", "minutes", "task_dir", "model", "usage")
+            for k in ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
         }
     )
     if result.get("exit_status") != "Submitted":
@@ -1669,7 +1680,7 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
     result, output = run_agent(task, str(sha), log, q)
     if result is None:
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
-    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage")
+    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
     brief.update({k: result.get(k) for k in keys})
     try:
         patch = (Path(result["task_dir"]) / "patch.diff").read_text(errors="replace")
@@ -1771,6 +1782,59 @@ def choose(ready: list[Task], running: list[Task], free: int) -> list[Task]:
     return chosen
 
 
+def drain_budget_s(running: list[Task], now: datetime.datetime) -> float:
+    """Return the maximum remaining budget in seconds across all running tasks.
+
+    For each running task, compute its limit (minutes * 60) minus the seconds
+    since it started.  Return the largest of these values, or 0.0 when
+    ``running`` is empty.  A task with a missing or unreadable ``started``
+    counts as a full limit (no time used yet).  Never negative: clamp each
+    value at 0.0.
+
+    Args:
+        running: The currently running tasks.
+        now: The current time.
+
+    Returns:
+        The maximum remaining budget in seconds.
+    """
+    if not running:
+        return 0.0
+    budgets: list[float] = []
+    for task in running:
+        limit = int(task.get("minutes", 30)) * 60
+        try:
+            started = datetime.datetime.fromisoformat(task["started"])
+            elapsed = (now - started).total_seconds()
+        except (KeyError, ValueError, TypeError):
+            elapsed = 0.0
+        remaining = max(0.0, limit - elapsed)
+        budgets.append(remaining)
+    return max(budgets)
+
+
+def drain_fill(
+    ready: list[Task], running: list[Task], free: int, now: datetime.datetime
+) -> list[Task]:
+    """Return tasks to claim while draining, respecting the remaining budget.
+
+    Keeps only the ready tasks whose full duration (minutes * 60) is at most
+    the drain budget, then calls ``choose`` on the kept tasks.
+
+    Args:
+        ready: The ready tasks.
+        running: The currently running tasks.
+        free: The number of free workers.
+        now: The current time.
+
+    Returns:
+        Tasks to claim.
+    """
+    budget = drain_budget_s(running, now)
+    kept = [t for t in ready if int(t.get("minutes", 30)) * 60 <= budget]
+    return choose(kept, running, free)
+
+
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
@@ -1804,11 +1868,17 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
-            for task in (
-                []
-                if phase == "restart"
-                else choose(ready, [q.load(i) for i in running], workers - len(running))
-            ):
+            running_tasks = [q.load(i) for i in running]
+            if phase == "restart":
+                to_claim = drain_fill(
+                    ready,
+                    running_tasks,
+                    workers - len(running),
+                    datetime.datetime.now(datetime.UTC),
+                )
+            else:
+                to_claim = choose(ready, running_tasks, workers - len(running))
+            for task in to_claim:
                 # Drop ids no longer in running
                 slots = {tid: w for tid, w in slots.items() if tid in running}
                 # Find lowest free worker number
@@ -1910,11 +1980,51 @@ def main_ci_green(sha: str, fetch: Callable[[str], bytes] | None = None) -> bool
     return has_success and not has_other
 
 
+def same_code_commits(worktree: Path, tip: str) -> list[str]:
+    """List ``tip`` and the main commits just before it that hold the same queue code.
+
+    Args:
+        worktree: The queue's own checkout.
+        tip: The newest commit on main.
+
+    Returns:
+        At most ``UPDATE_LOOKBACK`` commits, newest first; only ``tip`` when git fails.
+    """
+    git = ["git", "-C", str(worktree)]
+    same = [tip]
+    try:
+        listed = subprocess.run(
+            [*git, "rev-list", "--first-parent", "-n", str(UPDATE_LOOKBACK), tip],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        for sha in listed.stdout.split()[1:] if listed.returncode == 0 else []:
+            diff = subprocess.run(
+                [*git, "diff", "--quiet", sha, tip, "--", *CODE_PATHS],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+            if diff.returncode != 0:
+                break
+            same.append(sha)
+    except (subprocess.TimeoutExpired, OSError):
+        return [tip]
+    return same
+
+
 def update_ready(worktree: Path) -> str | None:
-    """Return the new sha when queue code is updated and CI is green."""
-    sha = queue_code_update(worktree)
-    if sha is not None and main_ci_green(sha):
-        return sha
+    """Return main's newest commit when its queue code is new here and passed CI.
+
+    The start script always moves to that commit, so an older green commit counts only when it
+    holds the same queue code. Otherwise a restart would run code that CI has not passed.
+    """
+    tip = queue_code_update(worktree)
+    if tip is not None and any(main_ci_green(sha) for sha in same_code_commits(worktree, tip)):
+        return tip
     return None
 
 

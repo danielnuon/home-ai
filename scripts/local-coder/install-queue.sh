@@ -15,6 +15,10 @@ fi
 sed "s|OWNER_HOME|$HOME|g" "$here/$label.plist" > "$dst.new"
 plutil -lint "$dst.new" >/dev/null
 mv "$dst.new" "$dst"
-launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$dst"
+domain="gui/$(id -u)"
+launchctl bootout "$domain/$label" 2>/dev/null || true
+# bootout returns before launchd drops the job; loading too early fails with error 5.
+for _ in $(seq 20); do launchctl print "$domain/$label" >/dev/null 2>&1 || break; sleep 0.5; done
+for _ in 1 2 3 4 5; do launchctl bootstrap "$domain" "$dst" 2>/dev/null && break; sleep 2; done
+launchctl print "$domain/$label" >/dev/null 2>&1 || launchctl bootstrap "$domain" "$dst"
 echo "loaded $label; status: $HOME/home-ai/queue/STATUS.md"
