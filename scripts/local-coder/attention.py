@@ -9,13 +9,18 @@ Queue tasks at1 and at2 write the bodies; the docstrings and constants are the c
 in ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import contextlib
 import datetime as dt
 import hashlib
+import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
+
+import main_heal
+import work_items
 
 LIMIT = 20
 """Most rows in one export."""
@@ -41,18 +46,6 @@ TEXTS = {
     "item": ("A request is stuck", ""),
 }
 """Title and detail by what happened; an empty detail is filled from the source."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _row(kind: str, row_id: str, since: str, page: str, detail: str = "") -> dict[str, str]:
@@ -171,5 +164,31 @@ def rows(root: Path, now: datetime) -> list[dict[str, str]]:
     Returns:
         The rows.
     """
-    _ = root, now
-    _not_written("at2-attention-export")
+    found: list[dict[str, str]] = []
+    try:
+        switch = root / main_heal.SWITCH
+        if switch.is_file() and not switch.is_symlink():
+            case = main_heal.read_case(root)
+            switch_time = datetime.fromtimestamp(switch.stat().st_mtime, tz=dt.UTC)
+            checked: datetime | None = None
+            checked_path = root / main_heal.CHECKED
+            if checked_path.is_file() and not checked_path.is_symlink():
+                checked = datetime.fromtimestamp(checked_path.stat().st_mtime, tz=dt.UTC)
+            newer = switch_time if checked is None else max(switch_time, checked)
+            found.extend(main_rows(case, newer, now))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        val_text = work_items.read_file(root / "validation.json")
+        if val_text is not None:
+            val = json.loads(val_text)
+            val_path = root / "validation.json"
+            since = datetime.fromtimestamp(val_path.stat().st_mtime, tz=dt.UTC).isoformat()
+            row = install_row(val, since)
+            if row is not None:
+                found.append(row)
+    except Exception:  # noqa: BLE001
+        pass
+    with contextlib.suppress(Exception):
+        found.extend(item_rows(work_items.view(root)))
+    return found[:LIMIT]

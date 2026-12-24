@@ -74,6 +74,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import attention
 import diffcheck
 import host_stats
 import local_review
@@ -1214,6 +1215,7 @@ def export_view(
         "events": recent_events(events, hidden=hidden),
         "activity": hourly_activity(events, at, hidden=hidden),
         "reviews": review_lists(q.root),
+        "attention": attention.rows(q.root, datetime.datetime.now(datetime.UTC)),
     }
     if q.workers is not None:
         view["workers"] = q.workers
