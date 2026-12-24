@@ -68,7 +68,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -102,6 +102,8 @@ MAX_RETRY_MINUTES = 90
 INFRA_BACKOFF_S = 900
 """Wait after a failure outside the task (model server, Docker, git), before it is tried again."""
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
+REVIEW_CHECK_S = 60
+"""Seconds between checks for branches to review."""
 EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
 EXPORT_TASKS = 800
@@ -691,6 +693,36 @@ class Queue:
         self.save(task, task["state"], task["note"])
         return True
 
+    def add_review(self, task_id: str, loaded: list[str]) -> None:
+        """Queue an advisory review of a finished task's branch, if a loaded model may do it.
+
+        Args:
+            task_id: The finished code task.
+            loaded: Names of the models the worker holds now.
+        """
+        task = self.load(task_id)
+        model = local_review.pick_reviewer(loaded, local_review.coder_of(task))
+        if model is None:
+            return
+        sha = task.get("sha")
+        try:
+            commit, base = branch_commits(task_id, sha)
+            text = (self.root / "tasks" / f"{task_id}.md").read_text()
+            body = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
+            spec = review_job.review_spec(task_id, base, task["title"], body, task["note"])
+        except (OSError, ValueError, subprocess.SubprocessError) as err:
+            meta = {"model": model, "sha": sha, "time": now()}
+            task["local_review"] = local_review.read_review("", meta) | {"error": str(err)[:200]}
+            self.save(task, "local_review")
+            return
+        rid = review_job.review_id(task_id)
+        (self.root / "tasks" / f"{rid}.md").write_text(spec)
+        review = new_task(rid, parse_front(spec), self._maybe_load(rid))
+        # No dependency: the reviewed task may be merged before the review runs.
+        review.update(title=f"Review {task_id}", depends_on=[], reviews=task_id)
+        review.update(review_sha=commit, review_base=base, review_model=model)
+        self.save(review, "queued")
+
     def write_status(self) -> None:
         """Rewrite ``status.json`` and ``STATUS.md`` from the task states."""
         tasks = self.tasks()
@@ -927,21 +959,28 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
     }
 
 
-def recent_events(path: Path, count: int = EXPORT_EVENTS) -> list[dict[str, str]]:
-    """The last ``count`` events, newest first, read from the file's tail."""
+def recent_events(
+    path: Path, count: int = EXPORT_EVENTS, hidden: Collection[str] = ()
+) -> list[dict[str, str]]:
+    """The last ``count`` events, newest first, read from the file's tail.
+
+    Events of ``hidden`` tasks and ``local_review`` events are skipped before the cut.
+    """
     try:
         with path.open("rb") as src:
             src.seek(max(0, src.seek(0, os.SEEK_END) - 64_000))
-            lines = src.read().decode(errors="replace").splitlines()[-count:]
+            lines = src.read().decode(errors="replace").splitlines()
     except OSError:
         return []
-    events = []
+    events: list[dict[str, str]] = []
     for line in reversed(lines):
         try:
             event = json.loads(line)
         except ValueError:
             continue  # the first line of the tail may be cut
-        if isinstance(event, dict):
+        if len(events) == count:
+            break
+        if isinstance(event, dict) and not _about_review(event, hidden):
             keys = ("time", "id", "event")
             events.append({k: clean(event.get(k), 64) for k in keys})
             events[-1]["note"] = clean_note(event.get("note"))
@@ -976,8 +1015,18 @@ FINISHED_EVENTS = ("review",)
 FAILED_EVENTS = ("failed", "blocked")
 
 
-def hourly_activity(path: Path, at: datetime.datetime) -> list[dict[str, Any]]:
-    """Tasks started, finished and failed in each of the last 24 hours, oldest first."""
+def _about_review(event: dict[str, Any], hidden: Collection[str]) -> bool:
+    """Whether an event belongs to an advisory review, which Brain does not show."""
+    return event.get("id") in hidden or event.get("event") == "local_review"
+
+
+def hourly_activity(
+    path: Path, at: datetime.datetime, hidden: Collection[str] = ()
+) -> list[dict[str, Any]]:
+    """Tasks started, finished and failed in each of the last 24 hours, oldest first.
+
+    Events of ``hidden`` tasks are not counted.
+    """
     top = at.replace(minute=0, second=0, microsecond=0)
     hours = [top - datetime.timedelta(hours=ACTIVITY_HOURS - 1 - i) for i in range(ACTIVITY_HOURS)]
     buckets: dict[datetime.datetime, dict[str, Any]] = {
@@ -997,7 +1046,7 @@ def hourly_activity(path: Path, at: datetime.datetime) -> list[dict[str, Any]]:
             continue
         bucket = buckets.get(when.replace(minute=0, second=0, microsecond=0))
         kind = event.get("event")
-        if bucket is None:
+        if bucket is None or _about_review(event, hidden):
             continue
         for key, kinds in (
             ("started", STARTED_EVENTS),
@@ -1058,14 +1107,22 @@ def export_window(tasks: list[Task], limit: int = EXPORT_TASKS) -> list[Task]:
 def export_view(
     q: Queue, tasks: list[Task], by_id: dict[str, Task], counts: dict[str, int]
 ) -> dict[str, Any]:
-    """Everything Brain's Local agents page shows, built from scratch from allowlisted fields."""
+    """Everything Brain's Local agents page shows, built from scratch from allowlisted fields.
+
+    Advisory reviews are left out everywhere.
+    """
+    reviews = {t["id"]: t["state"] for t in tasks if t.get("job") == "review"}
+    states = list(reviews.values())
+    shown = {k: int(v) - states.count(k) for k, v in counts.items()}
+    window = export_window([t for t in tasks if t["id"] not in reviews])
+    events, at = q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)
     return {
         "version": 1,
         "updated": now(),
-        "counts": {clean(k, 16): int(v) for k, v in counts.items()},
-        "tasks": [export_task(t, by_id, q) for t in export_window(tasks)],
-        "events": recent_events(q.root / "events.jsonl"),
-        "activity": hourly_activity(q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)),
+        "counts": {clean(k, 16): v for k, v in shown.items() if v},
+        "tasks": [export_task(t, by_id, q) for t in window],
+        "events": recent_events(events, hidden=reviews),
+        "activity": hourly_activity(events, at, hidden=reviews),
         "reviews": review_lists(q.root),
     }
 
@@ -1374,6 +1431,33 @@ def published_commit(branch: str) -> str:
     return sha
 
 
+def branch_commits(task_id: str, recorded: str | None) -> tuple[str, str]:
+    """The commit of a task's branch in the mini's own repo, and its parent.
+
+    Every queue branch is exactly one commit on its base, so the parent is the base.
+
+    Args:
+        task_id: The finished code task.
+        recorded: The commit the queue stored for it, if any.
+
+    Returns:
+        The branch's commit and its base.
+
+    Raises:
+        ValueError: Git gave no full commit id, or the branch is not at the recorded commit.
+    """
+    found = []
+    for ref in (f"refs/heads/local/{task_id}", f"refs/heads/local/{task_id}^"):
+        cmd = ["git", "-C", str(REPO), "rev-parse", "--verify", "-q", ref + "^{commit}"]
+        done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+        if done.returncode or not re.fullmatch(r"[0-9a-f]{40}", done.stdout.strip()):
+            raise ValueError("the branch is not in the mini's repo")
+        found.append(done.stdout.strip())
+    if recorded not in (None, found[0]):
+        raise ValueError("the branch is not at the recorded commit")
+    return found[0], found[1]
+
+
 def risk_of(spec: str) -> str:
     """The risk a spec's front matter names: ``R0``, ``R1`` or ``R2``; anything else is ``R1``."""
     risk = parse_front(spec).get("risk")
@@ -1667,13 +1751,14 @@ def choose(ready: list[Task], running: list[Task], free: int) -> list[Task]:
     return chosen
 
 
-def supervise(
+def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
     runner: Runner,
     idle_poll_s: float = 10,
     *,
     update_check: Callable[[], str | None] = lambda: None,
+    planner: Callable[[Queue], None] | None = None,
 ) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
@@ -1682,12 +1767,14 @@ def supervise(
     with ThreadPoolExecutor(max_workers=workers) as pool:
         last_sample: float | None = None
         draining: str | None = None
+        last_plan: float | None = None
         last_check = time.monotonic()
         while True:
             q.ingest()
             q.apply_controls()
             collect(q, running)
             last_check, draining = _poll_update(q, update_check, last_check, draining)
+            last_plan = _poll_reviews(q, planner, last_plan, draining)
             ready = q.eligible()
             now_mono = time.monotonic()
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
@@ -1823,6 +1910,40 @@ def _poll_update(
     return (now, sha)
 
 
+def plan_reviews(q: "Queue") -> None:
+    """Add advisory reviews of finished branches while a reviewer model is loaded.
+
+    Reviews never stop the queue: any fault is logged.
+    """
+    try:
+        loaded = shim.loaded_models()
+        if not any(name in loaded for name, _repo in local_review.REVIEWERS):
+            return
+        path = q.root / local_review.FRONTIER_FILE
+        text = path.read_text(errors="replace") if path.is_file() else ""
+        frontier, _problems = local_review.frontier_records(text)
+        for task_id in local_review.candidates(q.tasks(), frontier):
+            q.add_review(task_id, loaded)
+    except Exception as err:  # noqa: BLE001 (reviews are advisory; they never stop the queue)
+        q.log(f"planning reviews failed: {err}")
+
+
+def _poll_reviews(
+    q: "Queue",
+    planner: Callable[["Queue"], None] | None,
+    last: float | None,
+    draining: str | None,
+) -> float | None:
+    """Run ``planner`` at most every ``REVIEW_CHECK_S`` seconds; returns when it last ran."""
+    if planner is None or draining is not None:
+        return last
+    at = time.monotonic()
+    if last is not None and at - last < REVIEW_CHECK_S:
+        return last
+    planner(q)
+    return at
+
+
 def _finish(q: "Queue", draining: str | None) -> None:
     """Write status and, if draining, signal supervisor to restart."""
     q.write_status()
@@ -1877,7 +1998,13 @@ def main() -> None:
         run_export.prune(folder)  # timelines are kept 90 days (decision 257)
     workers = args.workers if args.workers is not None else worker_count(q.root)
     q.log(f"workers: {workers}")
-    supervise(q, workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
+    supervise(
+        q,
+        workers,
+        execute,
+        update_check=lambda: update_ready(HERE.parent.parent),
+        planner=plan_reviews,
+    )
     q.log("supervisor idle; exiting")
     lock.close()
 
