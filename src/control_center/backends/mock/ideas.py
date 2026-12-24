@@ -56,7 +56,23 @@ class MockIdeas:
 
     def revise(self, idea_id: str, text: str) -> IdeaView:
         """Add the framed text and the change as turns, and frame with the canned body again."""
-        raise NotImplementedError("written by queue task im2-mock-revise")
+        idea = self.get(idea_id)
+        if idea.state != "framed":
+            raise ConflictError(f"idea {idea_id} is not framed")
+        if not text.strip():
+            raise ConflictError("text is blank")
+        planner_turn = IdeaTurnView(role="planner", text=idea.framed)
+        owner_turn = IdeaTurnView(role="owner", text=text)
+        new_turns = [*idea.turns, planner_turn, owner_turn]
+        revised_view = idea.model_copy(
+            update={
+                "turns": new_turns,
+                "framed": MOCK_FRAMED,
+                "rounds_left": rounds_left([_to_idea_turn(t) for t in new_turns]),
+            }
+        )
+        self._ideas[idea_id] = revised_view
+        return revised_view
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation with the canned questions."""
