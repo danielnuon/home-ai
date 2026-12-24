@@ -119,6 +119,23 @@ class ChatLead(ContractModel):
     now: str = ""
 
 
+class ChatStep(ContractModel):
+    """One thing a lead did while writing a reply, in plain words (decision 270).
+
+    `doing` is shown while it runs ("Checking your chats") and `done` once it has ended ("Checked
+    your chats"). `result` is a few words such as "3 found", or empty. All three are written by
+    code from the tool's name and counts, never taken from what the tool returned, so a note or a
+    web page can't put words here. `look` is true for a step that only read something.
+    """
+
+    id: str
+    doing: str
+    done: str
+    result: str = ""
+    state: Literal["running", "done", "failed"] = "done"
+    look: bool = True
+
+
 class ChatMessage(ContractModel):
     """One message in web chat. `approval_id` puts an inline approval card under the message.
 
@@ -128,6 +145,7 @@ class ChatMessage(ContractModel):
     oldest first, when there is more than one, and `branch` is this one's place among them, from
     1. `stopped` marks a reply the Owner stopped before it finished. `memory_used` lists the
     saved notes a reply drew on, and `memory_notes` what the turn saved or learned (15.9.3).
+    `steps` is what the lead did to write a reply, in order.
     """
 
     id: str
@@ -145,6 +163,7 @@ class ChatMessage(ContractModel):
     sibling_ids: list[str] = Field(default_factory=list)
     memory_used: list[MemoryRef] = Field(default_factory=list)
     memory_notes: list[MemoryNote] = Field(default_factory=list)
+    steps: list[ChatStep] = Field(default_factory=list)
 
 
 class ChatThread(ContractModel):

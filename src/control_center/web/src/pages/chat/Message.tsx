@@ -18,12 +18,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAction } from "../../api/actions";
 import { send } from "../../api/client";
-import type { ChatMessage, ChatThread } from "../../api/types";
+import type { ChatLead, ChatMessage, ChatThread } from "../../api/types";
 import { ApprovalPeek } from "../../components/ApprovalPeek";
 import { Markdown } from "../../components/Markdown";
 import { ARRIVE, m } from "../../design/motion";
 import { clockTime } from "../../design/time";
 import { MemoryNotes, UsedMemory } from "./MemoryNotes";
+import { Steps } from "./Steps";
 
 /** Runs one reply control and puts the conversation it answers with on screen. */
 export function useChatControl(chat: ChatThread) {
@@ -190,6 +191,17 @@ function Bubble({ message }: { message: ChatMessage }) {
   );
 }
 
+/** What was said: the Owner's words, or the lead's steps and then its words once there are any. */
+function Said({ message, lead }: { message: ChatMessage; lead: ChatLead }) {
+  if (message.author === "owner") return <Bubble message={message} />;
+  return (
+    <>
+      <Steps message={message} lead={lead} />
+      {(message.text || !message.streaming) && <Bubble message={message} />}
+    </>
+  );
+}
+
 /** Under a finished message: the memory it used or saved, then its controls. */
 function Settled(props: ToolsProps) {
   return (
@@ -213,7 +225,7 @@ export function Message({ message, chat, control, latest }: MessageProps) {
         {editing ? (
           <EditField message={message} control={control} onDone={() => setEditing(false)} />
         ) : (
-          <Bubble message={message} />
+          <Said message={message} lead={chat.lead} />
         )}
         {settled && (
           <Settled

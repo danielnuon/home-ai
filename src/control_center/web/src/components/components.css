@@ -809,8 +809,7 @@ dl.list.facts {
 }
 
 .chat-head {
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--line);
+  --gap: var(--space-1);
 }
 
 .chat {
@@ -820,7 +819,7 @@ dl.list.facts {
 /*
  * On a phone the conversation is part of the page, with one scroller, the page itself: a panel
  * that scrolls inside a page that scrolls catches the finger at its ends and hands the gesture
- * back and forth. The message box stays pinned just above the tab bar.
+ * back and forth.
  */
 .shell-phone .messages {
   max-height: none;
@@ -829,8 +828,8 @@ dl.list.facts {
 
 /*
  * On a phone Chat is a messaging screen, not a card on a page (decision 135): no card frame, the
- * lead's name pinned under the top edge, and the message box resting on the tab bar, both frosted
- * glass running edge to edge. Contacts drop their status line to stay one compact row.
+ * chat's title pinned under the top edge in frosted glass, and the message box floating at the
+ * bottom of the screen. Contacts drop their status line to stay one compact row.
  */
 .shell-phone .chat {
   min-height: 0;
@@ -851,8 +850,7 @@ dl.list.facts {
   top: env(safe-area-inset-top, 0px);
   z-index: 2;
   margin-inline: calc(-1 * var(--space-4));
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--line);
+  padding: var(--space-1) var(--space-4);
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
@@ -868,33 +866,104 @@ dl.list.facts {
 }
 
 /*
- * The message box floats as one pill in the bar's glass (decision 244), one gap above the
- * bar's row. Fixed to the screen, not sticky: a sticky box anchors to its scroller, and where
- * the page scrolls inside a frame (the preview) that bottom edge is not the bar's.
+ * The message box (decision 270): one slim pill that grows with its text, at most one round
+ * button at its end, and a soft glow while the lead works. The radius is half its height at one
+ * line and stays there as it grows, so the button keeps its even 5px inset.
  */
+.composer {
+  display: flex;
+  align-items: flex-end;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  corner-shape: round;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 4px transparent,
+    0 6px 24px rgb(31 35 40 / 0.08),
+    0 1px 2px rgb(31 35 40 / 0.05);
+  transition:
+    border-color 240ms ease-out,
+    box-shadow 240ms ease-out;
+}
+
+.composer[data-working] {
+  border-color: color-mix(in srgb, var(--accent-fill) 55%, var(--line));
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--accent-fill) 14%, transparent),
+    0 6px 24px rgb(31 35 40 / 0.08);
+}
+
+.composer:focus-within {
+  border-color: var(--accent-text);
+}
+
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;
+  margin: 0;
+  padding: 8px 4px 8px var(--space-3);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  line-height: 24px;
+  resize: none;
+  outline: none;
+  scrollbar-width: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Send and Stop share one place, so one fades into the other. */
+.composer-end {
+  flex: none;
+  display: grid;
+  width: 40px;
+  height: 40px;
+}
+
+.composer .send {
+  grid-area: 1 / 1;
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  corner-shape: round;
+  justify-content: center;
+}
+
+.composer .stop {
+  border-color: transparent;
+  background: var(--raised);
+  color: var(--text);
+}
+
+.shell-phone {
+  --composer-height: 52px;
+  --composer-edge: calc(21px + env(safe-area-inset-bottom, 0px) / 4);
+}
+
+/* Fixed to the screen, not sticky: a sticky box anchors to its scroller, and where the page
+   scrolls inside a frame (the preview) that bottom edge is not the screen's. */
 .shell-phone .composer {
   position: fixed;
-  left: calc(var(--tab-bar-edge) + env(safe-area-inset-left));
-  right: calc(var(--tab-bar-edge) + env(safe-area-inset-right));
-  bottom: calc(var(--tab-bar-edge) + var(--tab-bar-size) + var(--tab-bar-gap));
+  left: calc(var(--space-4) + env(safe-area-inset-left));
+  right: calc(var(--space-4) + env(safe-area-inset-right));
+  bottom: var(--composer-edge);
   z-index: 40;
-  box-sizing: border-box;
-  height: var(--composer-height);
-  margin: 0;
-  padding: 4px 4px 4px var(--space-4);
-  gap: var(--space-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  corner-shape: round;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
   animation: composer-in 240ms ease-out;
-  transition:
-    left var(--tab-glide),
-    right var(--tab-glide),
-    bottom var(--tab-glide),
-    height var(--tab-glide);
 }
 
 @keyframes composer-in {
@@ -904,48 +973,16 @@ dl.list.facts {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .composer,
   .shell-phone .composer {
     animation: none;
     transition: none;
   }
 }
 
-.shell-phone .composer .field {
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  outline: none;
-}
-
-.shell-phone .composer:focus-within {
-  outline: 2px solid var(--accent-text);
-  outline-offset: -1px;
-}
-
-/* When the bar steps back the pill glides into its row, between the current tab and
-   Wayfinder, as the status strip does, so no message shows beneath it. */
-.shell-phone:has(.tab-bar[data-back]) .composer {
-  left: calc(
-    var(--tab-bar-edge) + var(--tab-bar-size) + var(--tab-bar-gap) + env(safe-area-inset-left)
-  );
-  right: calc(
-    var(--tab-bar-edge) + var(--fab-size) + var(--tab-bar-gap) + env(safe-area-inset-right)
-  );
-  bottom: var(--tab-bar-edge);
-  height: var(--tab-bar-size);
-}
-
-.shell-phone {
-  --composer-height: 52px;
-}
-
-/* The page ends clear of the pill and the bar's row. */
+/* The page ends clear of the pill. */
 .shell-phone:has(.composer) .content {
-  padding-bottom: calc(
-    var(--tab-bar-height) + var(--composer-height) + var(--tab-bar-gap) + var(--space-3)
-  );
+  padding-bottom: calc(var(--composer-edge) + var(--composer-height) + var(--space-5));
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -955,27 +992,6 @@ dl.list.facts {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
-}
-
-/* A pill field and a round send arrow, as in a messaging app */
-.composer .field {
-  border-radius: var(--radius-pill);
-  corner-shape: round;
-}
-
-.composer .send {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border-radius: 50%;
-  corner-shape: round;
-  justify-content: center;
-}
-
-.shell-phone .composer .send {
-  width: 42px;
-  height: 42px;
 }
 
 /*
@@ -994,8 +1010,6 @@ dl.list.facts {
   left: calc(var(--space-3) + env(safe-area-inset-left));
   right: calc(var(--space-3) + env(safe-area-inset-right));
   bottom: calc(var(--keyboard-inset, 0px) + var(--space-2));
-  height: var(--composer-height);
-  transition: none;
 }
 
 :root[data-keyboard] .shell-phone .content {
@@ -1013,7 +1027,7 @@ dl.list.facts {
 }
 
 .messages-end {
-  scroll-margin-bottom: calc(var(--tab-bar-height, 0px) + 96px);
+  scroll-margin-bottom: calc(var(--composer-edge, 0px) + var(--composer-height, 0px) + 24px);
 }
 
 .messages {
@@ -1052,6 +1066,68 @@ dl.list.facts {
   flex: 1;
 }
 
+/* What the lead did to write a reply (decision 270): one quiet line, and the list it opens. */
+.chat-steps {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.chat-steps[data-live] {
+  color: var(--accent-text);
+}
+
+.chat-steps-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+}
+
+.chat-steps-line button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  padding: 0 var(--space-2) 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-steps-line button svg {
+  flex: none;
+  transition: transform 160ms ease-out;
+}
+
+.chat-steps-line button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.chat-steps-list {
+  margin: 0 0 var(--space-2) 13px;
+  padding-left: 21px;
+  border-left: 2px solid var(--line);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.chat-steps-list ol {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-steps-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
 /* The first control's icon lines up with the text above it. */
 .message.theirs .chat-tools {
   margin-left: calc(-1 * var(--space-2));
@@ -1060,12 +1136,12 @@ dl.list.facts {
 .bubble {
   min-width: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: 18px 18px 18px 6px;
+  border-radius: 20px;
+  corner-shape: round;
   background: var(--raised);
 }
 
 .mine .bubble {
-  border-radius: 18px 18px 6px;
   background: var(--accent-text);
   color: var(--on-accent);
 }

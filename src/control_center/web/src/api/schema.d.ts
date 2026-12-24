@@ -4431,6 +4431,7 @@ export interface components {
      *     oldest first, when there is more than one, and `branch` is this one's place among them, from
      *     1. `stopped` marks a reply the Owner stopped before it finished. `memory_used` lists the
      *     saved notes a reply drew on, and `memory_notes` what the turn saved or learned (15.9.3).
+     *     `steps` is what the lead did to write a reply, in order.
      */
     ChatMessage: {
       /** Id */
@@ -4478,6 +4479,8 @@ export interface components {
       memory_used: components["schemas"]["MemoryRef"][];
       /** Memory Notes */
       memory_notes: components["schemas"]["MemoryNote"][];
+      /** Steps */
+      steps: components["schemas"]["ChatStep"][];
     };
     /**
      * ChatSend
@@ -4495,6 +4498,39 @@ export interface components {
        * @default false
        */
       temporary: boolean;
+    };
+    /**
+     * ChatStep
+     * @description One thing a lead did while writing a reply, in plain words (decision 270).
+     *
+     *     `doing` is shown while it runs ("Checking your chats") and `done` once it has ended ("Checked
+     *     your chats"). `result` is a few words such as "3 found", or empty. All three are written by
+     *     code from the tool's name and counts, never taken from what the tool returned, so a note or a
+     *     web page can't put words here. `look` is true for a step that only read something.
+     */
+    ChatStep: {
+      /** Id */
+      id: string;
+      /** Doing */
+      doing: string;
+      /** Done */
+      done: string;
+      /**
+       * Result
+       * @default
+       */
+      result: string;
+      /**
+       * State
+       * @default done
+       * @enum {string}
+       */
+      state: "running" | "done" | "failed";
+      /**
+       * Look
+       * @default true
+       */
+      look: boolean;
     };
     /**
      * ChatThread

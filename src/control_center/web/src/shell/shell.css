@@ -473,24 +473,21 @@
 }
 
 /*
- * On a page with a message box the conversation must not show between the box, the bar and the
- * screen's edge (Danny, 2026-12-11): the shade there is the page's own colour, solid from just
- * above the box down, with a short fade over its top edge, as under a messaging app's composer.
+ * An open chat has the bottom of the screen to itself (decision 270): the bar, the strip,
+ * Wayfinder and the search field step away, and the chat's back arrow leads to where they are.
+ * The conversation must not show between the box and the screen's edge (the Owner, 2026-12-11): the
+ * shade there is the page's own colour, solid from the middle of the box down.
  */
-.shell-phone:has(.composer) {
-  --tab-shade-height: calc(
-    var(--tab-bar-edge) + var(--tab-bar-gap) + var(--tab-bar-size) + var(--composer-height) +
-      var(--space-5)
-  );
+.shell-phone:has(.composer) :is(.tab-bar, .tab-strip, .wayfinder-fab, .top-bar) {
+  display: none;
 }
 
-/* Stepped back, the box sits in the bar's row, so the solid part covers that row. */
-.shell-phone:has(.composer):has(.tab-bar[data-back]) {
-  --tab-shade-height: calc(var(--tab-bar-edge) + var(--tab-bar-size) + var(--space-5));
+.shell-phone:has(.composer) {
+  --tab-shade-height: calc(var(--composer-edge) + var(--composer-height));
 }
 
 .shell-phone:has(.composer) .tab-shade {
-  background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
+  background: linear-gradient(to bottom, transparent, var(--bg) 26px);
 }
 
 .tab-shade {
@@ -720,4 +717,14 @@
  */
 :root:has(.shell-phone) .toasts {
   bottom: calc(var(--tab-bar-height) + var(--tab-strip-height) + var(--tab-bar-gap));
+}
+
+/* The chat's own header names it, so the page's title is kept for screen readers only. */
+.shell-phone:has(.composer) .page-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

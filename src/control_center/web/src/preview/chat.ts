@@ -158,6 +158,7 @@ function blank(world: MockWorld, leadId: string, threadId: string, parent: strin
     sibling_ids: [],
     memory_used: [],
     memory_notes: [],
+    steps: [],
   };
 }
 
