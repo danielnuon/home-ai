@@ -74,8 +74,10 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_review
 import occupancy
 import review_fix
+import review_job
 import run_export
 import shim
 import spec_check
@@ -113,7 +115,7 @@ EXPORT_REVIEW_CAP = 16_000
 EXPORT_REVIEWS = 8
 SPLIT_NOTE = "needs a split or a rewrite: it hit its limit"
 """Prefix of the note on a task blocked by the limit rule; Brain and STATUS.md show it."""
-JOBS = ("code", "draft", "triage", "summarize")
+JOBS = ("code", "draft", "triage", "summarize", "review")
 """Job kinds (spec v2 section 9); a spec names one in ``job:``, default ``code``."""
 DATA_CLASSES = ("public", "internal", "restricted")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -608,7 +610,10 @@ class Queue:
         """Record an attempt's outcome: review on success, else retry or block."""
         task["pid"] = None
         self._write_metrics(task, outcome)
+        record = outcome.pop("local_review", None)  # findings stay out of the history
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
+        if task.get("job") == "review" and self._finish_review(task, outcome, record):
+            return
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
             task.update({k: outcome[k] for k in ("sha", "risk") if k in outcome})
@@ -649,6 +654,42 @@ class Queue:
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
         self.save(task, "blocked" if out_of_tries else "failed", task["note"])
+
+    def store_local_review(self, task: Task, record: dict[str, Any]) -> None:
+        """Put an advisory verdict on the task it is about, and change nothing else there.
+
+        Dropped when that task is gone, is being worked on again, or has a newer commit.
+        """
+        reviewed = self._maybe_load(str(task.get("reviews")))
+        if (
+            reviewed is None
+            or reviewed["state"] in ("pending", "running")
+            or reviewed.get("sha", task["review_sha"]) != task["review_sha"]
+        ):
+            self.log(f"verdict of {task['id']} dropped: the reviewed task changed")
+            return
+        reviewed["local_review"] = record
+        self.save(reviewed, "local_review")
+
+    def _finish_review(self, task: Task, outcome: Outcome, record: dict[str, Any] | None) -> bool:
+        """Settle a review task; False when the normal retry should run."""
+        infra = bool(outcome.get("infra"))
+        note = str(outcome.get("note", ""))
+        if not outcome.get("ok"):
+            if infra:
+                gives_up = task.get("infra_failures", 0) + 1 >= INTERRUPT_CAP
+            else:
+                spent = task["attempts"] >= task["max_attempts"]
+                gives_up = spent or bool(outcome.get("final")) or self._limit_block(task, outcome)
+            if not gives_up:
+                return False
+            meta = {"model": task.get("review_model"), "sha": task.get("review_sha"), "time": now()}
+            record = local_review.read_review("", meta) | {"error": note[:200]}
+        if record is not None and not infra and task.get("review_sha"):
+            self.store_local_review(task, record)
+        task.update(state="done" if outcome.get("ok") else "cancelled", note=note[:300])
+        self.save(task, task["state"], task["note"])
+        return True
 
     def write_status(self) -> None:
         """Rewrite ``status.json`` and ``STATUS.md`` from the task states."""
@@ -1124,6 +1165,8 @@ def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any
            "--timeline", str(trail)]  # fmt: skip
     if task.get("data_class", "public") not in run_export.SHOWN_CLASSES:
         cmd.append("--no-excerpts")  # a restricted (or unknown) job's command output is never kept
+    if task.get("job") == "review":  # run.py writes the diff between the two commits
+        cmd += ["--review-model", task["review_model"], "--review-base", task["review_base"]]
     with log.open("a") as out:
         out.write(f"$ {' '.join(cmd)}\n")
     proc = subprocess.Popen(
@@ -1160,6 +1203,8 @@ def wait_exporting(
 
 def share_timeline(q: Queue, task: Task, trail: Path, *, running: bool) -> None:
     """Copy the attempt's timeline into Brain's export; a failure is logged, never raised."""
+    if task.get("job") == "review":  # Brain shows no reviews
+        return
     try:
         run_export.export_run(q.export_dir, task, task["attempts"], trail, running=running)
     except Exception as err:  # noqa: BLE001 (Brain's view is best-effort; it never stops a job)
@@ -1499,8 +1544,49 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     return {"ok": True, "branch": where, "sha": sha, "risk": risk, "note": note}
 
 
+def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
+    """Run the advisory reviewer on one commit and read its verdict from the patch.
+
+    Nothing of a review is checked out, committed or pushed.
+
+    Args:
+        task: The review task, made by ``Queue.add_review``.
+        q: The queue.
+        log: The attempt's log file.
+        brief: Gets the run's numbers, also when the attempt fails.
+
+    Returns:
+        The outcome, with the verdict's record as ``local_review``.
+
+    Raises:
+        AttemptFailed: The queue did not make this review, or the run gave no usable verdict.
+    """
+    sha, model = task.get("review_sha"), task.get("review_model")
+    made_here = all((task.get("reviews"), sha, model, task.get("review_base")))
+    if not made_here or task.get("data_class") != "public":
+        raise AttemptFailed("not a review the queue made", final=True)
+    result, output = run_agent(task, str(sha), log, q)
+    if result is None:
+        raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
+    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage")
+    brief.update({k: result.get(k) for k in keys})
+    try:
+        patch = (Path(result["task_dir"]) / "patch.diff").read_text(errors="replace")
+    except OSError:
+        raise AttemptFailed("the review left no patch", infra=True) from None
+    meta = {"model": model, "sha": sha, "time": now(), "minutes": result.get("minutes")}
+    record = local_review.read_review(patch, meta)
+    if record["verdict"] == "none":
+        advice = f"Write {review_job.VERDICT_PATH} exactly in the answer format, then submit."
+        raise AttemptFailed(f"no usable verdict: {record['error']}", feedback=advice)
+    note = f"advisory: {record['verdict']}"
+    return {"ok": True, "branch": None, "note": note, "local_review": record}
+
+
 def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
     """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
+    if task.get("job") == "review":
+        return review_attempt(task, q, log, brief)
     if task.get("job", "code") != "code":
         return draft_attempt(task, q, log)
     return _run_code_path(task, base, q, log, brief)
