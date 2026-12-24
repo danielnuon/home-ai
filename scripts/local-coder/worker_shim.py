@@ -21,6 +21,8 @@ import dataclasses
 import hmac
 import json
 import os
+import re
+import secrets
 import sys
 import threading
 import time
@@ -60,6 +62,9 @@ task contexts (the first A1 run). 12,000 was too slow the other way: a call that
 leaves no answer anyway and costs about 3 minutes before the no-thinking retry (R-65 replay,
 2026-12-09). 6,000 halves that, and the retry still answers."""
 
+
+SEED_LIMIT = 2**31
+"""Seeds are 1 to one less than this; the engine reads seed 0 as "always the likeliest token"."""
 
 REVIEW_REASONING = 2000
 """Thinking tokens per step of a review, a third of the coder's, because the reviewer model
@@ -168,6 +173,60 @@ def to_completion(text: str, records: list[Any], model: str, thinking: str = "")
     }
 
 
+_THOUGHT_CALL = re.compile(
+    r"<tool_call>\s*<function=[^>\s]+>(?:(?!<tool_call>).)*</function>\s*(?:</tool_call>)?\s*\Z",
+    re.S,
+)
+"""A complete tool call that ends the thinking. The model often writes its call there and stops,
+which leaves an empty answer (389 of 25,469 calls in three days, 2026-12-24)."""
+_FINISH = "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+_FINISH_LINE = re.compile(rf"^{_FINISH}\b", re.M)
+_STRAY_END = re.compile(r"(?:\s*(?:```|</parameter>|</function>|</tool_call>))+\s*\Z")
+
+
+_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
+
+
+def _finish_command(text: str) -> str:
+    """The finish command at the start of ``text``, without any words the model wrote after it.
+
+    Left in, those words would run as shell commands, and an error there blocks the hand-in.
+    """
+    first, _, rest = text.partition("\n")
+    opened = _HEREDOC.search(first)
+    if opened is None:
+        return _STRAY_END.sub("", first)
+    lines = rest.split("\n")
+    end = next((i for i, line in enumerate(lines) if line.strip() == opened.group(2)), None)
+    if end is None:  # never closed: the shell reads to the end, which is the summary
+        return _STRAY_END.sub("", text)
+    return "\n".join([first, *lines[:end], opened.group(2)])
+
+
+def recovered(text: str, thinking: str) -> str:
+    """The reply with a tool call the model wrote in the wrong place put where it belongs.
+
+    Two slips are repaired: a complete call at the very end of the thinking with an empty answer,
+    and the finish command written as plain text. Anything else comes back unchanged, so the
+    agent is still told that it called no tool.
+
+    Args:
+        text: What the model wrote outside its thinking.
+        thinking: What it wrote inside.
+
+    Returns:
+        ``text``, or the call in the form ``parse_reply`` reads.
+    """
+    if not text.strip():
+        call = _THOUGHT_CALL.search(thinking)
+        return call.group(0).strip() if call else text
+    finish = None if parse_reply(text).tool else _FINISH_LINE.search(text)
+    if finish is None:
+        return text
+    command = _finish_command(text[finish.start() :])
+    return json.dumps({"name": "bash", "arguments": {"command": command}})
+
+
 _EMPTY_CAPS = 2
 _DIRECT_REQUESTS = 3
 
@@ -187,6 +246,12 @@ class Shim:
     def _next_call(self, body: dict[str, Any]) -> Call:
         """Only this run can consume its short direct-response window."""
         call = to_call(body, self.review_model)
+        if not self.review_model:
+            # Without a seed the engine always takes the likeliest token. The coder then went round
+            # in circles, and a retry replayed the failed attempt (the first tries' commands came
+            # back word for word). Qwen recommends sampling for coding. Reviews keep seed 0, so
+            # the comparison with the frontier reviews stays like for like.
+            call = dataclasses.replace(call, seed=1 + secrets.randbelow(SEED_LIMIT - 1))
         with self._state_lock:
             if self._direct_left:
                 self._direct_left -= 1
@@ -194,7 +259,7 @@ class Shim:
         return call
 
     def _observe(self, retried: bool, answered: bool) -> None:
-        """Prefer the fallback briefly after repeated caps where it actually worked."""
+        """Prefer the fallback briefly after repeated empty replies where it actually worked."""
         with self._state_lock:
             if not answered:
                 self._direct_left = 0
@@ -223,19 +288,22 @@ class Shim:
 
         call.on_token = sink
         records = self.worker.run(call)
-        text = "".join(words)
+        text = recovered("".join(words), "".join(thoughts))
         retry_needed = (
-            call.think and not text.strip() and bool(records) and records[-1].stop_reason == "cap"
+            call.think
+            and not text.strip()
+            and bool(records)
+            and records[-1].stop_reason in {"cap", "finished"}
         )
         if retry_needed:
-            # Thinking used the whole budget and left no answer (c7a: three such replies in a
-            # row ended the run). Ask once more without thinking so the agent gets an answer.
+            # Thinking used the whole budget, or stopped, and left no answer (c7a: three such
+            # replies in a row ended the run). Ask once more without thinking for an answer.
             words.clear()
             attempts.clear()  # the capped thinking stays: it is why the agent took this step
             retry = dataclasses.replace(call, think=False, reasoning_budget=None)
             retry.on_token = sink
             records = [*records, *self.worker.run(retry)]
-            text = "".join(words)
+            text = recovered("".join(words), "")
         self._observe(retry_needed, bool(text.strip()))
         for r in records:
             # One line per worker call, for measuring the prompt cache and decode speed (R-65).

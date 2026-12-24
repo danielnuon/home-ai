@@ -280,6 +280,14 @@ test("a waiting job opens to what it waits for and what waits on it", async () =
   expect(within(sheet).getByRole("link", { name: /Show ideas/ })).toBeInTheDocument();
 });
 
+test("closing a job opened from a full list returns to that list", async () => {
+  queueAnd({}, { tasks: overview().tasks });
+  renderPage(<LocalAgents />, "/agents?show=next");
+  fireEvent.click(await screen.findByRole("link", { name: /List ideas/ }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+  expect(screen.getByRole("navigation", { name: "Which jobs" })).toBeInTheDocument();
+});
+
 test("a private waiting job shows neither its id nor its title", async () => {
   const secret = task({ id: "rent-roll-fix", title: "Rent roll", data_class: "restricted" });
   queueAnd({}, { tasks: [secret] });

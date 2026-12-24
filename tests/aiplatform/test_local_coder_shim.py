@@ -232,13 +232,14 @@ def test_shim_retries_without_thinking_when_the_cap_leaves_no_answer():
     assert worker.calls[1].task_id == worker.calls[0].task_id
 
 
-def test_shim_does_not_retry_an_answer_or_a_finished_empty_reply():
-    """Only an empty reply stopped by the cap is retried."""
+def test_shim_retries_only_an_empty_reply():
+    """An answer is never retried; an empty reply gets one retry without thinking."""
     capped = FakeWorker([("thinking", True, 0), ("Done.", False, 0)], stop="cap")
     ws.Shim(capped, "k" * 40).complete({"messages": [{"role": "user", "content": "hi"}]})
     finished = FakeWorker([("thinking", True, 0)])
     ws.Shim(finished, "k" * 40).complete({"messages": [{"role": "user", "content": "hi"}]})
-    assert len(capped.calls) == len(finished.calls) == 1
+    assert len(capped.calls) == 1
+    assert [c.think for c in finished.calls] == [True, False]
 
 
 # --- Tests 9-10: authorized and HTTP ---

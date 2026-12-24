@@ -10,6 +10,7 @@ import { Ambient } from "../design/Ambient";
 import { ARRIVE, m } from "../design/motion";
 import { startScrollLight } from "../design/light";
 import { useLayout } from "../design/useLayout";
+import { BackButton } from "./BackButton";
 import { Banners } from "./Banners";
 import { GuideProvider, WayfinderButton } from "./Guide";
 import { HelpMenu } from "./Help";
@@ -51,6 +52,7 @@ function PageArrival() {
   const { pathname } = useLocation();
   return (
     <m.div key={pathname} className="page-arrival" {...ARRIVE}>
+      <BackButton />
       <Outlet />
     </m.div>
   );
