@@ -84,6 +84,7 @@ import run_export
 import sandbox_kills
 import shim
 import spec_check
+import verify_gates
 
 HERE = Path(__file__).resolve().parent
 HOME_AI = Path.home() / "home-ai"
@@ -1285,15 +1286,16 @@ def share_timeline(q: Queue, task: Task, trail: Path, *, running: bool) -> None:
         q.log(f"timeline export for {task['id']} failed: {err}")
 
 
-def patched_clone(folder: Path, base: str, patch: Path, log: Path) -> bool:
+def patched_clone(folder: Path, base: str, patch: Path, log: Path, *, include: str = "") -> bool:
     """Make a fresh clone at ``base`` in ``folder`` with ``patch`` staged; True if it worked."""
     clone = folder / "repo"
+    only = [f"--include={include}"] if include else []  # Then only matching files are applied.
     shutil.rmtree(folder, ignore_errors=True)
     # From the mini's own repo, never from the clone the agent could write to (its .git included).
     steps = [
         ["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)],
         ["git", "-C", str(clone), "checkout", "-q", "--detach", base],
-        ["git", "-C", str(clone), "apply", "--index", str(patch)],
+        ["git", "-C", str(clone), "apply", "--index", *only, str(patch)],
     ]
     return not any(sh(step, log) for step in steps)
 
@@ -1307,12 +1309,16 @@ def verify(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     check_dir = task_dir.parent / f"{task_dir.name}-check"
     if not patched_clone(check_dir, result["base"], task_dir / "patch.diff", log):
         return False, "patch does not apply to its base"
-    checks = parse_front((task_dir / "spec.md").read_text()).get("checks") or []
+    front = parse_front((task_dir / "spec.md").read_text())
+    checks = front.get("checks") or []
     for check in checks:
         ok, why = run_contained(run, check_dir, task["class"], str(check), log)
         if not ok:
             return False, f"check failed: {check} ({why})"
-    return True, f"{len(checks)} checks passed"
+    ok, note = _run_gates(run, task, result, front, log)
+    if not ok:
+        return False, note
+    return True, f"{len(checks)} checks passed" + (f"; {note}" if note else "")
 
 
 def run_contained(run: Any, check_dir: Path, cls: str, check: str, log: Path) -> tuple[bool, str]:
@@ -1407,6 +1413,69 @@ def _gate_run(  # noqa: PLR0913, PLR0917 (gate_run needs all these params)
         return (code, data.decode(errors="replace"))
     finally:
         subprocess.run(["docker", "rm", "-f", cid_or_err], capture_output=True, check=False)
+
+
+def _run_gates(
+    run: Any, task: Task, result: dict[str, Any], front: dict[str, Any], log: Path
+) -> tuple[bool, str]:
+    """Run the factory's gates on the patch in clones of their own; (passed, note).
+
+    The checks' tests ran in the check clone and may have changed it, so it is not used here.
+    The protected list and the mutation script come from the task's base, never from the patch.
+    """
+    task_dir, base = Path(result["task_dir"]), result["base"]
+    patch_file = task_dir / "patch.diff"
+    patch = patch_file.read_text(encoding="utf-8", errors="replace")
+    protected = _base_file(base, "config/factory/protected_paths.txt")
+    if protected is None:
+        return False, "protected list missing on the base"
+    script = _base_file(base, "scripts/local-coder/mutate.py")
+    if script is None:
+        return False, "mutate.py missing on the base"
+    folder = task_dir.parent / f"{task_dir.name}-gates"
+    red = task_dir.parent / f"{task_dir.name}-red"
+
+    def runner(command: str, on_base: bool, timeout_s: int) -> tuple[int, str]:
+        """Run one gate command; on the base, with only the patch's tests, for the red check."""
+        if on_base and not patched_clone(red, base, patch_file, log, include="tests/*"):
+            return 125, ""
+        return _gate_run(run, red if on_base else folder, task["class"], command, timeout_s, log)
+
+    try:
+        if not patched_clone(folder, base, patch_file, log):
+            return False, "patch does not apply to its base"
+        try:
+            _write_new(folder / "repo" / verify_gates.MUTATE_SCRIPT, script)
+            _write_new(folder / "repo" / "patch.diff", patch)
+        except OSError:
+            return False, "gate: the patch may not add the gate's own files"
+        report = folder / "repo" / verify_gates.MUTATION_REPORT
+        return verify_gates.run_gates(front, patch, protected, runner, lambda: _read_report(report))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(red, ignore_errors=True)
+
+
+def _gate_feedback(note: str) -> str:
+    """Return what the next attempt should do about a failed gate, or "" for other failures."""
+    if note.startswith("gate:") and "touches protected paths" in note:
+        return (
+            "Do not change protected files (config/factory/protected_paths.txt lists them); "
+            "undo those changes."
+        )
+    if note.startswith("gate:") and "weakens tests" in note:
+        return "Do not remove or skip tests or weaken assertions; restore them."
+    if note.startswith("red check:"):
+        return (
+            "Your new tests must fail on the base before the code exists; make them test the "
+            "behaviour the spec asks for."
+        )
+    if note.startswith("mutation:"):
+        return (
+            "Your tests do not catch enough changes to the code you wrote; add assertions on "
+            "exact values and edge cases."
+        )
+    return ""
 
 
 def _needs_preflight(task: Task) -> bool:
@@ -1730,7 +1799,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
         raise AttemptFailed("no change", feedback="You submitted without changing any file.")
     passed, note = verify(task, result, log)
     if not passed:
-        raise AttemptFailed(note)
+        raise AttemptFailed(note, feedback=_gate_feedback(note))
     where = _publish_or_fail(task, result, log)
     risk = risk_of((q.root / "tasks" / f"{task['id']}.md").read_text())
     sha = published_commit(where)
