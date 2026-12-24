@@ -2126,7 +2126,8 @@ def main() -> None:
     ap.add_argument("--root", type=Path, default=ROOT)
     ap.add_argument("--workers", type=int, default=None, help="default: <root>/workers, else 2")
     args = ap.parse_args()
-    q = Queue(args.root, EXPORT_DIR)
+    # Only the supervisor writes Brain's export: `status` doesn't know the worker count.
+    q = Queue(args.root, None if args.command == "status" else EXPORT_DIR)
     if args.command == "status":
         q.write_status()
         sys.stdout.write((q.root / "STATUS.md").read_text())
