@@ -20,9 +20,9 @@ import sqlite3
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from threading import RLock
-from typing import NoReturn
+from typing import Any, cast
 
 KINDS = ("new", "stop")
 STATES = ("open", "sent", "dismissed", "lapsed")
@@ -75,18 +75,6 @@ class BuildOrder:
     created: str
     decided: str | None
     digest: str
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; the last task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def new_id(kind: str, now: datetime) -> str:
@@ -150,7 +138,7 @@ def request_text(title: str, text: str) -> str:
 
     Raises:
         OrderError: A rule is broken. The message says which, without quoting the words.
-    """  # noqa: DOC502 the queue task writing the body raises it
+    """
     title = title.strip()
     text = text.strip()
 
@@ -199,6 +187,69 @@ class BuildOrders:
         with lock:
             conn.execute(SCHEMA)
 
+    def _lapse_old(self) -> None:
+        """Lapse open orders older than :data:`KEEP_DAYS`.
+
+        Sets their state to ``lapsed`` and ``decided`` to the current time.
+        """
+        cutoff = (self.clock() - timedelta(days=KEEP_DAYS)).isoformat()
+        self.conn.execute(
+            "UPDATE build_orders SET state = 'lapsed', decided = ? "
+            "WHERE state = 'open' AND created < ?",
+            (self.clock().isoformat(), cutoff),
+        )
+
+    def _row_to_order(self, row: tuple[Any, ...]) -> BuildOrder:
+        """Turn a database row into a :class:`BuildOrder`.
+
+        Args:
+            row: A row from the build_orders table.
+
+        Returns:
+            The :class:`BuildOrder` with a computed digest.
+        """
+        kind, item, text = row[1], row[4], row[3]
+        return BuildOrder(
+            id=row[0],
+            kind=row[1],
+            title=row[2],
+            text=row[3],
+            item=row[4],
+            thread_id=row[5],
+            reply_id=row[6],
+            outside=bool(row[7]),
+            state=row[8],
+            created=row[9],
+            decided=row[10],
+            digest=digest_of(kind, item, text),
+        )
+
+    def _open_order(self, reply_id: str) -> tuple[Any, ...] | None:
+        """Read an open order for a reply or return None.
+
+        Args:
+            reply_id: The reply to look up.
+
+        Returns:
+            The row or None if no open order exists.
+        """
+        result = self.conn.execute(
+            "SELECT * FROM build_orders WHERE reply_id = ? AND state = 'open'",
+            (reply_id,),
+        ).fetchone()
+        return cast(tuple[Any, ...] | None, result)
+
+    def _count_open(self) -> int:
+        """Count open orders.
+
+        Returns:
+            The count of open orders.
+        """
+        result = self.conn.execute(
+            "SELECT COUNT(*) FROM build_orders WHERE state = 'open'",
+        ).fetchone()[0]
+        return cast(int, result)
+
     def propose(  # noqa: PLR0913,PLR0917 (one order has this many facts)
         self, kind: str, title: str, text: str, item: str, thread_id: str, reply_id: str,
         outside: bool,
@@ -232,9 +283,95 @@ class BuildOrders:
 
         Raises:
             OrderError: A check failed; nothing is stored.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = kind, title, text, item, thread_id, reply_id, outside
-        _not_written("ad4b-order-store")
+        """
+        with self.lock:
+            self._lapse_old()
+            if kind not in KINDS:
+                raise OrderError("Say new or stop.")
+            # Check no order already exists for this reply
+            row = self._open_order(reply_id)
+            if row is not None:
+                raise OrderError("One card per answer.")
+            # Check open count
+            open_count = self._count_open()
+            if open_count >= MAX_OPEN:
+                raise OrderError("Three cards already wait for the Owner.")
+            now = self.clock().isoformat()
+            if kind == "new":
+                processed_title = title.strip()
+                processed_text = request_text(title, text)
+                order_id = new_id(kind, self.clock())
+                self.conn.execute(
+                    "INSERT INTO build_orders "
+                    "(id, kind, title, text, item, thread_id, "
+                    "reply_id, outside, state, created, decided) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        order_id,
+                        kind,
+                        processed_title,
+                        processed_text,
+                        order_id,
+                        thread_id,
+                        reply_id,
+                        int(outside),
+                        "open",
+                        now,
+                        None,
+                    ),
+                )
+                return self._row_to_order(
+                    self.conn.execute(
+                        "SELECT * FROM build_orders WHERE id = ?", (order_id,)
+                    ).fetchone()
+                )
+            else:
+                # stop kind
+                # item must be the id of a new order in state sent
+                sent_row = self.conn.execute(
+                    "SELECT * FROM build_orders WHERE id = ? AND kind = 'new' AND state = 'sent'",
+                    (item,),
+                ).fetchone()
+                if sent_row is None:
+                    raise OrderError(
+                        "Only work sent from this chat with Atlas can be stopped here. "
+                        "Claude and Codex decide about theirs."
+                    )
+                # No open stop may name it
+                existing_stop = self.conn.execute(
+                    "SELECT * FROM build_orders "
+                    "WHERE item = ? AND kind = 'stop' AND state = 'open'",
+                    (item,),
+                ).fetchone()
+                if existing_stop is not None:
+                    raise OrderError("A card to stop that is already waiting.")
+                processed_title = sent_row[2]  # title of the sent order
+                processed_text = request_text(title, text)
+                order_id = new_id(kind, self.clock())
+                self.conn.execute(
+                    "INSERT INTO build_orders "
+                    "(id, kind, title, text, item, thread_id, "
+                    "reply_id, outside, state, created, decided) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        order_id,
+                        kind,
+                        processed_title,
+                        processed_text,
+                        item,
+                        thread_id,
+                        reply_id,
+                        int(outside),
+                        "open",
+                        now,
+                        None,
+                    ),
+                )
+                return self._row_to_order(
+                    self.conn.execute(
+                        "SELECT * FROM build_orders WHERE id = ?", (order_id,)
+                    ).fetchone()
+                )
 
     def in_thread(self, thread_id: str) -> list[BuildOrder]:
         """The orders of one chat, oldest first.
@@ -245,8 +382,13 @@ class BuildOrders:
         Returns:
             The orders in every state.
         """
-        _ = thread_id
-        _not_written("ad4b-order-store")
+        with self.lock:
+            self._lapse_old()
+            rows = self.conn.execute(
+                "SELECT * FROM build_orders WHERE thread_id = ? ORDER BY created",
+                (thread_id,),
+            ).fetchall()
+            return [self._row_to_order(r) for r in rows]
 
     def check(self, order_id: str, digest: str) -> BuildOrder:
         """The open order the Owner is looking at. Changes nothing.
@@ -261,9 +403,21 @@ class BuildOrders:
         Raises:
             OrderError: No such order ("That card isn't there."); not open ("That card was already
                 answered."); or another digest ("The card changed. Read it again.").
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = order_id, digest
-        _not_written("ad4b-order-store")
+        """
+        with self.lock:
+            self._lapse_old()
+            row = self.conn.execute(
+                "SELECT * FROM build_orders WHERE id = ?",
+                (order_id,),
+            ).fetchone()
+            if row is None:
+                raise OrderError("That card isn't there.")
+            if row[8] != "open":
+                raise OrderError("That card was already answered.")
+            order = self._row_to_order(row)
+            if order.digest != digest:
+                raise OrderError("The card changed. Read it again.")
+            return order
 
     def settle(self, order_id: str, state: str) -> BuildOrder:
         """Close an open order after the Owner decided.
@@ -278,6 +432,24 @@ class BuildOrders:
         Raises:
             OrderError: Another ``state`` ("Say sent or dismissed."), no such order, or it is not
                 open, with the words of :meth:`check`.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = order_id, state
-        _not_written("ad4b-order-store")
+        """
+        with self.lock:
+            self._lapse_old()
+            if state not in ("sent", "dismissed"):
+                raise OrderError("Say sent or dismissed.")
+            row = self.conn.execute(
+                "SELECT * FROM build_orders WHERE id = ?",
+                (order_id,),
+            ).fetchone()
+            if row is None:
+                raise OrderError("That card isn't there.")
+            if row[8] != "open":
+                raise OrderError("That card was already answered.")
+            now = self.clock().isoformat()
+            self.conn.execute(
+                "UPDATE build_orders SET state = ?, decided = ? WHERE id = ?",
+                (state, now, order_id),
+            )
+            return self._row_to_order(
+                self.conn.execute("SELECT * FROM build_orders WHERE id = ?", (order_id,)).fetchone()
+            )
