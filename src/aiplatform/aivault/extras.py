@@ -138,7 +138,7 @@ def renewals(
         SELECT rel, title, area, status, body
         FROM notes
         WHERE type = 'asset'
-          AND status NOT IN ('done', 'dropped')
+          AND (status IS NULL OR status NOT IN ('done', 'dropped'))
           {hidden_clause}
         """,
         list(hidden_areas) if hidden_areas else [],
@@ -148,15 +148,17 @@ def renewals(
     for row in rows:
         rel, title, area, _status, body = row
 
-        # Find warranty_end date in body
-        match = _WARRANTY_END.search(body)
-        if not match:
-            continue
-
-        date_str = match.group(1)
-        try:
-            warranty_date = datetime.strptime(date_str, "%Y-%m-%d").date()
-        except ValueError:
+        # Find first valid warranty_end date using finditer
+        warranty_date = None
+        for match in _WARRANTY_END.finditer(body):
+            date_str = match.group(1)
+            try:
+                warranty_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if warranty_date is not None:
+                break
+        if warranty_date is None:
             continue
 
         # Check range: today - RENEWAL_DAYS to today + RENEWAL_DAYS, both included

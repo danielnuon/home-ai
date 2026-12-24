@@ -462,6 +462,87 @@ class TestRenewals:
         result = extras.renewals(conn, [], TODAY)
         assert len(result) == 0
 
+    def test_status_none_is_in(self) -> None:
+        """An asset with status None is included."""
+        idx = _make_index()
+        conn = idx.conn
+        _insert_note(
+            conn,
+            rel="assets/null_status.md",
+            note_type="asset",
+            title="Null status asset",
+            area="hardware",
+            status=None,
+            next_action=None,
+            updated=None,
+            mtime=_mtime(1),
+            body="- warranty_end: 2026-06-15\nSome notes",
+        )
+        result = extras.renewals(conn, [], TODAY)
+        assert len(result) == 1
+        assert result[0]["when"] == "2026-06-15"
+
+    def test_status_done_is_out(self) -> None:
+        """An asset with status 'done' is not included."""
+        idx = _make_index()
+        conn = idx.conn
+        _insert_note(
+            conn,
+            rel="assets/done.md",
+            note_type="asset",
+            title="Done asset",
+            area="hardware",
+            status="done",
+            next_action=None,
+            updated=None,
+            mtime=_mtime(1),
+            body="- warranty_end: 2026-06-15\nSome notes",
+        )
+        result = extras.renewals(conn, [], TODAY)
+        assert len(result) == 0
+
+    def test_status_dropped_is_out(self) -> None:
+        """An asset with status 'dropped' is not included."""
+        idx = _make_index()
+        conn = idx.conn
+        _insert_note(
+            conn,
+            rel="assets/dropped.md",
+            note_type="asset",
+            title="Dropped asset",
+            area="hardware",
+            status="dropped",
+            next_action=None,
+            updated=None,
+            mtime=_mtime(1),
+            body="- warranty_end: 2026-06-15\nSome notes",
+        )
+        result = extras.renewals(conn, [], TODAY)
+        assert len(result) == 0
+
+    def test_two_warranty_lines_invalid_then_valid(self) -> None:
+        """First line has invalid date 2026-02-31, second has valid 2026-06-10.
+
+        The second must be used.
+        """
+        idx = _make_index()
+        conn = idx.conn
+        _insert_note(
+            conn,
+            rel="assets/two_lines.md",
+            note_type="asset",
+            title="Two warranty lines",
+            area="hardware",
+            status="active",
+            next_action=None,
+            updated=None,
+            mtime=_mtime(1),
+            body="- warranty_end: 2026-02-31\n- warranty_end: 2026-06-10\nSome notes",
+        )
+        result = extras.renewals(conn, [], TODAY)
+        assert len(result) == 1
+        assert result[0]["when"] == "2026-06-10"
+
 
 class TestBoth:
     """Shared tests for both nudges and renewals."""
