@@ -20,6 +20,11 @@
   </array>
   <key>StartInterval</key><integer>900</integer>
   <key>RunAtLoad</key><true/>
+  <!-- Relaunch only after a non-zero exit (RESTART_EXIT after a code update, or a crash);
+       a clean idle exit stays down until a file lands or the timer fires. -->
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>30</integer>
   <key>ProcessType</key><string>Background</string>
   <key>LowPriorityIO</key><true/>
   <key>Nice</key><integer>5</integer>

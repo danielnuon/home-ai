@@ -581,6 +581,25 @@ YAML_FIRST = "!&*%@`{}[],?|>#\"'-:"
 """First characters that make :func:`task_spec` quote a list item."""
 
 
+def _list_item(value: str) -> str:
+    """Quote a list item for YAML when it would be misread.
+
+    Returns the value in single quotes, with each ``'`` inside doubled,
+    when the value is empty, holds ``": "`` or ``" #"``, ends with ``":"``,
+    or its first character is in :data:`YAML_FIRST`; otherwise the value
+    as it is.
+    """
+    if (
+        value == ""
+        or ": " in value
+        or " #" in value
+        or value.endswith(":")
+        or (value and value[0] in YAML_FIRST)
+    ):
+        return f"'{value.replace(chr(39), chr(39) + chr(39))}'"
+    return value
+
+
 def task_spec(front: Mapping[str, Any], title: str, sections: Sequence[tuple[str, str]]) -> str:
     """One queue spec: front matter, title and sections.
 
@@ -604,7 +623,7 @@ def task_spec(front: Mapping[str, Any], title: str, sections: Sequence[tuple[str
     for key, value in front.items():
         if isinstance(value, list | tuple):
             out.append(f"{key}:")
-            out += [f"  - '{v}'" if ": " in v or " #" in v else f"  - {v}" for v in value]
+            out += [f"  - {_list_item(v)}" for v in value]
         else:
             out.append(f"{key}: {value}")
     parts = ["\n".join([*out, "---", f"# {title}"])]
