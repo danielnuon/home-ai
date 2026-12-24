@@ -391,11 +391,12 @@ phase2_install() {
     # New code or a new lock: restart, so the worker loads them.
     if running "$P2_AGENT" "gui/$uid"; then
       if may_restart "$P2_AGENT"; then run launchctl kickstart -k "gui/$uid/$P2_AGENT"; did "restarted $P2_AGENT"; fi
-    else run launchctl bootstrap "gui/$uid" "$dst"; did "loaded $P2_AGENT"; fi
+    else run bootstrap_job "gui/$uid" "$dst"; did "loaded $P2_AGENT"; fi
   else
     run install -o "$OWNER" -g staff -m 644 "$src" "$dst"; did "$dst"
     run launchctl bootout "gui/$uid/$P2_AGENT" 2>/dev/null || true
-    run launchctl bootstrap "gui/$uid" "$dst"; did "loaded $P2_AGENT"
+    ((DRY_RUN)) || wait_unloaded "gui/$uid/$P2_AGENT"
+    run bootstrap_job "gui/$uid" "$dst"; did "loaded $P2_AGENT"
   fi
 }
 phase2_check() {
