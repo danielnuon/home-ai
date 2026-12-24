@@ -84,6 +84,10 @@ class AivaultVault:
         fields = request.model_dump()
         return CaptureResult.model_validate(self._ask("brain.capture", **fields))
 
+    def save_idea(self, name: str, text: str) -> str:
+        """Save a framed idea as a new internal note; its path in the class folder."""
+        return str(self._ask("brain.idea", name=name, text=text)["rel"])
+
     def recent(self, folder: RecentFolder) -> RecentNotes:
         """The newest notes in the captures or drafts folder."""
         return RecentNotes.model_validate(self._ask("brain.recent", folder=folder))
