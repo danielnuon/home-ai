@@ -158,3 +158,46 @@ class TestConfirm:
         ideas.start("x")
         with pytest.raises(ConflictError):
             ideas.confirm("idea-mock-1")
+
+
+class TestAnswerTurnsInFramed:
+    """answer() includes the owner turn when framing."""
+
+    def test_answer_frame_it_includes_owner_turn(self) -> None:
+        """After 'Frame it!' the owner turn is in the framed view's turns."""
+        ideas = MockIdeas()
+        ideas.start("x")
+        view = ideas.answer("idea-mock-1", "Frame it!")
+        assert view.state == "framed"
+        # Owner turn should be present
+        owner_turns = [t for t in view.turns if t.role == "owner"]
+        assert len(owner_turns) == 1
+        assert owner_turns[0].text == "Frame it!"
+
+    def test_answer_three_planner_turns_includes_owner_turn(self) -> None:
+        """After 3 planner turns the next answer includes the owner turn."""
+        ideas = MockIdeas()
+        ideas.start("x")
+        ideas.answer("idea-mock-1", "answer 1")
+        ideas.answer("idea-mock-1", "answer 2")
+        view = ideas.answer("idea-mock-1", "answer 3")
+        assert view.state == "framed"
+        # Each answer adds an owner turn, so 3 owner turns total
+        owner_turns = [t for t in view.turns if t.role == "owner"]
+        assert len(owner_turns) == 3
+        assert owner_turns[0].text == "answer 1"
+        assert owner_turns[1].text == "answer 2"
+        assert owner_turns[2].text == "answer 3"
+
+
+class TestFrameTwice:
+    """frame() on an already-framed idea should work (only confirmed blocks)."""
+
+    def test_frame_twice_gives_framed_again(self) -> None:
+        """Framing a framed idea gives state 'framed' again."""
+        ideas = MockIdeas()
+        ideas.start("x")
+        ideas.frame("idea-mock-1")
+        view = ideas.frame("idea-mock-1")
+        assert view.state == "framed"
+        assert view.framed == MOCK_FRAMED

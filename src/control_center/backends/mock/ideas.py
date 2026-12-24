@@ -58,6 +58,19 @@ class MockIdeas:
         """Add the framed text and the change as turns, and frame with the canned body again."""
         raise NotImplementedError("written by queue task im2-mock-revise")
 
+    def _framed(self, idea: IdeaView, turns: list[IdeaTurnView]) -> IdeaView:
+        """Store and return the framed view with the given turns."""
+        framed_view = idea.model_copy(
+            update={
+                "state": "framed",
+                "turns": turns,
+                "framed": MOCK_FRAMED,
+                "note_rel": f"drafts/{idea.id}.md",
+            }
+        )
+        self._ideas[idea.id] = framed_view
+        return framed_view
+
     def start(self, text: str) -> IdeaView:
         """Open a conversation with the canned questions."""
         self._counter += 1
@@ -91,26 +104,10 @@ class MockIdeas:
         owner_turn = IdeaTurnView(role="owner", text=text)
         new_turns = [*idea.turns, owner_turn]
         if wants_frame(text):
-            framed_view = idea.model_copy(
-                update={
-                    "state": "framed",
-                    "framed": MOCK_FRAMED,
-                    "note_rel": f"drafts/{idea_id}.md",
-                }
-            )
-            self._ideas[idea_id] = framed_view
-            return framed_view
+            return self._framed(idea, new_turns)
         planner_count = sum(1 for t in new_turns if t.role == "planner")
         if planner_count >= 3:
-            framed_view = idea.model_copy(
-                update={
-                    "state": "framed",
-                    "framed": MOCK_FRAMED,
-                    "note_rel": f"drafts/{idea_id}.md",
-                }
-            )
-            self._ideas[idea_id] = framed_view
-            return framed_view
+            return self._framed(idea, new_turns)
         questions_text = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(MOCK_QUESTIONS))
         planner_turn = IdeaTurnView(role="planner", text=questions_text)
         updated_turns = [*new_turns, planner_turn]
@@ -128,8 +125,6 @@ class MockIdeas:
         idea = self.get(idea_id)
         if idea.state == "confirmed":
             raise ConflictError(f"idea {idea_id} is already confirmed")
-        if idea.state != "asking":
-            raise ConflictError(f"idea {idea_id} is not asking")
         framed_view = idea.model_copy(
             update={
                 "state": "framed",
@@ -141,7 +136,7 @@ class MockIdeas:
         return framed_view
 
     def confirm(self, idea_id: str) -> IdeaView:
-        """Confirm the framed idea."""
+        """Mark confirmed with a made-up request path."""
         idea = self.get(idea_id)
         if idea.state != "framed":
             raise ConflictError(f"idea {idea_id} is not framed")
