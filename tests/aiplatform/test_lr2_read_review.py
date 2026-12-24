@@ -297,11 +297,21 @@ def test_plain_then_symlink() -> None:
 
 
 def test_deeply_nested_json() -> None:
-    """A verdict with 50,000 '[' gives 'the verdict is nested too deeply'."""
-    nested = "[" * 50_000
-    p = patch(nested)
-    result = lr.read_review(p, _meta())
-    assert result["verdict"] == "none"
+    """A verdict with 50,000 '[' is no verdict; how Python refuses it depends on its version."""
+    result = lr.read_review(patch("[" * 50_000), _meta())
+    assert (result["verdict"], result["blocks"]) == ("none", None)
+    assert result["error"]
+
+
+def test_the_recursion_limit_has_its_own_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A decoder that reaches the recursion limit gives a record, not an error."""
+
+    def too_deep(_text: str) -> None:
+        raise RecursionError
+
+    monkeypatch.setattr(lr.verdict, "parse_verdict", too_deep)
+    result = lr.read_review(patch(_verdict_text("approve", [], [])), _meta())
+    assert (result["verdict"], result["blocks"]) == ("none", None)
     assert result["error"] == "the verdict is nested too deeply"
 
 
