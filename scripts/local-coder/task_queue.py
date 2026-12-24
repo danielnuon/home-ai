@@ -102,6 +102,8 @@ MAX_RETRY_MINUTES = 90
 INFRA_BACKOFF_S = 900
 """Wait after a failure outside the task (model server, Docker, git), before it is tried again."""
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
+REVIEW_CHECK_S = 60
+"""Seconds between checks for branches to review."""
 EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
 EXPORT_TASKS = 800
@@ -1749,13 +1751,14 @@ def choose(ready: list[Task], running: list[Task], free: int) -> list[Task]:
     return chosen
 
 
-def supervise(
+def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
     runner: Runner,
     idle_poll_s: float = 10,
     *,
     update_check: Callable[[], str | None] = lambda: None,
+    planner: Callable[[Queue], None] | None = None,
 ) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
@@ -1764,12 +1767,14 @@ def supervise(
     with ThreadPoolExecutor(max_workers=workers) as pool:
         last_sample: float | None = None
         draining: str | None = None
+        last_plan: float | None = None
         last_check = time.monotonic()
         while True:
             q.ingest()
             q.apply_controls()
             collect(q, running)
             last_check, draining = _poll_update(q, update_check, last_check, draining)
+            last_plan = _poll_reviews(q, planner, last_plan, draining)
             ready = q.eligible()
             now_mono = time.monotonic()
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
@@ -1905,6 +1910,40 @@ def _poll_update(
     return (now, sha)
 
 
+def plan_reviews(q: "Queue") -> None:
+    """Add advisory reviews of finished branches while a reviewer model is loaded.
+
+    Reviews never stop the queue: any fault is logged.
+    """
+    try:
+        loaded = shim.loaded_models()
+        if not any(name in loaded for name, _repo in local_review.REVIEWERS):
+            return
+        path = q.root / local_review.FRONTIER_FILE
+        text = path.read_text(errors="replace") if path.is_file() else ""
+        frontier, _problems = local_review.frontier_records(text)
+        for task_id in local_review.candidates(q.tasks(), frontier):
+            q.add_review(task_id, loaded)
+    except Exception as err:  # noqa: BLE001 (reviews are advisory; they never stop the queue)
+        q.log(f"planning reviews failed: {err}")
+
+
+def _poll_reviews(
+    q: "Queue",
+    planner: Callable[["Queue"], None] | None,
+    last: float | None,
+    draining: str | None,
+) -> float | None:
+    """Run ``planner`` at most every ``REVIEW_CHECK_S`` seconds; returns when it last ran."""
+    if planner is None or draining is not None:
+        return last
+    at = time.monotonic()
+    if last is not None and at - last < REVIEW_CHECK_S:
+        return last
+    planner(q)
+    return at
+
+
 def _finish(q: "Queue", draining: str | None) -> None:
     """Write status and, if draining, signal supervisor to restart."""
     q.write_status()
@@ -1959,7 +1998,13 @@ def main() -> None:
         run_export.prune(folder)  # timelines are kept 90 days (decision 257)
     workers = args.workers if args.workers is not None else worker_count(q.root)
     q.log(f"workers: {workers}")
-    supervise(q, workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
+    supervise(
+        q,
+        workers,
+        execute,
+        update_check=lambda: update_ready(HERE.parent.parent),
+        planner=plan_reviews,
+    )
     q.log("supervisor idle; exiting")
     lock.close()
 
