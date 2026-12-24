@@ -7,6 +7,7 @@ and ``ledger.db`` live on disk, so chats survive a restart. Until R-40 moves the
 own service, Brain builds it in-process, exactly as it built the stand-in.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from aiplatform.inference.families import Family
 from aiplatform.inference.ledger import Ledger
 from aiplatform.inference.router import Router
 from aiplatform.inference.service import PORT
+from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.engine_model import EngineModel
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
 from aiplatform.pipeline_engine.standin import (
@@ -41,6 +43,7 @@ class LocalOptions:
         policy_path: The installed ``policy.yaml``.
         port: The MLX worker service's port.
         settings: The lead loop's settings.
+        build: A callable returning a build report, or None.
     """
 
     data_dir: Path
@@ -48,6 +51,7 @@ class LocalOptions:
     policy_path: Path = POLICY_PATH
     port: int = PORT
     settings: LoopSettings = field(default_factory=LoopSettings)
+    build: Callable[[], BuildReport] | None = None
 
 
 def model_label(lock: lockfile.ModelsLock) -> str:
@@ -80,6 +84,7 @@ def build_local(opts: LocalOptions) -> EngineParts:
         history_path=str(opts.data_dir / "history.db"),
         memory_paused_flag=opts.data_dir / "memory-paused",
         settings=opts.settings,
+        build=opts.build,
     )
     core = Core(router, ledger, model, model, opts.policy_path, worker.name)
     parts = assemble(core, store_opts)
