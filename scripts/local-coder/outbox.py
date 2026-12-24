@@ -183,9 +183,23 @@ def read_checked(path: Path, kind: str) -> str:
             ``UnicodeDecodeError`` or ``JSONDecodeError`` is raised again as a plain ValueError
             ``from None``.
         OSError: The file can't be opened or read (a symbolic link is an ``OSError``).
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = path, kind
-    _not_written("ob1-read-checked")
+    """  # noqa: DOC502, DOC503
+    if kind not in KINDS:
+        raise ValueError("unknown kind")
+    text = _read_text(path)
+    if kind == "request.md":
+        if not text.strip():
+            raise ValueError("blank")
+        if len(text) > MAX_REQUEST_CHARS:
+            raise ValueError("too long")
+        if "\x00" in text:
+            raise ValueError("holds a NUL")
+        return text
+    if kind == "approved.json":
+        return _checked_json(text, frozenset(["version", "digest"]))
+    if kind == "cancelled.json":
+        return _checked_json(text, frozenset(["version"]))
+    raise ValueError("unknown kind")
 
 
 def collect(outbox: Path, work: Path) -> list[str]:
