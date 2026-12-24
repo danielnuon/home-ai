@@ -6,9 +6,12 @@ swap usage, and a convenience function to read both from the host.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from collections.abc import Callable
 from typing import Any
+
+_SWAP_USED = re.compile(r"\bused = (\d+(?:\.\d+)?)([MG])(?!\w)", re.ASCII)
 
 
 def parse_pressure_level(text: str) -> int | None:
@@ -42,27 +45,24 @@ def parse_swap_used_mb(text: str) -> float | None:
     Returns:
         The number after ``used = `` in megabytes as a float.
         A ``G`` suffix means times 1024. Returns ``None`` when the
-        ``used = `` field is not found.
+        ``used = `` field is not found or when the value is in any
+        other form.
     """
-    try:
-        idx = text.index("used = ")
-    except ValueError:
+    match = _SWAP_USED.search(text)
+    if match is None:
         return None
-    rest = text[idx + len("used = ") :]
-    # Split on whitespace to get the value token
-    token = rest.split()[0]
-    if token.endswith("G"):
-        return float(token[:-1]) * 1024.0
-    if token.endswith("M"):
-        return float(token[:-1])
-    return None
+    value = float(match.group(1))
+    unit = match.group(2)
+    if unit == "G":
+        return value * 1024.0
+    return value
 
 
 def read_host(run: Callable[..., Any] = subprocess.run) -> dict[str, int | float | None]:
     """Read host memory pressure and swap usage.
 
     Runs two macOS sysctl commands to gather memory pressure level and
-    swap usage.  A non-zero return code, ``OSError``, or
+    swap usage.  A non-zero return code, ``OSError``, ``ValueError``, or
     ``subprocess.TimeoutExpired`` makes that one value ``None``.
     This function never raises.
 
@@ -87,7 +87,7 @@ def read_host(run: Callable[..., Any] = subprocess.run) -> dict[str, int | float
         )
         if proc.returncode == 0:
             result["pressure_level"] = parse_pressure_level(proc.stdout)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, subprocess.TimeoutExpired):
         pass
 
     try:
@@ -100,7 +100,7 @@ def read_host(run: Callable[..., Any] = subprocess.run) -> dict[str, int | float
         )
         if proc.returncode == 0:
             result["swap_used_mb"] = parse_swap_used_mb(proc.stdout)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, subprocess.TimeoutExpired):
         pass
 
     return result
