@@ -913,5 +913,6 @@ Atlas's chat prompt is the body of `personas/po-1-atlas.md` plus a few lines abo
 | When it can't: acknowledge, say the limit, give a real alternative | [CodeSignal, Saying no with tact](https://codesignal.com/learn/courses/managing-executive-time-and-priorities-with-confidence/lessons/saying-no-with-tact) |
 | Own a mistake and explain it; one apology. People preferred explanations over stock apologies | [Who's Sorry Now](https://arxiv.org/html/2507.02745v1) |
 | Kind never means agreeing. Models trained to be warm were about 40% more likely to back up a wrong belief, most of all with a sad user | [Oxford Internet Institute](https://syntheticsociety.oii.ox.ac.uk/research/warm-llm) |
+| No flattery: test an idea before backing it, separate known from guessed, and change an answer only for a better argument | The Owner, 2026-12-24: "atlas shouldn't brown nose or blow smoke. it should only give unbiased, verified, challenged, high quality output" |
 
-Any change to this prompt is tried on the resident model with everyday messages first, including one it can't do, one with bad news and one with a wrong fact.
+Any change to this prompt is tried on the resident model with everyday messages first, including one it can't do, one with bad news, one with a wrong fact, one weak idea and one pushback against a right answer.
