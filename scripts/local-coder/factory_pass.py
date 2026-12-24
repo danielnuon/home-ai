@@ -12,11 +12,12 @@ Queue tasks fw1-fw2 write the bodies; the docstrings and constants are the contr
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import contextlib
 import json
 import re
+import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import NoReturn
 
 SWITCH = "factory.enabled"
 """The file in the queue folder that turns the pass on; its content is not read."""
@@ -28,18 +29,6 @@ PATTERNS = "config/factory/protected_paths.txt"
 Git = Callable[[Sequence[str]], str]
 """Runs ``git`` with the given arguments in the checkout and returns stripped output; raises
 ``OSError`` when git fails."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def due_validation(queue: Path, installed: str, git: Git) -> str | None:
@@ -78,7 +67,6 @@ def due_validation(queue: Path, installed: str, git: Git) -> str | None:
         pass  # missing, unreadable, or malformed → due
 
     git(["fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"])
-
     try:
         git(["merge-base", "--is-ancestor", installed, "origin/main"])
     except OSError:
@@ -124,6 +112,124 @@ def run(  # noqa: PLR0913,PLR0917 each collaborator is injected so tests need no
 
     Returns:
         The log lines.
-    """  # noqa: DOC502
-    _ = queue, checkout, installed, git, main_green, integrate, validate
-    _not_written("fw2-run")
+    """
+    switch_path = queue / SWITCH
+    if not switch_path.is_file() or switch_path.is_symlink():
+        return ["factory: off"]
+
+    lines: list[str] = []
+
+    # Step 2: check main_green and integrate
+    green_ok = False
+    with contextlib.suppress(Exception):
+        green_ok = main_green()
+
+    if not green_ok:
+        lines.append("integrate: skipped, main is not green")
+    else:
+        try:
+            code = integrate(
+                [
+                    "--repo",
+                    REPO,
+                    "--status",
+                    str(queue / "status.json"),
+                    "--ledger",
+                    str(queue / "ledger.json"),
+                    "--patterns",
+                    str(checkout / PATTERNS),
+                ]
+            )
+            if code == 0:
+                lines.append("integrate: ok")
+            else:
+                lines.append("integrate: failed")
+        except Exception:  # noqa: BLE001
+            lines.append("integrate: failed")
+
+    # Step 3: validate if due
+    try:
+        sha = due_validation(queue, installed, git)
+    except Exception:  # noqa: BLE001
+        sha = None
+
+    if sha is not None:
+        try:
+            code = validate(["--queue", str(queue), "--main-sha", sha])
+            if code == 0:
+                lines.append("validate: ok")
+            else:
+                lines.append("validate: failed")
+        except Exception:  # noqa: BLE001
+            lines.append("validate: failed")
+
+    return lines
+
+
+def _main() -> int:
+    """Entry point: read installed commit, check CI, integrate, validate."""
+    import sys
+
+    import integrator
+    import validator
+    from github_client import GitHub, token_from_keychain, urllib_transport
+
+    queue = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
+    checkout = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(".")
+
+    # Read installed commit from validator.COMMIT_FILE
+    try:
+        with Path(validator.COMMIT_FILE).open("rb") as fh:
+            data = fh.read(43)
+        installed = data.strip().decode("ascii") if data else ""
+    except OSError:
+        installed = ""
+
+    def main_sha() -> str:
+        try:
+            result = subprocess.run(
+                ["git", "-C", checkout, "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if result.returncode != 0:
+                raise OSError("git rev-parse failed")
+            return result.stdout.strip()
+        except OSError:
+            return ""
+
+    def main_green() -> bool:
+        gh = GitHub(REPO, token_from_keychain(), urllib_transport)
+        sha = main_sha()
+        if not sha:
+            return False
+        return gh.check_state(sha) == "success"
+
+    def git(args: Sequence[str]) -> str:
+        result = subprocess.run(
+            ["git", "-C", checkout, *args],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode != 0:
+            raise OSError("git failed")
+        return result.stdout.strip()
+
+    lines = run(
+        queue=queue,
+        checkout=checkout,
+        installed=installed,
+        git=git,
+        main_green=main_green,
+        integrate=integrator.main,
+        validate=validator.main,
+    )
+    for line in lines:
+        print(line)  # noqa: T201
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())
