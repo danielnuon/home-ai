@@ -18,9 +18,9 @@ Queue tasks ob1-ob2 write the bodies; the docstrings and constants are the contr
 import json
 import os
 import re
+import shutil
 import stat
 from pathlib import Path
-from typing import NoReturn
 
 OUTBOX = "/var/aiplatform/requests"
 """Brain's outbox, made by install.sh as ``owner:aiportal 770``."""
@@ -34,18 +34,6 @@ MAX_BYTES = 65_536
 """The most bytes read from one file: 16,000 characters of UTF-8 always fit."""
 MAX_FILES = 50
 """The most files handled in one pass; the rest wait for the next."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _read_text(path: Path) -> str:
@@ -204,6 +192,112 @@ def read_checked(path: Path, kind: str) -> str:
     return _checked_json(text, frozenset(["version"]))
 
 
+def _write_new(path: Path, text: str) -> None:
+    """Write a file that must not exist yet, down to the disk."""
+    handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(handle, "wb") as out:
+        out.write(text.encode("utf-8"))
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def _is_folder(path: Path) -> bool:
+    """Whether ``path`` is a real folder and no symbolic link."""
+    return stat.S_ISDIR(os.lstat(path).st_mode)
+
+
+def _store_request(work: Path, item: str, text: str) -> None:
+    """Make ``work/<item>`` with its request in one step, so no half item is ever seen."""
+    made = work / f".new-{item}"
+    if os.path.lexists(made):  # Left by a crash.
+        if _is_folder(made):
+            shutil.rmtree(made)
+        else:
+            made.unlink()
+    made.mkdir(mode=0o700)
+    _write_new(made / "request.md", text)
+    made.rename(work / item)
+
+
+def _store_decision(folder: Path, kind: str, text: str) -> bool:
+    """Put an approval or a cancel in its work item; False when it is there already."""
+    target = folder / kind
+    if os.path.lexists(target):
+        if kind == "cancelled.json":
+            return False
+        try:
+            if _read_text(target) == text:
+                return False
+        except (OSError, ValueError):
+            pass  # Not a file we wrote: the good approval replaces it.
+    made = folder / f".new-{kind}"
+    made.unlink(missing_ok=True)
+    _write_new(made, text)
+    made.replace(target)
+    return True
+
+
+def _stored(work: Path, item: str, kind: str, text: str) -> str:
+    """Put a checked text where it belongs; the line without its item."""
+    folder = work / item
+    there = os.path.lexists(folder)
+    if there and not _is_folder(folder):
+        return f"refused {kind} (bad work folder)"
+    if kind == "request.md":
+        if not there:
+            work.mkdir(parents=True, exist_ok=True)
+            _store_request(work, item, text)
+        new = not there
+    elif there:
+        new = _store_decision(folder, kind, text)
+    else:
+        return f"refused {kind} (no such work item)"
+    return f"took {kind}" if new else f"ignored {kind} (already there)"
+
+
+def _handle(path: Path, work: Path, item: str, kind: str) -> str:
+    """Check and store one outbox file; the line without its item.
+
+    Args:
+        path: The outbox file.
+        work: The queue's ``work`` folder.
+        item: The work item id, already checked.
+        kind: One of :data:`KINDS`.
+
+    Returns:
+        What happened. It starts with ``"failed"`` when the file has to stay for the next pass.
+    """
+    try:
+        text = read_checked(path, kind)
+    except ValueError as error:
+        return f"refused {kind} ({error})"
+    except OSError:
+        return f"refused {kind} (unreadable)"
+    try:
+        return _stored(work, item, kind, text)
+    except OSError:
+        return f"failed {kind}, will try again"
+
+
+def _removed(path: Path) -> bool:
+    """Remove an outbox file or an empty folder; False when it can't be removed."""
+    try:
+        if _is_folder(path):
+            path.rmdir()
+        else:
+            path.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def _order(name: str) -> tuple[int, str]:
+    """Requests first, then approvals, then cancels, then unknown names."""
+    item, _dot, kind = name.partition(".")
+    known = kind in KINDS and re.fullmatch(ITEM_ID, item) is not None
+    return (KINDS.index(kind) if known else len(KINDS), name)
+
+
 def collect(outbox: Path, work: Path) -> list[str]:
     """Move the waiting decisions into ``work/<item>/`` and say what happened, one line each.
 
@@ -245,5 +339,21 @@ def collect(outbox: Path, work: Path) -> list[str]:
     Returns:
         One line per file handled, for the queue's log.
     """
-    _ = outbox, work
-    _not_written("ob2-collect")
+    try:
+        names = [name for name in os.listdir(outbox) if not name.startswith(".")]
+    except FileNotFoundError:
+        return []
+    lines: list[str] = []
+    for name in sorted(names, key=_order)[:MAX_FILES]:
+        path = outbox / name
+        if _order(name)[0] == len(KINDS):
+            lines.append("refused: unknown file name")
+            if not _removed(path):
+                lines.append("could not remove a file")
+            continue
+        item, _dot, kind = name.partition(".")
+        done = _handle(path, work, item, kind)
+        lines.append(f"{item}: {done}")
+        if not done.startswith("failed") and not _removed(path):
+            lines.append(f"{item}: could not remove {kind}")
+    return lines

@@ -57,11 +57,14 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
   `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties. The installer
   makes its folder (`ob6`; it needs one more install at the desk). Brain can write a request
-  (`ob3`) and the queue can check one file (`ob1`, `ob1c`); storing it (`ob2a`, `ob2b`, `ob2`), approvals
-  (`ob4`) and the switch-on (`ob5`) are still to come, so nothing uses the folder yet.
-- Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
-  switched off; the part that decides when an install needs checking is written (`fw1`). `fw4` lets it tell a
-  work item that CI failed on its branch, and puts the time on every line it logs.
+  (`ob3`), and the queue checks each file (`ob1`, `ob1c`), stores it (`ob2`) and does so on every
+  pass (`ob5`, `ob5b`). Brain's approvals (`ob4`) are still to come. The Owner reruns
+  `install-queue.sh` so that a new file wakes the queue; until then it looks every 15 minutes.
+- Nothing starts the integrator or the validator yet. The pass that runs both is written (`fw1`,
+  `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. `fw3` schedules it, installed
+  switched off. `fw4` lets it tell a work item that CI failed on its branch, and puts the time on
+  every line it logs. A change to
+  `config/factory/` now restarts the queue too, so its checkout has the newest protected paths.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
