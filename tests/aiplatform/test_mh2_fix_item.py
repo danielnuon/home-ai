@@ -200,3 +200,14 @@ def test_no_item_makes_no_folder(tmp_path: Path) -> None:
     """Without an item there is nothing to stop."""
     assert not main_heal.drop_item(tmp_path, FIRST)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_link_to_a_real_folder_is_no_item(tmp_path: Path) -> None:
+    """Neither call writes behind it."""
+    other = tmp_path / "other"
+    other.mkdir()
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / ITEM).symlink_to(other)
+    assert not main_heal.fix_item(tmp_path, FIRST, ["test"])
+    assert not main_heal.drop_item(tmp_path, FIRST)
+    assert list(other.iterdir()) == []
