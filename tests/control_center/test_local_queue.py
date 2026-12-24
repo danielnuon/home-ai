@@ -80,8 +80,9 @@ def test_the_number_of_workers_is_reported_or_two() -> None:
 
     assert workers(workers=4) == 4
     assert workers(workers=1) == 1
+    assert workers(workers=16) == 16
     assert workers() == 2
-    for odd in ("4", True, 0, -1, 2.5, None):
+    for odd in ("4", True, 0, -1, 2.5, None, 17, 10**30):
         assert workers(workers=odd) == 2
     assert workers(running=3) == 3
 

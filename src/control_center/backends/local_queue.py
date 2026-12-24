@@ -44,6 +44,8 @@ MAX_EVENTS = 40
 MAX_REVIEWS = 8
 DEFAULT_WORKERS = 2
 """What the queue starts with when its export does not say (``task_queue.py --workers``)."""
+MAX_WORKERS = 16
+"""Far more than the Mac runs; a larger number is a broken report, not a count."""
 
 
 def empty(problem: str) -> LocalQueueOverview:
@@ -158,9 +160,10 @@ def _worker(value: Any) -> int | None:
 
 
 def _workers(value: Any, tasks: list[QueueTask]) -> int:
-    """Jobs at once, as reported; never fewer than are running now."""
+    """Jobs at once, as reported if believable; never fewer than are running now."""
     running = sum(t.state == "running" for t in tasks)
-    return max(_worker(value) or DEFAULT_WORKERS, running)
+    reported = _worker(value) or DEFAULT_WORKERS
+    return max(reported if reported <= MAX_WORKERS else DEFAULT_WORKERS, running)
 
 
 def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
