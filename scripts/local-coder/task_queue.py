@@ -1092,6 +1092,16 @@ STARTED_EVENTS = ("claimed",)
 FINISHED_EVENTS = ("review",)
 """Ready for review; a later merge (``done``) is the reviewer's step, not the agent's."""
 FAILED_EVENTS = ("failed", "blocked")
+NEVER_RAN = (
+    "check fails before any change",
+    "run.py gave no result",
+    "git fetch of main failed",
+    "gate: the sandbox",
+    "gate: containment",
+    "supervisor error",
+)
+"""How the note starts when the agent never ran, or its work was never judged. Counting these as
+failures made one broken sandbox look like 50 failed jobs."""
 
 
 def _about_review(event: dict[str, Any], hidden: Collection[str]) -> bool:
@@ -1104,7 +1114,8 @@ def hourly_activity(
 ) -> list[dict[str, Any]]:
     """Tasks started, finished and failed in each of the last 24 hours, oldest first.
 
-    Events of ``hidden`` tasks are not counted.
+    Events of ``hidden`` tasks are not counted, nor failures that say nothing about the agent's
+    work (:data:`NEVER_RAN`).
     """
     top = at.replace(minute=0, second=0, microsecond=0)
     hours = [top - datetime.timedelta(hours=ACTIVITY_HOURS - 1 - i) for i in range(ACTIVITY_HOURS)]
@@ -1126,6 +1137,8 @@ def hourly_activity(
         bucket = buckets.get(when.replace(minute=0, second=0, microsecond=0))
         kind = event.get("event")
         if bucket is None or _about_review(event, hidden):
+            continue
+        if kind in FAILED_EVENTS and str(event.get("note", "")).startswith(NEVER_RAN):
             continue
         for key, kinds in (
             ("started", STARTED_EVENTS),

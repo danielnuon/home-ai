@@ -46,6 +46,9 @@ PROMPT_CACHES = 4
 PREFILL_STEP = 2048
 """Tokens per prefill chunk, mlx-lm's own default."""
 
+SAMPLING = {"temp": 0.6, "top_p": 0.95, "top_k": 20}
+"""Sampling for a call with a seed: Qwen3.6's own settings for coding with thinking on."""
+
 THINK_OPEN = "<think>"
 THINK_CLOSE = "</think>"
 
@@ -90,6 +93,7 @@ class MlxLmEngine:
         self.limit = 0
         self.batch = batch
         self.greedy: Any = None
+        self.sampled: Any = None
 
     def _on_mlx[T](self, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         """Run ``fn`` on the engine's one MLX thread and wait for it."""
@@ -230,7 +234,7 @@ class MlxLmEngine:
         max_tokens = request.max_tokens or 2048
         if self.batch:
             return self._batched(loaded, request, prompt, cache, max_tokens), cached
-        sampler = self.lm.make_sampler(temp=0.0 if not request.seed else 0.7)
+        sampler = self._sampler(request.seed)
         steps: Iterator[Any] = self.lm.stream_generate(
             loaded.model,
             loaded.tokenizer,
@@ -251,7 +255,8 @@ class MlxLmEngine:
     ) -> "_BatchSteps":
         """On the MLX thread: add the stream to the model's batch (R-64).
 
-        Greedy streams share one sampler object, so the batch samples them in one call.
+        Streams with the same kind of sampler share one object, so the batch samples them in one
+        call.
         """
         # A failed driver keeps its exception; the failed sequences are still in that generator.
         if loaded.driver is not None and loaded.driver.error is not None:
@@ -260,14 +265,18 @@ class MlxLmEngine:
                 failed.gen.close()
         if loaded.driver is None:
             loaded.driver = BatchDriver(self.lm.batch_generator(loaded.model, loaded.tokenizer))
-        if request.seed:
-            sampler = self.lm.make_sampler(temp=0.7)
-        else:
+        stream = loaded.driver.add(prompt[-1], cache, max_tokens, self._sampler(request.seed))
+        return _BatchSteps(loaded.driver, stream, loaded.tokenizer.detokenizer)
+
+    def _sampler(self, seed: int) -> Any:
+        """The shared sampler: the likeliest token for seed 0, else :data:`SAMPLING`."""
+        if not seed:
             if self.greedy is None:
                 self.greedy = self.lm.make_sampler(temp=0.0)
-            sampler = self.greedy
-        stream = loaded.driver.add(prompt[-1], cache, max_tokens, sampler)
-        return _BatchSteps(loaded.driver, stream, loaded.tokenizer.detokenizer)
+            return self.greedy
+        if self.sampled is None:
+            self.sampled = self.lm.make_sampler(**SAMPLING)
+        return self.sampled
 
     def _prompt_ids(self, loaded: _Loaded, request: EngineRequest) -> list[int]:
         """The chat rendered by the model's own template, as token ids."""
