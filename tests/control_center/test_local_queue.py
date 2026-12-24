@@ -349,14 +349,16 @@ def test_stale_allows_a_long_run_but_not_a_future_time() -> None:
 def test_export_cuts_paths_and_agent_output(tmp_path: Path) -> None:
     """Notes lose paths and the agent's output tail before they reach Brain's copy."""
     q = tq.Queue(tmp_path / "q")
-    (q.root / "inbox" / "a.md").write_text("---\nid: a\nmax_attempts: 5\n---\n# A\n")
+    (q.root / "inbox" / "a.md").write_text(
+        "---\nid: a\ndata_class: public\nmax_attempts: 5\n---\n# A\n"
+    )
     q.ingest()
     for note in (
         "run.py gave no result: SECRET AGENT OUTPUT",
         "supervisor error: FileNotFoundError('/Users/owner/home-ai/repo/x')",
     ):
         q.finish(q.claim(q.load("a")), {"ok": False, "note": note})
-        task = tq.export_task(q.load("a"), {"a": q.load("a")}, q)
+        task = tq.export_task(q.load("a"), {"a": q.load("a")}, q, tq.hiding(q.root, q.tasks()))
         text = json.dumps(task)
         assert "SECRET" not in text and "/Users/owner" not in text, text
 
@@ -374,7 +376,7 @@ def test_review_lists_skip_links_dirs_and_unreadable(tmp_path: Path) -> None:
     unreadable = root / "REVIEW-e.md"
     unreadable.write_text("x")
     unreadable.chmod(0)
-    lists = tq.review_lists(root)
+    lists = tq.review_lists(root, {})
     assert [r["name"] for r in lists][:1] == ["REVIEW-a"]
     assert "owner secret" not in json.dumps(lists)
 
