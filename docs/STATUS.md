@@ -109,6 +109,11 @@ Brain withholds the command when the release id is invalid. The
 [desk runbook](../scripts/install/RUNBOOK.md) also covers a manual update to the latest main.
 Live verification of the new card follows installation.
 
+An update renames nearly every page file, so an app left open across one asks for files that are
+gone. Such a page now reloads itself once (`shell/pageLoad.ts`), never over typed words and only
+when Brain answers; any other page error shows a plain message (`shell/PageError.tsx`). The service
+worker renews its offline copy of the app on every online visit.
+
 ## Installed and running on the Mac
 
 - Core services: secrets broker, tamper-evident audit log, watchdog, task store (v1 Phase 1).
