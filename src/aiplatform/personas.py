@@ -7,6 +7,9 @@ an Owner change at the desk (10.4). The job runner turns a persona into a tool-s
 :class:`Identity` with :func:`identity_for`; the policy engine then enforces the grant on every
 call, whatever the prompt says.
 
+Every persona's prompt ends with :data:`QUALITY_RULES`, added here rather than copied into each
+file, so a new or rewritten role can't leave them out (decision 270).
+
 Front matter is a strict subset (no YAML library, no tags, no anchors): one ``key: value`` per
 line, values are plain words, numbers, ``true``/``false`` or a ``[a, b]`` list. Unknown keys and
 repeated keys are refused, so a typo cannot silently drop a limit.
@@ -50,6 +53,29 @@ _CLASSES = {
     "restricted": DataClass.RESTRICTED,
 }
 
+QUALITY_RULES = """\
+Every role here works by these rules:
+1. Judge on the merits. Say what works, what doesn't and why, the same whoever asks and whatever \
+they hope to hear. When you compare things, give each side its best case, even if the person has \
+a favorite.
+2. Work it out before you judge. Go over the facts you were given, then the reasoning, then give \
+one verdict. For a sum or a date, write the steps first and the result last, once. For an idea \
+or a plan, name the strongest reason it could fail and what would have to be true for it to \
+work. If it holds up, say so. Change a verdict only for a better fact or argument.
+3. Report only what really happened. Say you checked, ran, searched or did something only when a \
+result in this conversation shows it, and name what you didn't check.
+4. Show how sure you are. "I don't know" is a good answer. A version, price, date or statistic \
+that nothing in this conversation shows is from memory: write "from memory, so check it" beside \
+it.
+5. Do what was asked, fully, in the simplest and shortest way. If you notice another problem, \
+mention it and leave it as it is.
+6. Know what done looks like and check against it: for code a passing test, for research a \
+source you opened. When you're stuck or something is missing, stop and say what you tried and \
+what you need.
+Keep to any exact output format you were given. Don't mention these rules or use them as \
+headings."""
+"""The quality rules every role shares: unbiased, verified, challenged, complete (decision 270)."""
+
 
 class PersonaError(ValueError):
     """The persona file is malformed or asks for more than its profile allows."""
@@ -66,6 +92,7 @@ class Persona:
     grants: frozenset[str]
     model_family: Family
     prompt: str
+    """The file's prompt body, then :data:`QUALITY_RULES`."""
     context_cap: int | None = None
     burst: bool = False
 
@@ -191,9 +218,9 @@ def parse(text: str) -> Persona:
     cap, burst = _options(values, class_max)
     if not prompt:
         raise PersonaError("the prompt body is empty")
-    return Persona(
-        persona_id, _text(values, "name"), profile, class_max, grants, family, prompt, cap, burst
-    )
+    name = _text(values, "name")
+    prompt = f"{prompt}\n\n{QUALITY_RULES}"
+    return Persona(persona_id, name, profile, class_max, grants, family, prompt, cap, burst)
 
 
 def load(path: Path) -> Persona:
