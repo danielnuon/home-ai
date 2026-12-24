@@ -16,7 +16,7 @@ import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import IO, NoReturn
+from typing import IO
 
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault import layout, migrate, migration_check
@@ -27,18 +27,6 @@ FOLDER_MODE = 0o2770
 
 Entry = tuple[str, str, str, str]
 """``(table, row id, rel, text)`` as ``migration_source.snapshot_notes`` returns it."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 @contextmanager
@@ -197,6 +185,35 @@ def write_notes(root: Path, notes: Sequence[Entry]) -> dict[str, int]:
         raise MigrationError("a note did not read back as it was written") from None
 
 
+def _request(data: bytes) -> tuple[Path, list[Entry]] | None:
+    """Parse and validate the JSON input, returning (root, notes) or None for bad input.
+
+    Args:
+        data: The raw bytes to parse.
+
+    Returns:
+        A tuple of (root path, list of entries) or None if the input is invalid.
+    """
+    try:
+        obj = __import__("json").loads(data)
+    except (RecursionError, ValueError):
+        return None
+    if not (isinstance(obj, dict) and set(obj.keys()) == {"root", "notes"}):
+        return None
+    root_text = obj["root"]
+    notes = obj["notes"]
+    if not (isinstance(root_text, str) and root_text.startswith("/") and isinstance(notes, list)):
+        return None
+    result_list: list[Entry] = []
+    for note in notes:
+        if not (
+            isinstance(note, list) and len(note) == 4 and all(isinstance(i, str) for i in note)
+        ):
+            return None
+        result_list.append(tuple(note))
+    return (Path(root_text), result_list)
+
+
 def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
     """Read ``{"root": <text>, "notes": [[table, id, rel, text], ...]}`` and write the notes.
 
@@ -215,8 +232,52 @@ def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
     Returns:
         The exit status.
     """
-    _ = stdin, stdout
-    _not_written("mg3b-write-child")
+    import json
+
+    if os.geteuid() == 0:
+        print(json.dumps({"ok": False, "error": "Refusing to run as root."}), file=stdout)
+        return 1
+
+    os.umask(0o007)
+
+    if stdin is None:
+        stdin = sys.stdin.buffer
+    if stdout is None:
+        stdout = sys.stdout
+
+    data = stdin.read(MAX_INPUT_BYTES + 1)
+    if len(data) > MAX_INPUT_BYTES:
+        print(json.dumps({"ok": False, "error": "Bad input."}), file=stdout)
+        return 1
+
+    parsed = _request(data)
+    if parsed is None:
+        print(json.dumps({"ok": False, "error": "Bad input."}), file=stdout)
+        return 1
+
+    root, notes = parsed
+
+    try:
+        counts = write_notes(root, notes)
+    except MigrationError:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "error": (
+                        "The vault already has a different note, or a note could not be checked."
+                    ),
+                }
+            ),
+            file=stdout,
+        )
+        return 1
+    except OSError:
+        print(json.dumps({"ok": False, "error": "The disk refused a write."}), file=stdout)
+        return 1
+
+    print(json.dumps({"ok": True, "counts": counts}), file=stdout)
+    return 0
 
 
 if __name__ == "__main__":
