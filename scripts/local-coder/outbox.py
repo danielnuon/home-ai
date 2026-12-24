@@ -44,6 +44,114 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _read_text(path: Path) -> str:
+    """Read one outbox file safely.
+
+    Opens the file with O_RDONLY | O_NOFOLLOW | O_NONBLOCK, verifies it is a
+    regular file with a single hard link and at most MAX_BYTES bytes, reads at
+    most MAX_BYTES + 1 bytes from the descriptor, and decodes strict UTF-8.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        The file content as a string.
+
+    Raises:
+        ValueError: If the file is not a regular file, has multiple links,
+            is too large, or is not valid UTF-8.
+    """
+    import os
+    import stat
+
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("not a regular file")
+        if st.st_nlink != 1:
+            raise ValueError("has a second name")
+        if st.st_size > MAX_BYTES:
+            raise ValueError("too large")
+
+        data = b""
+        while True:
+            chunk = os.read(fd, MAX_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > MAX_BYTES:
+                raise ValueError("too large")
+
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("not UTF-8") from None
+    finally:
+        os.close(fd)
+
+
+def _no_repeats(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Convert key-value pairs to a dict, raising on duplicate keys.
+
+    Args:
+        pairs: A list of (key, value) tuples.
+
+    Returns:
+        A dict built from the pairs.
+
+    Raises:
+        ValueError: If a key appears more than once.
+    """
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("repeated key")
+        result[key] = value
+    return result
+
+
+def _checked_json(text: str, keys: frozenset[str]) -> str:
+    """Parse and validate JSON, returning compact sorted form.
+
+    Parses *text* as JSON using :func:`_no_repeats` as the object pairs hook.
+    Validates that the result is a dict with exactly the given keys, that
+    ``version`` is the integer 1, and that ``digest`` (when present in *keys*)
+    is a lowercase hex string of length 64.
+
+    Args:
+        text: The JSON string to parse.
+        keys: The exact set of allowed keys.
+
+    Returns:
+        Compact, sorted JSON followed by a newline.
+
+    Raises:
+        ValueError: If the JSON is invalid, has wrong fields, wrong version,
+            or wrong digest.
+    """
+    import json
+    import re as _re
+
+    try:
+        value = json.loads(text, object_pairs_hook=_no_repeats)
+    except (json.JSONDecodeError, RecursionError):
+        raise ValueError("not valid JSON") from None
+
+    if not isinstance(value, dict) or set(value.keys()) != keys:
+        raise ValueError("wrong fields")
+
+    if type(value["version"]) is not int or value["version"] != 1:
+        raise ValueError("wrong version")
+
+    if "digest" in keys:
+        digest = value["digest"]
+        if not isinstance(digest, str) or not _re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("wrong digest")
+
+    return json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n"
+
+
 def read_checked(path: Path, kind: str) -> str:
     """One outbox file's content, checked and in the form to store.
 
@@ -75,9 +183,23 @@ def read_checked(path: Path, kind: str) -> str:
             ``UnicodeDecodeError`` or ``JSONDecodeError`` is raised again as a plain ValueError
             ``from None``.
         OSError: The file can't be opened or read (a symbolic link is an ``OSError``).
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = path, kind
-    _not_written("ob1-read-checked")
+    """  # noqa: DOC502, DOC503
+    if kind not in KINDS:
+        raise ValueError("unknown kind")
+    text = _read_text(path)
+    if kind == "request.md":
+        if not text.strip():
+            raise ValueError("blank")
+        if len(text) > MAX_REQUEST_CHARS:
+            raise ValueError("too long")
+        if "\x00" in text:
+            raise ValueError("holds a NUL")
+        return text
+    if kind == "approved.json":
+        return _checked_json(text, frozenset(["version", "digest"]))
+    if kind == "cancelled.json":
+        return _checked_json(text, frozenset(["version"]))
+    raise ValueError("unknown kind")
 
 
 def collect(outbox: Path, work: Path) -> list[str]:
