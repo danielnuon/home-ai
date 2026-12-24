@@ -6,6 +6,7 @@ whole files, so its prompt stays within budget. Pure over the text it is given, 
 bodies; the contract is pinned in ``tests/aiplatform/test_factory_contracts.py``.
 """
 
+import ast
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
@@ -49,8 +50,124 @@ def signatures(source: str) -> list[str]:
     Raises:
         SyntaxError: ``source`` doesn't parse.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = source
-    _not_written("rm1-signatures")
+    tree = ast.parse(source)
+    result: list[str] = []
+    for node in tree.body:
+        _visit_top_level(node, result)
+    return result
+
+
+def _visit_top_level(node: ast.AST, result: list[str]) -> None:
+    """Process a top-level AST node and append its signature line(s)."""
+    if isinstance(node, ast.ClassDef):
+        _visit_class(node, result)
+    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        _visit_function(node, result, indent="")
+
+
+def _visit_function(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    result: list[str],
+    indent: str,
+) -> None:
+    """Process a function node and append its signature line."""
+    if node.name.startswith("_"):
+        return
+    is_async = isinstance(node, ast.AsyncFunctionDef)
+    params = _format_params(node.args)
+    prefix = "async def" if is_async else "def"
+    line = f"{indent}{prefix} {node.name}({params})"
+    if _has_docstring(node):
+        first_line = _first_docstring_line(node)
+        line += f"  # {first_line}"
+    result.append(line)
+
+
+def _visit_class(node: ast.ClassDef, result: list[str]) -> None:
+    """Process a class node and append its signature line and method lines."""
+    if node.name.startswith("_"):
+        return
+    line = f"class {node.name}"
+    if _has_docstring(node):
+        first_line = _first_docstring_line(node)
+        line += f"  # {first_line}"
+    result.append(line)
+    for item in node.body:
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _visit_method(item, result)
+
+
+def _visit_method(node: ast.FunctionDef | ast.AsyncFunctionDef, result: list[str]) -> None:
+    """Process a method node and append its signature line."""
+    if node.name.startswith("_"):
+        return
+    is_async = isinstance(node, ast.AsyncFunctionDef)
+    drop_self = True
+    params = _format_params(node.args, drop_self=drop_self)
+    prefix = "async def" if is_async else "def"
+    line = f"    {prefix} {node.name}({params})"
+    if _has_docstring(node):
+        first_line = _first_docstring_line(node)
+        line += f"  # {first_line}"
+    result.append(line)
+
+
+def _is_classmethod(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Check if a function has a @classmethod decorator."""
+    return any(isinstance(dec, ast.Name) and dec.id == "classmethod" for dec in node.decorator_list)
+
+
+def _has_docstring(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+) -> bool:
+    """Check if a node has a docstring as its first statement."""
+    if not node.body:
+        return False
+    first = node.body[0]
+    return (
+        isinstance(first, ast.Expr)
+        and isinstance(first.value, ast.Constant)
+        and isinstance(first.value.value, str)
+    )
+
+
+def _first_docstring_line(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+) -> str:
+    """Return the first line of a node's docstring, stripped."""
+    first = node.body[0]
+    assert isinstance(first, ast.Expr)
+    assert isinstance(first.value, ast.Constant)
+    doc = first.value.value
+    assert isinstance(doc, str)
+    return doc.splitlines()[0].strip()
+
+
+def _format_params(args: ast.arguments, drop_self: bool = False) -> str:
+    """Format parameter names from an ast.arguments node."""
+    parts: list[str] = []
+
+    for i, arg in enumerate(args.args):
+        if drop_self and i == 0:
+            continue
+        parts.append(arg.arg)
+
+    # *args
+    if args.vararg:
+        parts.append(f"*{args.vararg.arg}")
+
+    # keyword-only args
+    if args.kwonlyargs:
+        if not args.vararg:
+            parts.append("*")
+        for arg in args.kwonlyargs:
+            parts.append(arg.arg)
+
+    # **kwargs
+    if args.kwarg:
+        parts.append(f"**{args.kwarg.arg}")
+
+    return ", ".join(parts)
 
 
 def repo_map(root: Path, packages: Sequence[str], cap_tokens: int = MAP_CAP_TOKENS) -> str:
