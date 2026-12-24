@@ -24,16 +24,16 @@ class EngineStatus(MockStatusAggregator):
         self._engine = engine
 
     def pool_state(self) -> PoolState:
-        """The pool's mode and the models the lock keeps resident, for the System page.
+        """The pool's mode and the models that are loaded now, for the System page.
 
         Changing the mode from Brain is not wired to the arbiter yet, so no options are offered.
         """
-        arbiter = self._engine.arbiter
-        mode = arbiter.mode.value
+        state = self._engine.arbiter.state
+        mode = state.mode.value
         return PoolState(
             mode=mode,  # type: ignore[arg-type]
             label=MODE_WORDS[mode],
-            loaded=list(arbiter.lock.resident_set),
+            loaded=sorted(state.loaded),
             can_end=False,
             options=[],
         )
