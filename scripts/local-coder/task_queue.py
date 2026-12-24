@@ -74,11 +74,14 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import host_stats
 import local_review
 import occupancy
 import review_fix
 import review_job
+import review_window
 import run_export
+import sandbox_kills
 import shim
 import spec_check
 
@@ -106,7 +109,7 @@ REVIEW_CHECK_S = 60
 """Seconds between checks for branches to review."""
 EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
-EXPORT_TASKS = 800
+EXPORT_TASKS = 600
 """Brain reads at most 1,000 tasks and 1,000,000 bytes."""
 EXPORT_TEXT_CAP = 300
 """Longest title or note exported; agent output can end up in a note."""
@@ -184,6 +187,9 @@ CODE_PATHS = [
 ]
 """What counts as the queue's own code; task specs and the README do not."""
 
+UPDATE_LOOKBACK = 5
+"""Main commits asked about per check: 5 every 10 minutes stays under GitHub's 60 an hour."""
+
 
 def now() -> str:
     """The current time, ISO 8601 in UTC, to the second."""
@@ -260,6 +266,7 @@ class Queue:
         """Use (and create) the queue folder at ``root``; export Brain's view to ``export_dir``."""
         self.root = root
         self.export_dir = export_dir
+        self.workers: int | None = None  # jobs at once; None until a supervisor starts
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
         self._mutex = threading.Lock()
@@ -522,7 +529,10 @@ class Queue:
         return task
 
     def _usage_fields(self, outcome: Outcome) -> dict[str, Any]:
-        """Return lane, model, calls, tokens_in, cached_tokens, tokens_out from outcome.
+        """Return usage fields from outcome.
+
+        Returns lane, model, calls, tokens_in, cached_tokens, tokens_out,
+        prefill_ms, decode_ms, max_streams.
 
         Model is included only when it is a nonempty ASCII string of letters, digits,
         dots, underscores, slashes or hyphens with length <= 120.  Usage counts come
@@ -558,6 +568,9 @@ class Queue:
             "tokens_in": _int_or_none("tokens_in"),
             "cached_tokens": _int_or_none("cached_tokens"),
             "tokens_out": _int_or_none("tokens_out"),
+            "prefill_ms": _int_or_none("prefill_ms"),
+            "decode_ms": _int_or_none("decode_ms"),
+            "max_streams": _int_or_none("max_streams"),
         }
 
     def _write_metrics(self, task: Task, outcome: Outcome) -> None:
@@ -587,6 +600,7 @@ class Queue:
             "minutes": outcome.get("minutes"),
             "exit_status": outcome.get("exit_status"),
             **self._usage_fields(outcome),
+            **sandbox_kills.metrics_fields(outcome),
         }
         try:
             with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
@@ -1116,7 +1130,7 @@ def export_view(
     shown = {k: int(v) - states.count(k) for k, v in counts.items()}
     window = export_window([t for t in tasks if t["id"] not in reviews])
     events, at = q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)
-    return {
+    view: dict[str, Any] = {
         "version": 1,
         "updated": now(),
         "counts": {clean(k, 16): v for k, v in shown.items() if v},
@@ -1125,6 +1139,9 @@ def export_view(
         "activity": hourly_activity(events, at, hidden=reviews),
         "reviews": review_lists(q.root),
     }
+    if q.workers is not None:
+        view["workers"] = q.workers
+    return view
 
 
 def export_status(folder: Path, view: dict[str, Any]) -> bool:
@@ -1269,9 +1286,10 @@ def share_timeline(q: Queue, task: Task, trail: Path, *, running: bool) -> None:
 
 
 def patched_clone(folder: Path, base: str, patch: Path, log: Path) -> bool:
-    """Clone the repo, checkout base, and apply the patch."""
+    """Make a fresh clone at ``base`` in ``folder`` with ``patch`` staged; True if it worked."""
     clone = folder / "repo"
     shutil.rmtree(folder, ignore_errors=True)
+    # From the mini's own repo, never from the clone the agent could write to (its .git included).
     steps = [
         ["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)],
         ["git", "-C", str(clone), "checkout", "-q", "--detach", base],
@@ -1400,7 +1418,8 @@ def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     try:
         if not patched_clone(folder, result["base"], task_dir / "patch.diff", log):
             return (False, "failed: clean clone")
-        # The check clone is never used here; it's only for a clean working tree.
+        # Never the clone that ran the checks: tests could write its .git, and a hook or config
+        # planted there would run on the Mac with this commit.
         steps = [
             ["git", "-C", str(clone), *ident, "commit", "-q", "-m", message],
             ["git", "-C", str(clone), "push", "-q", "-f", str(REPO), f"HEAD:refs/heads/{branch}"],
@@ -1617,7 +1636,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     brief.update(
         {
             k: result.get(k)
-            for k in ("exit_status", "steps", "minutes", "task_dir", "model", "usage")
+            for k in ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
         }
     )
     if result.get("exit_status") != "Submitted":
@@ -1667,7 +1686,7 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
     result, output = run_agent(task, str(sha), log, q)
     if result is None:
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
-    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage")
+    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
     brief.update({k: result.get(k) for k in keys})
     try:
         patch = (Path(result["task_dir"]) / "patch.diff").read_text(errors="replace")
@@ -1675,6 +1694,9 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
         raise AttemptFailed("the review left no patch", infra=True) from None
     meta = {"model": model, "sha": sha, "time": now(), "minutes": result.get("minutes")}
     record = local_review.read_review(patch, meta)
+    usable = result.get("exit_status") == "Submitted" and record["verdict"] != "none"
+    if not usable and not shim.window_open([name for name, _repo in local_review.REVIEWERS]):
+        raise AttemptFailed("the review window closed", infra=True)  # the Owner took the model
     if record["verdict"] == "none":
         advice = f"Write {review_job.VERDICT_PATH} exactly in the answer format, then submit."
         raise AttemptFailed(f"no usable verdict: {record['error']}", feedback=advice)
@@ -1728,7 +1750,7 @@ def collect(q: Queue, running: dict[str, Future[Outcome]]) -> None:
 def _log_occupancy(q: Queue, running: int, ready: list[Task]) -> None:
     """Append one JSON line to occupancy.jsonl, best effort on OSError."""
     try:
-        line = json.dumps(occupancy.sample(now(), running, ready))
+        line = json.dumps({**occupancy.sample(now(), running, ready), **host_stats.read_host()})
         with open(q.root / "occupancy.jsonl", "a") as f:
             f.write(line + "\n")
     except OSError:
@@ -1766,6 +1788,59 @@ def choose(ready: list[Task], running: list[Task], free: int) -> list[Task]:
     return chosen
 
 
+def drain_budget_s(running: list[Task], now: datetime.datetime) -> float:
+    """Return the maximum remaining budget in seconds across all running tasks.
+
+    For each running task, compute its limit (minutes * 60) minus the seconds
+    since it started.  Return the largest of these values, or 0.0 when
+    ``running`` is empty.  A task with a missing or unreadable ``started``
+    counts as a full limit (no time used yet).  Never negative: clamp each
+    value at 0.0.
+
+    Args:
+        running: The currently running tasks.
+        now: The current time.
+
+    Returns:
+        The maximum remaining budget in seconds.
+    """
+    if not running:
+        return 0.0
+    budgets: list[float] = []
+    for task in running:
+        limit = int(task.get("minutes", 30)) * 60
+        try:
+            started = datetime.datetime.fromisoformat(task["started"])
+            elapsed = (now - started).total_seconds()
+        except (KeyError, ValueError, TypeError):
+            elapsed = 0.0
+        remaining = max(0.0, limit - elapsed)
+        budgets.append(remaining)
+    return max(budgets)
+
+
+def drain_fill(
+    ready: list[Task], running: list[Task], free: int, now: datetime.datetime
+) -> list[Task]:
+    """Return tasks to claim while draining, respecting the remaining budget.
+
+    Keeps only the ready tasks whose full duration (minutes * 60) is at most
+    the drain budget, then calls ``choose`` on the kept tasks.
+
+    Args:
+        ready: The ready tasks.
+        running: The currently running tasks.
+        free: The number of free workers.
+        now: The current time.
+
+    Returns:
+        Tasks to claim.
+    """
+    budget = drain_budget_s(running, now)
+    kept = [t for t in ready if int(t.get("minutes", 30)) * 60 <= budget]
+    return choose(kept, running, free)
+
+
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
@@ -1774,8 +1849,10 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
     *,
     update_check: Callable[[], str | None] = lambda: None,
     planner: Callable[[Queue], None] | None = None,
+    window: "Window | None" = None,
 ) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
+    q.workers = workers
     q.recover()
     running: dict[str, Future[Outcome]] = {}
     slots: dict[str, int] = {}
@@ -1789,17 +1866,26 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             q.apply_controls()
             collect(q, running)
             last_check, draining = _poll_update(q, update_check, last_check, draining)
-            last_plan = _poll_reviews(q, planner, last_plan, draining)
-            ready = q.eligible()
+            phase, last_plan = _step(window, len(running), draining, last_plan)
+            last_plan = _poll_reviews(
+                q, planner, last_plan, draining if phase == "restart" else None
+            )
+            ready = _startable(q.eligible(), window, phase)
             now_mono = time.monotonic()
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
-            for task in (
-                []
-                if draining
-                else choose(ready, [q.load(i) for i in running], workers - len(running))
-            ):
+            running_tasks = [q.load(i) for i in running]
+            if phase == "restart":
+                to_claim = drain_fill(
+                    ready,
+                    running_tasks,
+                    workers - len(running),
+                    datetime.datetime.now(datetime.UTC),
+                )
+            else:
+                to_claim = choose(ready, running_tasks, workers - len(running))
+            for task in to_claim:
                 # Drop ids no longer in running
                 slots = {tid: w for tid, w in slots.items() if tid in running}
                 # Find lowest free worker number
@@ -1808,7 +1894,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
                 base = q.base_for(task)
                 running[task["id"]] = pool.submit(runner, q.claim(task, worker), base, q)
                 slots[task["id"]] = worker
-            if not running:
+            if not running and phase in ("code", "restart"):
                 _finish(q, draining)
                 return
             time.sleep(idle_poll_s)
@@ -1901,11 +1987,51 @@ def main_ci_green(sha: str, fetch: Callable[[str], bytes] | None = None) -> bool
     return has_success and not has_other
 
 
+def same_code_commits(worktree: Path, tip: str) -> list[str]:
+    """List ``tip`` and the main commits just before it that hold the same queue code.
+
+    Args:
+        worktree: The queue's own checkout.
+        tip: The newest commit on main.
+
+    Returns:
+        At most ``UPDATE_LOOKBACK`` commits, newest first; only ``tip`` when git fails.
+    """
+    git = ["git", "-C", str(worktree)]
+    same = [tip]
+    try:
+        listed = subprocess.run(
+            [*git, "rev-list", "--first-parent", "-n", str(UPDATE_LOOKBACK), tip],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        for sha in listed.stdout.split()[1:] if listed.returncode == 0 else []:
+            diff = subprocess.run(
+                [*git, "diff", "--quiet", sha, tip, "--", *CODE_PATHS],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+            if diff.returncode != 0:
+                break
+            same.append(sha)
+    except (subprocess.TimeoutExpired, OSError):
+        return [tip]
+    return same
+
+
 def update_ready(worktree: Path) -> str | None:
-    """Return the new sha when queue code is updated and CI is green."""
-    sha = queue_code_update(worktree)
-    if sha is not None and main_ci_green(sha):
-        return sha
+    """Return main's newest commit when its queue code is new here and passed CI.
+
+    The start script always moves to that commit, so an older green commit counts only when it
+    holds the same queue code. Otherwise a restart would run code that CI has not passed.
+    """
+    tip = queue_code_update(worktree)
+    if tip is not None and any(main_ci_green(sha) for sha in same_code_commits(worktree, tip)):
+        return tip
     return None
 
 
@@ -1925,6 +2051,92 @@ def _poll_update(
     return (now, sha)
 
 
+def _frontier(q: "Queue") -> dict[str, dict[str, Any]]:
+    """The frontier verdicts in the queue folder; a missing file counts as empty."""
+    path = q.root / local_review.FRONTIER_FILE
+    text = path.read_text(errors="replace") if path.is_file() else ""
+    return local_review.frontier_records(text)[0]
+
+
+class Window:
+    """Moves the queue through the phases of the nightly review window (``review_window.py``)."""
+
+    def __init__(self, q: "Queue") -> None:
+        """Start with normal work."""
+        self.q = q
+        self.phase = "code"
+
+    def step(self, running: int, update: bool) -> str:
+        """Move to the next phase and do what it needs; a fault is logged and changes nothing.
+
+        Args:
+            running: How many tasks are running.
+            update: Whether merged queue code waits for a restart.
+
+        Returns:
+            The phase from now on.
+        """
+        before = self.phase
+        try:
+            self.phase = self._next(running, update)
+        except Exception as err:  # noqa: BLE001 (the window must never stop the queue)
+            self.q.log(f"review window: step from {before} failed: {err}")
+        if self.phase != before:
+            self.q.log(f"review window: {before} to {self.phase}")
+        return self.phase
+
+    def _next(self, running: int, update: bool) -> str:
+        """The next phase; asks the worker to swap models on the way in and out."""
+        now, settings = self._now(), self._settings()
+        night = review_window.night(now, settings)
+
+        def after(phase: str) -> str:
+            found = shim.window_open([name for name, _repo in local_review.REVIEWERS])
+            waiting = bool(night) and self._waiting()
+            last = self._last_night()
+            facts = review_window.Facts(now, update, running, found, waiting, last)
+            return review_window.next_phase(phase, facts, settings)
+
+        phase = after(self.phase)
+        if phase == "opening":
+            # Written first, so that a crash cannot try again all night.
+            state = self.q.root / review_window.STATE_FILE
+            state.write_text(json.dumps({"night": night}) + "\n")
+            shim.set_window(review_window.ask_minutes(now, settings))
+            return after("opening")
+        if phase == self.phase == "leaving" and not running:
+            shim.set_window(0)
+        return phase
+
+    def _now(self) -> datetime.datetime:
+        """The Mac's wall-clock time: the window's hours are local."""
+        return datetime.datetime.now()
+
+    def _settings(self) -> review_window.Settings:
+        """The settings in the repo; a file that cannot be read means no window."""
+        try:
+            text = (HERE.parent.parent / review_window.SETTINGS_FILE).read_text()
+        except (OSError, UnicodeDecodeError):
+            text = ""
+        return review_window.parse_settings(text)
+
+    def _last_night(self) -> str:
+        """The night of the last window tried, or nothing."""
+        try:
+            data = json.loads((self.q.root / review_window.STATE_FILE).read_text())
+        except (OSError, ValueError):
+            return ""
+        found = data.get("night") if isinstance(data, dict) else None
+        return found if isinstance(found, str) else ""
+
+    def _waiting(self) -> bool:
+        """Whether a review task, or a branch without one, waits for a review."""
+        tasks = self.q.tasks()
+        if any(t.get("job") == "review" and t["state"] == "pending" for t in tasks):
+            return True
+        return bool(local_review.candidates(tasks, _frontier(self.q)))
+
+
 def plan_reviews(q: "Queue") -> None:
     """Add advisory reviews of finished branches while a reviewer model is loaded.
 
@@ -1934,13 +2146,29 @@ def plan_reviews(q: "Queue") -> None:
         loaded = shim.loaded_models()
         if not any(name in loaded for name, _repo in local_review.REVIEWERS):
             return
-        path = q.root / local_review.FRONTIER_FILE
-        text = path.read_text(errors="replace") if path.is_file() else ""
-        frontier, _problems = local_review.frontier_records(text)
-        for task_id in local_review.candidates(q.tasks(), frontier):
+        for task_id in local_review.candidates(q.tasks(), _frontier(q)):
             q.add_review(task_id, loaded)
     except Exception as err:  # noqa: BLE001 (reviews are advisory; they never stop the queue)
         q.log(f"planning reviews failed: {err}")
+
+
+def _step(
+    window: "Window | None", running: int, draining: str | None, last_plan: float | None
+) -> tuple[str, float | None]:
+    """The phase of this pass, and None as the last planning time when reviews begin."""
+    if window is None:
+        return ("restart" if draining else "code"), last_plan
+    before = window.phase
+    phase = window.step(running, draining is not None)
+    begins = phase == "review" and before != "review"
+    return phase, None if begins else last_plan
+
+
+def _startable(ready: list[Task], window: "Window | None", phase: str) -> list[Task]:
+    """The tasks this phase may start; without a window, all of them."""
+    if window is None:
+        return ready
+    return [t for t in ready if review_window.may_start(phase, t.get("job"))]
 
 
 def _poll_reviews(
@@ -2010,7 +2238,8 @@ def main() -> None:
     ap.add_argument("--root", type=Path, default=ROOT)
     ap.add_argument("--workers", type=int, default=None, help="default: <root>/workers, else 2")
     args = ap.parse_args()
-    q = Queue(args.root, EXPORT_DIR)
+    # Only the supervisor writes Brain's export: `status` doesn't know the worker count.
+    q = Queue(args.root, None if args.command == "status" else EXPORT_DIR)
     if args.command == "status":
         q.write_status()
         sys.stdout.write((q.root / "STATUS.md").read_text())
@@ -2027,6 +2256,7 @@ def main() -> None:
         execute,
         update_check=lambda: update_ready(HERE.parent.parent),
         planner=plan_reviews,
+        window=Window(q),
     )
     q.log("supervisor idle; exiting")
     lock.close()

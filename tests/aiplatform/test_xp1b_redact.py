@@ -9,6 +9,8 @@ import hypothesis
 LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 spec = importlib.util.spec_from_file_location("export_privacy", LOCAL_CODER / "export_privacy.py")
 assert spec is not None and spec.loader is not None
+if str(LOCAL_CODER) not in sys.path:  # export_privacy imports run_export from its own folder
+    sys.path.insert(0, str(LOCAL_CODER))
 export_privacy = importlib.util.module_from_spec(spec)
 sys.modules["export_privacy"] = export_privacy
 spec.loader.exec_module(export_privacy)
@@ -201,6 +203,15 @@ class TestRedact:
         assert export_privacy.redact("_zq-secr", words) == "_zq-secr"
         # "see Zebra qua" gives "see Private task"
         assert export_privacy.redact("see Zebra qua", words) == "see Private task"
+
+    def test_no_words_still_folds_the_text(self) -> None:
+        """With nothing private the text comes back, folded."""
+        assert export_privacy.redact("plain\u200b words", {}) == "plain words"
+
+    def test_cut_one_character_short(self) -> None:
+        """A word that lost only its last character is hidden."""
+        words = {"zq-secret-1": NEUTRAL_ZQ}
+        assert export_privacy.redact("failed on zq-secret-", words) == "failed on " + NEUTRAL_ZQ
 
     def test_exact_redact_results(self) -> None:
         """Exact results where the tests now only look for a part."""

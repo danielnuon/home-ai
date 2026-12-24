@@ -23,6 +23,7 @@ checks:
 Add two private functions to scripts/local-coder/outbox.py, above `collect`, each with a docstring. Change nothing else. Neither catches an OSError.
 1. `_write_new(path: Path, text: str) -> None`: `os.open` with `os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW` and mode 0o600, write the UTF-8 bytes in a loop until all are written, `os.fsync`, and close in `finally`.
 2. `_store_request(work: Path, item: str, text: str) -> bool`: False when `os.path.lexists(work / item)`. Otherwise remove a leftover `work / f".new-{item}"` (`shutil.rmtree` when `os.lstat` says it is a real folder, else `os.unlink`), make that folder with mode 0o700, write `request.md` in it with `_write_new`, `os.rename` the folder to `work / item`, and return True.
+Change outbox.py only with a short python3 script that replaces or inserts the few lines named here. Never write the whole file again: its docstrings are pinned by a test.
 
 ## Tests
 Create tests/aiplatform/test_ob2a_store_request.py: plain test functions, at most 120 lines. Copy the `LOCAL_CODER` and `sys.path.insert` lines of tests/aiplatform/test_factory_contracts.py, then `import outbox`.

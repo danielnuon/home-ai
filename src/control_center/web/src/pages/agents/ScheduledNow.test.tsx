@@ -8,7 +8,7 @@ import { ScheduledNow } from "./ScheduledNow";
 
 const SCHEDULE_OVERVIEW = {
   now: "2025-01-15T10:00:00Z",
-  lock: { status: "ok", label: "All clear" },
+  lock: { status: "healthy", label: "All clear" },
   quiet_hours: "22:00-06:00",
   jobs: [
     {
@@ -25,7 +25,7 @@ const SCHEDULE_OVERVIEW = {
       name: "Daily brief",
       when: "08:00",
       next_run: "2025-01-16T08:00:00Z",
-      last_run: { status: "ok" as const, label: "All clear" },
+      last_run: { status: "healthy" as const, label: "All clear" },
       heavy: false,
       paused: false,
     },
@@ -33,7 +33,7 @@ const SCHEDULE_OVERVIEW = {
 };
 
 test("scheduled work running now shows and opens Schedule", async () => {
-  fakeServer({ "GET /schedule": () => SCHEDULE_OVERVIEW });
+  fakeServer({ "GET /api/v1/schedule": () => SCHEDULE_OVERVIEW });
   renderPage(<ScheduledNow />);
   expect(await screen.findByRole("heading", { name: "Scheduled work" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Daily backup/ })).toHaveAttribute("href", "/schedule");
@@ -49,22 +49,24 @@ test("no scheduled work running shows nothing", async () => {
         name: "Daily brief",
         when: "08:00",
         next_run: "2025-01-16T08:00:00Z",
-        last_run: { status: "ok" as const, label: "All clear" },
+        last_run: { status: "healthy" as const, label: "All clear" },
         heavy: false,
         paused: false,
       },
     ],
   };
-  fakeServer({ "GET /schedule": () => emptySchedule });
+  const sent = fakeServer({ "GET /api/v1/schedule": () => emptySchedule });
   renderPage(<ScheduledNow />);
+  await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/schedule")).toBe(true));
   await waitFor(() => {
     expect(screen.queryByRole("heading", { name: "Scheduled work" })).not.toBeInTheDocument();
   });
 });
 
 test("a schedule that cannot be read shows nothing", async () => {
-  fakeServer({});
+  const sent = fakeServer({});
   renderPage(<ScheduledNow />);
+  await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/schedule")).toBe(true));
   await waitFor(() => {
     expect(screen.queryByRole("heading", { name: "Scheduled work" })).not.toBeInTheDocument();
   });

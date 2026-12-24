@@ -19,8 +19,10 @@ def local_usage(lines: Iterable[str]) -> dict[str, int | None]:
 
     Returns:
         A dict with keys ``calls``, ``tokens_in``, ``cached_tokens``,
-        and ``tokens_out``.  When no valid line is found, ``calls`` is
-        ``0`` and the three token values are ``None``.
+        ``tokens_out``, ``prefill_ms``, ``decode_ms`` and ``max_streams``.
+        When no valid line is found, ``calls`` is
+        ``0`` and the other six
+        values are ``None``.
 
     Raises:
         ValueError: When a line contains excessive digits that overflow
@@ -30,6 +32,9 @@ def local_usage(lines: Iterable[str]) -> dict[str, int | None]:
     tokens_in: int | None = None
     cached_tokens: int | None = None
     tokens_out: int | None = None
+    prefill_ms: int | None = None
+    decode_ms: int | None = None
+    max_streams: int | None = None
 
     for line in lines:
         record = parse_shim_line(line)
@@ -40,6 +45,10 @@ def local_usage(lines: Iterable[str]) -> dict[str, int | None]:
         cached = record["cached"]
         think = record["think"]
         answer = record["answer"]
+        pre, dec, streams = record["prefill_ms"], record["decode_ms"], record["streams"]
+        prefill_ms = pre if prefill_ms is None else prefill_ms + pre
+        decode_ms = dec if decode_ms is None else decode_ms + dec
+        max_streams = streams if max_streams is None else max(max_streams, streams)
         if tokens_in is None:
             tokens_in = prompt
             cached_tokens = cached
@@ -55,6 +64,9 @@ def local_usage(lines: Iterable[str]) -> dict[str, int | None]:
             "tokens_in": None,
             "cached_tokens": None,
             "tokens_out": None,
+            "prefill_ms": None,
+            "decode_ms": None,
+            "max_streams": None,
         }
 
     return {
@@ -62,6 +74,9 @@ def local_usage(lines: Iterable[str]) -> dict[str, int | None]:
         "tokens_in": tokens_in,
         "cached_tokens": cached_tokens,
         "tokens_out": tokens_out,
+        "prefill_ms": prefill_ms,
+        "decode_ms": decode_ms,
+        "max_streams": max_streams,
     }
 
 

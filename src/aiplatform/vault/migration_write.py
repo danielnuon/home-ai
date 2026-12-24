@@ -10,10 +10,17 @@ bytes is what a killed run leaves; it is written again. Any other file at a want
 the whole batch before the first write. Queue tasks mg3a and mg3b write the bodies.
 """
 
+import errno
+import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, NoReturn
+
+from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import layout, migrate, migration_check
+from aiplatform.vault.migrate import MigrationError
 
 MAX_INPUT_BYTES = 64 * 1024 * 1024
 FOLDER_MODE = 0o2770
@@ -32,6 +39,115 @@ def _not_written(task: str) -> NoReturn:
         NotImplementedError: Always.
     """
     raise NotImplementedError(f"written by queue task {task}")
+
+
+@contextmanager
+def _refusals(table: str) -> Iterator[None]:
+    """Turn an unsafe or missing path into a refusal that names the table and nothing else."""
+    try:
+        yield
+    except layout.VaultPathError:
+        raise MigrationError(f"a {table} note or its folder is not a plain file") from None
+    except FileNotFoundError:
+        raise MigrationError(f"a folder for {table} notes is missing") from None
+    except OSError as exc:
+        if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+            raise MigrationError(f"a folder for {table} notes is a link or a file") from None
+        raise
+
+
+def _batch(notes: Sequence[Entry]) -> list[tuple[str, str, bytes]]:
+    """The batch as ``(table, rel, wanted bytes)``, or a refusal before the vault is touched."""
+    migration_check.manifest(notes)
+    batch = []
+    for table, _row_id, rel, text in notes:
+        folder, _, name = rel.rpartition("/")
+        try:
+            layout.parts(rel, DataClass.INTERNAL)
+            wanted = text.encode("utf-8")
+        except (AttributeError, ValueError):  # not text, or half a character pair
+            raise MigrationError(f"a {table} note has a bad path or text") from None
+        if folder != migrate.FOLDERS[table] or not name.endswith(layout.NOTE_SUFFIX):
+            raise MigrationError(f"a {table} note has a bad path or text")
+        batch.append((table, rel, wanted))
+    return batch
+
+
+def _read_all(fd: int) -> bytes:
+    """Everything in an open note; closes it."""
+    with os.fdopen(fd, "rb") as src:
+        return src.read()
+
+
+def _is_whole(fd: int, table: str, wanted: bytes) -> bool:
+    """Whether an open note holds ``wanted``; False for our own cut-off copy. Closes it."""
+    ours = os.fstat(fd).st_uid == os.geteuid()
+    found = _read_all(fd)
+    if found == wanted:
+        return True
+    if ours and wanted.startswith(found):
+        return False
+    raise MigrationError(f"a different note is already at the path of a {table} note")
+
+
+def _look(root: Path, batch: list[tuple[str, str, bytes]]) -> None:
+    """Refuse the batch if a top folder is missing or any path holds something else."""
+    for table in ("cases", "projects"):  # notes/ and projects/
+        with _refusals(table):
+            top = migrate.FOLDERS[table].split("/")[0]
+            os.close(layout._walk(root, DataClass.INTERNAL, (top,)))
+    for table, rel, wanted in batch:
+        with _refusals(table):
+            try:
+                fd = layout.open_note(root, DataClass.INTERNAL, rel)
+            except FileNotFoundError:
+                continue
+            _is_whole(fd, table, wanted)
+
+
+def _open_folder(root: Path, table: str) -> int:
+    """The open folder of one table's notes, made first when it is missing."""
+    names = tuple(migrate.FOLDERS[table].split("/"))
+    try:
+        return layout._walk(root, DataClass.INTERNAL, names)
+    except FileNotFoundError:
+        parent = layout._walk(root, DataClass.INTERNAL, names[:-1])
+    try:
+        os.mkdir(names[-1], dir_fd=parent)
+    finally:
+        os.close(parent)
+    fd = layout._walk(root, DataClass.INTERNAL, names)
+    os.fchmod(fd, FOLDER_MODE)  # by descriptor: a link put there since can't redirect it
+    return fd
+
+
+def _write_one(parent: int, table: str, name: str, wanted: bytes) -> None:
+    """Write one note, unless it is there already; looks again, as it may have changed."""
+    try:
+        if _is_whole(layout._open_leaf(parent, name, create=False), table, wanted):
+            return
+        os.unlink(name, dir_fd=parent)
+    except FileNotFoundError:
+        pass
+    try:
+        fd = layout._open_leaf(parent, name, create=True)
+    except FileExistsError:
+        raise MigrationError(f"a different note is already at the path of a {table} note") from None
+    try:
+        rest = memoryview(wanted)
+        while rest:
+            rest = rest[os.write(fd, rest) :]
+        os.fsync(fd)
+    except OSError:
+        os.unlink(name, dir_fd=parent)
+        raise
+    finally:
+        os.close(fd)
+
+
+def _read_back(root: Path, rel: str) -> str:
+    """A written note's exact text."""
+    return _read_all(layout.open_note(root, DataClass.INTERNAL, rel)).decode("utf-8")
 
 
 def write_notes(root: Path, notes: Sequence[Entry]) -> dict[str, int]:
@@ -62,9 +178,23 @@ def write_notes(root: Path, notes: Sequence[Entry]) -> dict[str, int]:
         MigrationError: A bad batch, a different file already at a path, an unsafe folder, or a
             note that doesn't read back. The message names a table at most.
         OSError: The disk refused a write.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, notes
-    _not_written("mg3a-write-notes")
+    """  # noqa: DOC502, DOC503 the os calls raise OSError
+    batch = _batch(notes)
+    try:
+        _look(root, batch)
+    except PermissionError:  # nothing is written yet, so this is not a failed write
+        raise MigrationError("the path of a note could not be checked") from None
+    for table, rel, wanted in batch:
+        with _refusals(table):
+            parent = _open_folder(root, table)
+            try:
+                _write_one(parent, table, rel.rpartition("/")[2], wanted)
+            finally:
+                os.close(parent)
+    try:
+        return migration_check.check_notes(notes, lambda rel: _read_back(root, rel))
+    except (ValueError, FileNotFoundError):  # an unsafe path and bad UTF-8 are ValueErrors
+        raise MigrationError("a note did not read back as it was written") from None
 
 
 def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
