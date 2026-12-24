@@ -1997,6 +1997,26 @@ def drain_fill(
     return choose(kept, running, free)
 
 
+def _live_count(q: Queue, workers: int, count: Callable[[], int] | None) -> int:
+    """Return the worker count for this pass, logging a change.
+
+    Args:
+        q: The queue, whose ``workers`` field Brain's export shows.
+        workers: The count used on the last pass.
+        count: Reads the current setting, or None to keep ``workers``.
+
+    Returns:
+        The count to use now.
+    """
+    if count is None:
+        return workers
+    now = count()
+    if now != workers:
+        q.log(f"workers: {workers} -> {now}")
+        q.workers = now
+    return now
+
+
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
@@ -2006,13 +2026,19 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
     update_check: Callable[[], str | None] = lambda: None,
     planner: Callable[[Queue], None] | None = None,
     window: "Window | None" = None,
+    count: Callable[[], int] | None = None,
 ) -> None:
-    """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
+    """Run eligible tasks, ``workers`` at a time, until none is running or ready.
+
+    ``count``, when given, is read on every pass and replaces ``workers`` from then on, so
+    the setting can change without a restart. A lower count never stops a running task: the
+    queue only claims less until enough have finished.
+    """
     q.workers = workers
     q.recover()
     running: dict[str, Future[Outcome]] = {}
     slots: dict[str, int] = {}
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with ThreadPoolExecutor(max_workers=max(workers, WORKERS_MAX)) as pool:
         last_sample: float | None = None
         draining: str | None = None
         last_plan: float | None = None
@@ -2031,6 +2057,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
+            workers = _live_count(q, workers, count)
             running_tasks = [q.load(i) for i in running]
             if phase == "restart":
                 to_claim = drain_fill(
@@ -2413,6 +2440,7 @@ def main() -> None:
         update_check=lambda: update_ready(HERE.parent.parent),
         planner=plan_reviews,
         window=Window(q),
+        count=None if args.workers is not None else lambda: worker_count(q.root),
     )
     q.log("supervisor idle; exiting")
     lock.close()
