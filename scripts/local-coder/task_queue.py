@@ -1860,15 +1860,8 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
-<<<<<<< HEAD
-            for task in (
-                []
-                if phase == "restart"
-                else choose(ready, [q.load(i) for i in running], workers - len(running))
-            ):
-=======
             running_tasks = [q.load(i) for i in running]
-            if draining:
+            if phase == "restart":
                 to_claim = drain_fill(
                     ready,
                     running_tasks,
@@ -1878,7 +1871,6 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             else:
                 to_claim = choose(ready, running_tasks, workers - len(running))
             for task in to_claim:
->>>>>>> origin/local/su4t-drain-tests
                 # Drop ids no longer in running
                 slots = {tid: w for tid, w in slots.items() if tid in running}
                 # Find lowest free worker number
@@ -2202,7 +2194,6 @@ RESTART_EXIT = 75
 def restart_requested(root: Path) -> bool:
     """Return True when ``root / "control" / "supervisor.restart"`` exists."""
     return (root / "control" / "supervisor.restart").is_file()
-
 
 
 def worker_count(root: Path) -> int:
