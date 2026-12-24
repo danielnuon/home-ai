@@ -18,7 +18,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
-from aiplatform.jobs.idea_chat import IdeaTurn, parse_questions, question_messages
+from aiplatform.jobs.idea_chat import (
+    IdeaTurn,
+    parse_questions,
+    question_messages,
+    rounds_left,
+    wants_frame,
+)
 
 SESSION_VERSION = 1
 """Format version of a stored session file."""
@@ -485,9 +491,38 @@ class IdeaSessions:
         Raises:
             KeyError: As :meth:`get`.
             ValueError: Blank text, or the session is not ``"asking"``.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = session_id, text
-        _not_written("is4-answer")
+        """  # noqa: DOC503 the queue task writing the body raises it
+        if not text.strip():
+            raise ValueError("text is blank")
+        session = self.get(session_id)
+        if session.state != "asking":
+            raise ValueError("session is not asking")
+        turn = IdeaTurn(role="owner", text=text)
+        new_turns = (*session.turns, turn)
+        if wants_frame(text) or rounds_left(new_turns) == 0:
+            return self.frame(session_id)
+        try:
+            messages = question_messages(session.idea, new_turns)
+        except ValueError:
+            raise
+        reply = self._ask(messages)
+        try:
+            questions = parse_questions(reply)
+        except ValueError:
+            raise
+        joined = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(questions))
+        planner_turn = IdeaTurn(role="planner", text=joined)
+        new_turns = (*new_turns, planner_turn)
+        session = IdeaSession(
+            id=session.id,
+            idea=session.idea,
+            turns=new_turns,
+            state="asking",
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session.id}.json"
+        path.write_text(to_json(session))
+        return session
 
     def frame(self, session_id: str) -> IdeaSession:
         """Frame the idea now and save its note.
@@ -507,7 +542,7 @@ class IdeaSessions:
             KeyError: As :meth:`get`.
             ValueError: The session is ``"confirmed"``, or the reply can't be parsed (the
                 session is left unchanged).
-        """  # noqa: DOC502 the queue task writing the body raises it
+        """  # noqa: DOC502, DOC503 the queue task writing the body raises it
         _ = session_id
         _not_written("is5-frame")
 
@@ -527,6 +562,6 @@ class IdeaSessions:
         Raises:
             KeyError: As :meth:`get`.
             ValueError: The session is not ``"framed"``.
-        """  # noqa: DOC502 the queue task writing the body raises it
+        """  # noqa: DOC502, DOC503 the queue task writing the body raises it
         _ = session_id
         _not_written("is6-confirm")
