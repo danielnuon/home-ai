@@ -184,6 +184,25 @@ _FINISH_LINE = re.compile(rf"^{_FINISH}\b", re.M)
 _STRAY_END = re.compile(r"(?:\s*(?:```|</parameter>|</function>|</tool_call>))+\s*\Z")
 
 
+_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
+
+
+def _finish_command(text: str) -> str:
+    """The finish command at the start of ``text``, without any words the model wrote after it.
+
+    Left in, those words would run as shell commands, and an error there blocks the hand-in.
+    """
+    first, _, rest = text.partition("\n")
+    opened = _HEREDOC.search(first)
+    if opened is None:
+        return _STRAY_END.sub("", first)
+    lines = rest.split("\n")
+    end = next((i for i, line in enumerate(lines) if line.strip() == opened.group(2)), None)
+    if end is None:  # never closed: the shell reads to the end, which is the summary
+        return _STRAY_END.sub("", text)
+    return "\n".join([first, *lines[:end], opened.group(2)])
+
+
 def recovered(text: str, thinking: str) -> str:
     """The reply with a tool call the model wrote in the wrong place put where it belongs.
 
@@ -204,7 +223,7 @@ def recovered(text: str, thinking: str) -> str:
     finish = None if parse_reply(text).tool else _FINISH_LINE.search(text)
     if finish is None:
         return text
-    command = _STRAY_END.sub("", text[finish.start() :])
+    command = _finish_command(text[finish.start() :])
     return json.dumps({"name": "bash", "arguments": {"command": command}})
 
 
@@ -240,7 +259,7 @@ class Shim:
         return call
 
     def _observe(self, retried: bool, answered: bool) -> None:
-        """Prefer the fallback briefly after repeated caps where it actually worked."""
+        """Prefer the fallback briefly after repeated empty replies where it actually worked."""
         with self._state_lock:
             if not answered:
                 self._direct_left = 0

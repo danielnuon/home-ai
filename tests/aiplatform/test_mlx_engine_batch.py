@@ -332,6 +332,7 @@ def test_batch_insert_args_seeded_sampler_shared() -> None:
         # Greedy sampler is non-None
         assert first_kwargs["samplers"][0] is not None
         assert first_kwargs["samplers"][0] is not second_kwargs["samplers"][0]
+        assert second_kwargs["samplers"][0] is not None
         # Seeded requests share one sampler, so the batch samples them in one call
         assert second_kwargs["samplers"][0] is third_kwargs["samplers"][0]
         assert second_kwargs["samplers"][0] is not first_kwargs["samplers"][0]

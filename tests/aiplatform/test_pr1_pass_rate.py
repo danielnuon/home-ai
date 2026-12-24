@@ -33,7 +33,10 @@ def _module(name: str) -> Any:
 def _command(reply: dict[str, Any]) -> str | None:
     """The bash command of a completion, or None when it calls no tool."""
     calls = reply["choices"][0]["message"].get("tool_calls")
-    return json.loads(calls[0]["function"]["arguments"])["command"] if calls else None
+    if not calls:
+        return None
+    assert calls[0]["function"]["name"] == "bash"
+    return json.loads(calls[0]["function"]["arguments"])["command"]
 
 
 def test_each_coding_call_gets_its_own_seed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -75,12 +78,34 @@ def test_nothing_else_becomes_a_call(text: str, thinking: str) -> None:
     assert ws.recovered(text, thinking) == text
 
 
-@pytest.mark.parametrize("tail", ["", "\n```", "\n</parameter>\n</function>\n</tool_call>"])
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "",
+        "\n```",
+        "\n</parameter>\n</function>\n</tool_call>",
+        "\n```\n\nThat's all.",
+        "\nFirst I must fix the test.",
+    ],
+)
 def test_a_finish_command_in_plain_text_is_run(tail: str) -> None:
     """The closing summary counts as handing in, whatever markup trails it."""
     finish = "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat <<'EOF'\nChecks pass.\nEOF"
     worker = FakeWorker([(f"All checks pass.\n\n{finish}{tail}", False, 0)])
     assert _command(ws.Shim(worker, "k" * 40).complete(BODY)) == finish
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("&& cat <<'EOF'\nChecks pass.\n```", "&& cat <<'EOF'\nChecks pass."),
+        ("&& echo done\nThat's all.", "&& echo done"),
+    ],
+)
+def test_a_finish_command_without_a_closed_heredoc(text: str, want: str) -> None:
+    """An unclosed summary runs to its end; a one-line command is only its line."""
+    finish = "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT "
+    assert json.loads(ws.recovered(finish + text, ""))["arguments"]["command"] == finish + want
 
 
 def test_tidy_sorts_and_formats_only_allowed_python(tmp_path: Path) -> None:
