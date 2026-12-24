@@ -3,7 +3,7 @@
 Queue tasks mu1-mu4, dc1-dc4, vd1-vd2, mp1-mp3 and rj1-rj3 write function bodies only. The
 docstrings, signatures and constants in ``scripts/local-coder/`` ``mutate``, ``diffcheck``,
 ``verdict``, ``merge_policy``, ``review_job``, ``gates``, ``heal``, ``repo_map``,
-``verify_gates``, ``export_privacy``, ``local_review``, ``review_window``,
+``directed``, ``verify_gates``, ``export_privacy``, ``local_review``, ``review_window``,
 ``work_plan``, ``work_items``, ``suggest_schedule`` and ``seeded_review`` are the contract:
 they decide what the factory may merge without Claude, so a task that rewrites them must fail in
 the queue. Changing them on purpose is a reviewed change: run ``ruff format`` first, then update
@@ -49,6 +49,7 @@ CONTRACTS = {
     "main_heal": "da04efb10c070174",
     "attention": "643ced45f7cffde4",
     "weekly_numbers": "f262b100ebaa7861",
+    "directed": "e758472803e71217",
 }
 SRC_CONTRACTS = {
     "aiplatform.voice.speech": "6f8955f634cfd068",
