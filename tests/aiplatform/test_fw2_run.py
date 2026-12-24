@@ -3,6 +3,7 @@
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,13 @@ class Bench:
     def made(self, name: str) -> list[Sequence[str]]:
         """The arguments of every call of one fake."""
         return [call[1] for call in self.calls if call[0] == name]
+
+
+def said(out: str) -> list[str]:
+    """The printed lines without the UTC time that each must start with."""
+    rows = [line.split(" ", 1) for line in out.splitlines()]
+    assert all(datetime.fromisoformat(row[0]).utcoffset() == timedelta(0) for row in rows)
+    return [row[1] for row in rows]
 
 
 @pytest.fixture
@@ -134,7 +142,7 @@ def test_as_a_program(bench: Bench) -> None:
         check=True,
         timeout=30,
     )
-    assert (done.stdout, done.stderr) == ("factory: off\n", "")
+    assert (said(done.stdout), done.stderr) == (["factory: off"], "")
 
 
 class FakeGitHub:
@@ -160,6 +168,7 @@ class FakeGitHub:
 def program(bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Bench:
     """The program with made-up GitHub, git, integrator, validator and installed commit."""
     (tmp_path / "commit").write_text(INSTALLED + "\n")
+    (bench.queue / "status.json").write_text('{"tasks": []}')
     monkeypatch.setattr(sys, "argv", ["factory_pass", str(bench.queue), str(bench.checkout)])
     monkeypatch.setattr(validator, "COMMIT_FILE", str(tmp_path / "commit"))
     monkeypatch.setattr(github_client, "GitHub", FakeGitHub)
@@ -184,7 +193,7 @@ def test_the_program_asks_github_about_main(
     """The newest commit on GitHub counts, not the one the checkout is at."""
     monkeypatch.setattr(FakeGitHub, "state", state)
     assert factory_pass._main() == 0
-    assert capsys.readouterr().out.splitlines() == [line, "validate: ok"]
+    assert said(capsys.readouterr().out) == [line, "validate: ok"]
     git = ["git", "-C", str(program.checkout)]
     assert [command[:3] for command in program.made("git")] == [git, git]
     assert program.made("validate")[0][-1] == INSTALLED
@@ -201,7 +210,7 @@ def test_git_faults_hold_no_output(
     program.answers["git"] = answer
     assert factory_pass._main() == 0
     shown = capsys.readouterr()
-    assert (shown.out, shown.err) == ("integrate: ok\nvalidate: failed\n", "")
+    assert (said(shown.out), shown.err) == (["integrate: ok", "validate: failed"], "")
 
 
 @pytest.mark.parametrize("content", [None, b"\xff" * 40, b"abc\n"])
@@ -213,4 +222,4 @@ def test_an_unknown_install_is_not_checked(
     if content is not None:
         (tmp_path / "commit").write_bytes(content)
     assert factory_pass._main() == 0
-    assert capsys.readouterr().out == "integrate: ok\n"
+    assert said(capsys.readouterr().out) == ["integrate: ok"]
