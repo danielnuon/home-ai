@@ -1199,15 +1199,17 @@ def _base_sha(base: str) -> str | None:
 def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
     """Run baseline checks on the unchanged starting code.
 
-    Clones REPO into ``q.root / "preflight" / task["id"] / "repo"`` exactly like verify does
-    (no hardlinks, no checkout, then a detached checkout of ``base``).  Runs each baseline
-    check with ``run_contained``.  The first failure returns ``(False, note)``; all passing
-    returns ``(True, "n baseline checks passed")``.  The preflight folder is removed in a
+    Clones REPO into ``run.TASKS / "preflight-<id>" / "repo"`` exactly like verify does (no
+    hardlinks, no checkout, then a detached checkout of ``base``): the sandbox mounts nothing
+    from the queue's own folder.  Runs each baseline check with ``run_contained``.  The first
+    failure returns ``(False, note)``; a check that could not start returns ``(True, "baseline
+    skipped: ...")``, because that is not the spec's fault; all passing returns ``(True, "n
+    baseline checks passed")``.  The preflight folder is removed in a
     ``finally``.  Clone/checkout failures return ``(True, "baseline skipped: clone failed")``.
     """
     import run  # needs the local-coder venv (mini-swe-agent), so only imported on the fly
 
-    clone_dir = q.root / "preflight" / task["id"]
+    clone_dir = run.TASKS / f"preflight-{task['id']}"
     clone = clone_dir / "repo"
     sha = _base_sha(base)
     if sha is None:
@@ -1222,6 +1224,8 @@ def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
         baseline = baseline_checks(checks, lambda p: (clone / p).exists())
         for check in baseline:
             ok, why = run_contained(run, clone_dir, task["class"], str(check), log)
+            if not ok and not why.startswith("exit "):
+                return True, f"baseline skipped: {why}"
             if not ok:
                 return False, f"check fails before any change: {check} ({why})"
         return True, f"{len(baseline)} baseline checks passed"
