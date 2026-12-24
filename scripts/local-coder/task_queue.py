@@ -78,6 +78,7 @@ import local_review
 import occupancy
 import review_fix
 import review_job
+import review_window
 import run_export
 import shim
 import spec_check
@@ -1925,6 +1926,50 @@ def _poll_update(
     return (now, sha)
 
 
+def _frontier(q: "Queue") -> dict[str, dict[str, Any]]:
+    """The frontier verdicts in the queue folder; a missing file counts as empty."""
+    path = q.root / local_review.FRONTIER_FILE
+    text = path.read_text(errors="replace") if path.is_file() else ""
+    return local_review.frontier_records(text)[0]
+
+
+class Window:
+    """Moves the queue through the phases of the nightly review window (``review_window.py``)."""
+
+    def __init__(self, q: "Queue") -> None:
+        """Start with normal work."""
+        self.q = q
+        self.phase = "code"
+
+    def _now(self) -> datetime.datetime:
+        """The Mac's wall-clock time: the window's hours are local."""
+        return datetime.datetime.now()
+
+    def _settings(self) -> review_window.Settings:
+        """The settings in the repo; a file that cannot be read means no window."""
+        try:
+            text = (HERE.parent.parent / review_window.SETTINGS_FILE).read_text()
+        except (OSError, UnicodeDecodeError):
+            text = ""
+        return review_window.parse_settings(text)
+
+    def _last_night(self) -> str:
+        """The night of the last window tried, or nothing."""
+        try:
+            data = json.loads((self.q.root / review_window.STATE_FILE).read_text())
+        except (OSError, ValueError):
+            return ""
+        found = data.get("night") if isinstance(data, dict) else None
+        return found if isinstance(found, str) else ""
+
+    def _waiting(self) -> bool:
+        """Whether a review task, or a branch without one, waits for a review."""
+        tasks = self.q.tasks()
+        if any(t.get("job") == "review" and t["state"] == "pending" for t in tasks):
+            return True
+        return bool(local_review.candidates(tasks, _frontier(self.q)))
+
+
 def plan_reviews(q: "Queue") -> None:
     """Add advisory reviews of finished branches while a reviewer model is loaded.
 
@@ -1934,10 +1979,7 @@ def plan_reviews(q: "Queue") -> None:
         loaded = shim.loaded_models()
         if not any(name in loaded for name, _repo in local_review.REVIEWERS):
             return
-        path = q.root / local_review.FRONTIER_FILE
-        text = path.read_text(errors="replace") if path.is_file() else ""
-        frontier, _problems = local_review.frontier_records(text)
-        for task_id in local_review.candidates(q.tasks(), frontier):
+        for task_id in local_review.candidates(q.tasks(), _frontier(q)):
             q.add_review(task_id, loaded)
     except Exception as err:  # noqa: BLE001 (reviews are advisory; they never stop the queue)
         q.log(f"planning reviews failed: {err}")
