@@ -17,11 +17,11 @@
     <string>/etc/aiplatform/models.lock</string>
     <string>--token-file</string>
     <string>/Users/owner/Library/Application Support/aiplatform/worker.token</string>
-    <!-- Batched decode at 4 streams (R-64): 2026-12-23 benchmark, 132 tok/s at 4 agents vs 69
-         unbatched at 2; the Owner chose 4. -->
+    <!-- Batched decode (R-64): 132 tok/s at 4 agents vs 69 unbatched at 2 (2026-12-23). The
+         Owner chose to overshoot to 8 streams and tune down with the queue's workers file. -->
     <string>--batch-decode</string>
     <string>--batch-streams</string>
-    <string>4</string>
+    <string>8</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
