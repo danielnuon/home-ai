@@ -185,15 +185,12 @@ def test_the_red_check_runs_on_the_base_with_only_the_tests(
 
 
 def test_tests_that_do_not_apply_to_the_base(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The red check gets an exit code that no passing or failing pytest run gives."""
-
-    def body(_f: Any, _p: str, _l: str, run: Any, _r: Any) -> tuple[bool, str]:
-        assert run("cmd", True, 7) == (125, "")
-        return True, ""
-
-    gates(monkeypatch, body)
+    """The red check has nothing to run on, which the queue does not blame on the task."""
+    gates(monkeypatch, lambda _f, _p, _l, run, _r: run("cmd", True, 7))
     bench.refuse = "t1-red"
-    assert bench.verify()[0]
+    with pytest.raises(tq.AttemptFailed) as stop:
+        bench.verify()
+    assert (stop.value.note, stop.value.infra) == ("gate: no clone for the red check", True)
     assert bench.commands == []
 
 
