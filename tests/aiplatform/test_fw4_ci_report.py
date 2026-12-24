@@ -13,6 +13,7 @@ import ci_report  # noqa: E402
 import factory_pass  # noqa: E402
 import github_client  # noqa: E402
 import integrator  # noqa: E402
+import main_heal  # noqa: E402
 import validator  # noqa: E402
 import work_items  # noqa: E402
 
@@ -270,6 +271,7 @@ def test_the_pass_reports_after_merging(
     monkeypatch.setattr(github_client, "GitHub", FakeGitHub)
     monkeypatch.setattr(github_client, "token_from_keychain", lambda: MARKER)
     monkeypatch.setattr(integrator, "main", lambda _arguments: 0)
+    monkeypatch.setattr(main_heal, "watch", lambda *_arguments: [])
     monkeypatch.setattr(validator, "COMMIT_FILE", str(bench.queue / "none"))
     assert factory_pass._main() == 0
     lines = capsys.readouterr().out.splitlines()
