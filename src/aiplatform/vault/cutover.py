@@ -9,26 +9,15 @@ The marker holds counts and a time, never a title, an id or a path. Queue task m
 bodies.
 """
 
+import json
+import os
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import NoReturn
 
 MARKER = Path("/var/lib/aiplatform/personal/vault-cutover.json")
 MOVED_TABLES = ("assets", "cases", "leads", "obligations", "projects")
 VERSION = 1
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def moved(marker: Path = MARKER) -> bool:
@@ -44,8 +33,11 @@ def moved(marker: Path = MARKER) -> bool:
     Returns:
         True once the marker exists.
     """
-    _ = marker
-    _not_written("mg5-cutover-marker")
+    try:
+        os.lstat(marker)
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def write_marker(counts: Mapping[str, int], when: datetime, marker: Path = MARKER) -> None:
@@ -64,6 +56,48 @@ def write_marker(counts: Mapping[str, int], when: datetime, marker: Path = MARKE
     Raises:
         ValueError: Other keys, a count that is negative or not an int, or a naive ``when``.
         FileExistsError: The marker is already there.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = counts, when, marker
-    _not_written("mg5-cutover-marker")
+    """  # noqa: DOC503
+    # Validate counts keys
+    if set(counts.keys()) != set(MOVED_TABLES):
+        raise ValueError("counts keys must be exactly MOVED_TABLES")
+
+    # Validate each count
+    for key, value in counts.items():
+        if isinstance(value, bool):
+            raise ValueError(f"count for {key} is bool, not int")
+        if not isinstance(value, int):
+            raise ValueError(f"count for {key} is not int")
+        if value < 0:
+            raise ValueError(f"count for {key} is negative")
+
+    # Validate when has timezone
+    if when.tzinfo is None:
+        raise ValueError("when must carry a time zone")
+
+    total = sum(counts.values())
+    sorted_counts = dict(sorted(counts.items()))
+
+    data = {
+        "version": VERSION,
+        "migrated_at": when.isoformat(timespec="seconds"),
+        "counts": sorted_counts,
+        "total": total,
+    }
+
+    content = json.dumps(data)
+
+    fd = os.open(
+        marker,
+        os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY,
+        0o644,
+    )
+    try:
+        os.write(fd, content.encode("utf-8"))
+        os.fsync(fd)
+    except:
+        os.close(fd)
+        os.unlink(marker)
+        raise
+    else:
+        os.fchmod(fd, 0o644)
+        os.close(fd)
