@@ -11,12 +11,22 @@ import importlib
 job_usage = importlib.import_module("job_usage")
 
 
-def _shim_line(run: str, prompt: int, cached: int, think: int, answer: int) -> str:
+def _shim_line(  # noqa: PLR0913
+    run: str,
+    prompt: int,
+    cached: int,
+    think: int,
+    answer: int,
+    *,
+    prefill_ms: int = 10,
+    decode_ms: int = 20,
+    streams: int = 1,
+) -> str:
     """Build a synthetic shim call line."""
     return (
         f"shim: call {run} prompt {prompt} cached {cached} "
-        f"prefill 100 in 10 ms, think {think} answer {answer} "
-        f"in 20 ms, streams 1, stop eos"
+        f"prefill 100 in {prefill_ms} ms, think {think} answer {answer} "
+        f"in {decode_ms} ms, streams {streams}, stop eos"
     )
 
 
@@ -29,6 +39,9 @@ def test_one_formatted_line():
         "tokens_in": 100,
         "cached_tokens": 20,
         "tokens_out": 70,
+        "prefill_ms": 10,
+        "decode_ms": 20,
+        "max_streams": 1,
     }
 
 
@@ -44,6 +57,9 @@ def test_two_calls_including_cached_and_reasoning():
         "tokens_in": 300,
         "cached_tokens": 70,
         "tokens_out": 210,
+        "prefill_ms": 20,
+        "decode_ms": 40,
+        "max_streams": 1,
     }
 
 
@@ -56,6 +72,9 @@ def test_no_matching_lines():
         "tokens_in": None,
         "cached_tokens": None,
         "tokens_out": None,
+        "prefill_ms": None,
+        "decode_ms": None,
+        "max_streams": None,
     }
 
 
@@ -68,6 +87,9 @@ def test_malformed_input():
         "tokens_in": None,
         "cached_tokens": None,
         "tokens_out": None,
+        "prefill_ms": None,
+        "decode_ms": None,
+        "max_streams": None,
     }
 
 
@@ -90,6 +112,9 @@ def test_zero_token_records():
         "tokens_in": 0,
         "cached_tokens": 0,
         "tokens_out": 0,
+        "prefill_ms": 10,
+        "decode_ms": 20,
+        "max_streams": 1,
     }
 
 
@@ -106,6 +131,9 @@ def test_generator_input():
         "tokens_in": 40,
         "cached_tokens": 30,
         "tokens_out": 115,
+        "prefill_ms": 20,
+        "decode_ms": 40,
+        "max_streams": 1,
     }
 
 
@@ -113,7 +141,15 @@ def test_no_private_marker_in_output():
     """Output dict must not contain private markers or extra keys."""
     lines = [_shim_line("r1", 100, 20, 30, 40)]
     result = job_usage.local_usage(lines)
-    allowed_keys = {"calls", "tokens_in", "cached_tokens", "tokens_out"}
+    allowed_keys = {
+        "calls",
+        "tokens_in",
+        "cached_tokens",
+        "tokens_out",
+        "prefill_ms",
+        "decode_ms",
+        "max_streams",
+    }
     assert set(result.keys()) == allowed_keys
     for key in result:
         assert not key.startswith("_"), f"Private key found: {key}"

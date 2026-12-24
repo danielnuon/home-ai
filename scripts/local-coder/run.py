@@ -45,6 +45,7 @@ from minisweagent.models.litellm_model import LitellmModel
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from job_usage import latest_speed, usage_for_run
 from review_diff import write_change
+from sandbox_kills import killed, oom_kills
 from shim import PLATFORM_PY, start_shim, worker_up
 from timeline import Timeline, stated_reason
 
@@ -319,6 +320,7 @@ class TimelineAgent(DefaultAgent):
         super().__init__(*args, **kwargs)
         self.timeline = timeline
         self.model_log = model_log
+        self.exit_137 = 0
 
     def execute_actions(self, message: dict) -> list[dict]:
         """Run the step's commands as DefaultAgent does, then record the step."""
@@ -328,6 +330,7 @@ class TimelineAgent(DefaultAgent):
             for action in actions:
                 outputs.append(self.env.execute(action))
         finally:  # a command that times out or fails to run is still on the timeline
+            self.exit_137 += killed(outputs)
             self.timeline.step(
                 self.n_calls,
                 stated_reason(message),
@@ -452,6 +455,7 @@ def main() -> None:
     try:
         outcome = agent.run(spec_text)
     finally:
+        kills = oom_kills(env.container_id)  # the count goes away with the container
         env.cleanup()
         if server:
             server.terminate()
@@ -490,6 +494,7 @@ def main() -> None:
         "outside_allowed_paths": outside,
         "submission": (outcome.get("submission") or "")[-2000:],
         "usage": usage_for_run(task_dir / "model-server.log"),
+        "sandbox": {"oom_kills": kills, "exit_137": agent.exit_137},
     }
     (task_dir / "result.json").write_text(json.dumps(result, indent=2))
     with (TASKS / "runs.jsonl").open("a") as ledger:

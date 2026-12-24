@@ -34,6 +34,9 @@ def test_oversized_prompt_returns_empty_result(tmp_path: Path) -> None:
         "tokens_in": None,
         "cached_tokens": None,
         "tokens_out": None,
+        "prefill_ms": None,
+        "decode_ms": None,
+        "max_streams": None,
     }
 
 
@@ -59,4 +62,7 @@ def test_missing_path_returns_empty_result(tmp_path: Path) -> None:
         "tokens_in": None,
         "cached_tokens": None,
         "tokens_out": None,
+        "prefill_ms": None,
+        "decode_ms": None,
+        "max_streams": None,
     }
