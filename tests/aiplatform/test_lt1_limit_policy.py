@@ -161,3 +161,19 @@ def test_infra_failure_between_limits_still_blocks(tmp_path: Path) -> None:
     assert task["state"] == "pending"
     task = _finish(q, "r", exit_status="LimitsExceeded", note="limit")
     assert task["state"] == "blocked"
+
+
+def test_older_limit_is_ignored_on_the_second_attempt(tmp_path: Path) -> None:
+    """A step limit before the rewrite stays out of the count on the second attempt."""
+    q = _queue(tmp_path)
+    text = GOOD.format(id="r").replace("id: r", "id: r\nsteps: 100\nminutes: 40")
+    _drop(q, "r", text)
+    task = _finish(q, "r", exit_status="LimitsExceeded", note="limit")
+    assert task["state"] == "pending"
+    # Rewrite the spec with "Smaller.\n" added
+    text2 = text + "Smaller.\n"
+    _drop(q, "r", text2)
+    task = _finish(q, "r", exit_status="Submitted", note="check failed")
+    assert task["state"] == "pending"
+    task = _finish(q, "r", exit_status="LimitsExceeded", note="limit")
+    assert task["state"] == "pending"
