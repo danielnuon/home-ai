@@ -70,6 +70,22 @@ def test_the_worker_is_read_only_for_a_running_task() -> None:
     assert worker("review", worker=2) is None
 
 
+def test_the_number_of_workers_is_reported_or_two() -> None:
+    """How many jobs run at once: what the queue says, two if it doesn't, never under what runs."""
+
+    def workers(running: int = 1, **raw: Any) -> int:
+        task = next(t for t in fixture(NOW)["tasks"] if t["state"] == "running")
+        tasks = [task | {"id": f"t{i}"} for i in range(running)]
+        return parse_export(export(tasks=tasks, **raw), NOW).workers
+
+    assert workers(workers=4) == 4
+    assert workers(workers=1) == 1
+    assert workers() == 2
+    for odd in ("4", True, 0, -1, 2.5, None):
+        assert workers(workers=odd) == 2
+    assert workers(running=3) == 3
+
+
 def test_missing_export_says_not_reported(tmp_path: Path) -> None:
     """No file yet: an empty page that says the queue has not reported."""
     view = FileLocalQueue(tmp_path / "queue.json").overview()

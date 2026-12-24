@@ -41,6 +41,8 @@
   --dept-personal: var(--accent-fill);
   --dept-foundation: #8f7b6b;
   --dept-mantle: #b06a45;
+  --dept-basalt: #687384;
+  --dept-magma: #9c4a68;
   --dept-engineering: var(--mist-fill);
   --dept-quality: var(--data-1);
   --dept-ideation: var(--data-2);

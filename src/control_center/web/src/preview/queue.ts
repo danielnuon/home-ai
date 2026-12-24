@@ -58,6 +58,8 @@ const jobs = (): QueueTask[] => [
     worker: 1,
   }),
   job("garden-2", "Garden app: sort the beds by name", { ...working(4), job: "code", worker: 2 }),
+  job("garden-3", "Garden app: show the next frost", { ...working(17), job: "code", worker: 3 }),
+  job("garden-4", "Garden app: print a planting list", { ...working(2), job: "code", worker: 4 }),
   job("plants-1", "Compare three raised-bed kits"),
   job("notes-9", "Sort last month's notes", {
     state: "blocked",
@@ -100,6 +102,7 @@ export function localQueue(): LocalQueueOverview {
     counts,
     tasks,
     events: [],
+    workers: 4,
     activity: activity(),
     reviews: [],
   };

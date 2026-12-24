@@ -42,6 +42,8 @@ REVIEW_CAP = 16_000
 MAX_TASKS = 1_000
 MAX_EVENTS = 40
 MAX_REVIEWS = 8
+DEFAULT_WORKERS = 2
+"""What the queue starts with when its export does not say (``task_queue.py --workers``)."""
 
 
 def empty(problem: str) -> LocalQueueOverview:
@@ -54,6 +56,7 @@ def empty(problem: str) -> LocalQueueOverview:
         counts={},
         tasks=[],
         events=[],
+        workers=DEFAULT_WORKERS,
         activity=[],
         reviews=[],
     )
@@ -152,6 +155,12 @@ def _persona(value: Any) -> str | None:
 def _worker(value: Any) -> int | None:
     number = _int(value)
     return number if number > 0 else None
+
+
+def _workers(value: Any, tasks: list[QueueTask]) -> int:
+    """Jobs at once, as reported; never fewer than are running now."""
+    running = sum(t.state == "running" for t in tasks)
+    return max(_worker(value) or DEFAULT_WORKERS, running)
 
 
 def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
@@ -258,6 +267,7 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
             for e in events[:MAX_EVENTS]
             if isinstance(e, dict)
         ],
+        workers=_workers(data.get("workers"), shown),
         activity=_activity(_list(data.get("activity"))),
         reviews=[
             QueueReviewList(name=_text(r.get("name"), 64), text=_text(r.get("text"), REVIEW_CAP))

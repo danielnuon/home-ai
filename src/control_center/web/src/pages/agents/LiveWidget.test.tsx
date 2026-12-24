@@ -11,12 +11,14 @@ import { LiveWidget } from "./LiveWidget";
 const RUNS = {
   "GET /api/v1/local-queue/runs/garden-1/1": () => localQueueRun("garden-1", 1),
   "GET /api/v1/local-queue/runs/garden-2/1": () => localQueueRun("garden-2", 1),
+  "GET /api/v1/local-queue/runs/garden-3/1": () => localQueueRun("garden-3", 1),
+  "GET /api/v1/local-queue/runs/garden-4/1": () => localQueueRun("garden-4", 1),
 };
 
 test("the widget shows who is doing what, and every row opens its job", async () => {
   const sent = fakeServer({ "GET /api/v1/local-queue": localQueue, ...RUNS });
   renderPage(<LiveWidget />);
-  expect(await screen.findByRole("link", { name: /Live.*2 working · 3 waiting/ })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: /Live.*4 working · 3 waiting/ })).toHaveAttribute(
     "href",
     "/agents",
   );
@@ -28,8 +30,10 @@ test("the widget shows who is doing what, and every row opens its job", async ()
     "href",
     "/agents?job=garden-2",
   );
-  await waitFor(() => expect(screen.getAllByText("38 tok/s")).toHaveLength(2));
-  expect(screen.getAllByText(/The date was never saved/)).toHaveLength(2);
+  expect(screen.getByRole("link", { name: /Basalt · Garden app: show/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Magma · Garden app: print/ })).toBeInTheDocument();
+  await waitFor(() => expect(screen.getAllByText("38 tok/s")).toHaveLength(4));
+  expect(screen.getAllByText(/The date was never saved/)).toHaveLength(4);
   expect(sent.every((request) => request.method === "GET")).toBe(true);
 });
 
