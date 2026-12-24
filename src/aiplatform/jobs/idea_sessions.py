@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
-from aiplatform.jobs.idea_chat import IdeaTurn
+from aiplatform.jobs.idea_chat import IdeaTurn, parse_questions, question_messages
 
 SESSION_VERSION = 1
 """Format version of a stored session file."""
@@ -420,9 +420,13 @@ class IdeaSessions:
 
         Raises:
             KeyError: The id fails ``idea_chat``'s id rule or has no file.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = session_id
-        _not_written("is3-start-get")
+        """
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", session_id):
+            raise KeyError(session_id)
+        path = self._store / f"{session_id}.json"
+        if not path.exists():
+            raise KeyError(session_id)
+        return from_json(path.read_text())
 
     def start(self, idea: str) -> IdeaSession:
         r"""Open a session and ask the first question round.
@@ -440,9 +444,28 @@ class IdeaSessions:
 
         Raises:
             ValueError: A blank idea, or a reply with no numbered question.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = idea
-        _not_written("is3-start-get")
+        """
+        try:
+            messages = question_messages(idea, [])
+        except ValueError:
+            raise
+        reply = self._ask(messages)
+        try:
+            questions = parse_questions(reply)
+        except ValueError:
+            raise
+        joined = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(questions))
+        session_id = new_id(idea, self._now())
+        session = IdeaSession(
+            id=session_id,
+            idea=idea,
+            turns=(IdeaTurn(role="planner", text=joined),),
+            state="asking",
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session_id}.json"
+        path.write_text(to_json(session))
+        return session
 
     def answer(self, session_id: str, text: str) -> IdeaSession:
         """Add the Owner's answer, then ask again or frame.
