@@ -47,6 +47,7 @@ from control_center.routes import (
     vault,
     work,
 )
+from control_center.schedule_watch import watch_schedule
 from control_center.security import (
     CsrfChecked,
     OwnerOnly,
@@ -148,6 +149,8 @@ def create_app(config: Config) -> FastAPI:
             if live:
                 tasks.append(asyncio.create_task(watch_updates(backends)))
                 tasks.append(asyncio.create_task(watch_vault(backends)))
+                schedule = watch_schedule(backends.engine.schedule, backends.bus.changed)
+                tasks.append(asyncio.create_task(schedule))
             else:
                 tasks.append(asyncio.create_task(simulate_activity(world)))
             yield

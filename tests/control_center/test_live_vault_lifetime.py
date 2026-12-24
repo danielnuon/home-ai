@@ -21,9 +21,11 @@ def _make_config(*, live: bool = True) -> Config:
     )
 
 
-def test_live_starts_two_watchers() -> None:
-    """Two live watchers start independently when data is live."""
+def test_live_starts_every_watcher() -> None:
+    """The live watchers start independently when data is live."""
     started: list[str] = []
+    wired: list[object] = []
+    expected: list[object] = []
 
     async def _collect() -> None:
         async def _track_updates(backends: object) -> None:
@@ -34,12 +36,20 @@ def test_live_starts_two_watchers() -> None:
             started.append("watch_vault")
             await asyncio.sleep(100)
 
+        async def _track_schedule(read: object, changed: object) -> None:
+            started.append("watch_schedule")
+            wired.extend([read, changed])
+            await asyncio.sleep(100)
+
         config = _make_config(live=True)
         with (
             patch("control_center.app.watch_updates", _track_updates),
             patch("control_center.app.watch_vault", _track_vault),
+            patch("control_center.app.watch_schedule", _track_schedule),
         ):
             app = create_app(config)
+            backends = app.state.backends
+            expected.extend([backends.engine.schedule, backends.bus.changed])
             ctx = app.router.lifespan_context(app)
             await ctx.__aenter__()
             await asyncio.sleep(0)
@@ -48,6 +58,8 @@ def test_live_starts_two_watchers() -> None:
     asyncio.run(_collect())
     assert "watch_updates" in started
     assert "watch_vault" in started
+    assert "watch_schedule" in started
+    assert wired == expected
 
 
 def test_mock_starts_only_simulation() -> None:
@@ -59,8 +71,14 @@ def test_mock_starts_only_simulation() -> None:
             started.append("simulate_activity")
             await asyncio.sleep(100)
 
+        async def _track_schedule(read: object, changed: object) -> None:
+            started.append("watch_schedule")
+
         config = _make_config(live=False)
-        with patch("control_center.app.simulate_activity", _track_simulate):
+        with (
+            patch("control_center.app.simulate_activity", _track_simulate),
+            patch("control_center.app.watch_schedule", _track_schedule),
+        ):
             app = create_app(config)
             ctx = app.router.lifespan_context(app)
             await ctx.__aenter__()
@@ -71,6 +89,7 @@ def test_mock_starts_only_simulation() -> None:
     assert "simulate_activity" in started
     assert "watch_updates" not in started
     assert "watch_vault" not in started
+    assert "watch_schedule" not in started
 
 
 def test_both_finalizers_run_on_shutdown() -> None:
