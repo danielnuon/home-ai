@@ -8,8 +8,9 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
-import export_privacy
 import task_queue as tq
+
+export_privacy = tq.export_privacy  # the queue's own copy; other test files may load another
 
 WORDS = ("zq-private-7", "zq-bare-2", "zq-unqueued-9", "zq-gone-5", "zebra quartz")
 """Made-up words of the private jobs. ``zq-unqueued-9`` and ``zq-gone-5`` have no record."""
