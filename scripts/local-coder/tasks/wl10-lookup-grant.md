@@ -6,7 +6,7 @@ priority: 12
 steps: 80
 minutes: 50
 data_class: public
-gates: [done:wl9-lead-web]
+gates: [done:wl9-lead-web, done:ad2-build-tool]
 allowed_paths:
   - src/aiplatform/pipeline_engine/tools.py
   - src/aiplatform/tool_server/identity.py
