@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- One factory pass every ten minutes (factory_pass.py, spec v2 9.3). It does nothing until the
+     Owner creates queue/factory.enabled. install-factory.sh fills in OWNER_HOME. The checkout is
+     the queue's own, which the queue keeps at main. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.factory</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>OWNER_HOME/home-ai/local-coder/.venv/bin/python</string>
+    <string>OWNER_HOME/home-ai/wt-queue/scripts/local-coder/factory_pass.py</string>
+    <string>OWNER_HOME/home-ai/queue</string>
+    <string>OWNER_HOME/home-ai/wt-queue</string>
+  </array>
+  <key>StartInterval</key><integer>600</integer>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>5</integer>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StandardOutPath</key><string>OWNER_HOME/home-ai/queue/logs/factory.log</string>
+  <key>StandardErrorPath</key><string>OWNER_HOME/home-ai/queue/logs/factory.log</string>
+</dict>
+</plist>
