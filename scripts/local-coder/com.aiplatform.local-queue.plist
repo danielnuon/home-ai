@@ -17,6 +17,7 @@
   <array>
     <string>OWNER_HOME/home-ai/queue/inbox</string>
     <string>OWNER_HOME/home-ai/queue/control</string>
+    <string>/var/aiplatform/requests</string>
   </array>
   <key>StartInterval</key><integer>900</integer>
   <key>RunAtLoad</key><true/>
