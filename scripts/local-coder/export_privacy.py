@@ -124,7 +124,7 @@ def load_salt(root: Path) -> bytes:
         OSError: The file is a symlink, not a regular file, owned by someone else, readable by
             others, the wrong size, unreadable, or ``root`` is missing. The message names the
             problem, never the bytes. The export is then skipped and the old file removed.
-    """
+    """  # noqa: DOC502 the os calls and _read_salt raise it
     salt_path = root / SALT_FILE
     if not salt_path.exists():
         tmp_name = secrets.token_hex(8)
@@ -134,14 +134,11 @@ def load_salt(root: Path) -> bytes:
             data = secrets.token_bytes(SALT_BYTES)
             written = 0
             while written < SALT_BYTES:
-                os.lseek(fd, written, os.SEEK_SET)
                 n = os.write(fd, data[written:])
                 written += n
             os.link(str(tmp_path), str(salt_path))
         except FileExistsError:
             pass
-        except OSError:
-            raise
         finally:
             tmp_path.unlink(missing_ok=True)
             os.close(fd)

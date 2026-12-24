@@ -1,6 +1,7 @@
 """Tests for red_command and mutation_command in verify_gates."""
 
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 sys.path.insert(0, str(LOCAL_CODER))  # integrator imports its siblings by name
 
+import diffcheck  # noqa: E402
 import gates  # noqa: E402
 import verify_gates  # noqa: E402
 
@@ -42,7 +44,7 @@ class TestRedCommand:
         patch += _created("tests/aiplatform/test_a.py", ["def test_a(): pass"])
         result = verify_gates.red_command({"red": "true"}, patch)
         assert result == (
-            "python -m pytest -q -p no:cacheprovider "
+            "python -m pytest -p no:cacheprovider "
             "tests/aiplatform/test_a.py tests/aiplatform/test_b.py"
         )
 
@@ -96,6 +98,23 @@ class TestRedCommand:
             pass
         else:
             pytest.fail("Expected ValueError")
+
+
+def test_the_red_check_accepts_what_pytest_prints(tmp_path: Path) -> None:
+    """A test that fails on the base passes the red check; pytest -q would leave out the frame."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_new.py").write_text("def test_new() -> None:\n    assert False\n")
+    patch = _created("tests/test_new.py", ["def test_new() -> None:", "    assert False"])
+    command = verify_gates.red_command({"red": "true"}, patch)
+    assert command is not None
+    done = subprocess.run(
+        [sys.executable, *shlex.split(command)[1:]],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert diffcheck.red_ok(done.returncode, done.stdout) == (True, "1 failed on the base")
 
 
 class TestMutationCommand:
