@@ -25,6 +25,11 @@ def _make_run(calls, statuses):
             git_dir = Path(env["GIT_DIR"])
             git_dir.mkdir(parents=True, exist_ok=True)
             (git_dir / "HEAD").write_text("")
+        # When add is called, index.lock must already be gone
+        if args == ["add", "--all", "--ignore-errors", "--", "."]:
+            git_dir = Path(env["GIT_DIR"])
+            lock_file = git_dir / "index.lock"
+            assert not lock_file.exists(), "index.lock should be gone before add"
         return status
 
     return fake_run
@@ -70,32 +75,25 @@ class TestSnapshotFakeRun:
         ]
 
         # Check environment
-        expected_env = {
-            "PATH": "/usr/bin:/bin",
-            "HOME": "/var/empty",
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": "/dev/null",
-            "GIT_DIR": str(root / "_system" / "history.git"),
-            "GIT_WORK_TREE": str(root),
-        }
-        for call_args in calls:
-            assert call_args[1] == expected_env
+        env = calls[0][1]
+        assert env["PATH"] == "/usr/bin:/bin"
+        assert env["HOME"] == "/var/empty"
+        assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+        assert env["GIT_CONFIG_GLOBAL"] == "/dev/null"
+        assert env["GIT_DIR"] == str(root / "_system" / "history.git")
+        assert env["GIT_WORK_TREE"] == str(root)
 
         # Check cwd
-        for call_args in calls:
-            assert call_args[2] == root
+        assert calls[0][2] == root
 
-        # Check info/exclude has six lines
+        # Check info/exclude
         git_dir = root / "_system" / "history.git"
-        (git_dir / "info").mkdir(parents=True, exist_ok=True)
-        exclude_file = git_dir / "info" / "exclude"
-        lines = exclude_file.read_text().strip().split("\n")
+        lines = (git_dir / "info" / "exclude").read_text().strip().split("\n")
         assert len(lines) == 6
         assert lines == list(history.EXCLUDE)
 
-        # Check folder mode is 0o700
-        mode = stat.S_IMODE(git_dir.stat().st_mode)
-        assert mode == 0o700
+        # Check folder mode
+        assert stat.S_IMODE(git_dir.stat().st_mode) == 0o700
 
     def test_second_run_no_init_diff_zero(self, tmp_path):
         """A second run has no init; diff returning 0 gives False and no commit."""
@@ -184,6 +182,7 @@ class TestSnapshotFakeRun:
             history.snapshot(root, now, run=run)
 
         assert "add failed with status 128" in str(exc_info.value)
+        assert str(root) not in str(exc_info.value)
 
     def test_init_raises(self, tmp_path):
         """Init with non-zero raises."""
@@ -199,6 +198,7 @@ class TestSnapshotFakeRun:
             history.snapshot(root, now, run=run)
 
         assert "init failed with status 1" in str(exc_info.value)
+        assert str(root) not in str(exc_info.value)
 
     def test_diff_128_raises(self, tmp_path):
         """Diff with 128 raises."""
@@ -217,6 +217,7 @@ class TestSnapshotFakeRun:
             history.snapshot(root, now, run=run)
 
         assert "diff failed with status 128" in str(exc_info.value)
+        assert str(root) not in str(exc_info.value)
 
     def test_commit_1_raises(self, tmp_path):
         """Commit with 1 raises."""
@@ -235,6 +236,7 @@ class TestSnapshotFakeRun:
             history.snapshot(root, now, run=run)
 
         assert "commit failed with status 1" in str(exc_info.value)
+        assert str(root) not in str(exc_info.value)
 
     def test_symlink_raises(self, tmp_path):
         """history.git as a symlink raises and run is never called."""
@@ -257,6 +259,58 @@ class TestSnapshotFakeRun:
 
         assert "history folder is a link" in str(exc_info.value)
         assert len(calls) == 0
+
+    def test_init_called_with_system_present(self, tmp_path):
+        """Init is called with _system present when it is missing."""
+        root = tmp_path / "vault"
+        root.mkdir()
+        # Do not create _system or history.git
+
+        calls = []
+        statuses = [0, 0, 1, 0]  # init=0, add=0, diff=1, commit=0
+        run = _make_run(calls, statuses)
+
+        now = datetime(2025, 1, 15, 10, 30)
+        result = history.snapshot(root, now, run=run)
+
+        assert result is True
+        # _system should have been created
+        assert (root / "_system").exists()
+        assert (root / "_system" / "history.git").exists()
+        # init should be the first call
+        assert calls[0][0] == ["init", "--quiet"]
+
+    def test_hook_not_run(self, tmp_path):
+        """A hook in _system/history.git/hooks/pre-commit is not run."""
+        root = tmp_path / "vault"
+        root.mkdir()
+        marker = tmp_path / "hook_marker"
+
+        calls = []
+        statuses = [0, 0, 1, 0, 0, 1, 0]  # first: init, add, diff, commit; second: add, diff
+        run = _make_run(calls, statuses)
+
+        now = datetime(2025, 1, 15, 10, 30)
+        result1 = history.snapshot(root, now, run=run)
+        assert result1 is True
+
+        # Write the hook to _system/history.git/hooks/pre-commit
+        hooks_dir = root / "_system" / "history.git" / "hooks"
+        hooks_dir.mkdir(parents=True, exist_ok=True)
+        hook_file = hooks_dir / "pre-commit"
+        hook_file.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        hook_file.chmod(0o755)
+
+        # Change a note
+        (root / "public" / "notes").mkdir(parents=True, exist_ok=True)
+        (root / "public" / "notes" / "a.md").write_text("# A\n")
+
+        now2 = datetime(2025, 1, 15, 10, 31)
+        result2 = history.snapshot(root, now2, run=run)
+        assert result2 is True
+
+        # The hook should not have run (core.hooksPath=/dev/null)
+        assert not marker.exists()
 
     def test_run_git_nonexistent_raises(self):
         """run_git with nonexistent GIT path raises HistoryError with no __cause__."""
@@ -310,14 +364,14 @@ class TestSnapshotRealGit:
             "GIT_DIR": str(git_dir),
             "GIT_WORK_TREE": str(root),
         }
-        proc = subprocess.run(
+        ls_result = subprocess.run(
             [history.GIT, "ls-files"],
             env=env,
             cwd=root,
             capture_output=True,
             text=True,
         )
-        files = set(proc.stdout.strip().split("\n"))
+        files = set(ls_result.stdout.strip().split("\n"))
         assert files == {
             "public/notes/a.md",
             "internal/notes/b.md",

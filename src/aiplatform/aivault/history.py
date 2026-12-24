@@ -3,7 +3,8 @@
 The vault lives in a local git repository at ``_system/history.git`` (not ``.git``
 in the vault root). Only the aivault user can open ``_system``. The repository holds
 the text of restricted notes. Only Markdown notes are kept. A note deleted from the
-vault stays in the history. Nothing is ever pushed.
+vault stays in the history. Nothing is ever pushed. Notes in a folder that has its
+own git repository are not kept.
 """
 
 import os
@@ -25,10 +26,13 @@ EXCLUDE = ("*", "!*/", "!*.md", ".*", "/_system/", "/inbox-untrusted/")
 The order matters.
 """
 
-HistoryError = type("HistoryError", (RuntimeError,), {})
-"""Raised when a git command fails. The message names the step and the exit status,
-never git's output, which can hold a note's path.
-"""
+
+class HistoryError(RuntimeError):
+    """Raised when a git command fails.
+
+    The message names the step and the exit status, never git's output,
+    which can hold a note's path.
+    """
 
 
 Run = Callable[[list[str], dict[str, str], Path], int]
@@ -50,7 +54,7 @@ def run_git(args: list[str], env: dict[str, str], cwd: Path) -> int:
         HistoryError: If git could not be run (OSError or timeout).
     """
     try:
-        result = subprocess.run(
+        return subprocess.run(
             [GIT, *args],
             env=env,
             cwd=cwd,
@@ -59,29 +63,34 @@ def run_git(args: list[str], env: dict[str, str], cwd: Path) -> int:
             stderr=DEVNULL,
             timeout=TIMEOUT_S,
             check=False,
-        )
-        return result.returncode
+        ).returncode
     except (OSError, subprocess.TimeoutExpired):
         raise HistoryError("git did not run") from None
 
 
 def snapshot(root: Path, now: datetime, run: Run = run_git) -> bool:
-    """Snapshot the notes as they are into the local history.
+    """Create one commit of the notes as they are.
 
-    One commit is made of the notes as they are. Returns True when something changed.
+    Returns True when something changed, False otherwise.
 
     Args:
         root: The vault root directory.
-        now: The current datetime, used in the commit message.
-        run: The function used to run git commands. Defaults to :func:`run_git`.
+        now: The current datetime for the commit message.
+        run: A function to run git commands.
 
     Returns:
         True when something changed, False otherwise.
 
     Raises:
-        HistoryError: If a git command fails or the history folder is a symlink.
+        HistoryError: If a git command fails.
     """
     git_dir = root / "_system" / "history.git"
+
+    # Check GIT_DIR is not a symlink
+    if git_dir.is_symlink():
+        raise HistoryError("history folder is a link")
+
+    # Build environment
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": "/var/empty",
@@ -91,12 +100,11 @@ def snapshot(root: Path, now: datetime, run: Run = run_git) -> bool:
         "GIT_WORK_TREE": str(root),
     }
 
-    # Check GIT_DIR is not a symlink before any git call
-    if git_dir.is_symlink():
-        raise HistoryError("history folder is a link")
-
     # Initialize if no HEAD file
     if not (git_dir / "HEAD").exists():
+        # Make git_dir.parent with mode 0o700 when it is missing
+        if not git_dir.parent.exists():
+            git_dir.parent.mkdir(parents=True, mode=0o700)
         status = run(["init", "--quiet"], env, root)
         if status != 0:
             raise HistoryError(f"init failed with status {status}")
