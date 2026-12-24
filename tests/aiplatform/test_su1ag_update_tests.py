@@ -153,6 +153,7 @@ class TestConstants:
     def test_code_paths(self) -> None:
         """tq.CODE_PATHS == expected value."""
         assert tq.CODE_PATHS == [
+            "config/factory/",
             "scripts/local-coder/",
             ":(exclude)scripts/local-coder/tasks/",
             ":(exclude)scripts/local-coder/README.md",

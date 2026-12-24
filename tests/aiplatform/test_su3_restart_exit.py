@@ -84,11 +84,15 @@ def test_plist_run_at_load() -> None:
     assert data["RunAtLoad"] is True
 
 
-def test_plist_watch_paths_two_entries() -> None:
-    """WatchPaths still has two entries."""
+def test_plist_watch_paths() -> None:
+    """The queue wakes for new tasks, control files and Brain's decisions."""
     with open(_PLIST_PATH, "rb") as f:
         data = plistlib.load(f)
-    assert len(data["WatchPaths"]) == 2
+    assert data["WatchPaths"] == [
+        "OWNER_HOME/home-ai/queue/inbox",
+        "OWNER_HOME/home-ai/queue/control",
+        "/var/aiplatform/requests",
+    ]
 
 
 def test_plist_start_interval() -> None:
@@ -109,7 +113,7 @@ def test_main_exits_with_restart_exit(tmp_path: Path) -> None:
             pass
 
     class FakeQueue:
-        def __init__(self, root: Path, export_dir: Any) -> None:
+        def __init__(self, root: Path, export_dir: Any, outbox_dir: Any) -> None:
             self.root = root
             self._messages: list[str] = []
 
@@ -144,7 +148,7 @@ def test_main_returns_normally_without_restart_file(tmp_path: Path) -> None:
             pass
 
     class FakeQueue:
-        def __init__(self, root: Path, export_dir: Any) -> None:
+        def __init__(self, root: Path, export_dir: Any, outbox_dir: Any) -> None:
             self.root = root
             self._messages: list[str] = []
 

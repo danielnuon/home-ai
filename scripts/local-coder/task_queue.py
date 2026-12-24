@@ -192,11 +192,13 @@ CI_CHECKS_URL = (
 )
 """GitHub's check runs named ``ci`` for one commit (public repository, no token)."""
 CODE_PATHS = [
+    "config/factory/",
     "scripts/local-coder/",
     ":(exclude)scripts/local-coder/tasks/",
     ":(exclude)scripts/local-coder/README.md",
 ]
-"""What counts as the queue's own code; task specs and the README do not."""
+"""What counts as the queue's own code: its scripts, and the settings and protected paths it reads
+from its checkout. Task specs and the README do not."""
 
 UPDATE_LOOKBACK = 5
 """Main commits asked about per check: 5 every 10 minutes stays under GitHub's 60 an hour."""
