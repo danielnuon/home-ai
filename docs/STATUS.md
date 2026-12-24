@@ -60,7 +60,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   (`ob3`) and the queue can check one file (`ob1`); storing it (`ob2a`, `ob2b`, `ob2`), approvals
   (`ob4`) and the switch-on (`ob5`) are still to come, so nothing uses the folder yet.
 - Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
-  switched off. `fw4` lets it tell a work item that CI failed on its branch.
+  switched off; the part that decides when an install needs checking is written (`fw1`). `fw4` lets it tell a work item that CI failed on its branch.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
@@ -82,7 +82,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),
   read from the queue's `work.json` and answered through the outbox (specs `rq1` to `rq6`).
-  `rq1`, which reads one request, is in; `rq1t` closes gaps in its tests. The rest stays "not
+  `rq1`, which reads one request, is in, with its tests (`rq1t`). The rest stays "not
   built" until the bodies are in. The page is built (`/idea-chats`): a box under each of Spark's
   questions, the framed idea with changes, the approval and the way to the install. New
   work and "Your requests" on Jobs show only once it opens. To open it, wire `rfi5` and `rq6`,
@@ -126,10 +126,10 @@ Live verification of the new card follows installation.
   as cards, what failed, what just finished, what is next and the last 24 hours; each number, face,
   card, row and hour opens the jobs behind it. Today's Live widget shows the same deck and replaces
   the temporary Jobs widget. Build jobs wear eight agents, one for each queue worker: Bedrock, Mantle, Basalt, Magma, Core, Flint, Geode and Quartz. Past four at once, Jobs lists them as rows. A worker past the eighth shows as a plain numbered builder. The deck
-  shows those whose worker is on. Brain counts two workers until the queue reports how many it runs (spec wk2). The next stop on a build job is "Cloud reviewer", with a cloud icon: the
+  shows those whose worker is on. Brain uses the worker count the queue reports (wk2a, wk2b) and assumes two without one. The next stop on a build job is "Cloud reviewer", with a cloud icon: the
   queue does not know which of them reviews it. The deck shows each job's newest writing speed once the Mac's queue runs this version
   of the runner; a job with none says "speed not reported". The queue has more tasks than
-  Brain reads (1,000), so it exports the open ones and the newest finished ones (jx1). Restricted jobs keep no excerpts and stay out of the export;
+  Brain reads (1,000), so it exports the open ones and the newest finished ones, 600 at most (jx1 to jx3). Restricted jobs keep no excerpts and stay out of the export;
   viewing them with a passkey through the root daemon is not built yet.
   The parts that find private jobs and give them neutral ids are written (`export_privacy.py`, xp1c to xp1f),
   and so is the part that hides their words in exported text (xp1b, xp1h). Nothing calls them yet: using
