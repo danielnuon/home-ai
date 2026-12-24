@@ -610,7 +610,10 @@ class Queue:
         """Record an attempt's outcome: review on success, else retry or block."""
         task["pid"] = None
         self._write_metrics(task, outcome)
+        record = outcome.pop("local_review", None)  # findings stay out of the history
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
+        if task.get("job") == "review" and self._finish_review(task, outcome, record):
+            return
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
             task.update({k: outcome[k] for k in ("sha", "risk") if k in outcome})
@@ -651,6 +654,42 @@ class Queue:
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
         self.save(task, "blocked" if out_of_tries else "failed", task["note"])
+
+    def store_local_review(self, task: Task, record: dict[str, Any]) -> None:
+        """Put an advisory verdict on the task it is about, and change nothing else there.
+
+        Dropped when that task is gone, is being worked on again, or has a newer commit.
+        """
+        reviewed = self._maybe_load(str(task.get("reviews")))
+        if (
+            reviewed is None
+            or reviewed["state"] in ("pending", "running")
+            or reviewed.get("sha", task["review_sha"]) != task["review_sha"]
+        ):
+            self.log(f"verdict of {task['id']} dropped: the reviewed task changed")
+            return
+        reviewed["local_review"] = record
+        self.save(reviewed, "local_review")
+
+    def _finish_review(self, task: Task, outcome: Outcome, record: dict[str, Any] | None) -> bool:
+        """Settle a review task; False when the normal retry should run."""
+        infra = bool(outcome.get("infra"))
+        note = str(outcome.get("note", ""))
+        if not outcome.get("ok"):
+            if infra:
+                gives_up = task.get("infra_failures", 0) + 1 >= INTERRUPT_CAP
+            else:
+                spent = task["attempts"] >= task["max_attempts"]
+                gives_up = spent or bool(outcome.get("final")) or self._limit_block(task, outcome)
+            if not gives_up:
+                return False
+            meta = {"model": task.get("review_model"), "sha": task.get("review_sha"), "time": now()}
+            record = local_review.read_review("", meta) | {"error": note[:200]}
+        if record is not None and not infra and task.get("review_sha"):
+            self.store_local_review(task, record)
+        task.update(state="done" if outcome.get("ok") else "cancelled", note=note[:300])
+        self.save(task, task["state"], task["note"])
+        return True
 
     def write_status(self) -> None:
         """Rewrite ``status.json`` and ``STATUS.md`` from the task states."""
