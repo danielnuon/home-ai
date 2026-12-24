@@ -117,7 +117,7 @@ test("picking a thread continues it, with a way back to the list", async () => {
   await userEvent.click(row);
 
   expect(await screen.findByText("Renew my passport")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("link", { name: "All chats with Atlas" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back to Chat" }));
   expect(await screen.findByRole("navigation", { name: "Chats with Atlas" })).toBeInTheDocument();
 });
 

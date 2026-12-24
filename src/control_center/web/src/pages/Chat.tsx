@@ -7,7 +7,7 @@
  * thread (spec 15.8.1, 15.8.9): picking one continues it, and New starts one with the first message.
  * On a phone the list and the conversation are two screens, as in a messaging app, and the
  * conversation is the screen itself rather than a card: its title stays pinned at the top with a
- * way back to the list, and the message box has the bottom of the screen to itself, without the
+ * way back to where it was opened from, and the message box has the bottom of the screen to itself, without the
  * tab bar, the search field or Wayfinder (decision 270). On wider screens the list sits beside the conversation.
  * The reply streams in over the event stream as the lead writes it. When a request needs the
  * Owner's approval, the lead's message links to the approval card rather than acting. New
@@ -29,6 +29,7 @@ import { Reflow, REFLOW, Swap } from "../components/Reflow";
 import { StatusText } from "../design/status";
 import { useLayout } from "../design/useLayout";
 import { scroller } from "../shell/scroll";
+import { useBack } from "../shell/trail";
 import { Composer, OnTheScreen } from "./chat/Composer";
 import { LaterMessage, steeringMessage } from "./chat/Later";
 import { Message, useChatControl } from "./chat/Message";
@@ -226,7 +227,7 @@ function ChatTitle({ thread }: { thread: Thread | null }) {
   );
 }
 
-/** The conversation's title and its "…" menu, and on a phone the way back to the list. */
+/** The conversation's title and its "…" menu, and on a phone the way back to where it was opened. */
 function ChatHead({
   chat,
   phone,
@@ -236,17 +237,19 @@ function ChatHead({
   phone: boolean;
   control: Control;
 }) {
-  const { lead, thread } = chat;
+  const { thread } = chat;
+  const back = useBack();
   return (
     <header className="row chat-head">
-      {phone && (
-        <Link
-          to={`/chat?lead=${lead.id}`}
+      {phone && back && (
+        <button
+          type="button"
           className="btn ghost icon chat-back"
-          aria-label={`All chats with ${lead.name}`}
+          aria-label={`Back to ${back.label}`}
+          onClick={back.go}
         >
           <ChevronLeft size={22} aria-hidden="true" />
-        </Link>
+        </button>
       )}
       <ChatTitle thread={thread} />
       {thread && !phone && <StatusText value={THREAD_STATE[thread.state]} className="small" />}

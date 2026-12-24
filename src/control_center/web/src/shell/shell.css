@@ -474,11 +474,11 @@
 
 /*
  * An open chat has the bottom of the screen to itself (decision 270): the bar, the strip,
- * Wayfinder and the search field step away, and the chat's back arrow leads to where they are.
+ * Wayfinder, the search field and the shared Back row step away; the chat's own arrow goes back.
  * The conversation must not show between the box and the screen's edge (the Owner, 2026-12-11): the
  * shade there is the page's own colour, solid from the middle of the box down.
  */
-.shell-phone:has(.composer) :is(.tab-bar, .tab-strip, .wayfinder-fab, .top-bar) {
+.shell-phone:has(.composer) :is(.tab-bar, .tab-strip, .wayfinder-fab, .top-bar, .back-row) {
   display: none;
 }
 
