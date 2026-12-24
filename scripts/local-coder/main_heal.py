@@ -75,8 +75,12 @@ def red_stretch(rows: Sequence[tuple[str, str, str]]) -> tuple[str, ...]:
     Returns:
         Their ids, oldest first; empty when the newest commit is not red.
     """
-    _ = rows
-    _not_written("mh1-next-step")
+    red: list[str] = []
+    for commit, _parent, state in rows:
+        if state != "red":
+            break
+        red.append(commit)
+    return tuple(reversed(red))
 
 
 def next_step(  # noqa: PLR0913,PLR0917 the case and all that is known about it
@@ -113,8 +117,26 @@ def next_step(  # noqa: PLR0913,PLR0917 the case and all that is known about it
     Returns:
         ``"close"``, ``"watch"``, ``"rerun"``, ``"fix"``, ``"park"`` or ``"wait"``.
     """
-    _ = case, state, head, first, jobs, allowed, overdue
-    _not_written("mh1-next-step")
+    step = None if case is None else case["step"]
+    if state == "green":
+        return "wait" if case is None else "close"
+    if state == "pending":
+        if case is None or (step == "waiting" and case["head"] != head):
+            return "watch"
+        return "park" if overdue and step not in ("fix", "parked") else "wait"
+    if case is None or step == "waiting" or case["first"] != first:
+        return "rerun"
+    if step in ("fix", "parked"):
+        return "wait"
+    return _after_rerun(jobs, allowed)
+
+
+def _after_rerun(jobs: Sequence[str], allowed: bool) -> str:
+    """``"fix"`` when a work item can repeat every job that failed twice, else ``"park"``."""
+    import work_plan
+
+    known = bool(jobs) and all(job in work_plan.CI_JOBS for job in jobs)
+    return "fix" if allowed and known else "park"
 
 
 def fix_item(queue: Path, first: str, jobs: Sequence[str]) -> bool:
