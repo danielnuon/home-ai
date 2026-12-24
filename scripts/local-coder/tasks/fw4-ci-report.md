@@ -6,7 +6,7 @@ priority: 7
 steps: 90
 minutes: 60
 data_class: public
-depends_on: [fw2-run]
+depends_on: [fw2b-main-from-github]
 gates: [done:wp7-failed-jobs]
 allowed_paths:
   - scripts/local-coder/ci_report.py
