@@ -18,7 +18,7 @@ def running_jobs(overview: ScheduleOverview) -> frozenset[str]:
 
 async def watch_schedule(
     read: Callable[[], ScheduleOverview],
-    changed: Callable[[str], None],
+    changed: Callable[[str], object],
     seconds: float = 15.0,
 ) -> None:
     """Loop forever, calling *read* and notifying when running jobs change.

@@ -1,10 +1,17 @@
 /**
  * @file ScheduledNow: shows running scheduled jobs, hides when none or unreadable.
  */
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { useSchedule } from "../../api/queries";
 import { fakeServer, renderPage } from "../../test/render";
 import { ScheduledNow } from "./ScheduledNow";
+
+/** Says when the schedule the section shares has been answered, so "nothing" isn't "not yet". */
+function Answer() {
+  const { isError, isSuccess } = useSchedule();
+  return <p>{isSuccess ? "answered" : isError ? "refused" : "asking"}</p>;
+}
 
 const SCHEDULE_OVERVIEW = {
   now: "2025-01-15T10:00:00Z",
@@ -55,19 +62,25 @@ test("no scheduled work running shows nothing", async () => {
       },
     ],
   };
-  const sent = fakeServer({ "GET /api/v1/schedule": () => emptySchedule });
-  renderPage(<ScheduledNow />);
-  await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/schedule")).toBe(true));
-  await waitFor(() => {
-    expect(screen.queryByRole("heading", { name: "Scheduled work" })).not.toBeInTheDocument();
-  });
+  fakeServer({ "GET /api/v1/schedule": () => emptySchedule });
+  renderPage(
+    <>
+      <ScheduledNow />
+      <Answer />
+    </>,
+  );
+  expect(await screen.findByText("answered")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Scheduled work" })).not.toBeInTheDocument();
 });
 
 test("a schedule that cannot be read shows nothing", async () => {
-  const sent = fakeServer({});
-  renderPage(<ScheduledNow />);
-  await waitFor(() => expect(sent.some((r) => r.path === "/api/v1/schedule")).toBe(true));
-  await waitFor(() => {
-    expect(screen.queryByRole("heading", { name: "Scheduled work" })).not.toBeInTheDocument();
-  });
+  fakeServer({});
+  renderPage(
+    <>
+      <ScheduledNow />
+      <Answer />
+    </>,
+  );
+  expect(await screen.findByText("refused")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Scheduled work" })).not.toBeInTheDocument();
 });
