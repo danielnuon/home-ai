@@ -86,6 +86,7 @@ import sandbox_kills
 import shim
 import spec_check
 import verify_gates
+import work_items
 import work_plan
 
 HERE = Path(__file__).resolve().parent
@@ -123,7 +124,7 @@ EXPORT_REVIEW_CAP = 16_000
 EXPORT_REVIEWS = 8
 SPLIT_NOTE = "needs a split or a rewrite: it hit its limit"
 """Prefix of the note on a task blocked by the limit rule; Brain and STATUS.md show it."""
-JOBS = ("code", "draft", "triage", "summarize", "review")
+JOBS = ("code", "draft", "triage", "summarize", "review", "plan")
 """Job kinds (spec v2 section 9); a spec names one in ``job:``, default ``code``."""
 DATA_CLASSES = ("public", "internal", "restricted")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -631,8 +632,13 @@ class Queue:
         task["pid"] = None
         self._write_metrics(task, outcome)
         record = outcome.pop("local_review", None)  # findings stay out of the history
+        self._store_answer(task, outcome)
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
         if task.get("job") == "review" and self._finish_review(task, outcome, record):
+            return
+        if task.get("job") == "plan" and outcome.get("ok"):  # there is no branch to review
+            task.update(state="done", note=outcome["note"])
+            self.save(task, "done", task["note"])
             return
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
@@ -674,6 +680,17 @@ class Queue:
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
         self.save(task, "blocked" if out_of_tries else "failed", task["note"])
+
+    def _store_answer(self, task: Task, outcome: Outcome) -> None:
+        """Put a planner's checked answer into its item; the history keeps only the note."""
+        answer = outcome.pop("answer", None)
+        if answer is None:
+            return
+        folder = self.root / work_items.FOLDER / task["work_item"]
+        try:
+            work_items.store_answer(folder, task["work_step"], answer)
+        except OSError:
+            outcome.update(ok=False, infra=True, note="the planner's answer could not be stored")
 
     def store_local_review(self, task: Task, record: dict[str, Any]) -> None:
         """Put an advisory verdict on the task it is about, and change nothing else there.
@@ -1904,10 +1921,52 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
     return {"ok": True, "branch": None, "note": note, "local_review": record}
 
 
+def plan_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
+    """Run a planner task and check the one file it wrote. Nothing is committed or pushed.
+
+    Args:
+        task: The planner task, made by the queue: ``work_item`` and ``work_step`` say for what.
+        q: The queue.
+        log: The attempt's log file.
+        brief: Gets the run's numbers, also when the attempt fails.
+
+    Returns:
+        The outcome, with what the planner wrote as ``answer``.
+
+    Raises:
+        AttemptFailed: The queue did not make this task, the run failed, or its answer was
+            refused. The reason of a refusal is only in ``feedback``, because Brain shows notes.
+    """
+    step = task.get("work_step")
+    if not task.get("work_item") or step not in ("requirements", "plan"):
+        raise AttemptFailed("not a planner task the queue made", final=True)
+    fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
+             "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
+    if sh(fetch, log, timeout=180):
+        raise AttemptFailed("git fetch of main failed", infra=True)
+    result, output = run_agent(task, "origin/main", log, q)
+    if result is None:
+        raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
+    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
+    brief.update({k: result.get(k) for k in keys})
+    try:
+        patch = (Path(result["task_dir"]) / "patch.diff").read_text(errors="replace")
+    except OSError:
+        raise AttemptFailed("the planner left no patch", infra=True) from None
+    try:
+        answer = read_plan(step, patch, result["base"])
+    except ValueError as err:
+        advice = f"Your file was refused: {err}. Fix that, check it, and submit again."
+        raise AttemptFailed("the planner's answer was refused", feedback=advice) from None
+    return {"ok": True, "branch": None, "note": f"{step} written", "answer": answer}
+
+
 def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
     """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
     if task.get("job") == "review":
         return review_attempt(task, q, log, brief)
+    if task.get("job") == "plan":
+        return plan_attempt(task, q, log, brief)
     if task.get("job", "code") != "code":
         return draft_attempt(task, q, log)
     return _run_code_path(task, base, q, log, brief)
