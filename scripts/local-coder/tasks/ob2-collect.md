@@ -6,7 +6,7 @@ priority: 4
 steps: 70
 minutes: 40
 data_class: public
-depends_on: [ob2a-store-decision]
+depends_on: [ob2b-store-decision]
 allowed_paths:
   - scripts/local-coder/outbox.py
   - tests/aiplatform/test_ob2_collect.py
