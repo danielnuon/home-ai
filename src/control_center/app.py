@@ -1,6 +1,7 @@
 """Builds the FastAPI application: routes, security, error translation, static files and health."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
@@ -25,6 +26,7 @@ from control_center.backends.mock.activity import simulate_activity
 from control_center.backends.protocols import Backends
 from control_center.backends.vault_client import AivaultVault
 from control_center.build import BuildStatus, PageStates, build_status, derive
+from control_center.build_export import publish_build
 from control_center.config import Config
 from control_center.contract.version import API_PREFIX
 from control_center.routes import (
@@ -57,6 +59,7 @@ from control_center.security import (
 )
 from control_center.wiring import build_mock_backends
 
+log = logging.getLogger(__name__)
 VERSION = "0.1.0"
 
 ERROR_STATUS: dict[type[Exception], tuple[int, str]] = {
@@ -119,6 +122,19 @@ async def watch_vault(backends: Backends) -> None:
             backends.bus.changed("areas", "notes", "vault-today", "vault-recent")
 
 
+def export_page_states(config: Config, states: PageStates) -> None:
+    """Write the page states for the release check; a failure is logged and Brain still starts."""
+    if config.data != "live" or config.build_export is None:
+        return
+    try:
+        publish_build(config.build_export, config.build_commit_file, build_status(True, states))
+    except (OSError, ValueError) as exc:
+        # An old file could vouch for pages this start did not check, so it goes too.
+        log.warning("page state export failed: %s", type(exc).__name__)
+        with suppress(OSError):
+            config.build_export.unlink(missing_ok=True)
+
+
 def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
@@ -144,6 +160,7 @@ def create_app(config: Config) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Nothing is simulated on the installed Brain (decision 222); updates are watched there.
+        export_page_states(config, states)
         tasks: list[asyncio.Task[None]] = []
         try:
             if live:
