@@ -99,10 +99,12 @@ def test_red_red_green() -> None:
         _make_commit(s1, [_make_commit(s2)]),
         _make_commit(s2, [_make_commit(s3)]),
         _make_commit(s3, [_make_commit(s4)]),
+        _make_commit(s4, []),
     ]
     remote.check_runs[s1] = _make_run("completed", "failure", s1)
     remote.check_runs[s2] = _make_run("completed", "failure", s2)
     remote.check_runs[s3] = _make_run("completed", "success", s3)
+    remote.check_runs[s4] = _make_run("completed", "success", s4)
     gh = client(remote)
     result = gh._main_history()
     assert len(result) == 3
@@ -170,9 +172,25 @@ def test_break_in_parent_line() -> None:
     remote.check_runs[s3] = _make_run("completed", "failure", s3)
     gh = client(remote)
     result = gh._main_history()
-    # s1's parent = s2 matches data[1].sha, but s2's parent = e != data[2].sha = s3
-    # So we stop after s1 (that entry included)
-    assert result == [(s1, s2, "red")]
+    assert result == [(s1, s2, "red"), (s2, "e" * 40, "red")]
+
+
+def test_a_break_right_after_main_still_lists_main() -> None:
+    """Main's own commit is listed even when the next entry is not its parent."""
+    remote = Remote()
+    remote.commits = [_make_commit(BASE, [_make_commit("e" * 40)]), _make_commit(HEAD, [])]
+    remote.check_runs[BASE] = _make_run("completed", "failure", BASE)
+    assert client(remote)._main_history() == [(BASE, "e" * 40, "red")]
+
+
+def test_a_merge_commit_follows_its_first_parent() -> None:
+    """A commit with two parents is read by its first one."""
+    remote = Remote()
+    parents = [_make_commit(HEAD), _make_commit("e" * 40)]
+    remote.commits = [_make_commit(BASE, parents), _make_commit(HEAD, [])]
+    remote.check_runs[BASE] = _make_run("completed", "failure", BASE)
+    remote.check_runs[HEAD] = _make_run("completed", "success", HEAD)
+    assert client(remote)._main_history() == [(BASE, HEAD, "red"), (HEAD, "", "green")]
 
 
 # --- Refused: a reply that is a dict ---
@@ -294,7 +312,5 @@ def test_response_integration() -> None:
     remote.check_runs[s3] = _make_run("completed", "success", s3)
     gh = client(remote)
     history = gh._main_history()
-    factory = {s4}
-    result = mw.response(history, s1, factory)
-    # Two reds, head is red -> window non-empty -> revert_plan called
-    assert result == ("pause", ())
+    assert mw.response(history, s1, {s1, s2}) == ("propose", (s1, s2))
+    assert mw.response(history, s1, {s4}) == ("pause", ())

@@ -173,8 +173,6 @@ def _sha(value: object) -> str:
 
 def _is_failed_run(run: dict[str, Any], sha: str) -> bool:
     """Return True if the run is a failed github-actions check for sha."""
-    if not isinstance(run, dict):
-        return False
     app = run.get("app")
     if not isinstance(app, dict) or app.get("slug") != "github-actions":
         return False
@@ -407,10 +405,10 @@ class GitHub:
         if not isinstance(data, dict):
             raise GitHubError(200, "incomplete check runs")
         check_runs = data.get("check_runs")
-        if not isinstance(check_runs, list):
+        if not isinstance(check_runs, list) or not all(isinstance(r, dict) for r in check_runs):
             raise GitHubError(200, "incomplete check runs")
         total_count = data.get("total_count")
-        if type(total_count) is not int or total_count is True:
+        if type(total_count) is not int:
             raise GitHubError(200, "incomplete check runs")
         if total_count != len(check_runs):
             raise GitHubError(200, "incomplete check runs")
@@ -514,11 +512,11 @@ class GitHub:
         for i, entry in enumerate(data):
             sha = _sha(entry.get("sha"))
             first_parent = self._first_parent(entry)
-            if i < len(data) - 1 and first_parent != _sha(data[i + 1].get("sha")):
-                return result
             state = self._map_state(self.check_state(sha))
             result.append((sha, first_parent, state))
             if state == "green":
+                break
+            if i < len(data) - 1 and first_parent != _sha(data[i + 1].get("sha")):
                 break
         return result
 
@@ -529,7 +527,7 @@ class GitHub:
             raise GitHubError(200, "invalid commit list")
         if len(parents) == 0:
             return ""
-        if len(parents) == 1 and isinstance(parents[0], dict):
+        if isinstance(parents[0], dict):
             return _sha(parents[0].get("sha"))
         raise GitHubError(200, "invalid commit list")
 

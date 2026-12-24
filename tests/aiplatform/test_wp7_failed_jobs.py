@@ -241,7 +241,14 @@ def test_check_runs_missing_raises() -> None:
 
 
 def test_check_runs_holding_string_raises() -> None:
-    """check_runs holding a string raises."""
+    """One entry that is not an object raises, so it never reads as no failure."""
+    gh, _transport = _make_github([(200, {"check_runs": ["test"], "total_count": 1})])
+    with pytest.raises(GitHubError, match="incomplete check runs"):
+        gh.failed_jobs("a" * 40)
+
+
+def test_check_runs_being_a_string_raises() -> None:
+    """check_runs being a string raises."""
     sha = "a" * 40
     gh, _transport = _make_github(
         [
