@@ -74,7 +74,7 @@ def red_command(front: Mapping[str, Any], patch: str) -> str | None:
 
     Applies only when ``str(front.get("red", "")).lower() == "true"`` (the queue's front matter
     parser keeps ``true`` as text). The command is
-    ``"python -m pytest -q -p no:cacheprovider " + " ".join(files)`` where ``files`` are the
+    ``"python -m pytest -p no:cacheprovider " + " ".join(files)`` where ``files`` are the
     paths of the files the patch creates (``diffcheck.parse_diff``, ``FileDiff.created``) that
     ``diffcheck.is_test_file`` accepts, sorted.
 
@@ -97,7 +97,7 @@ def red_command(front: Mapping[str, Any], patch: str) -> str | None:
     test_files = sorted(fd.path for fd in files if fd.created and diffcheck.is_test_file(fd.path))
     if not test_files:
         raise ValueError("red check: no new test file")
-    return "python -m pytest -q -p no:cacheprovider " + " ".join(test_files)
+    return "python -m pytest -p no:cacheprovider " + " ".join(test_files)
 
 
 def _red_step(

@@ -1282,9 +1282,10 @@ def share_timeline(q: Queue, task: Task, trail: Path, *, running: bool) -> None:
 
 
 def patched_clone(folder: Path, base: str, patch: Path, log: Path) -> bool:
-    """Clone the repo, checkout base, and apply the patch."""
+    """Make a fresh clone at ``base`` in ``folder`` with ``patch`` staged; True if it worked."""
     clone = folder / "repo"
     shutil.rmtree(folder, ignore_errors=True)
+    # From the mini's own repo, never from the clone the agent could write to (its .git included).
     steps = [
         ["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)],
         ["git", "-C", str(clone), "checkout", "-q", "--detach", base],
@@ -1413,7 +1414,8 @@ def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     try:
         if not patched_clone(folder, result["base"], task_dir / "patch.diff", log):
             return (False, "failed: clean clone")
-        # The check clone is never used here; it's only for a clean working tree.
+        # Never the clone that ran the checks: tests could write its .git, and a hook or config
+        # planted there would run on the Mac with this commit.
         steps = [
             ["git", "-C", str(clone), *ident, "commit", "-q", "-m", message],
             ["git", "-C", str(clone), "push", "-q", "-f", str(REPO), f"HEAD:refs/heads/{branch}"],
