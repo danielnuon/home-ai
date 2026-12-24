@@ -227,3 +227,15 @@ def test_the_limit_counts_fixes_only(tmp_path: Path, step: str, allowed: bool) -
         main_heal.close_case(tmp_path, case(step=step), NOW)
     past = main_heal.past_cases(tmp_path)
     assert heal.limits_ok(past, "c" * 16, NOW + timedelta(hours=1)) is allowed
+
+
+def test_a_linked_record_is_refused(tmp_path: Path) -> None:
+    """Nothing is written behind the link, and the case stays open."""
+    main_heal.save_case(tmp_path, case())
+    target = tmp_path / "target"
+    target.write_text("other")
+    (tmp_path / main_heal.CLOSED).symlink_to(target)
+    with pytest.raises(OSError):
+        main_heal.close_case(tmp_path, case(), NOW)
+    assert target.read_text() == "other"
+    assert main_heal.read_case(tmp_path) == case()
