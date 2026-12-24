@@ -102,6 +102,8 @@ INFRA_BACKOFF_S = 900
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
 EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
+EXPORT_TASKS = 800
+"""Brain reads at most 1,000 tasks and 1,000,000 bytes."""
 EXPORT_TEXT_CAP = 300
 """Longest title or note exported; agent output can end up in a note."""
 LONG_MINUTES = 50
@@ -976,6 +978,42 @@ def review_lists(root: Path) -> list[dict[str, str]]:
     return out
 
 
+def export_window(tasks: list[Task], limit: int = EXPORT_TASKS) -> list[Task]:
+    """Return at most ``limit`` tasks, open ones first, preserving input order.
+
+    A task is closed when its state is ``done``, ``superseded`` or ``cancelled``;
+    any other state is open.  Open tasks are ranked: running, blocked, review,
+    then every other open state; within one state the newest ``updated`` first.
+    Closed tasks follow, newest ``updated`` first.  Missing or None ``updated``
+    counts as the oldest.  Returns the kept tasks in the order they had in
+    ``tasks``.
+    """
+    CLOSED_STATES = {"done", "superseded", "cancelled"}
+    STATE_ORDER = {"running": 0, "blocked": 1, "review": 2}
+
+    open_tasks = [t for t in tasks if t.get("state") not in CLOSED_STATES]
+    closed_tasks = [t for t in tasks if t.get("state") in CLOSED_STATES]
+
+    # Sort open tasks: by state_order ascending, then by updated descending.
+    # Use two-pass stable sort: first by updated desc, then by state_order asc.
+    open_sorted = sorted(open_tasks, key=lambda t: t.get("updated") or "", reverse=True)
+    open_sorted = sorted(open_sorted, key=lambda t: STATE_ORDER.get(t.get("state", ""), 3))
+
+    # Sort closed tasks by updated descending
+    closed_sorted = sorted(closed_tasks, key=lambda t: t.get("updated") or "", reverse=True)
+
+    ranked = open_sorted + closed_sorted
+
+    # Keep the first ``limit`` tasks
+    kept = ranked[:limit]
+
+    # Return them in the order they had in the original ``tasks`` list
+    kept_set = set(id(t) for t in kept)
+    result = [t for t in tasks if id(t) in kept_set]
+
+    return result
+
+
 def export_view(
     q: Queue, tasks: list[Task], by_id: dict[str, Task], counts: dict[str, int]
 ) -> dict[str, Any]:
@@ -984,7 +1022,7 @@ def export_view(
         "version": 1,
         "updated": now(),
         "counts": {clean(k, 16): int(v) for k, v in counts.items()},
-        "tasks": [export_task(t, by_id, q) for t in tasks],
+        "tasks": [export_task(t, by_id, q) for t in export_window(tasks)],
         "events": recent_events(q.root / "events.jsonl"),
         "activity": hourly_activity(q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)),
         "reviews": review_lists(q.root),

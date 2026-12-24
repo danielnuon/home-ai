@@ -126,7 +126,8 @@ Live verification of the new card follows installation.
   the temporary Jobs widget. Build jobs wear two agents, Bedrock and Mantle, one for each queue worker; until the queue
   reports the worker (spec wk1), the job that started first is Bedrock's. The next stop on a build job is "Cloud reviewer", with a cloud icon: the
   queue does not know which of them reviews it. The deck shows each job's newest writing speed once the Mac's queue runs this version
-  of the runner; a job with none says "speed not reported". Restricted jobs keep no excerpts and stay out of the export;
+  of the runner; a job with none says "speed not reported". The queue has more tasks than
+  Brain reads (1,000), so it exports the open ones and the newest finished ones (jx1). Restricted jobs keep no excerpts and stay out of the export;
   viewing them with a passkey through the root daemon is not built yet.
   The parts that find private jobs and give them neutral ids are written (`export_privacy.py`, xp1c to xp1f),
   but nothing calls them yet: hiding their words (xp1b) and using it in the export (xp2) come next.
