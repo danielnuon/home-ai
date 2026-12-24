@@ -21,6 +21,7 @@ to the audit log. Nothing here runs a command as the Owner except git in the Own
 
 import json
 import os
+import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -46,6 +47,9 @@ SELF_LABEL = "com.aiplatform.config-applier"
 INSTALL_REF = "refs/aiplatform/install"
 SEEN_LIMIT = 500
 PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+FAIL_LINE = re.compile(r" +FAIL +(\S.*)")
+FILE_PATH = re.compile(r"(?:/(?:Users|var|private|tmp|opt|Volumes|home)/|~/)[^\s),]*")
+LOG_TAIL = 65_536
 
 State = Literal["verifying", "installing", "installed", "rolled_back", "failed", "refused"]
 
@@ -408,6 +412,8 @@ class Applier:
     def _roll_back(
         self, descriptor: ReleaseDescriptor, impact: Impact, log: Path, why: str
     ) -> State:
+        check = _failed_check(log)  # Before the rollback, which writes to the same log.
+        cause = f"This check failed: {check}. The" if check else "A check failed, so the"
         try:
             self._installer("--rollback", impact, log)
         except CommandError as error:
@@ -418,12 +424,34 @@ class Applier:
         self._status(
             "rolled_back",
             descriptor,
-            "A check failed, so the previous release is back in place. Nothing else changed.",
+            f"{cause} previous release is back in place. Nothing else changed.",
             log=str(log),
             services=impact.names(),
         )
         self._emit("release_install", descriptor.commit, "rolled_back", reason=why)
         return "rolled_back"
+
+
+def _failed_check(log: Path) -> str:
+    """Name the first check that failed in the end of an install log.
+
+    Args:
+        log: The installer's log; what it holds is shown to the Owner, so paths are left out.
+
+    Returns:
+        At most 160 printable characters, or "" when no failed check is found.
+    """
+    try:
+        with log.open("rb") as file:
+            file.seek(max(0, log.stat().st_size - LOG_TAIL))
+            text = file.read(LOG_TAIL).decode(errors="replace")
+    except OSError:
+        return ""
+    for line in text.split("\n"):
+        if found := FAIL_LINE.fullmatch(line.rstrip("\r")):
+            shown = "".join(c for c in found[1] if c.isprintable())
+            return FILE_PATH.sub("a file", shown)[:160].strip()
+    return ""
 
 
 def serve(applier: Applier, interval: float = 3.0) -> None:

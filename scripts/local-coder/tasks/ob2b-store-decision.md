@@ -24,6 +24,7 @@ Add one private function to scripts/local-coder/outbox.py, above `collect`, with
 1. The target is `folder / kind`. When it exists (`os.path.lexists`), return False if `kind` is "cancelled.json", or if `_read_text(target)` equals `text`. A ValueError or OSError from that read counts as different.
 2. Unlink a leftover `folder / f".new-{kind}"`, write that file with `_write_new(path, text)`, `os.replace` it to the target, and return True.
 `_read_text` and `_write_new` are already there.
+Change outbox.py only with a short python3 script that replaces or inserts the few lines named here. Never write the whole file again: its docstrings are pinned by a test.
 
 ## Tests
 Create tests/aiplatform/test_ob2b_store_decision.py: plain test functions, at most 120 lines. Copy the `LOCAL_CODER` and `sys.path.insert` lines of tests/aiplatform/test_factory_contracts.py, then `import outbox`.

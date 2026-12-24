@@ -21,6 +21,7 @@ checks:
 
 ## Goal
 Write the body of `collect` in scripts/local-coder/outbox.py, exactly as its docstring says. `read_checked`, `_store_request(work, item, text)` and `_store_decision(folder, kind, text)` are already there; the last two return False for "already there". Use them and don't change them. Use one private helper that handles one file and returns its line, and one that removes the outbox file. "Not a folder" and "a symbolic link" for `work / item` are checked with `os.lstat`. Delete only the `_ = ...` and `_not_written(...)` lines of `collect`. It is the last stub: delete `_not_written` and the NoReturn import too.
+Change outbox.py only with a short python3 script that replaces or inserts the few lines named here. Never write the whole file again: its docstrings are pinned by a test.
 
 ## Tests
 Create tests/aiplatform/test_ob2_collect.py. Copy the `LOCAL_CODER` and `sys.path.insert` lines of tests/aiplatform/test_factory_contracts.py, then `import outbox`. Use tmp_path.
