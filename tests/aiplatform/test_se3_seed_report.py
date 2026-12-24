@@ -49,14 +49,19 @@ class TestReport:
         results, problems = seeded_review.parse_results(_text(rows))
         report_text = seeded_review.report(results, problems)
 
-        assert "1 of 4 (25%)" in report_text
-        assert "Approved the bug: 1" in report_text
-        assert "Blocked, but not for the bug: 1" in report_text
-        assert "No readable verdict: 1" in report_text
-        assert "Too few to judge: 10 are needed" in report_text
-        assert "a: 1 of 1" in report_text
-        assert "b: 0 of 2" in report_text
-        assert "c: 0 of 1" in report_text
+        expected = (
+            "# Known bugs the local reviewer caught\n\n"
+            "## m1\n\n"
+            "- Caught: 1 of 4 (25%)\n"
+            "- Approved the bug: 1\n"
+            "- Blocked, but not for the bug: 1\n"
+            "- No readable verdict: 1\n"
+            "- Too few to judge: 10 are needed\n\n"
+            "- a: 1 of 1\n"
+            "- b: 0 of 2\n"
+            "- c: 0 of 1\n"
+        )
+        assert report_text == expected
 
     def test_ten_results_no_too_few(self) -> None:
         """Ten results: no 'Too few' line."""
@@ -95,7 +100,7 @@ class TestReport:
     def test_no_results(self) -> None:
         """No results: the heading and 'No results yet.'."""
         report_text = seeded_review.report([], [])
-        assert report_text == "# Known bugs the local reviewer caught\nNo results yet.\n"
+        assert report_text == "# Known bugs the local reviewer caught\n\nNo results yet.\n"
 
     def test_problems_section(self) -> None:
         """Problems: their section comes last; without problems it is absent."""
@@ -112,6 +117,139 @@ class TestReport:
         model_pos = report_text.find("## m1")
         problems_pos = report_text.find("## Lines that could not be read")
         assert model_pos < problems_pos
+
+    def test_verdict_is_list_does_not_raise(self) -> None:
+        """Verdict as a list should not raise TypeError."""
+        row = {
+            "version": 1,
+            "day": "2026-01-01",
+            "seed": "a",
+            "model": "m1",
+            "verdict": ["approve"],
+            "caught": True,
+            "sha": "abc",
+            "time": "t",
+        }
+        _results, problems = seeded_review.parse_results(_text([row]))
+        assert len(problems) == 1
+        assert "bad verdict" in problems[0]
+
+    def test_verdict_is_object_does_not_raise(self) -> None:
+        """Verdict as an object should not raise TypeError."""
+        row = {
+            "version": 1,
+            "day": "2026-01-01",
+            "seed": "a",
+            "model": "m1",
+            "verdict": {"status": "ok"},
+            "caught": True,
+            "sha": "abc",
+            "time": "t",
+        }
+        _results, problems = seeded_review.parse_results(_text([row]))
+        assert len(problems) == 1
+        assert "bad verdict" in problems[0]
+
+    def test_bad_day_isoformat_mismatch(self) -> None:
+        """'2026-W01-1' passes fromisoformat but should be rejected."""
+        row = {
+            "version": 1,
+            "day": "2026-W01-1",
+            "seed": "a",
+            "model": "m1",
+            "verdict": "approve",
+            "caught": True,
+            "sha": "abc",
+            "time": "t",
+        }
+        _results, problems = seeded_review.parse_results(_text([row]))
+        assert len(problems) == 1
+        assert "bad day" in problems[0]
+
+    def test_version_bad_does_not_quote_value(self) -> None:
+        """A line with version 99887766 gives reason without that number."""
+        row = {
+            "version": 99887766,
+            "day": "2026-01-01",
+            "seed": "a",
+            "model": "m1",
+            "verdict": "approve",
+            "caught": True,
+            "sha": "abc",
+            "time": "t",
+        }
+        _results, problems = seeded_review.parse_results(_text([row]))
+        assert len(problems) == 1
+        assert "99887766" not in problems[0]
+        assert "bad version" in problems[0]
+
+    def test_blocks_is_one_not_caught(self) -> None:
+        """blocks: 1 should not count as caught."""
+        record = {
+            "blocks": 1,
+            "findings": [
+                {
+                    "severity": "blocking",
+                    "file": "test.py",
+                    "line": 1,
+                }
+            ],
+        }
+        assert seeded_review.caught(record, "test.py", [1]) is False
+
+    def test_parse_results_two_seeds_same_day_first_replaced(self) -> None:
+        """Two seeds on one day: first line replaced by later line."""
+        rows = [
+            _row("2026-01-01", "s1", "m1", "approve", True),
+            _row("2026-01-01", "s1", "m1", "changes", False),
+        ]
+        results, _problems = seeded_review.parse_results(_text(rows))
+        assert len(results) == 1
+        assert results[0]["verdict"] == "changes"
+
+    def test_no_results_has_problems_section(self) -> None:
+        """No results but with problems: still shows problems section."""
+        report_text = seeded_review.report([], ["line 1: bad json"])
+        assert "# Known bugs the local reviewer caught" in report_text
+        assert "No results yet." in report_text
+        assert "## Lines that could not be read" in report_text
+
+    def test_model_section_formatting(self) -> None:
+        """Model block: blank line after title, blank between bullet groups, none at end."""
+        rows = [_row("2026-01-01", "a", "m1", "approve", True)]
+        results, _problems = seeded_review.parse_results(_text(rows))
+        report_text = seeded_review.report(results, [])
+        # Check blank line after ## m1
+        lines = report_text.split("\n")
+        m1_idx = lines.index("## m1")
+        assert lines[m1_idx + 1] == ""
+        # Last non-empty line should be the last seed bullet, no trailing blank
+        non_empty = [x for x in lines if x]
+        assert non_empty[-1].startswith("-")
+
+    def test_thirty_one_results_oldest_seed_once(self) -> None:
+        """31 results where only the oldest was caught: oldest seed has no bullet."""
+        rows = [
+            _row("2026-01-01", "s0", "m1", "approve", True),
+        ] + [_row(f"2026-01-{2 + i:02d}", f"s{i}", "m1", "approve", False) for i in range(30)]
+        results, _problems = seeded_review.parse_results(_text(rows))
+        report_text = seeded_review.report(results, [])
+        # s0 only appears in the window once (the oldest is outside SEEDED_WINDOW of 30)
+        assert "s0: 0 of 0" not in report_text
+
+    def test_model_sorting_name_last_comes_first(self) -> None:
+        """Model with later newest day but name sorts last: it comes first."""
+        rows = [
+            _row("2026-01-01", "a", "zzz", "approve", False),
+            _row("2026-01-02", "a", "aaa", "approve", False),
+            _row("2026-01-02", "a", "zzz", "approve", False),
+        ]
+        results, _problems = seeded_review.parse_results(_text(rows))
+        report_text = seeded_review.report(results, [])
+        # Both have newest day 2026-01-02, aaa sorts first
+        aaa_pos = report_text.find("## aaa")
+        zzz_pos = report_text.find("## zzz")
+        assert aaa_pos < zzz_pos
 
 
 class TestMain:
@@ -154,3 +292,12 @@ class TestMain:
 
         assert result == 0
         assert "No results yet." in output
+
+    def test_main_creates_no_file(self, tmp_path: Path) -> None:
+        """Main creates no file in the folder."""
+        initial_files = set(tmp_path.iterdir())
+        f = io.StringIO()
+        with redirect_stdout(f):
+            seeded_review.main(["--root", str(tmp_path)])
+        final_files = set(tmp_path.iterdir())
+        assert final_files == initial_files

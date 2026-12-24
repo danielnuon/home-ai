@@ -290,7 +290,7 @@ def caught(record: Mapping[str, Any], path: str, lines: Collection[int]) -> bool
         True when the record's ``blocks`` is True and one of its findings is ``"blocking"``, is
         about ``path``, and is at most :data:`NEAR` lines from one of ``lines``.
     """
-    if not record.get("blocks"):
+    if record.get("blocks") is not True:
         return False
     for finding in record.get("findings", []):
         if (
@@ -348,7 +348,7 @@ def _check_version(data: dict[str, Any], lineno: int) -> str | None:
     if not isinstance(data["version"], int) or isinstance(data["version"], bool):
         return f"line {lineno}: bad version"
     if data["version"] != RECORD_VERSION:
-        return f"line {lineno}: version {data['version']}"
+        return f"line {lineno}: bad version"
     return None
 
 
@@ -357,8 +357,10 @@ def _check_day(data: dict[str, Any], lineno: int) -> str | None:
     if not isinstance(data["day"], str) or len(data["day"]) != 10:
         return f"line {lineno}: bad day"
     try:
-        datetime.date.fromisoformat(data["day"])
+        parsed = datetime.date.fromisoformat(data["day"])
     except (ValueError, TypeError):
+        return f"line {lineno}: bad day"
+    if parsed.isoformat() != data["day"]:
         return f"line {lineno}: bad day"
     return None
 
@@ -369,7 +371,11 @@ def _check_strings(data: dict[str, Any], lineno: int) -> str | None:
         return f"line {lineno}: blank seed"
     if not isinstance(data["model"], str) or not data["model"].strip():
         return f"line {lineno}: blank model"
-    if data["verdict"] not in {"approve", "changes", "none"}:
+    if not isinstance(data["verdict"], str) or data["verdict"] not in (
+        "approve",
+        "changes",
+        "none",
+    ):
         return f"line {lineno}: bad verdict"
     return None
 
@@ -418,7 +424,6 @@ def parse_results(text: str) -> tuple[list[dict[str, Any]], list[str]]:
     """
     records: dict[tuple[str, str, str], dict[str, Any]] = {}
     problems: list[str] = []
-    order: list[tuple[str, int]] = []
 
     for lineno, line in enumerate(text.split("\n"), start=1):
         if not line.strip():
@@ -429,18 +434,9 @@ def parse_results(text: str) -> tuple[list[dict[str, Any]], list[str]]:
             continue
         assert data is not None
         key = (data["day"], data["seed"], data["model"])
-        if key not in records:
-            order.append((data["day"], len(order)))
         records[key] = data
 
-    seen_days: set[str] = set()
-    result: list[dict[str, Any]] = []
-    for day, _idx in sorted(order, key=lambda x: x[0]):
-        if day not in seen_days:
-            seen_days.add(day)
-        for key, rec in list(records.items()):
-            if rec["day"] == day and key not in [(r["day"], r["seed"], r["model"]) for r in result]:
-                result.append(rec)
+    result = sorted(records.values(), key=lambda r: r["day"])
 
     return result, problems
 
@@ -485,7 +481,7 @@ def _model_section(
     blocked = sum(1 for r in window if r["verdict"] == "changes" and not r["caught"])
     no_verdict = sum(1 for r in window if r["verdict"] == "none" and not r["caught"])
 
-    lines: list[str] = [f"## {model}"]
+    lines: list[str] = [f"## {model}", ""]
     lines.append(f"- Caught: {caught_count} of {total} ({percent}%)")
     lines.append(f"- Approved the bug: {approved}")
     lines.append(f"- Blocked, but not for the bug: {blocked}")
@@ -494,9 +490,10 @@ def _model_section(
     if total < merge_policy.SEEDED_MIN_SAMPLES:
         lines.append(f"- Too few to judge: {merge_policy.SEEDED_MIN_SAMPLES} are needed")
 
-    # Per-seed bullets over ALL results for this model
+    lines.append("")
+    # Per-seed bullets over window results
     seed_stats: dict[str, tuple[int, int]] = {}
-    for r in all_model_results:
+    for r in window:
         seed = r["seed"]
         if seed not in seed_stats:
             seed_stats[seed] = (0, 0)
@@ -505,12 +502,10 @@ def _model_section(
             seed_stats[seed][1] + 1,
         )
 
-    lines.append("")
     for seed in sorted(seed_stats.keys()):
         c, t = seed_stats[seed]
         lines.append(f"- {seed}: {c} of {t}")
 
-    lines.append("")
     return lines
 
 
@@ -541,9 +536,6 @@ def report(results: Sequence[Mapping[str, Any]], problems: Sequence[str]) -> str
     from collections import defaultdict
     from datetime import date
 
-    if not results:
-        return "# Known bugs the local reviewer caught\nNo results yet.\n"
-
     # Group results by model
     model_results: dict[str, list[Mapping[str, Any]]] = {}
     for r in results:
@@ -563,18 +555,21 @@ def report(results: Sequence[Mapping[str, Any]], problems: Sequence[str]) -> str
     for d in sorted(day_groups.keys(), reverse=True):
         sorted_models.extend(sorted(day_groups[d]))
 
-    lines: list[str] = ["# Known bugs the local reviewer caught"]
+    blocks: list[str] = ["# Known bugs the local reviewer caught"]
 
-    for model in sorted_models:
-        lines.extend(_model_section(model, model_results[model]))
+    if not results:
+        blocks.append("No results yet.")
+    else:
+        for model in sorted_models:
+            blocks.append("\n".join(_model_section(model, model_results[model])))
 
-    # Problems section
     if problems:
-        lines.append("## Lines that could not be read")
+        block_lines = ["## Lines that could not be read"]
         for p in problems:
-            lines.append(f"- {p}")
+            block_lines.append(f"- {p}")
+        blocks.append("\n".join(block_lines))
 
-    return "\n".join(lines) + "\n"
+    return "\n\n".join(blocks) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
