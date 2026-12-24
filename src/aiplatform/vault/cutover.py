@@ -92,12 +92,15 @@ def write_marker(counts: Mapping[str, int], when: datetime, marker: Path = MARKE
         0o644,
     )
     try:
-        os.write(fd, content.encode("utf-8"))
+        os.fchmod(fd, 0o644)
+        data_bytes = content.encode("utf-8")
+        written = 0
+        while written < len(data_bytes):
+            written += os.write(fd, data_bytes[written:])
         os.fsync(fd)
     except:
         os.close(fd)
         os.unlink(marker)
         raise
     else:
-        os.fchmod(fd, 0o644)
         os.close(fd)

@@ -202,3 +202,56 @@ class TestWriteMarker:
         ):
             write_marker(counts, when, marker)
         assert not marker.exists()
+
+    def test_migrated_at_value(self, tmp_path: Path) -> None:
+        """The migrated_at field is the ISO 8601 string with seconds."""
+        marker = tmp_path / "marker.json"
+        counts = self._make_counts()
+        when = self._make_when()
+        write_marker(counts, when, marker)
+        data = json.loads(marker.read_text())
+        assert data["migrated_at"] == "2024-01-15T10:30:00+00:00"
+
+    def test_mode_with_umask(self, tmp_path: Path) -> None:
+        """The mode is 0o644 even when umask is restrictive."""
+        marker = tmp_path / "marker.json"
+        counts = self._make_counts()
+        when = self._make_when()
+        old_umask = os.umask(0o077)
+        try:
+            write_marker(counts, when, marker)
+        finally:
+            os.umask(old_umask)
+        mode = stat.S_IMODE(os.stat(marker).st_mode)
+        assert mode == 0o644
+
+    def test_os_write_partial(self, tmp_path: Path) -> None:
+        """os.write writes at most 10 bytes per call: the JSON is whole."""
+        marker = tmp_path / "marker.json"
+        counts = self._make_counts()
+        when = self._make_when()
+
+        original_write = os.write
+
+        def limited_write(fd: int, data: bytes) -> int:
+            return original_write(fd, data[:10])
+
+        with patch("os.write", side_effect=limited_write):
+            write_marker(counts, when, marker)
+
+        data = json.loads(marker.read_text())
+        assert data["version"] == VERSION
+        assert data["total"] == sum(counts.values())
+        assert data["migrated_at"] == "2024-01-15T10:30:00+00:00"
+
+    def test_os_fchmod_raises(self, tmp_path: Path) -> None:
+        """os.fchmod raises OSError: it is raised and the file is gone."""
+        marker = tmp_path / "marker.json"
+        counts = self._make_counts()
+        when = self._make_when()
+        with (
+            patch("os.fchmod", side_effect=OSError("fchmod failed")),
+            pytest.raises(OSError, match="fchmod failed"),
+        ):
+            write_marker(counts, when, marker)
+        assert not marker.exists()
