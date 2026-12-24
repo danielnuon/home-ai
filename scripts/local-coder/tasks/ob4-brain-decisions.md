@@ -6,7 +6,7 @@ priority: 5
 steps: 70
 minutes: 45
 data_class: public
-depends_on: [ob3-brain-outbox]
+depends_on: [ob3b-outbox-faults]
 gates: [done:ob2-collect]
 allowed_paths:
   - src/control_center/backends/outbox.py

@@ -55,7 +55,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   data migration, list the newest snapshot (`restic ls latest`) and check the vault's notes are in
   it.
 - A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
-  `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties.
+  `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties. The installer
+  makes its folder (`ob6`; it needs one more install at the desk). `ob1` and `ob2` were too big for
+  the local model and are now `ob1a`, `ob1b`, `ob1`, `ob2a` and `ob2`.
 - Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
   switched off. `fw4` lets it tell a work item that CI failed on its branch.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
