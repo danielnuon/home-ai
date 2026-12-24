@@ -510,6 +510,8 @@ phase4_install() {
   # Brain (aiportal) adds the Owner's confirmed requests and approvals, the local queue (the Owner)
   # checks and removes them, and nobody else can open the folder.
   ensure_dir /var/aiplatform/requests "$OWNER" aiportal 770
+  # Jobs the Owner starts in Brain (draft, triage, summary) wait here for the local queue.
+  ensure_dir /var/aiplatform/job-requests "$OWNER" aiportal 770
   ensure_dir /var/log/aiplatform/config-applier root wheel 755
   install_config "$CURRENT/src/config/settings.defaults.yaml" settings.defaults.yaml
   # The desk CLI: sudo aigate <command>.
