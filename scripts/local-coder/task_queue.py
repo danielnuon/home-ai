@@ -799,6 +799,8 @@ class Queue:
             return
         try:
             export_status(self.export_dir, export_view(self, tasks, by_id, counts))
+            work = {"version": 1, "updated": now(), "items": work_items.view(self.root)}
+            export_status(self.export_dir, work, "work.json")
         except Exception as err:  # noqa: BLE001 (Brain's view is best-effort; it never stops the queue)
             self.log(f"export to {self.export_dir} failed: {err}")
 
@@ -1186,20 +1188,20 @@ def export_view(
 ) -> dict[str, Any]:
     """Everything Brain's Local agents page shows, built from scratch from allowlisted fields.
 
-    Advisory reviews are left out everywhere.
+    Advisory reviews and the planner's own tasks are left out everywhere.
     """
-    reviews = {t["id"]: t["state"] for t in tasks if t.get("job") == "review"}
-    states = list(reviews.values())
+    hidden = {t["id"]: t["state"] for t in tasks if t.get("job") == "review" or t.get("work_step")}
+    states = list(hidden.values())
     shown = {k: int(v) - states.count(k) for k, v in counts.items()}
-    window = export_window([t for t in tasks if t["id"] not in reviews])
+    window = export_window([t for t in tasks if t["id"] not in hidden])
     events, at = q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)
     view: dict[str, Any] = {
         "version": 1,
         "updated": now(),
         "counts": {clean(k, 16): v for k, v in shown.items() if v},
         "tasks": [export_task(t, by_id, q) for t in window],
-        "events": recent_events(events, hidden=reviews),
-        "activity": hourly_activity(events, at, hidden=reviews),
+        "events": recent_events(events, hidden=hidden),
+        "activity": hourly_activity(events, at, hidden=hidden),
         "reviews": review_lists(q.root),
     }
     if q.workers is not None:
@@ -1207,8 +1209,8 @@ def export_view(
     return view
 
 
-def export_status(folder: Path, view: dict[str, Any]) -> bool:
-    """Write ``queue.json`` for Brain, atomically and mode 640; False if the folder is missing.
+def export_status(folder: Path, view: dict[str, Any], name: str = "queue.json") -> bool:
+    """Write ``name`` for Brain, atomically and mode 640; False if the folder is missing.
 
     The folder is ``owner:aiportal 750`` (install.sh), so a new file takes the aiportal group and
     Brain can read it but not change it. Brain gets nothing it could act on, and the queue reads
@@ -1216,13 +1218,13 @@ def export_status(folder: Path, view: dict[str, Any]) -> bool:
     """
     if not folder.is_dir():
         return False
-    tmp = folder / f".queue.json.{os.getpid()}.{threading.get_ident()}"
+    tmp = folder / f".{name}.{os.getpid()}.{threading.get_ident()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
     try:
         os.fchmod(fd, 0o640)
         with os.fdopen(fd, "w") as out:
             json.dump(view, out, allow_nan=False)
-        tmp.replace(folder / "queue.json")
+        tmp.replace(folder / name)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
