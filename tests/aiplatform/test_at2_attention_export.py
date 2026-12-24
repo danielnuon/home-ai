@@ -1,425 +1,193 @@
-"""Tests for attention.rows and its integration with export_view (spec v2 9.3.7)."""
+"""What the Owner should be told goes into the queue's export (at2)."""
 
 import datetime
+import hashlib
 import importlib.util
 import json
 import os
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from typing import Any
 
-_PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
-sys.path.insert(0, str(_PATH))
+import pytest
 
-_TASK_QUEUE_PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "task_queue.py"
-_SPEC = importlib.util.spec_from_file_location("task_queue", _TASK_QUEUE_PATH)
+LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
+sys.path.insert(0, str(LOCAL_CODER))
+import attention  # noqa: E402
+import main_heal  # noqa: E402
+
+_SPEC = importlib.util.spec_from_file_location("task_queue", LOCAL_CODER / "task_queue.py")
 assert _SPEC is not None and _SPEC.loader is not None
-
 tq = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(tq)
 
-_attention_spec = importlib.util.spec_from_file_location("attention", _PATH / "attention.py")
-assert _attention_spec is not None and _attention_spec.loader is not None
-attention = importlib.util.module_from_spec(_attention_spec)
-_attention_spec.loader.exec_module(attention)
-
-_main_heal_spec = importlib.util.spec_from_file_location("main_heal", _PATH / "main_heal.py")
-assert _main_heal_spec is not None and _main_heal_spec.loader is not None
-main_heal = importlib.util.module_from_spec(_main_heal_spec)
-_main_heal_spec.loader.exec_module(main_heal)
-
-_work_items_spec = importlib.util.spec_from_file_location("work_items", _PATH / "work_items.py")
-assert _work_items_spec is not None and _work_items_spec.loader is not None
-work_items = importlib.util.module_from_spec(_work_items_spec)
-_work_items_spec.loader.exec_module(work_items)
+NOW = datetime.datetime(2026, 1, 9, 12, tzinfo=datetime.UTC)
+HOUR = datetime.timedelta(hours=1)
+FIRST = "a" * 40
+MARKER = "made-up-marker"
+MAIN, SILENT = "Main's checks are failing", "Main isn't being watched"
+INSTALL, ITEM = "The installed release needs a look", "A request is stuck"
 
 
-def _make_queue(tmp_path: Path) -> tq.Queue:
-    """Create an empty queue under tmp_path."""
-    q = tq.Queue(tmp_path / "q")
-    q.ingest()
-    return q
-
-
-def _write_json(path: Path, obj: object) -> None:
-    """Write JSON to a regular file."""
+def put(path: Path, text: str, ago: datetime.timedelta = HOUR) -> None:
+    """Write a file whose time is ``ago`` before now."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, indent=2) + "\n")
+    path.write_text(text, encoding="utf-8")
+    when = (NOW - ago).timestamp()
+    os.utime(path, (when, when))
 
 
-def _set_mtime(path: Path, seconds_ago: float) -> None:
-    """Set the modification time of a file to seconds_ago seconds in the past."""
-    t = datetime.datetime.now(datetime.UTC).timestamp() - seconds_ago
-    os.utime(path, (t, t))
+def park(root: Path, item: str) -> None:
+    """A work item that is stuck."""
+    state = {"state": "parked", "note": "No plan passed.", "updated": NOW.isoformat()}
+    put(root / "work" / item / "state.json", json.dumps(state))
 
 
-# ── Empty queue ──────────────────────────────────────────────────────────────
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    """A queue folder in which every source has something to say."""
+    root = tmp_path / "q"
+    root.mkdir()
+    put(root / main_heal.SWITCH, "", 30 * HOUR)
+    case = {"version": 1, "signature": "", "first": FIRST, "head": FIRST, "jobs": ["test"]}
+    since = {"opened": NOW.isoformat(), "since": NOW.isoformat()}
+    main_heal.save_case(root, case | since | {"step": "parked"})
+    put(root / main_heal.CHECKED, "", 24 * HOUR)
+    failure = {"ok": False, "failures": ["installed commit unknown"]}
+    put(root / "validation.json", json.dumps(failure), 2 * HOUR)
+    park(root, "x1")
+    return root
 
 
-def test_empty_queue_rows(tmp_path: Path) -> None:
-    """An empty queue folder: rows is []."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    assert attention.rows(q.root, now) == []
+def titles(root: Path) -> list[str]:
+    """The titles of the rows."""
+    return [row["title"] for row in attention.rows(root, NOW)]
 
 
-def test_empty_queue_json(tmp_path: Path) -> None:
-    """An empty queue folder: queue.json has attention []."""
-    q = _make_queue(tmp_path)
-    view = tq.export_view(q, [], {}, {})
-    assert view["attention"] == []
+def test_an_empty_queue_says_nothing(tmp_path: Path) -> None:
+    """No file, no row."""
+    assert attention.rows(tmp_path, NOW) == []
 
 
-# ── Parked case with switch and CHECKED ──────────────────────────────────────
+def test_every_source_in_order(root: Path) -> None:
+    """Main, its silence, the install and the item, each with its own time."""
+    rows = attention.rows(root, NOW)
+    assert [row["title"] for row in rows] == [MAIN, SILENT, INSTALL, ITEM]
+    assert rows[1]["since"] == "2026-01-08T12:00:00+00:00"
+    assert rows[2]["since"] == "2026-01-09T10:00:00+00:00"
+    assert rows[2]["detail"] == "Installed commit unknown."
+    note = hashlib.sha256(b"No plan passed.").hexdigest()[:8]
+    assert (rows[3]["id"], rows[3]["detail"]) == (f"item-x1-{note}", "x1: No plan passed.")
 
 
-def _make_parked_case(q: tq.Queue, now: datetime.datetime) -> None:
-    """Create a parked case, switch file, CHECKED, validation.json, and one parked item."""
-    # Create the heal folder and case
-    case = {
-        "version": 1,
-        "signature": "abc123",
-        "first": "abcdef123456",
-        "head": "fedcba654321",
-        "jobs": ["test"],
-        "opened": now.isoformat(),
-        "step": "parked",
-        "since": now.isoformat(),
-    }
-    main_heal.save_case(q.root, case)
-
-    # Switch file
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    _set_mtime(switch, 3600)  # 1 hour ago
-
-    # CHECKED file a day old
-    checked = q.root / main_heal.CHECKED
-    checked.write_text("")
-    _set_mtime(checked, 86400)  # 1 day ago
-
-    # validation.json that is not ok
-    validation = {
-        "ok": False,
-        "failures": ["installed abc123 is not main def456"],
-    }
-    _write_json(q.root / "validation.json", validation)
-    _set_mtime(q.root / "validation.json", 7200)  # 2 hours ago
-
-    # One parked item
-    item_folder = q.root / "work" / "x1"
-    item_folder.mkdir(parents=True, exist_ok=True)
-    item_state = {
-        "id": "x1",
-        "state": "parked",
-        "note": "Something went wrong",
-        "updated": now.isoformat(),
-    }
-    _write_json(item_folder / "state.json", item_state)
+@pytest.mark.parametrize("link", [False, True])
+def test_switched_off_main_is_not_mentioned(root: Path, tmp_path: Path, link: bool) -> None:
+    """No switch, or a link in its place: the case and the last look are old news."""
+    (root / main_heal.SWITCH).unlink()
+    if link:
+        put(tmp_path / "real", "", 30 * HOUR)
+        (root / main_heal.SWITCH).symlink_to(tmp_path / "real")
+    assert titles(root) == [INSTALL, ITEM]
 
 
-def test_parked_case_rows(tmp_path: Path) -> None:
-    """A parked case with switch and CHECKED gives rows in documented order."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    _make_parked_case(q, now)
-    rows = attention.rows(q.root, now)
-    assert len(rows) >= 1
-    # First row should be from main_rows (parked case)
-    assert rows[0]["title"] == "Main's checks are failing"
-    assert rows[0]["page"] == "jobs"
+@pytest.mark.parametrize(
+    ("switch", "checked", "silent"),
+    [
+        (30, None, True),
+        (1, None, False),
+        (1, 24, False),
+        (30, 1, False),
+        (24, 30, True),
+    ],
+)
+def test_the_newer_time_counts(root: Path, switch: int, checked: int | None, silent: bool) -> None:
+    """Six hours without a look, counted from the switch when that is later."""
+    put(root / main_heal.SWITCH, "", switch * HOUR)
+    if checked is None:
+        (root / main_heal.CHECKED).unlink()
+    else:
+        put(root / main_heal.CHECKED, "", checked * HOUR)
+    assert (SILENT in titles(root)) is silent
 
 
-def test_parked_case_queue_json(tmp_path: Path) -> None:
-    """A parked case: queue.json holds the rows."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    _make_parked_case(q, now)
-    view = tq.export_view(q, [], {}, {})
-    assert len(view["attention"]) >= 1
-    assert view["attention"][0]["title"] == "Main's checks are failing"
+def test_a_linked_look_counts_as_none(root: Path, tmp_path: Path) -> None:
+    """The time of a file elsewhere says nothing about main."""
+    put(tmp_path / "new", "", HOUR)
+    (root / main_heal.CHECKED).unlink()
+    (root / main_heal.CHECKED).symlink_to(tmp_path / "new")
+    assert SILENT in titles(root)
 
 
-# ── No switch file or symlink ────────────────────────────────────────────────
+def test_a_broken_case_stops_nothing_else(root: Path) -> None:
+    """A case that can't be read gives no row about a failure."""
+    put(root / main_heal.CASE, "{")
+    assert [title for title in titles(root) if title != SILENT] == [INSTALL, ITEM]
 
 
-def test_no_switch_file(tmp_path: Path) -> None:
-    """Without the switch file, neither the case nor the old CHECKED gives a row."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Create a parked case but no switch file
-    case = {
-        "version": 1,
-        "signature": "abc123",
-        "first": "abcdef123456",
-        "head": "fedcba654321",
-        "jobs": ["test"],
-        "opened": now.isoformat(),
-        "step": "parked",
-        "since": now.isoformat(),
-    }
-    main_heal.save_case(q.root, case)
-    # CHECKED file a day old
-    checked = q.root / main_heal.CHECKED
-    checked.write_text("")
-    _set_mtime(checked, 86400)
-    rows = attention.rows(q.root, now)
-    assert rows == []
+@pytest.mark.parametrize("text", ["{", "[]", "null", '{"ok": true}'])
+def test_a_check_with_nothing_to_say(root: Path, text: str) -> None:
+    """Broken, of another kind, or passed."""
+    put(root / "validation.json", text)
+    assert titles(root) == [MAIN, SILENT, ITEM]
 
 
-def test_switch_is_symlink(tmp_path: Path) -> None:
-    """With a symbolic link as the switch file, neither the case nor the old CHECKED gives a row."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Create a parked case
-    case = {
-        "version": 1,
-        "signature": "abc123",
-        "first": "abcdef123456",
-        "head": "fedcba654321",
-        "jobs": ["test"],
-        "opened": now.isoformat(),
-        "step": "parked",
-        "since": now.isoformat(),
-    }
-    main_heal.save_case(q.root, case)
-    # Switch as symlink
-    switch = q.root / main_heal.SWITCH
-    target = q.root / "some_target"
-    target.write_text("1")
-    switch.symlink_to(target)
-    # CHECKED file a day old
-    checked = q.root / main_heal.CHECKED
-    checked.write_text("")
-    _set_mtime(checked, 86400)
-    rows = attention.rows(q.root, now)
-    assert rows == []
+def test_a_linked_check_is_not_read(root: Path, tmp_path: Path) -> None:
+    """Its target could be any file."""
+    (root / "validation.json").rename(tmp_path / "real.json")
+    (root / "validation.json").symlink_to(tmp_path / "real.json")
+    assert titles(root) == [MAIN, SILENT, ITEM]
 
 
-# ── No CHECKED ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    ("module", "name", "left"),
+    [
+        (attention.main_heal, "read_case", [INSTALL, ITEM]),
+        (attention.work_items, "read_file", [MAIN, SILENT]),
+        (attention.work_items, "view", [MAIN, SILENT, INSTALL]),
+    ],
+)
+def test_a_source_that_raises(
+    root: Path, monkeypatch: pytest.MonkeyPatch, module: Any, name: str, left: list[str]
+) -> None:
+    """The others go on. An item is read with ``read_file`` too, so it goes missing with it."""
+
+    def broken(*_arguments: object) -> None:
+        """Fail in a way nobody planned for."""
+        raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(module, name, broken)
+    assert titles(root) == left
 
 
-def test_switch_old_gives_silent(tmp_path: Path) -> None:
-    """A switch file a day old gives the silent row (no CHECKED)."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file a day old
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    _set_mtime(switch, 86400)  # 1 day ago
-    rows = attention.rows(q.root, now)
-    assert any(r["title"] == "Main isn't being watched" for r in rows)
+def test_at_most_twenty(root: Path) -> None:
+    """Main comes first, so it is never the one left out."""
+    for number in range(30):
+        park(root, f"y{number:02d}")
+    found = titles(root)
+    assert found[:3] == [MAIN, SILENT, INSTALL]
+    assert len(found) == attention.LIMIT
 
 
-def test_switch_new_no_silent(tmp_path: Path) -> None:
-    """A new switch file doesn't give the silent row."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file just now
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    rows = attention.rows(q.root, now)
-    assert not any(r["title"] == "Main isn't being watched" for r in rows)
+def test_the_export_holds_the_rows(root: Path, tmp_path: Path) -> None:
+    """``queue.json`` has them, and no text that isn't meant for Brain."""
+    put(root / "work" / "x1" / "request.md", MARKER)
+    failure = {"ok": False, "failures": [f"{MARKER} in another shape"]}
+    put(root / "validation.json", json.dumps(failure))
+    export = tmp_path / "export"
+    export.mkdir()
+    tq.Queue(root, export).write_status()
+    text = (export / "queue.json").read_text(encoding="utf-8")
+    shown = [row["title"] for row in json.loads(text)["attention"]]
+    assert shown == [MAIN, SILENT, INSTALL, ITEM]
+    assert MARKER not in text
 
 
-def test_old_checked_new_switch_no_silent(tmp_path: Path) -> None:
-    """An old CHECKED with a new switch file gives none (no silent)."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file just now
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    # CHECKED file a day old (need heal folder)
-    checked = q.root / main_heal.CHECKED
-    checked.parent.mkdir(parents=True, exist_ok=True)
-    checked.write_text("")
-    _set_mtime(checked, 86400)
-    rows = attention.rows(q.root, now)
-    assert not any(r["title"] == "Main isn't being watched" for r in rows)
-
-
-# ── Broken sources ───────────────────────────────────────────────────────────
-
-
-def test_broken_case_json(tmp_path: Path) -> None:
-    """Broken case JSON: other rows are still there and write_status still writes queue.json."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    # Broken case file
-    case_file = q.root / main_heal.CASE
-    case_file.parent.mkdir(parents=True, exist_ok=True)
-    case_file.write_text("not json")
-    # One parked item
-    item_folder = q.root / "work" / "x1"
-    item_folder.mkdir(parents=True, exist_ok=True)
-    item_state = {
-        "id": "x1",
-        "state": "parked",
-        "note": "Something went wrong",
-        "updated": now.isoformat(),
-    }
-    _write_json(item_folder / "state.json", item_state)
-    rows = attention.rows(q.root, now)
-    # Should have item rows but no main rows
-    assert any(r["title"] == "A request is stuck" for r in rows)
-    assert not any(r["title"] == "Main's checks are failing" for r in rows)
-
-
-def test_broken_validation_json(tmp_path: Path) -> None:
-    """Broken validation JSON: other rows are still there."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    # Broken validation.json
-    val_file = q.root / "validation.json"
-    val_file.write_text("not json")
-    # One parked item
-    item_folder = q.root / "work" / "x1"
-    item_folder.mkdir(parents=True, exist_ok=True)
-    item_state = {
-        "id": "x1",
-        "state": "parked",
-        "note": "Something went wrong",
-        "updated": now.isoformat(),
-    }
-    _write_json(item_folder / "state.json", item_state)
-    rows = attention.rows(q.root, now)
-    assert any(r["title"] == "A request is stuck" for r in rows)
-
-
-def test_validation_is_symlink(tmp_path: Path) -> None:
-    """validation.json as a symbolic link: other rows are still there."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    # validation.json as symlink
-    val_file = q.root / "validation.json"
-    target = q.root / "val_target"
-    target.write_text(json.dumps({"ok": True}))
-    val_file.symlink_to(target)
-    # One parked item
-    item_folder = q.root / "work" / "x1"
-    item_folder.mkdir(parents=True, exist_ok=True)
-    item_state = {
-        "id": "x1",
-        "state": "parked",
-        "note": "Something went wrong",
-        "updated": now.isoformat(),
-    }
-    _write_json(item_folder / "state.json", item_state)
-    rows = attention.rows(q.root, now)
-    assert any(r["title"] == "A request is stuck" for r in rows)
-
-
-def test_work_items_view_raises(tmp_path: Path) -> None:
-    """work_items.view raises RuntimeError: other rows are still there."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    # One parked item
-    item_folder = q.root / "work" / "x1"
-    item_folder.mkdir(parents=True, exist_ok=True)
-    item_state = {
-        "id": "x1",
-        "state": "parked",
-        "note": "Something went wrong",
-        "updated": now.isoformat(),
-    }
-    _write_json(item_folder / "state.json", item_state)
-    with patch.object(attention.work_items, "view", side_effect=RuntimeError("broken")):
-        rows = attention.rows(q.root, now)
-    # Should have no item rows but main rows should be fine
-    assert not any(r["title"] == "A request is stuck" for r in rows)
-
-
-def test_write_status_with_attention(tmp_path: Path) -> None:
-    """write_status still writes queue.json with attention."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    # One parked item
-    item_folder = q.root / "work" / "x1"
-    item_folder.mkdir(parents=True, exist_ok=True)
-    item_state = {
-        "id": "x1",
-        "state": "parked",
-        "note": "Something went wrong",
-        "updated": now.isoformat(),
-    }
-    _write_json(item_folder / "state.json", item_state)
-    view = tq.export_view(q, [], {}, {})
-    export_folder = tmp_path / "export"
-    export_folder.mkdir(parents=True, exist_ok=True)
-    result = tq.export_status(export_folder, view, "queue.json")
-    assert result is True
-    queue_json = json.loads((export_folder / "queue.json").read_text())
-    assert "attention" in queue_json
-
-
-# ── 30 parked items: 20 rows ────────────────────────────────────────────────
-
-
-def test_30_parked_items(tmp_path: Path) -> None:
-    """30 parked items: 20 rows (LIMIT is 20)."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    # 30 parked items
-    for i in range(30):
-        item_folder = q.root / "work" / f"x{i:03d}"
-        item_folder.mkdir(parents=True, exist_ok=True)
-        item_state = {
-            "id": f"x{i:03d}",
-            "state": "parked",
-            "note": f"Item {i} is stuck",
-            "updated": now.isoformat(),
-        }
-        _write_json(item_folder / "state.json", item_state)
-    rows = attention.rows(q.root, now)
-    assert len(rows) == 20
-
-
-# ── Marker words not in queue.json ───────────────────────────────────────────
-
-
-def test_marker_words_not_in_queue_json(tmp_path: Path) -> None:
-    """Marker words in request and failure text are nowhere in queue.json."""
-    q = _make_queue(tmp_path)
-    now = datetime.datetime.now(datetime.UTC)
-    # Switch file
-    switch = q.root / main_heal.SWITCH
-    switch.write_text("1")
-    # One parked item with a note
-    item_folder = q.root / "work" / "x1"
-    item_folder.mkdir(parents=True, exist_ok=True)
-    item_state = {
-        "id": "x1",
-        "state": "parked",
-        "note": "Something went wrong",
-        "updated": now.isoformat(),
-    }
-    _write_json(item_folder / "state.json", item_state)
-    # validation.json with a failure text of another shape
-    validation = {
-        "ok": False,
-        "failures": ["some random failure text that is not a known shape"],
-    }
-    _write_json(q.root / "validation.json", validation)
-    _set_mtime(q.root / "validation.json", 7200)
-    view = tq.export_view(q, [], {}, {})
-    queue_json = json.dumps(view)
-    # The failure text should not appear in queue.json (it gets transformed)
-    assert "some random failure text" not in queue_json
+def test_a_broken_source_never_stops_the_export(root: Path, tmp_path: Path) -> None:
+    """The queue still writes its file."""
+    put(root / main_heal.CASE, "{")
+    put(root / "validation.json", "{")
+    export = tmp_path / "export"
+    export.mkdir()
+    tq.Queue(root, export).write_status()
+    view = json.loads((export / "queue.json").read_text(encoding="utf-8"))
+    assert [row["title"] for row in view["attention"]] == [SILENT, ITEM]
