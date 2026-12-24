@@ -3938,6 +3938,8 @@ export interface components {
       problems: number;
       /** Updated */
       updated: string | null;
+      /** Destinations */
+      destinations: components["schemas"]["CaptureDestination"][];
     };
     /**
      * ArkDriveRequest
@@ -4213,6 +4215,23 @@ export interface components {
       name: string;
       /** Passed */
       passed: boolean;
+    };
+    /**
+     * CaptureDestination
+     * @description A destination for captures: an area slug and name, with its class.
+     *
+     *     The area need not contain a note.
+     */
+    CaptureDestination: {
+      /** Slug */
+      slug: string;
+      /** Name */
+      name: string;
+      /**
+       * Cls
+       * @enum {string}
+       */
+      cls: "public" | "internal";
     };
     /**
      * CaptureRequest

@@ -6,7 +6,7 @@ priority: 8
 steps: 70
 minutes: 45
 data_class: public
-depends_on: [nl3b-recent-route]
+depends_on: [nl2-recent-op]
 allowed_paths:
   - src/aiplatform/vault/index.py
   - src/aiplatform/aivault/service.py

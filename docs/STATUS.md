@@ -55,7 +55,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   data migration, list the newest snapshot (`restic ls latest`) and check the vault's notes are in
   it.
 - A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
-  `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties.
+  `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties. The installer
+  makes its folder (`ob6`; it needs one more install at the desk). `ob1` and `ob2` were too big for
+  the local model and are now `ob1a`, `ob1b`, `ob1`, `ob2a` and `ob2`.
 - Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
   switched off. `fw4` lets it tell a work item that CI failed on its branch.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
@@ -207,9 +209,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   `/capture/jobs`). Delete an entry when the queue's half is merged (`nl1` and `nl2`; `fc1a` to
   `fc2`, with the undo tasks `uc1` to `uc5`; `jb1` to `jb5`), and test it against the real service
   in the same change. An Undo button on a filed note waits for `uc7`.
-- The vault service now sends where a quick note may go, also on an empty vault. The page that uses the
-  list waits for fixes (`vc14` to `vc16`). Fixes are also queued for the vault brief (`vb7`) and for
-  chat reading notes (`cn1b`).
+- The vault service now sends where a quick note may go, also on an empty vault. The Quick
+  notes page and the browser preview use that list, so the first note can be saved and only classes
+  with a folder for it are offered. On mock data nothing can be saved until `vc16`. Fixes are also
+  queued for the vault brief (`vb7`) and for chat reading notes (`cn1b`).
 - **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
@@ -236,7 +239,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
    The F1 contracts are pinned by `tests/aiplatform/test_factory_contracts.py`.
    - Written and reviewed: `verdict.py`, `merge_policy.py` and `diffcheck.py` (diff parsing, test weakening, protected paths and the red check). Queue enforcement still needs the integration step.
    - [Seeded review fixtures](quality/seeded-defects/) cover 15 regressions. Each fixture includes a patch, the test that detects it and the commit that fixed it. In an isolated checkout the test passed, failed with the patch applied and passed again after restoring the file. `seeded_review.py` is the contract for giving three of them a day to the local reviewer and counting what it catches; queue tasks se1 to se6 write it, after lr7. Its results stay apart from the frontier comparison. `seed_replay.py` prepares one seeded patch for review and scores whether a finding names a changed line (sr1 to sr4t).
-   - Gates inside `verify()`: `verify_gates.py` is written (vg1, vg2, vg4); vg3a and vg3 connect it to the queue. A reviewer can send a branch back by writing findings into `control/<id>.fix`; the queue writes the fix task itself (ff1 to ff3). The queue reads a doubled quote in front matter as YAML does (yq1); yq2 makes written task specs quote checks such as `! grep`, which PyYAML would otherwise turn into the opposite check.
+   - Gates inside `verify()`: `verify_gates.py` is written (vg1, vg2, vg4); vg3a and vg3 connect it to the queue. A reviewer can send a branch back by writing findings into `control/<id>.fix`; the queue writes the fix task itself (ff1 to ff3). The queue reads a doubled quote in front matter as YAML does (yq1); yq2 makes written task specs quote checks such as `! grep`, which PyYAML would otherwise turn into the opposite check. The mutation gate no longer counts the wording of raised errors (mu6). `replay_cases.py` lists the runs for comparing coding engines (rp6 to rp9), and `prompt_budget.py` counts every excerpt a task tells the agent to read (pb5, pb6).
    - Mutation checks cover changed lines, scores and the generator (mu1–mu2). Each mutation targets a single syntax node, including nested operators at the same source position. The sandbox runner and command line (mu3–mu4) check the unmodified tests before running mutations, use a fresh Python cache per trial and restore source bytes after each run. Run them only in a disposable sandbox. Queue enforcement is still pending.
    - The integrator has a GitHub client, credential lookup, ledger and ready-task filter (ig1–ig4). Its check for the approved head includes the PR target, both rename paths and complete file counts. The decision loop (ig5–ig6 and their corrections) checks the whole review list and merge history before it reads the token, binds each approval to its id, branch and exact head, and proposes a PR with only the id, risk and head, never the request title. It still finds no work: the queue's `status.json` does not yet carry the `review`, `sha` and `risk` fields it reads. A dropped connection on one task no longer ends the pass (ig37). Right before a merge it reads `main`'s protected list and the head again and refuses when either changed (ig38, ig39). It can ask GitHub whether a recorded pull request has merged (ig40); using that after a lost reply (ig41) is queued. No automatic merges are enabled.
    - `main_watch.py` finds the red commits since the last green one on `main` and proposes a revert only when the factory made all of them. `verification.py` checks that a tests-only change catches more mutations, and that a plan's interface, tests and code tasks are complete, ordered and free of cycles. `slop_gate.py` lists slop findings by file, line and rule without any source text. Nothing calls these files yet.

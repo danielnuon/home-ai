@@ -25,6 +25,7 @@ const overview = (overrides: Partial<AreasOverview> = {}): AreasOverview => ({
   areas: [area()],
   problems: 0,
   updated: null,
+  destinations: [],
   ...overrides,
 });
 

@@ -251,12 +251,12 @@ def mutants(path: str, source: str, lines: set[int]) -> list[Mutant]:
     except SyntaxError:
         return []
 
-    docs = _docstrings(tree)
+    skip = _docstrings(tree) | _error_text(tree)
     sites = []
     # Several nested nodes can begin at the same column. The traversal index
     # identifies exactly one node on a fresh parse, including inside f-strings.
     for index, node in enumerate(ast.walk(tree)):
-        if getattr(node, "lineno", None) in lines and node not in docs:
+        if getattr(node, "lineno", None) in lines and node not in skip:
             if not isinstance(node, (ast.expr, ast.stmt)):
                 continue
             for kind, before, after, position in _edits(node):
@@ -318,6 +318,18 @@ def _docstrings(tree: ast.Module) -> set[ast.AST]:
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
                 docs.add(first)
     return docs
+
+
+def _error_text(tree: ast.Module) -> set[ast.AST]:
+    """Find the message text passed directly to a raised call."""
+    text: set[ast.AST] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Raise) or not isinstance(node.exc, ast.Call):
+            continue
+        for arg in node.exc.args:
+            parts = arg.values if isinstance(arg, ast.JoinedStr) else [arg]
+            text |= {p for p in parts if isinstance(p, ast.Constant) and isinstance(p.value, str)}
+    return text
 
 
 def _literal_edits(value: object) -> Iterator[tuple[str, str, str, int]]:

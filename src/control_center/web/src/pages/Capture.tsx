@@ -7,7 +7,7 @@ import { useState, type FormEvent } from "react";
 import { useAction } from "../api/actions";
 import { send } from "../api/client";
 import { useAreas } from "../api/queries";
-import type { AreaCard, CaptureRequest, CaptureResult } from "../api/types";
+import type { AreasOverview, CaptureRequest, CaptureResult } from "../api/types";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { AskAtlas } from "./capture/AskAtlas";
@@ -16,14 +16,15 @@ import { RecentNotes } from "./capture/RecentNotes";
 type CaptureClass = CaptureRequest["cls"];
 
 interface PickerProps {
-  areas: AreaCard[];
+  areas: NonNullable<AreasOverview["destinations"]>;
   area: string;
   setArea: (area: string) => void;
+  classes: CaptureClass[];
   cls: CaptureClass;
   setCls: (cls: CaptureClass) => void;
 }
 
-function AreaAndClass({ areas, area, setArea, cls, setCls }: PickerProps) {
+function AreaAndClass({ areas, area, setArea, classes, cls, setCls }: PickerProps) {
   return (
     <>
       <select
@@ -44,16 +45,37 @@ function AreaAndClass({ areas, area, setArea, cls, setCls }: PickerProps) {
         value={cls}
         onChange={(event) => setCls(event.target.value === "public" ? "public" : "internal")}
       >
-        <option value="internal">Internal</option>
-        <option value="public">Public</option>
+        {classes.map((c) => (
+          <option key={c} value={c}>
+            {c === "internal" ? "Internal" : "Public"}
+          </option>
+        ))}
       </select>
     </>
   );
 }
 
-function CaptureForm({ areas }: { areas: AreaCard[] }) {
-  const [area, setArea] = useState(areas[0]?.slug ?? "");
-  const [cls, setCls] = useState<CaptureClass>("internal");
+/** Manages class and area selection for the capture form. */
+function useDestination(areas: NonNullable<AreasOverview["destinations"]>) {
+  const classes = (["internal", "public"] as const).filter((c) => areas.some((a) => a.cls === c));
+  const [cls, setCls] = useState<CaptureClass>(classes[0] ?? "internal");
+  const [area, setArea] = useState(areas.filter((item) => item.cls === cls)[0]?.slug ?? "");
+
+  const options = areas.filter((item) => item.cls === cls);
+
+  const changeClass = (newCls: CaptureClass) => {
+    setCls(newCls);
+    const first = areas.filter((item) => item.cls === newCls)[0]?.slug ?? "";
+    setArea(first);
+  };
+
+  const valid = options.some((item) => item.slug === area) && area !== "";
+
+  return { classes, cls, area, options, valid, setArea, changeClass };
+}
+
+function CaptureForm({ areas }: { areas: NonNullable<AreasOverview["destinations"]> }) {
+  const { classes, cls, area, options, valid, setArea, changeClass } = useDestination(areas);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const save = useAction<CaptureResult>({
@@ -63,6 +85,7 @@ function CaptureForm({ areas }: { areas: AreaCard[] }) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!valid) return;
     const body: CaptureRequest = { area, cls, title, text };
     const saved = await save.run((proof) => send("POST", "/capture", body, proof));
     if (saved) {
@@ -71,10 +94,19 @@ function CaptureForm({ areas }: { areas: AreaCard[] }) {
     }
   };
 
-  if (areas.length === 0) return <p className="list empty">The vault has no areas yet.</p>;
   return (
     <form className="card stack" onSubmit={(event) => void submit(event)}>
-      <AreaAndClass areas={areas} area={area} setArea={setArea} cls={cls} setCls={setCls} />
+      {areas.length === 0 && <p className="list empty">The vault has no areas yet.</p>}
+      {areas.length > 0 && (
+        <AreaAndClass
+          areas={options}
+          area={area}
+          setArea={setArea}
+          classes={classes}
+          cls={cls}
+          setCls={changeClass}
+        />
+      )}
       <input
         className="field"
         aria-label="Title"
@@ -93,7 +125,7 @@ function CaptureForm({ areas }: { areas: AreaCard[] }) {
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      <button type="submit" className="btn primary" disabled={save.busy || !text.trim() || !area}>
+      <button type="submit" className="btn primary" disabled={save.busy || !text.trim() || !valid}>
         Save note
       </button>
     </form>
@@ -111,7 +143,7 @@ export default function Capture() {
       <div className="note-columns">
         <div className="stack">
           <QueryState query={areas}>
-            {(overview) => <CaptureForm areas={overview.areas} />}
+            {(overview) => <CaptureForm areas={overview.destinations ?? []} />}
           </QueryState>
         </div>
         <div className="stack">
