@@ -81,6 +81,7 @@ import review_fix
 import review_job
 import review_window
 import run_export
+import sandbox_kills
 import shim
 import spec_check
 
@@ -595,6 +596,7 @@ class Queue:
             "minutes": outcome.get("minutes"),
             "exit_status": outcome.get("exit_status"),
             **self._usage_fields(outcome),
+            **sandbox_kills.metrics_fields(outcome),
         }
         try:
             with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
@@ -1625,7 +1627,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     brief.update(
         {
             k: result.get(k)
-            for k in ("exit_status", "steps", "minutes", "task_dir", "model", "usage")
+            for k in ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
         }
     )
     if result.get("exit_status") != "Submitted":
@@ -1675,7 +1677,7 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
     result, output = run_agent(task, str(sha), log, q)
     if result is None:
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
-    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage")
+    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
     brief.update({k: result.get(k) for k in keys})
     try:
         patch = (Path(result["task_dir"]) / "patch.diff").read_text(errors="replace")
