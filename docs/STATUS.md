@@ -51,7 +51,7 @@ An end-to-end run on 2026-12-23 (made-up data, stand-in model, not the Mac) foun
 missing. Task specs are in `scripts/local-coder/tasks/`.
 
 - The vault is in no backup on the Mac yet. The backup script now covers it and reports a failure when
-  it is missing (`bk1`, `bk1f`); the Owner still has to rerun the desk step. Before any
+  it is missing (`bk1`, `bk1f`, tests tightened in `bk1g`); the Owner still has to rerun the desk step. Before any
   data migration, list the newest snapshot (`restic ls latest`) and check the vault's notes are in
   it.
 - A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
@@ -190,7 +190,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **Migration of `personal.db` tables to vault notes**: empty optional fields no longer reach a note as
   `None` (vm9). The batch checks are in
   (`migration_check.py`: row counts, a summary that names no row, and a readback check; vm3 to vm18).
-  Next come the reader and the desk command (mg1 to mg6), then a dry run with a count check, then one
+  The step that writes the notes never replaces a file (mg3a); nothing runs it yet. The other parts
+  and the desk command (mg1 to mg6) follow, then a dry run with a count check, then one
   Owner tap for the real run.
 - **Queued for the vault and chat**: chat reads public and internal notes through Brain's own vault
   operations (cn1, cn2); after the move, the brief keeps its "Waiting on you" lines and the weekly
