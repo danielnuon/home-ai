@@ -18,15 +18,17 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+from aiplatform import personas
 from aiplatform.audit_logger.client import AuditSink
 from aiplatform.inference.router import Deferred
 from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable
 from aiplatform.pipeline_engine.detail import DISCORD_DEFAULT, thread_label, visible
 from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt, Stream
 from aiplatform.pipeline_engine.store import Turn, WorkStore
-from aiplatform.pipeline_engine.tools import LEADS, identity_for
+from aiplatform.pipeline_engine.tools import LEADS, Lead, identity_for
 from aiplatform.tool_server.server import ToolServer
 
 type Listener = Callable[[Turn], None]
@@ -56,6 +58,42 @@ def role_prompt(name: str, title: str) -> str:
     )
 
 
+CHAT_RULES = (
+    "You are chatting with the Owner in Brain, the platform's web app. You run on a local model on "
+    "their Mac mini. The tools you are given here are all you can use right now, whatever else "
+    "your role covers. Call one only when the Owner asks about something it shows; a greeting or "
+    "the Owner's own day never needs one. Unless a tool shows it to you, you can't see the time, "
+    "the Owner's calendar, contacts, notes, mail or files, or earlier conversations, and you can't "
+    "fetch them: ask the Owner to paste what you need. You can always think, plan, explain and "
+    "write.\n\n"
+    "Before you send a reply, check three things. If it says you checked or looked at something "
+    "and no tool result here shows it, take that out. If it says you will watch, remember or flag "
+    "something later, take that out too. If it ends with an offer of more help, stop one sentence "
+    "earlier. Don't bring up the platform unless the Owner does."
+)
+"""What a persona needs to know about chat, added after its own prompt."""
+
+
+def lead_prompt(lead: Lead, folder: Path | None = None) -> str:
+    """The first section of a lead's prompt: its persona and the chat rules, or the built-in one.
+
+    Args:
+        lead: The lead.
+        folder: The persona folder; the installed release's (or the repo's) when None.
+
+    Returns:
+        The prompt.
+
+    Raises:
+        OSError: The persona file can't be read.
+        ValueError: The loader refuses the persona file.
+    """  # noqa: DOC502 raised by the loader
+    if not lead.persona:
+        return role_prompt(lead.name, lead.title)
+    persona = personas.load((folder or personas.default_dir()) / f"{lead.persona}.md")
+    return f"{persona.prompt}\n\n{CHAT_RULES}"
+
+
 @dataclass(frozen=True)
 class LoopSettings:
     """The ``work.*`` settings the loop reads (22.13), with their defaults."""
@@ -68,6 +106,8 @@ class LoopSettings:
     word_delay_s: float = 0.0
     discord_levels: dict[str, str] = field(default_factory=lambda: dict(DISCORD_DEFAULT))
     """Discord detail level by data class; restricted defaults to ``summary`` (7.9)."""
+    persona_dir: Path | None = None
+    """Where the leads' persona files are; the installed release's (or the repo's) when None."""
 
 
 @dataclass(frozen=True)
@@ -269,11 +309,19 @@ class LeadLoop:
         return Prompt(
             lead=lead.name,
             session_id=session["id"],
-            role_prompt=role_prompt(lead.name, lead.title),
+            role_prompt=self._role_prompt(lead),
             tools=self.tools.tools_for(identity_for(lead, session, thread)),
             summary=summary["text"] if summary else "",
             recent_turns=[(t.author, t.text) for t in branch],
         )
+
+    def _role_prompt(self, lead: Lead) -> str:
+        """The lead's prompt; a broken persona file is audited and must not stop chat."""
+        try:
+            return lead_prompt(lead, self.settings.persona_dir)
+        except (OSError, ValueError):
+            self.audit.emit({"event": "lead.persona_unreadable", "agent": lead.name})
+            return role_prompt(lead.name, lead.title)
 
     def _think(self, thread: dict[str, Any], session: dict[str, Any], reply: Turn,
                prompt: Prompt, stream: Stream) -> tuple[ModelReply, str | None]:  # fmt: skip

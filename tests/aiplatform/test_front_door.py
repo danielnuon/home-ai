@@ -15,9 +15,16 @@ from typing import Any
 import pytest
 
 from aiplatform import ipc
+from aiplatform.personas import REPO_DIR
+from aiplatform.personas import load as load_persona
 from aiplatform.pipeline_engine.endpoints import Callers
 from aiplatform.pipeline_engine.front_door import DiscordMessage, load_front_door
-from aiplatform.pipeline_engine.lead_loop import LoopSettings, TurnRequest
+from aiplatform.pipeline_engine.lead_loop import (
+    CHAT_RULES,
+    LoopSettings,
+    TurnRequest,
+    role_prompt,
+)
 from aiplatform.pipeline_engine.model import ModelReply, Prompt, StandInModel, template_problems
 from aiplatform.pipeline_engine.standin import POLICY_TEMPLATE, StandInEngine, StandInOptions
 from aiplatform.pipeline_engine.standin import build_standin as build
@@ -453,3 +460,37 @@ def test_edit_and_regenerate_add_branches_beside_the_original() -> None:
     assert shown[0]["text"] == "Draft a note to the electrician"
     assert shown[0]["branch"] == 2
     assert "electrician" in shown[1]["text"]
+
+
+# A lead speaks from its persona file
+
+
+def test_atlas_speaks_from_its_persona_file() -> None:
+    """Chat used to ignore the file and tell every lead to answer briefly."""
+    e = engine(settings=LoopSettings(persona_dir=REPO_DIR))
+    chat(e, "Good morning")
+
+    prompt = e.words.prompts[-1].role_prompt
+    persona = load_persona(REPO_DIR / "po-1-atlas.md")
+    assert prompt == f"{persona.prompt}\n\n{CHAT_RULES}"
+    assert "briefly and plainly" not in prompt
+
+
+def test_a_lead_without_a_persona_keeps_the_built_in_prompt() -> None:
+    """Only Atlas has moved to its file; the other leads are unchanged."""
+    e = engine()
+    chat(e, "Good morning", lead="spark")
+
+    assert e.words.prompts[-1].role_prompt == role_prompt("Spark", "Ideation Lead")
+
+
+@pytest.mark.parametrize("content", [None, "no front matter"])
+def test_a_broken_persona_file_does_not_stop_chat(tmp_path: Path, content: str | None) -> None:
+    """A missing or refused file is audited, and Atlas answers from the built-in prompt."""
+    if content is not None:
+        (tmp_path / "po-1-atlas.md").write_text(content)
+    e = engine(settings=LoopSettings(persona_dir=tmp_path))
+    chat(e, "Good morning")
+
+    assert e.words.prompts[-1].role_prompt == role_prompt("Atlas", "Chief of Staff")
+    assert {"event": "lead.persona_unreadable", "agent": "Atlas"} in e.audit.events

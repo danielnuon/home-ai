@@ -12,6 +12,7 @@ import stat
 from pathlib import Path
 
 from aiplatform import personas as _personas
+from aiplatform.personas import REPO_DIR, default_dir
 from control_center.backends.errors import NotFoundError
 from control_center.contract.personas import (
     PersonaCard,
@@ -20,17 +21,12 @@ from control_center.contract.personas import (
     UnreadablePersona,
 )
 
-INSTALLED_DIR = Path("/opt/aiplatform/current/src/personas")
-REPO_DIR = Path(__file__).resolve().parents[3] / "personas"
+__all__ = ["REPO_DIR", "FilePersonas", "default_dir"]
+
 MAX_FILES = 200
 SKIP = frozenset({"README.md"})
 PERSONA_ID = re.compile(r"[a-z][a-z0-9-]{1,63}")
 """The loader's id rule; anything else is not looked up."""
-
-
-def default_dir() -> Path:
-    """The release's persona folder when installed, else the repo's (development and tests)."""
-    return INSTALLED_DIR if INSTALLED_DIR.is_dir() else REPO_DIR
 
 
 def _read(path: Path) -> str:

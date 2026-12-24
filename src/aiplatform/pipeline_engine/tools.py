@@ -69,18 +69,23 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
 
 @dataclass(frozen=True)
 class Lead:
-    """A lead the Owner talks to: its id in Chat, name, title and permission profile (14.2)."""
+    """A lead the Owner talks to: its id in Chat, name, title and permission profile (14.2).
+
+    ``persona`` names the ``personas/<id>.md`` whose prompt the lead speaks from in chat; a lead
+    without one gets the short built-in prompt. Its grants don't apply here: ``LEAD_TOOLS`` does.
+    """
 
     id: str
     name: str
     title: str
     profile: str
+    persona: str = ""
 
 
 LEADS: dict[str, Lead] = {
     lead.id: lead
     for lead in (
-        Lead("atlas", "Atlas", "Chief of Staff", "P01"),
+        Lead("atlas", "Atlas", "Chief of Staff", "P01", "po-1-atlas"),
         Lead("spark", "Spark", "Ideation Lead", "P02"),
         Lead("foreman", "Foreman", "Development Lead", "P03"),
         Lead("custodian", "Custodian", "Maintenance Lead", "P04"),
