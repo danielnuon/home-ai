@@ -4,6 +4,8 @@ import asyncio
 from contextlib import suppress
 from unittest.mock import MagicMock
 
+import pytest
+
 from control_center.contract.status import Job, ScheduleOverview, StatusLabel
 from control_center.schedule_watch import running_jobs, watch_schedule
 
@@ -41,8 +43,8 @@ class TestRunningJobs:
         jobs = [_job("a", "in_progress"), _job("b", "in_progress")]
         assert running_jobs(_make_overview(jobs)) == frozenset({"a", "b"})
 
-    def test_ignores_paused(self):
-        """Paused jobs are ignored even if in_progress."""
+    def test_paused_but_running_counts(self):
+        """Paused jobs that are in_progress are still returned."""
         jobs = [
             _job("a", "in_progress"),
             Job(
@@ -55,7 +57,7 @@ class TestRunningJobs:
                 paused=True,
             ),
         ]
-        assert running_jobs(_make_overview(jobs)) == frozenset({"a"})
+        assert running_jobs(_make_overview(jobs)) == frozenset({"a", "b"})
 
     def test_ignores_failed(self):
         """Failed jobs are ignored."""
@@ -65,11 +67,6 @@ class TestRunningJobs:
     def test_ignores_never_run(self):
         """Never-run jobs are ignored."""
         jobs = [_job("a", "neutral")]
-        assert running_jobs(_make_overview(jobs)) == frozenset()
-
-    def test_ignores_healthy(self):
-        """Healthy jobs are ignored."""
-        jobs = [_job("a", "healthy")]
         assert running_jobs(_make_overview(jobs)) == frozenset()
 
 
@@ -163,8 +160,8 @@ class TestWatchSchedule:
         self._run(watch_schedule(read, calls.append, seconds=0))
         assert calls == []
 
-    def test_running_jobs_ignores_non_in_progress(self):
-        """running_jobs ignores paused, failed and never-run jobs."""
+    def test_running_jobs_includes_paused_in_progress(self):
+        """running_jobs includes paused jobs that are in_progress."""
         jobs = [
             _job("a", "in_progress"),
             Job(
@@ -180,6 +177,33 @@ class TestWatchSchedule:
             _job("d", "neutral"),
             _job("e", "healthy"),
         ]
-        # Only "a" should be in the set
+        # "a" and "b" should be in the set; c, d, e are not in_progress
         result = running_jobs(_make_overview(jobs))
-        assert result == frozenset({"a"})
+        assert result == frozenset({"a", "b"})
+
+    def test_sleeps_after_failed_reads(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """With seconds=7 and two failed reads then success then CancelledError.
+
+        asyncio.sleep is called three times with 7.
+        """
+        sleep_args: list[float] = []
+
+        async def fake_sleep(seconds: float) -> None:
+            sleep_args.append(seconds)
+
+        monkeypatch.setattr("control_center.schedule_watch.asyncio.sleep", fake_sleep)
+
+        calls: list[str] = []
+        read = MagicMock(
+            side_effect=[
+                RuntimeError("fail"),
+                RuntimeError("fail"),
+                _make_overview([_job("a", "in_progress")]),
+                asyncio.CancelledError(),
+            ]
+        )
+
+        with suppress(asyncio.CancelledError):
+            asyncio.run(watch_schedule(read, calls.append, seconds=7))
+
+        assert sleep_args == [7, 7, 7]

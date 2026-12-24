@@ -11,11 +11,9 @@ from control_center.contract.status import ScheduleOverview
 def running_jobs(overview: ScheduleOverview) -> frozenset[str]:
     """Return ids of jobs whose last_run.status is 'in_progress'.
 
-    Jobs that are paused, failed, or have never run are ignored.
+    Jobs that are paused but still in progress are included.
     """
-    return frozenset(
-        job.id for job in overview.jobs if not job.paused and job.last_run.status == "in_progress"
-    )
+    return frozenset(job.id for job in overview.jobs if job.last_run.status == "in_progress")
 
 
 async def watch_schedule(
@@ -40,6 +38,7 @@ async def watch_schedule(
             overview = await asyncio.to_thread(read)
         except Exception:  # noqa: BLE001
             # A failed read counts as no answer; keep the last set.
+            await asyncio.sleep(seconds)
             continue
 
         current_set = running_jobs(overview)
