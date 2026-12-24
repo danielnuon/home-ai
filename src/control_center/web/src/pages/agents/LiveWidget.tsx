@@ -55,7 +55,7 @@ function Body({ overview }: { overview: LocalQueueOverview }) {
           ▲ No news from the agents since {ago(overview.updated)}
         </p>
       )}
-      <JobsDeck tasks={overview.tasks} />
+      <JobsDeck tasks={overview.tasks} workers={overview.workers} />
       {running.length === 0 ? (
         <NothingRunning waiting={waiting} />
       ) : (

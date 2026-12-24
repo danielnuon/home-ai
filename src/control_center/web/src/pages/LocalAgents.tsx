@@ -56,7 +56,7 @@ function Glance({ overview }: { overview: LocalQueueOverview }) {
   const ideas = useOpen("/idea-chats");
   return (
     <>
-      <JobsDeck tasks={tasks} />
+      <JobsDeck tasks={tasks} workers={overview.workers} />
       <Numbers overview={overview} />
       {ideas && <Requests limit={REQUESTS_SHOWN} quiet />}
       <div className="jobs-columns">

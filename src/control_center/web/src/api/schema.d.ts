@@ -6003,6 +6003,8 @@ export interface components {
       tasks: components["schemas"]["QueueTask"][];
       /** Events */
       events: components["schemas"]["QueueEvent"][];
+      /** Workers */
+      workers: number;
       /** Activity */
       activity: components["schemas"]["QueueHour"][];
       /** Reviews */

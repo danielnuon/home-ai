@@ -16,8 +16,8 @@ import type { Department, EmployeeState } from "../api/types";
 import { AgentPeek, HOLD_TIME, usePeek } from "./AgentPeek";
 import { Emblem } from "./emblems";
 
-/** A department, or one of the two layers under them all: Bedrock and, below it, Mantle. */
-export type FaceGroup = Department | "foundation" | "mantle";
+/** A department, or one of the four builders that were here before them: Bedrock's group and three more. */
+export type FaceGroup = Department | "foundation" | "mantle" | "basalt" | "magma";
 
 interface AvatarProps {
   department: FaceGroup;
@@ -62,6 +62,18 @@ function Antenna({ department }: { department: FaceGroup }) {
           <path d="M19 13a5 5 0 0 1 10 0" />
         </g>
       );
+    case "basalt":
+      // Rock that cooled into columns, each broken off at its own height.
+      return (
+        <>
+          <rect x="13" y="6.5" width="6.4" height="9" rx="1.6" />
+          <rect x="20.8" y="1" width="6.4" height="14" rx="1.6" />
+          <rect x="28.6" y="4" width="6.4" height="11" rx="1.6" />
+        </>
+      );
+    case "magma":
+      // The melt itself, pushing up: a drop about to break the surface.
+      return <path d="M24 0.6c2.6 4 5.6 6.2 5.6 9.4a5.6 4.6 0 0 1-11.2 0c0-3.2 3-5.4 5.6-9.4z" />;
     case "engineering":
       return (
         <>

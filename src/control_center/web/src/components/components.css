@@ -1815,6 +1815,12 @@ dl.list.facts {
 .live-node-rate {
   color: #bfe3d2;
   font-size: 11px;
+  /* A face above the core has its beam behind its number: a dark halo keeps it readable. */
+  text-shadow:
+    0 0 3px var(--field-bg),
+    0 0 3px var(--field-bg),
+    0 0 4px var(--field-bg),
+    0 0 5px var(--field-bg);
 }
 
 .live-wave {

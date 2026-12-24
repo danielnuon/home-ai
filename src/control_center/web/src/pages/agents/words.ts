@@ -176,11 +176,19 @@ export interface Agent {
 const ATLAS: Agent = { name: "Atlas", department: "personal", id: "po-1-atlas" };
 const BEDROCK: Agent = { name: "Bedrock", department: "foundation", id: "eng-0-bedrock" };
 const MANTLE: Agent = { name: "Mantle", department: "mantle", id: "eng-0-mantle" };
+const BASALT: Agent = { name: "Basalt", department: "basalt", id: "eng-0-basalt" };
+const MAGMA: Agent = { name: "Magma", department: "magma", id: "eng-0-magma" };
 
 /** The agents that build, one for each worker of the queue, in the workers' order. */
-const BUILDERS = [BEDROCK, MANTLE];
-/** Everyone who works the queue on this Mac, as the deck shows them; whoever has no job sleeps. */
-export const TEAM = [...BUILDERS, ATLAS];
+const BUILDERS = [BEDROCK, MANTLE, BASALT, MAGMA];
+
+/**
+ * Everyone who works a queue that runs `workers` jobs at once, as the deck shows them; whoever has
+ * no job sleeps. A builder whose worker is not switched on is left out: it is not resting.
+ */
+export function team(workers: number): Agent[] {
+  return [...BUILDERS.slice(0, workers), ATLAS];
+}
 
 /**
  * Who has each running job, by job id. A build job belongs to the worker the queue names; from a

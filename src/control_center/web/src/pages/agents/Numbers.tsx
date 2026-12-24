@@ -7,9 +7,6 @@ import type { LocalQueueOverview, QueueTask } from "../../api/types";
 import { averageMinutes, roughly, startsByItself } from "./words";
 import type { Show } from "./JobLists";
 
-/** How many jobs the queue runs at once. */
-const WORKERS = 2;
-
 interface Cell {
   to: Show;
   label: string;
@@ -27,6 +24,7 @@ function minutesLeft(
   average: number | null,
   share: number | null,
   now: number,
+  workers: number,
 ): number | null {
   const running = tasks.filter((task) => task.state === "running");
   const ready = tasks.filter((task) => task.state === "pending" && startsByItself(task, tasks));
@@ -34,7 +32,7 @@ function minutesLeft(
   if (!average || !share) return null;
   const spent = (task: QueueTask) => (now - (Date.parse(task.started ?? "") || now)) / 60_000;
   const rest = running.reduce((sum, task) => sum + Math.max(0, average - spent(task)), 0);
-  return (rest + (ready.length * average) / share) / WORKERS;
+  return (rest + (ready.length * average) / share) / workers;
 }
 
 /** The last day's results, and how long the jobs that can run will take at that pace. */
@@ -45,7 +43,7 @@ export function pace(overview: LocalQueueOverview, now = Date.now()) {
   const tries = passed + sum("failed");
   const share = tries ? passed / tries : null;
   const average = averageMinutes(overview.tasks, Date.parse(overview.activity[0]?.hour ?? ""));
-  const left = minutesLeft(overview.tasks, average, share, now);
+  const left = minutesLeft(overview.tasks, average, share, now, overview.workers);
   return { passed, share, average, left };
 }
 

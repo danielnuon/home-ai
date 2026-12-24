@@ -21,6 +21,14 @@ export const EMBLEMS: Record<string, ReactNode> = {
   Bedrock: <path d="M17 35.8h5.5l2 1.4H31M17 38.8h5.5l2 1.4H31" />,
   /** The second build worker: slow currents, turning under the rock. */
   Mantle: <path d="M17.2 38.6c0-3 5.2-3 5.2 0s-3 2.2-3 .5M30.8 38.6c0-3-5.2-3-5.2 0s3 2.2 3 .5" />,
+  /** The third build worker: the six-sided joints that basalt cracks into. */
+  Basalt: (
+    <path d="M20.5 33.6l3 1.7v3.4l-3 1.7-3-1.7v-3.4zM27.5 33.6l3 1.7v3.4l-3 1.7-3-1.7v-3.4z" />
+  ),
+  /** The fourth build worker: bubbles rising through the melt. */
+  Magma: (
+    <path d="M18.6 38.6a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M23.7 35a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M26.6 39.4a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0" />
+  ),
 
   // Personal operations
   /** Chief of Staff: a globe, the whole household in view. */

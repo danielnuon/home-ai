@@ -88,6 +88,7 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
     }),
   ],
   events: [{ time: NOW, task: "i1", event: "claimed", note: "attempt 1" }],
+  workers: 2,
   activity: [
     { hour: NOW, started: 2, finished: 3, failed: 1 },
     { hour: new Date(Date.now() - 3600_000).toISOString(), started: 1, finished: 1, failed: 0 },
@@ -345,6 +346,11 @@ test("two build jobs never share an agent, and a named worker keeps its job", ()
   });
   expect(names(job("1", { job: "draft" }), job("2"))).toEqual({ 1: "Atlas", 2: "Bedrock" });
   expect(names(task({}))).toEqual({});
+  // Four at once: four agents, whether or not the queue names the workers.
+  const four = ["1", "2", "3", "4"];
+  const team = { 1: "Bedrock", 2: "Mantle", 3: "Basalt", 4: "Magma" };
+  expect(names(...four.map((id) => job(id)))).toEqual(team);
+  expect(names(...four.map((id) => job(id, { worker: Number(id) })))).toEqual(team);
 });
 
 test("the deck shows each agent once: at work on its job, or asleep", async () => {
@@ -363,6 +369,36 @@ test("the deck shows each agent once: at work on its job, or asleep", async () =
     "href",
     "/personas/po-1-atlas",
   );
+});
+
+test("the deck shows a builder asleep only when its worker is switched on", async () => {
+  queueAnd(RUN, { workers: 4 });
+  renderPage(<LocalAgents />, "/agents");
+  const deck = await screen.findByRole("region", { name: "Everything running now" });
+  const faces = within(deck)
+    .getAllByRole("img")
+    .map((face) => face.getAttribute("aria-label"));
+  expect(faces).toEqual([
+    "Bedrock, writing",
+    "Mantle, idle",
+    "Basalt, idle",
+    "Magma, idle",
+    "Atlas, idle",
+  ]);
+});
+
+test("the time left counts every worker", () => {
+  const tasks = [task({ id: "a" }), task({ id: "b" })];
+  const ended = { ok: true, exit_status: "Submitted", steps: 9, minutes: 60, note: "", time: NOW };
+  const done = task({ id: "c", state: "done", last_attempt: ended });
+  const queue = (workers: number) =>
+    overview({
+      workers,
+      tasks: [...tasks, done],
+      activity: [{ hour: NOW, started: 1, finished: 1, failed: 0 }],
+    });
+  expect(pace(queue(2)).left).toBe(60);
+  expect(pace(queue(4)).left).toBe(30);
 });
 
 test("a job waits for what the queue waits for: not a job in review, nor a replaced one", () => {

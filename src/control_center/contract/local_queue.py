@@ -95,6 +95,8 @@ class LocalQueueOverview(ContractModel):
     counts: dict[str, int]
     tasks: list[QueueTask]
     events: list[QueueEvent]
+    workers: int
+    """How many jobs the queue runs at once; two from a queue that does not say."""
     activity: list[QueueHour]
     """The last 24 hours, oldest first; empty from a queue too old to report it."""
     reviews: list[QueueReviewList]
