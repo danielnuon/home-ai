@@ -38,18 +38,17 @@ class FetchError(RuntimeError):
         self.status = status
 
 
-def _read_response(resp: http.client.HTTPResponse) -> Any:
+def _read_response(resp: http.client.HTTPResponse, deadline: float) -> Any:
     """Read the response body in pieces and decode JSON.
 
     Raises FetchError for too-long, too-slow, unreadable, or unparseable responses.
     """
     total = 0
-    deadline = time.monotonic() + DEADLINE_S
     pieces: list[bytes] = []
     while True:
         if time.monotonic() >= deadline:
             raise FetchError("the site took too long")
-        chunk = resp.read(64 * 1024)
+        chunk = resp.read1(64 * 1024)
         if not chunk:
             break
         total += len(chunk)
@@ -98,12 +97,15 @@ def _issue_token(control: Path) -> str:
                 "ttl_seconds": TTL_SECONDS,
             },
         )
-    except OSError:
+    except (OSError, ValueError):
         raise FetchError("the site can't be reached") from None
 
     if not token_resp.get("ok"):
         raise FetchError("the web proxy refused")
-    return str(token_resp["token"])
+    try:
+        return str(token_resp["token"])
+    except KeyError:
+        raise FetchError("the web proxy refused") from None
 
 
 def _build_request(
@@ -167,21 +169,14 @@ class ProxyFetch:
     ) -> Any:  # fmt: skip
         """GET ``https://<host><path>``, or POST ``body`` as JSON, and decode the JSON answer.
 
-        1. ``ipc.call(control, {"op": "issue", "profile": PROFILE, "task": TASK, "ttl_seconds":
-           TTL_SECONDS})`` gives a token; no ``ok`` means ``FetchError("the web proxy refused")``.
-        2. ``http.client.HTTPSConnection(proxy_host, proxy_port, timeout=TIMEOUT_S,
-           context=context)`` with ``set_tunnel(host, 443, {"Proxy-Authorization": "Basic " +
-           base64("<token>:x")})``. There is no path that connects without the proxy, and proxy
-           settings in the environment are not read.
-        3. Sent headers are ``Accept: application/json``, ``Accept-Encoding: identity``,
-           ``User-Agent``, ``Content-Type: application/json`` with a body, and ``headers``.
-           Nothing about the Owner, Brain or the Mac is added.
-        4. Any status but 200 raises ``FetchError("the site answered with an error", status)``; a
-           redirect is such a status and is never followed.
-        5. The answer is read in pieces of at most 64 KiB. Past :data:`MAX_BYTES`, or past
-           :data:`DEADLINE_S` since the start (``time.monotonic``), raises ``FetchError("the
-           answer was too long")`` or ``FetchError("the site took too long")``.
-        6. The connection is closed and the token revoked (``{"op": "revoke", "token": ...}``) on
+        1. ``ipc.call(control, {"op": "issue", ...})`` returns ``{"ok": true, "token": ...}``.
+        2. ``HTTPSConnection(proxy_host, proxy_port, timeout=TIMEOUT_S, context=context)``.
+        3. ``conn.set_tunnel(host, 443, {"Proxy-Authorization": "Basic ..."})``.
+        4. ``_build_request(conn, path, body, headers)``.
+        5. ``conn.getresponse()``; if status != 200, ``FetchError("the site answered with an
+           error", status)``.
+        6. ``_read_response(resp, deadline)``; raises ``FetchError("the site took too long")``.
+        7. The connection is closed and the token revoked (``{"op": "revoke", "token": ...}``) on
            every path; a failed revoke is ignored, since the token lapses in a minute.
 
         ``OSError``, ``http.client.HTTPException`` and undecodable JSON become ``FetchError("the
@@ -200,8 +195,10 @@ class ProxyFetch:
         Raises:
             FetchError: As above.
         """
+        deadline = time.monotonic() + DEADLINE_S
         token = _issue_token(self.control)
 
+        conn: http.client.HTTPSConnection | None = None
         try:
             conn = http.client.HTTPSConnection(
                 self.proxy_host,
@@ -209,18 +206,17 @@ class ProxyFetch:
                 timeout=TIMEOUT_S,
                 context=self.context,
             )
-        except OSError:
-            raise FetchError("the site can't be reached") from None
+            auth = base64.b64encode(f"{token}:x".encode()).decode()
+            conn.set_tunnel(host, 443, {"Proxy-Authorization": "Basic " + auth})
 
-        auth = base64.b64encode(f"{token}:x".encode()).decode()
-        conn.set_tunnel(host, 443, {"Proxy-Authorization": "Basic " + auth})
-
-        try:
             _build_request(conn, path, body, headers)
+
+            if time.monotonic() >= deadline:
+                raise FetchError("the site took too long")
 
             resp = conn.getresponse()
             _check_status(resp)
-            return _read_response(resp)
+            return _read_response(resp, deadline)
 
         except (OSError, http.client.HTTPException) as exc:
             if isinstance(exc, http.client.IncompleteRead):
@@ -228,9 +224,13 @@ class ProxyFetch:
             raise FetchError("the site can't be reached") from None
         except FetchError:
             raise
-        except Exception:  # noqa: BLE001
+        except ValueError:
             raise FetchError("the site can't be reached") from None
+        except RecursionError:
+            raise FetchError("the answer could not be read") from None
+
         finally:
-            with contextlib.suppress(Exception):
-                conn.close()
+            if conn is not None:
+                with contextlib.suppress(Exception):
+                    conn.close()
             _revoke_token(self.control, token)

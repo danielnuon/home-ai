@@ -61,6 +61,10 @@ class FakeResponse:
         self._read_offset = 0
         return result
 
+    def read1(self, amt: int = -1) -> bytes:
+        """Return the next chunk of the response body (read1 variant)."""
+        return self.read(amt)
+
     def getheader(self, name: str, default: str | None = None) -> str | None:
         """Return a response header value."""
         return default
@@ -145,7 +149,8 @@ class FakeHTTPSConnection:
 
     def close(self) -> None:
         """Close the fake connection."""
-        pass
+        if self._response is not None:
+            self._response.close()
 
 
 def _make_fetch(**kwargs: object) -> ProxyFetch:
@@ -695,3 +700,366 @@ class TestErrorMessages:
             msg = exc_info.value.args[0]
             assert "example.com" not in msg
             assert "/api/data" not in msg
+
+
+class TestDeadlineBeforeGetresponse:
+    """Deadline is checked before getresponse returns."""
+
+    def test_deadline_expires_before_getresponse(self) -> None:
+        """Verify deadline check happens after set_tunnel but before getresponse."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(body=b'{"ok": true}')
+
+        current_time = [100.0]
+
+        def fake_monotonic() -> float:
+            """Return increasing time to simulate deadline expiry."""
+            current_time[0] += 25.0
+            return current_time[0]
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+            patch("aiplatform.web_lookup.transport.time.monotonic", fake_monotonic),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the site took too long"
+
+
+class TestTokenRevokedOnHTTPSConnectionFailure:
+    """Token is revoked when HTTPSConnection constructor fails."""
+
+    def test_oserror_from_https_connection_revokes_token(self) -> None:
+        """Verify token is revoked when HTTPSConnection raises OSError."""
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                side_effect=OSError("connection refused"),
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the site can't be reached"
+            # Token should still be revoked
+            mock_call.assert_any_call(fetch.control, {"op": "revoke", "token": "tok123"})
+
+    def test_valueerror_from_set_tunnel_revokes_token(self) -> None:
+        """Verify token is revoked when set_tunnel raises ValueError."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(body=b'{"ok": true}')
+        conn.set_tunnel = MagicMock(side_effect=ValueError("bad tunnel"))
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the site can't be reached"
+            # Token should still be revoked
+            mock_call.assert_any_call(fetch.control, {"op": "revoke", "token": "tok123"})
+
+
+class TestTokenRespKeyError:
+    """KeyError from token_resp without 'token' raises FetchError."""
+
+    def test_token_resp_no_token_key_raises(self) -> None:
+        """Verify missing 'token' key in ok response raises FetchError."""
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=FakeHTTPSConnection("127.0.0.1", 8405),
+            ),
+        ):
+            mock_call.return_value = {"ok": True}
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the web proxy refused"
+
+
+class TestTokenRespValueError:
+    """ValueError from ipc.call raises FetchError."""
+
+    def test_value_error_from_ipc_call_raises(self) -> None:
+        """Verify ValueError from ipc.call raises FetchError."""
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=FakeHTTPSConnection("127.0.0.1", 8405),
+            ),
+        ):
+            mock_call.side_effect = ValueError("parse error")
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the site can't be reached"
+
+
+class TestReadDeadlineBetweenPieces:
+    """Deadline check between read1 pieces."""
+
+    def test_deadline_between_read1_pieces(self) -> None:
+        """Verify deadline expiry between read1 chunks raises FetchError."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(read_chunks=[b"first", b"second"])
+
+        current_time = [0.0]
+
+        def fake_monotonic() -> float:
+            """Return increasing time to simulate deadline expiry."""
+            current_time[0] += 15.0
+            return current_time[0]
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+            patch("aiplatform.web_lookup.transport.time.monotonic", fake_monotonic),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the site took too long"
+
+
+class TestRecursionErrorFromJson:
+    """RecursionError from json.loads raises FetchError."""
+
+    def test_long_nested_json_raises(self) -> None:
+        """Verify extremely long nested JSON raises FetchError."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(body=b"[" * 200000)
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the answer could not be read"
+
+
+class TestHttpsConnectionArgs:
+    """HTTPSConnection is called with correct arguments."""
+
+    def test_https_connection_args_get(self) -> None:
+        """Verify HTTPSConnection receives correct host, port, timeout, context."""
+        recorded_args: dict[str, object] = {}
+
+        def capture_https_connection(
+            host: str,
+            port: int,
+            timeout: float | None = None,
+            context: object | None = None,
+        ) -> FakeHTTPSConnection:
+            """Capture HTTPSConnection arguments."""
+            recorded_args["host"] = host
+            recorded_args["port"] = port
+            recorded_args["timeout"] = timeout
+            recorded_args["context"] = context
+            conn = FakeHTTPSConnection(host, port, timeout, context)
+            conn._response = FakeResponse(body=b'{"ok": true}')
+            return conn
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                side_effect=capture_https_connection,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch(proxy_host="10.0.0.1", proxy_port=9000)
+            fetch("example.com", "/api")
+
+            assert recorded_args["host"] == "10.0.0.1"
+            assert recorded_args["port"] == 9000
+            assert recorded_args["timeout"] == 10.0
+            assert recorded_args["context"] is not None
+
+    def test_https_connection_args_with_proxy(self) -> None:
+        """Verify HTTPSConnection receives correct args when HTTPS_PROXY is set."""
+        import os
+
+        recorded_args: dict[str, object] = {}
+
+        def capture_https_connection(
+            host: str,
+            port: int,
+            timeout: float | None = None,
+            context: object | None = None,
+        ) -> FakeHTTPSConnection:
+            """Capture HTTPSConnection arguments."""
+            recorded_args["host"] = host
+            recorded_args["port"] = port
+            recorded_args["timeout"] = timeout
+            recorded_args["context"] = context
+            conn = FakeHTTPSConnection(host, port, timeout, context)
+            conn._response = FakeResponse(body=b'{"ok": true}')
+            return conn
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch.dict(os.environ, {"HTTPS_PROXY": "http://proxy:8080"}),
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                side_effect=capture_https_connection,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+            fetch("example.com", "/api")
+
+            assert recorded_args["host"] == "127.0.0.1"
+            assert recorded_args["port"] == 8405
+            assert recorded_args["timeout"] == 10.0
+
+
+class TestCloseCalledOnEveryPath:
+    """close() is called on the response on every path."""
+
+    def test_close_on_success(self) -> None:
+        """Verify response close is called on success."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(body=b'{"ok": true}')
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+            fetch("example.com", "/api")
+
+            assert conn._response._closed is True
+
+    def test_close_on_error(self) -> None:
+        """Verify response close is called on error."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(status=500, body=b'{"error": "fail"}')
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError):
+                fetch("example.com", "/api")
+
+            assert conn._response._closed is True
+
+    def test_close_on_non_json(self) -> None:
+        """Verify response close is called on non-JSON response."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(body=b"not json")
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError):
+                fetch("example.com", "/api")
+
+            assert conn._response._closed is True
+
+
+class TestRequestHeadersExact:
+    """Verify exact header names sent for GET and POST."""
+
+    def test_get_headers_exact(self) -> None:
+        """Verify exact header set for GET request."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(body=b'{"ok": true}')
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+            fetch("example.com", "/api")
+
+            assert set(conn.request_headers.keys()) == {
+                "Accept",
+                "Accept-Encoding",
+                "User-Agent",
+            }
+
+    def test_post_headers_exact(self) -> None:
+        """Verify exact header set for POST request."""
+        conn = FakeHTTPSConnection("127.0.0.1", 8405)
+        conn._response = FakeResponse(body=b'{"ok": true}')
+
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=conn,
+            ),
+        ):
+            mock_call.return_value = _make_token_resp()
+            fetch = _make_fetch()
+            fetch("example.com", "/api", body={"key": "val"})
+
+            assert set(conn.request_headers.keys()) == {
+                "Accept",
+                "Accept-Encoding",
+                "User-Agent",
+                "Content-Type",
+            }
