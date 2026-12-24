@@ -158,6 +158,7 @@ def _agent(monkeypatch: pytest.MonkeyPatch, folder: Path, text: str | None) -> l
         return {"task_dir": str(folder), "minutes": 3, "exit_status": "Submitted"}, ""
 
     monkeypatch.setattr(tq, "run_agent", fake)
+    monkeypatch.setattr(tq.shim, "window_open", lambda _names: True)
     return bases
 
 
