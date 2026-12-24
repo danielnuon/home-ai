@@ -1300,21 +1300,100 @@ def verify(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
 
 def run_contained(run: Any, check_dir: Path, cls: str, check: str, log: Path) -> tuple[bool, str]:
     """Run one check in a sandbox built like run.py's; refused unless the proxy allows it."""
+    code, cid_or_err = _docker_create(run, check_dir, cls, check)
+    if code:
+        return False, cid_or_err
+    try:
+        problems = run.proxy_problems(cid_or_err)
+        if problems:
+            return False, "containment refused: " + "; ".join(problems)
+        code = sh(["docker", "start", "-a", cid_or_err], log, timeout=900)
+        return code == 0, f"exit {code}"
+    finally:
+        subprocess.run(["docker", "rm", "-f", cid_or_err], capture_output=True, check=False)
+
+
+def _docker_create(run: Any, check_dir: Path, cls: str, check: str) -> tuple[int, str]:
+    """Create a docker container and return (returncode, cid_or_error)."""
     args = [a for a in run.run_args(check_dir, cls) if a != "--rm"]
     create = ["docker", "create", *args, "-e", "PYTHONPATH=/work/src:/work", "-e", "HOME=/tmp",
               "-w", "/work", run.IMAGE, "sh", "-c", check]  # fmt: skip
     made = subprocess.run(create, capture_output=True, text=True, check=False)
     if made.returncode:
-        return False, made.stderr.strip()[-200:]
-    cid = made.stdout.strip()
+        return made.returncode, made.stderr.strip()[-200:]
+    return 0, made.stdout.strip()
+
+
+def _base_file(base: str, path: str) -> str | None:
+    """Return the file content at <base>:<path> in the repo, or None."""
+    result = subprocess.run(
+        ["git", "-C", REPO, "show", f"{base}:{path}"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if result.returncode == 0:
+        return result.stdout
+    return None
+
+
+def _write_new(path: Path, text: str) -> None:
+    """Write *text* to *path* using O_EXCL; raise OSError if it exists or is a symlink."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
     try:
-        problems = run.proxy_problems(cid)
-        if problems:
-            return False, "containment refused: " + "; ".join(problems)
-        code = sh(["docker", "start", "-a", cid], log, timeout=900)
-        return code == 0, f"exit {code}"
+        os.write(fd, text.encode())
     finally:
-        subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+        os.close(fd)
+
+
+def _read_report(path: Path) -> str:
+    """Read a report file; raise OSError if it is not a regular file <= 1_000_000 bytes."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"{path} is not a regular file")
+        if st.st_size > 1_000_000:
+            raise OSError(f"{path} is too large ({st.st_size} bytes)")
+        data = os.read(fd, st.st_size)
+    finally:
+        os.close(fd)
+    return data.decode(errors="replace")
+
+
+def _gate_run(  # noqa: PLR0913, PLR0917 (gate_run needs all these params)
+    run: Any,
+    folder: Path,
+    cls: str,
+    command: str,
+    timeout_s: int,
+    log: Path,
+) -> tuple[int, str]:
+    """Run a command in a container, returning (exit_code, log_output)."""
+    code, cid_or_err = _docker_create(run, folder, cls, command)
+    if code:
+        return (125, "")
+    try:
+        problems = run.proxy_problems(cid_or_err)
+        if problems:
+            return (125, "")
+        start = 0
+        if log.exists():
+            start = log.stat().st_size
+        try:
+            code = sh(["docker", "start", "-a", cid_or_err], log, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return (124, "")
+        # Read what the log gained after start, at most last 100_000 bytes
+        with log.open("rb") as f:
+            f.seek(max(0, start))
+            data = f.read()
+        if len(data) > 100_000:
+            data = data[-100_000:]
+        return (code, data.decode(errors="replace"))
+    finally:
+        subprocess.run(["docker", "rm", "-f", cid_or_err], capture_output=True, check=False)
 
 
 def _needs_preflight(task: Task) -> bool:
