@@ -1771,6 +1771,59 @@ def choose(ready: list[Task], running: list[Task], free: int) -> list[Task]:
     return chosen
 
 
+def drain_budget_s(running: list[Task], now: datetime.datetime) -> float:
+    """Return the maximum remaining budget in seconds across all running tasks.
+
+    For each running task, compute its limit (minutes * 60) minus the seconds
+    since it started.  Return the largest of these values, or 0.0 when
+    ``running`` is empty.  A task with a missing or unreadable ``started``
+    counts as a full limit (no time used yet).  Never negative: clamp each
+    value at 0.0.
+
+    Args:
+        running: The currently running tasks.
+        now: The current time.
+
+    Returns:
+        The maximum remaining budget in seconds.
+    """
+    if not running:
+        return 0.0
+    budgets: list[float] = []
+    for task in running:
+        limit = int(task.get("minutes", 30)) * 60
+        try:
+            started = datetime.datetime.fromisoformat(task["started"])
+            elapsed = (now - started).total_seconds()
+        except (KeyError, ValueError, TypeError):
+            elapsed = 0.0
+        remaining = max(0.0, limit - elapsed)
+        budgets.append(remaining)
+    return max(budgets)
+
+
+def drain_fill(
+    ready: list[Task], running: list[Task], free: int, now: datetime.datetime
+) -> list[Task]:
+    """Return tasks to claim while draining, respecting the remaining budget.
+
+    Keeps only the ready tasks whose full duration (minutes * 60) is at most
+    the drain budget, then calls ``choose`` on the kept tasks.
+
+    Args:
+        ready: The ready tasks.
+        running: The currently running tasks.
+        free: The number of free workers.
+        now: The current time.
+
+    Returns:
+        Tasks to claim.
+    """
+    budget = drain_budget_s(running, now)
+    kept = [t for t in ready if int(t.get("minutes", 30)) * 60 <= budget]
+    return choose(kept, running, free)
+
+
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
@@ -1804,11 +1857,25 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
+<<<<<<< HEAD
             for task in (
                 []
                 if phase == "restart"
                 else choose(ready, [q.load(i) for i in running], workers - len(running))
             ):
+=======
+            running_tasks = [q.load(i) for i in running]
+            if draining:
+                to_claim = drain_fill(
+                    ready,
+                    running_tasks,
+                    workers - len(running),
+                    datetime.datetime.now(datetime.UTC),
+                )
+            else:
+                to_claim = choose(ready, running_tasks, workers - len(running))
+            for task in to_claim:
+>>>>>>> origin/local/su4t-drain-tests
                 # Drop ids no longer in running
                 slots = {tid: w for tid, w in slots.items() if tid in running}
                 # Find lowest free worker number
@@ -2092,6 +2159,7 @@ RESTART_EXIT = 75
 def restart_requested(root: Path) -> bool:
     """Return True when ``root / "control" / "supervisor.restart"`` exists."""
     return (root / "control" / "supervisor.restart").is_file()
+
 
 
 def worker_count(root: Path) -> int:
