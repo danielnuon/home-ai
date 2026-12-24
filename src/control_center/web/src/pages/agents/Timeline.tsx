@@ -5,13 +5,14 @@
  * timeline streams. Restricted jobs are never in that export; they need the root daemon and a
  * passkey, which is not built yet. View only.
  */
+import { useSearchParams } from "react-router-dom";
 import type { QueueRun, QueueRunStep, QueueTask } from "../../api/types";
 import { useLocalQueueRun } from "../../api/queries";
 import { ApiError } from "../../api/client";
 import { Section } from "../../components/Page";
 import { StatusText } from "../../design/status";
 import { RowList } from "../../components/Rows";
-import { blockers, jobLink, outcome, SHOWN, titleOf, waitsFor } from "./words";
+import { blockers, jobLinkFrom, outcome, SHOWN, titleOf, waitsFor } from "./words";
 import { Sheet } from "../../components/Sheet";
 import { clockTime } from "../../design/time";
 
@@ -152,6 +153,7 @@ function Missing({ task, error }: { task: QueueTask; error: unknown }) {
 
 /** A waiting job: what it waits for and what waits on it, each of which opens. */
 function Waiting({ task, tasks }: { task: QueueTask; tasks: QueueTask[] }) {
+  const [params] = useSearchParams();
   const before = blockers(task, tasks);
   const after = tasks.filter((t) => t.depends_on.includes(task.id) && t.state === "pending");
   const row = (t: QueueTask) => ({
@@ -159,7 +161,7 @@ function Waiting({ task, tasks }: { task: QueueTask; tasks: QueueTask[] }) {
     title: titleOf(t),
     meta: "",
     status: outcome(t),
-    href: jobLink(t),
+    href: jobLinkFrom(params, t),
   });
   return (
     <div className="stack" style={{ ["--gap" as string]: "var(--space-6)" }}>

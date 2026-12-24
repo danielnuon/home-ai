@@ -3,7 +3,7 @@
  * Live filters and a search. Every row opens its job.
  */
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type { LocalQueueOverview, QueueTask, Row } from "../../api/types";
 import { RowList } from "../../components/Rows";
 import { spanWords } from "./Activity";
@@ -13,6 +13,7 @@ import {
   endedIn,
   finished,
   jobLink,
+  jobLinkFrom,
   newestFirst,
   outcome,
   roughly,
@@ -130,13 +131,17 @@ export function JobList({
   show: Show;
   hour: string | null;
 }) {
+  const [params] = useSearchParams();
   const [words, setWords] = useState("");
   const [count, setCount] = useState(FIRST);
   const needle = words.trim().toLowerCase();
   const found = jobsFor(show, overview, hour).filter((task) =>
     titleOf(task).toLowerCase().includes(needle),
   );
-  const rows = found.slice(0, count).map((task) => rowFor(task, show, overview.tasks));
+  const rows = found.slice(0, count).map((task) => ({
+    ...rowFor(task, show, overview.tasks),
+    href: jobLinkFrom(params, task),
+  }));
   return (
     <>
       <Filters overview={overview} show={show} />

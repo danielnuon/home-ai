@@ -215,6 +215,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   review reads warranty dates from the vault (nd1 to nd4); a daily job proposes where new captures
   belong, and moves nothing (ct1 to ct3); the vault keeps a local git history that only the vault
   service can open (vh1, vh2).
+- **Going back in Brain**: the app frame draws the Back button above every page opened from another
+  page, so it also shows while a page loads, is locked or fails. It survives a reload, and a page
+  opened directly goes back to the page it belongs under. An open chat still has only its own arrow
+  to the chat list until the new chat design lands.
 - Brain's Capture page is now called **Quick notes**, at the Owner's request (2026-12-23). Only the
   words on screen changed: the address, the code and the vault folder still say `capture`.
 - Two more vault gaps have contracts and task specs. `fc1a` to `fc3` let the Owner file a capture
