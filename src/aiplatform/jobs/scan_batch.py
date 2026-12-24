@@ -43,7 +43,9 @@ def checks() -> tuple[Check, ...]:
         "tests/control_center",
     )
     return (
-        Check(name="ruff", argv=("ruff", "check", "."), timeout_s=300),
+        Check(
+            name="ruff", argv=("ruff", "check", "--output-format", "concise", "."), timeout_s=300
+        ),
         Check(name="mypy", argv=("mypy",), timeout_s=600),
         Check(name="vulture", argv=("vulture",), timeout_s=300),
         Check(name="pytest", argv=pytest_argv, timeout_s=1200),
@@ -98,10 +100,6 @@ def run(
         *untrustworthy_tools* is the ordered list of tool names that produced
         untrustworthy results.
 
-    Raises:
-        Exception: Any exception from *check_runner* that is not
-            ``OSError``, ``TimeoutError``, or a bad-exit-type error is
-            propagated immediately.
     """
     all_checks = checks()
     seen: dict[str, FindingRecord] = {}

@@ -53,7 +53,7 @@ class TestChecksFactory:
     def test_exact_argv(self) -> None:
         """Each check has the correct argv tuple."""
         result = checks()
-        assert result[0].argv == ("ruff", "check", ".")
+        assert result[0].argv == ("ruff", "check", "--output-format", "concise", ".")
         assert result[1].argv == ("mypy",)
         assert result[2].argv == ("vulture",)
         expected_pytest = (
