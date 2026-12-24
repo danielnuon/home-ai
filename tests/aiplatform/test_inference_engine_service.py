@@ -95,7 +95,7 @@ class FakeLm:
         """A model handle and its tokenizer."""
         return path, FakeTokenizer()
 
-    def make_sampler(self, temp: float) -> float:
+    def make_sampler(self, temp: float, **_kwargs: Any) -> float:
         """The temperature stands for the sampler."""
         return temp
 

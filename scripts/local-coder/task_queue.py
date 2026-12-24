@@ -1103,6 +1103,16 @@ STARTED_EVENTS = ("claimed",)
 FINISHED_EVENTS = ("review",)
 """Ready for review; a later merge (``done``) is the reviewer's step, not the agent's."""
 FAILED_EVENTS = ("failed", "blocked")
+NEVER_RAN = (
+    "check fails before any change",
+    "run.py gave no result",
+    "git fetch of main failed",
+    "gate: the sandbox",
+    "gate: containment",
+    "supervisor error",
+)
+"""How the note starts when the agent never ran, or its work was never judged. Counting these as
+failures made one broken sandbox look like 50 failed jobs."""
 
 
 def _about_review(event: dict[str, Any], hidden: Collection[str]) -> bool:
@@ -1115,7 +1125,8 @@ def hourly_activity(
 ) -> list[dict[str, Any]]:
     """Tasks started, finished and failed in each of the last 24 hours, oldest first.
 
-    Events of ``hidden`` tasks are not counted.
+    Events of ``hidden`` tasks are not counted, nor failures that say nothing about the agent's
+    work (:data:`NEVER_RAN`).
     """
     top = at.replace(minute=0, second=0, microsecond=0)
     hours = [top - datetime.timedelta(hours=ACTIVITY_HOURS - 1 - i) for i in range(ACTIVITY_HOURS)]
@@ -1137,6 +1148,8 @@ def hourly_activity(
         bucket = buckets.get(when.replace(minute=0, second=0, microsecond=0))
         kind = event.get("event")
         if bucket is None or _about_review(event, hidden):
+            continue
+        if kind in FAILED_EVENTS and str(event.get("note", "")).startswith(NEVER_RAN):
             continue
         for key, kinds in (
             ("started", STARTED_EVENTS),
@@ -1865,6 +1878,44 @@ def _preflight_or_fail(task: Task, base: str, q: Queue, log: Path) -> None:
         task["baseline_ok"] = True
 
 
+CUT_SHORT = ("LimitsExceeded", "TimeExceeded", "RepeatedFormatError")
+"""Ends that leave the agent's work whole on disk: a limit, or replies in the wrong format."""
+
+
+def _require_patch(result: dict[str, Any]) -> str:
+    """Check that a run left a patch worth verifying, and say how a cut short run ended.
+
+    An agent often finishes its work and then runs out of steps before it submits. The spec's
+    checks and the gates decide about such a patch as about any other.
+
+    Args:
+        result: The run's ``result.json``.
+
+    Returns:
+        The start of the task's note: empty for a submitted run.
+
+    Raises:
+        AttemptFailed: The run ended another way, touched forbidden files or changed nothing.
+    """
+    end = result.get("exit_status")
+    outside = [str(p) for p in result.get("outside_allowed_paths") or []]
+    touched = result.get("files_touched")
+    if end != "Submitted" and (end not in CUT_SHORT or outside or not touched):
+        raise AttemptFailed(f"agent ended {end}")
+    if outside:
+        raise AttemptFailed(
+            "edited files outside allowed_paths: " + ", ".join(outside)[:200],
+            feedback=(
+                "You changed files you may not change: " + ", ".join(outside) + ". Change only "
+                "the files listed in allowed_paths. If a pin or contract test fails, undo your "
+                "change to that docstring, signature or constant instead of editing the test."
+            ),
+        )
+    if not touched:
+        raise AttemptFailed("no change", feedback="You submitted without changing any file.")
+    return "" if end == "Submitted" else f"agent ended {end}, maybe unfinished; "
+
+
 def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
     """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
     fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
@@ -1887,28 +1938,15 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
             for k in ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
         }
     )
-    if result.get("exit_status") != "Submitted":
-        raise AttemptFailed(f"agent ended {result.get('exit_status')}")
-    outside = [str(p) for p in result.get("outside_allowed_paths") or []]
-    if outside:
-        raise AttemptFailed(
-            "edited files outside allowed_paths: " + ", ".join(outside)[:200],
-            feedback=(
-                "You changed files you may not change: " + ", ".join(outside) + ". Change only "
-                "the files listed in allowed_paths. If a pin or contract test fails, undo your "
-                "change to that docstring, signature or constant instead of editing the test."
-            ),
-        )
-    if not result.get("files_touched"):
-        raise AttemptFailed("no change", feedback="You submitted without changing any file.")
+    ended = _require_patch(result)
     brief["gate_minutes"] = result["gate_minutes"] = {}  # verify fills it, also when it fails
     passed, note = verify(task, result, log)
     if not passed:
-        raise AttemptFailed(note, feedback=_gate_feedback(note))
+        raise AttemptFailed(ended + note, feedback=_gate_feedback(note))
     where = _publish_or_fail(task, result, log)
     risk = risk_of((q.root / "tasks" / f"{task['id']}.md").read_text())
     sha = published_commit(where)
-    return {"ok": True, "branch": where, "sha": sha, "risk": risk, "note": note}
+    return {"ok": True, "branch": where, "sha": sha, "risk": risk, "note": ended + note}
 
 
 def _clear(text: str) -> bool:

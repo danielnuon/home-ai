@@ -34,7 +34,7 @@ class BatchLm(FakeLm):
         """Return the path and a Tok instance."""
         return path, Tok()
 
-    def make_sampler(self, temp: float) -> Any:
+    def make_sampler(self, temp: float, **_kwargs: Any) -> Any:
         """Return a dummy sampler object."""
         return object()
 
@@ -250,8 +250,8 @@ def test_batch_insert_args_greedy_and_default_max_tokens() -> None:
         assert sampler_calls == [0.0]
 
 
-def test_batch_insert_args_seeded_sampler_distinct() -> None:
-    """Seeded requests get distinct samplers; greedy sampler is 0.0, seeded is 0.7."""
+def test_batch_insert_args_seeded_sampler_shared() -> None:
+    """Seeded requests share one sampler with the coding settings; greedy keeps its own."""
     from unittest.mock import patch
 
     engine, lm = setup_engine()
@@ -260,12 +260,12 @@ def test_batch_insert_args_seeded_sampler_distinct() -> None:
     # Patch insert to capture all calls
     with patch.object(lm.gen, "insert", wraps=lm.gen.insert) as mock_insert:
         # Patch make_sampler to record calls
-        sampler_calls: list[float] = []
+        sampler_calls: list[dict[str, float]] = []
         orig_make_sampler = lm.make_sampler
 
-        def record_sampler(temp: float) -> Any:
-            sampler_calls.append(temp)
-            return orig_make_sampler(temp)
+        def record_sampler(**kwargs: float) -> Any:
+            sampler_calls.append(kwargs)
+            return orig_make_sampler(**kwargs)
 
         lm.make_sampler = record_sampler
         # Refill scripts for a fresh set of calls
@@ -313,11 +313,7 @@ def test_batch_insert_args_seeded_sampler_distinct() -> None:
         )
         insert_calls = mock_insert.call_args_list
         assert len(insert_calls) == 3
-        # Greedy sampler is 0.0
-        assert sampler_calls[0] == 0.0
-        # Seeded samplers are 0.7
-        assert sampler_calls[1] == 0.7
-        assert sampler_calls[2] == 0.7
+        assert sampler_calls == [{"temp": 0.0}, {"temp": 0.6, "top_p": 0.95, "top_k": 20}]
         # Each insert call receives prompts, max_tokens, caches, samplers
         first_args = insert_calls[0][0]
         first_kwargs = insert_calls[0][1]
@@ -336,8 +332,9 @@ def test_batch_insert_args_seeded_sampler_distinct() -> None:
         # Greedy sampler is non-None
         assert first_kwargs["samplers"][0] is not None
         assert first_kwargs["samplers"][0] is not second_kwargs["samplers"][0]
-        # Seeded samplers are distinct from each other and from greedy
-        assert second_kwargs["samplers"][0] is not third_kwargs["samplers"][0]
+        assert second_kwargs["samplers"][0] is not None
+        # Seeded requests share one sampler, so the batch samples them in one call
+        assert second_kwargs["samplers"][0] is third_kwargs["samplers"][0]
         assert second_kwargs["samplers"][0] is not first_kwargs["samplers"][0]
         assert third_kwargs["samplers"][0] is not first_kwargs["samplers"][0]
 
@@ -385,7 +382,7 @@ class FailingBatchLm(FakeLm):
         """Return the path and a Tok instance."""
         return path, Tok()
 
-    def make_sampler(self, temp: float) -> Any:
+    def make_sampler(self, temp: float, **_kwargs: Any) -> Any:
         """Return a dummy sampler object."""
         return object()
 
