@@ -131,7 +131,7 @@ def night(now: datetime.datetime, settings: Settings) -> str:
 def _after_code(facts: Facts, tonight: str) -> str:
     if facts.window_open:
         return "review"
-    if facts.waiting and tonight != facts.last_night:
+    if facts.waiting and tonight not in ("", facts.last_night):
         return "closing"
     return "code"
 

@@ -50,6 +50,8 @@ def test_no_phase_gets_stuck(start: str, waiting: bool, update: bool) -> None:
         ("code", {"waiting": True, "last_night": "2026-01-05"}, "code"),
         ("code", {"waiting": True, "last_night": "2026-01-04"}, "closing"),
         ("code", {"now": OUTSIDE}, "code"),
+        ("code", {"now": OUTSIDE, "waiting": True}, "code"),
+        ("code", {"now": OUTSIDE, "waiting": True, "last_night": "2026-01-04"}, "code"),
         ("code", {}, "code"),
         ("closing", {"update": True}, "restart"),
         ("closing", {"waiting": True, "now": OUTSIDE}, "code"),
