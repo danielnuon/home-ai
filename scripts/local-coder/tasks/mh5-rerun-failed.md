@@ -31,7 +31,7 @@ from pathlib import Path
 EDITS = [
     (
         "scripts/local-coder/github_client.py",
-        r'''        data = self._request(
+        r"""        data = self._request(
             "GET",
             f"/repos/{self.repo}/commits/{sha}/check-runs?filter=latest&per_page={PAGE_SIZE}",
             None,
@@ -49,16 +49,16 @@ EDITS = [
             raise GitHubError(200, "incomplete check runs")
         names: set[str] = set()
         for run in check_runs:
-''',
-        r'''        names: set[str] = set()
+""",
+        r"""        names: set[str] = set()
         for run in self._runs(sha):
-''',
+""",
     ),
     (
         "scripts/local-coder/github_client.py",
-        r'''        return sorted(names)
+        r"""        return sorted(names)
 
-    def merge(''',
+    def merge(""",
         r'''        return sorted(names)
 
     def rerun_failed(self, sha: str) -> None:

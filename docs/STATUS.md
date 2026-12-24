@@ -72,7 +72,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`).
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
-  (`weekly_numbers.py`). `ap1` names the check behind a rolled-back install.
+  (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
 - The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
   passkey rule as the Finance page (`finance_closes.py`); the page itself waits for a picture.
