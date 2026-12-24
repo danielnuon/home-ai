@@ -30,6 +30,8 @@ from aiplatform.inference import lock as lockfile
 from aiplatform.inference.arbiter import Arbiter, ArbiterSettings, Mode, SwitchRefused
 from aiplatform.inference.engine import Engine, Token
 from aiplatform.inference.families import Family
+from aiplatform.inference.first_word import DEFAULT_PATH, FirstWord, append
+from aiplatform.inference.ledger import CallRecord
 from aiplatform.inference.mlx_engine import MlxLmEngine
 from aiplatform.inference.worker import (
     LOCAL_CONCURRENCY_LIMIT,
@@ -119,15 +121,21 @@ def _messages(raw: Any) -> list[dict[str, Any]]:
 class WorkerService:
     """The worker behind the HTTP handler; one per process."""
 
-    def __init__(self, worker: Worker, token: str) -> None:
-        """Serve ``worker`` to callers holding ``token``."""
+    def __init__(self, worker: Worker, token: str, timings: Path | None = None) -> None:
+        """Serve ``worker`` to callers holding ``token``; chat's times go to ``timings``."""
         if len(token) < 32:
             raise ValueError("the worker token must be at least 32 characters")
         self.worker = worker
         self.token = token
+        self.timings = timings
         self.running: dict[str, Call] = {}
         self.guard = threading.Lock()
         self.window_timer: threading.Timer | None = None
+
+    def note_first_word(self, call: Call, timer: FirstWord, records: list[CallRecord]) -> None:
+        """Write an interactive call's first-word time, when a file was given for it."""
+        if self.timings is not None and call.priority is Priority.INTERACTIVE:
+            append(self.timings, timer.line(call, records))
 
     def open_window(self, minutes: object) -> None:
         """Load the reviewer model for at most ``minutes``.
@@ -259,7 +267,7 @@ class _Handler(BaseHTTPRequestHandler):
             if call_id:
                 service.running[call_id] = call
         try:
-            self._run(service.worker, call)
+            self._run(service, call)
         finally:
             with service.guard:
                 service.running.pop(call_id, None)
@@ -297,13 +305,17 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             call.cancel.set()
 
-    def _run(self, worker: Worker, call: Call) -> None:
+    def _run(self, service: WorkerService, call: Call) -> None:
+        timer = FirstWord()
+        records: list[CallRecord] = []
+
         def sink(token: Token, attempt: int) -> None:
+            timer.token(token)
             self._line({"t": token.text, "r": token.reasoning, "a": attempt}, call)
 
         call.on_token = sink
         try:
-            records = worker.run(call)
+            records = service.worker.run(call)
         except ContextTooLong as exc:
             self._line({"error": "context_too_long", "message": str(exc)}, call)
         except NotLoaded as exc:
@@ -314,6 +326,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._line({"error": "engine_error", "message": message}, call)
         else:
             self._line({"records": [asdict(r) for r in records]}, call)
+        finally:
+            service.note_first_word(call, timer, records)
 
 
 class _Server(ThreadingHTTPServer):
@@ -353,6 +367,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument(
+        "--timings", type=Path, default=DEFAULT_PATH, help="append chat's first-word times here"
+    )
+    parser.add_argument(
         "--batch-decode", action="store_true", help="decode concurrent streams in one batch (R-64)"
     )
     parser.add_argument(
@@ -376,7 +393,7 @@ def main(argv: list[str] | None = None) -> None:
         args.batch_decode,
         args.batch_streams,
     )
-    service = WorkerService(worker, args.token_file.read_text().strip())
+    service = WorkerService(worker, args.token_file.read_text().strip(), args.timings)
     _Server(("127.0.0.1", args.port), service).serve_forever()
 
 
