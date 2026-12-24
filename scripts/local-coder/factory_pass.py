@@ -12,6 +12,8 @@ Queue tasks fw1-fw2 write the bodies; the docstrings and constants are the contr
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import json
+import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import NoReturn
@@ -63,9 +65,26 @@ def due_validation(queue: Path, installed: str, git: Git) -> str | None:
 
     Raises:
         OSError: The fetch or ``rev-parse`` failed.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = queue, installed, git
-    _not_written("fw1-due-validation")
+    """  # noqa: DOC502
+    if not re.fullmatch(r"[0-9a-f]{40}", installed):
+        return None
+
+    try:
+        with open(queue / "validation.json") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and data.get("installed") == installed:
+            return None
+    except (OSError, json.JSONDecodeError, ValueError, RecursionError):
+        pass  # missing, unreadable, or malformed → due
+
+    git(["fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"])
+
+    try:
+        git(["merge-base", "--is-ancestor", installed, "origin/main"])
+    except OSError:
+        return git(["rev-parse", "origin/main"])
+
+    return installed
 
 
 def run(  # noqa: PLR0913,PLR0917 each collaborator is injected so tests need no network
@@ -105,6 +124,6 @@ def run(  # noqa: PLR0913,PLR0917 each collaborator is injected so tests need no
 
     Returns:
         The log lines.
-    """
+    """  # noqa: DOC502
     _ = queue, checkout, installed, git, main_green, integrate, validate
     _not_written("fw2-run")
