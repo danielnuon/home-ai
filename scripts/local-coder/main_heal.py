@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
@@ -310,8 +311,74 @@ def read_case(queue: Path) -> dict[str, Any] | None:
         bytes, not an object with exactly the documented keys and types, or its ``step`` is
         unknown.
     """
-    _ = queue
-    _not_written("mh3-case-file")
+    raw = _read_regular(queue / CASE, _MAX_CASE)
+    try:
+        found = json.loads(raw or b"null")
+    except (ValueError, RecursionError):
+        return None
+    return found if _is_case(found) else None
+
+
+_MAX_CASE = 16_384
+_KEPT_LINES = 200
+
+
+def _read_regular(path: Path, most: int | None = None) -> bytes | None:
+    """A regular file's bytes; None when it is missing, a link, another kind or too large."""
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            return None
+        with os.fdopen(handle, "rb", closefd=False) as src:
+            raw = src.read() if most is None else src.read(most + 1)
+    finally:
+        os.close(handle)
+    return None if most is not None and len(raw) > most else raw
+
+
+def _time(value: object) -> datetime | None:
+    """An ISO time with a zone, or None for anything else."""
+    try:
+        found = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return found if found is not None and found.tzinfo is not None else None
+
+
+def _is_case(found: object) -> bool:
+    """Whether ``found`` has exactly the keys and types that :data:`CASE` documents."""
+    keys = {"version", "signature", "first", "head", "jobs", "opened", "step", "since"}
+    if not isinstance(found, dict) or set(found) != keys:
+        return False
+    texts = [found["signature"], found["first"], found["head"], found["step"]]
+    jobs = found["jobs"]
+    if not isinstance(jobs, list) or not all(isinstance(t, str) for t in [*texts, *jobs]):
+        return False
+    if type(found["version"]) is not int or found["version"] != 1 or found["step"] not in STEPS:
+        return False
+    return _time(found["opened"]) is not None and _time(found["since"]) is not None
+
+
+def _heal_folder(queue: Path) -> Path:
+    """The queue's ``heal`` folder, made when missing.
+
+    Args:
+        queue: The queue folder.
+
+    Returns:
+        The folder.
+
+    Raises:
+        OSError: It is a symbolic link.
+    """
+    folder = (queue / CASE).parent
+    if folder.is_symlink():
+        raise OSError("heal is a symbolic link")
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def save_case(queue: Path, case: Mapping[str, Any]) -> None:
@@ -323,9 +390,16 @@ def save_case(queue: Path, case: Mapping[str, Any]) -> None:
 
     Raises:
         OSError: ``heal`` is a symbolic link, or the write failed.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = queue, case
-    _not_written("mh3-case-file")
+    """  # noqa: DOC502, DOC503 _heal_folder and the writes raise it
+    folder = _heal_folder(queue)
+    handle, name = tempfile.mkstemp(prefix=".main-", dir=folder)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(json.dumps(dict(case), indent=2) + "\n")
+        os.replace(name, queue / CASE)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
 
 
 def close_case(queue: Path, case: Mapping[str, Any], now: datetime) -> None:
@@ -342,8 +416,25 @@ def close_case(queue: Path, case: Mapping[str, Any], now: datetime) -> None:
         case: The case.
         now: The time, timezone-aware.
     """
-    _ = queue, case, now
-    _not_written("mh3-case-file")
+    if case["step"] != "waiting":
+        ends = {"rerun": "flaky", "parked": "parked"}
+        state = ends.get(case["step"])
+        if state is None:
+            state = "healed" if drop_item(queue, case["first"]) else "cleared"
+        line = {
+            "version": 1,
+            "signature": case["signature"],
+            "source": "ci",
+            "first": case["first"],
+            "opened": case["opened"],
+            "closed": now.isoformat(),
+            "state": state,
+        }
+        _heal_folder(queue)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+        with os.fdopen(os.open(queue / CLOSED, flags, 0o600), "a", encoding="utf-8") as out:
+            out.write(json.dumps(line) + "\n")
+    (queue / CASE).unlink(missing_ok=True)
 
 
 def past_cases(queue: Path) -> list[dict[str, Any]]:
@@ -358,8 +449,19 @@ def past_cases(queue: Path) -> list[dict[str, Any]]:
         False. Lines whose ``state`` is ``"flaky"`` are left out, because the limit counts fixes.
         Other lines are skipped; no file, or a symbolic link, gives an empty list.
     """
-    _ = queue
-    _not_written("mh3-case-file")
+    raw = _read_regular(queue / CLOSED) or b""
+    out: list[dict[str, Any]] = []
+    for line in raw.splitlines()[-_KEPT_LINES:]:
+        try:
+            found = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(found, dict) or found.get("state") not in ("healed", "cleared", "parked"):
+            continue
+        opened = _time(found.get("opened"))
+        if opened is not None and isinstance(found.get("signature"), str):
+            out.append({"signature": found["signature"], "time": opened, "open": False})
+    return out
 
 
 def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
