@@ -55,9 +55,7 @@ class TestFrontierRecords:
 
     def test_blank_lines_count_in_line_numbers(self) -> None:
         """Blank lines count in line numbers."""
-        line = _make_record(id="a1", verdict="fix", confirmed=True)
-        records, _problems = lr.frontier_records("\n\n" + line)
-        assert "a1" in records
+        assert lr.frontier_records("\n\nnot json") == ({}, ["line 3: not JSON"])
 
     def test_last_valid_line_wins(self) -> None:
         """Last valid line for an id wins."""
@@ -98,27 +96,17 @@ def test_frontier_records_bad_lines(desc: str, line_content: str, expected: str)
 
 def test_problem_text_never_contains_line_content() -> None:
     """A problem text never contains the line's content."""
-    secret = "made-up-secret"
-    for desc, line_content, _ in BAD_LINE_CASES:
-        _records, problems = lr.frontier_records(line_content)
-        for p in problems:
-            assert secret not in p, f"Problem text for {desc} contains secret"
+    secret = "Made-up-secret"
+    lines = [secret, json.dumps([secret]), _make_record(**{secret: 1})]
+    lines += [_make_record(**{key: secret}) for key in ("id", "verdict", "sha", "confirmed")]
+    for line in lines:
+        records, problems = lr.frontier_records(line)
+        assert records == {}
+        assert len(problems) == 1
+        assert secret.lower() not in problems[0].lower()
 
 
 # ── compare ───────────────────────────────────────────────────────────
-
-OUTCOMES = (
-    "agree",
-    "catch",
-    "miss",
-    "wrong_reason",
-    "false_alarm",
-    "extra_catch",
-    "to_confirm",
-    "unreadable",
-    "other_commit",
-    "no_local",
-)
 
 
 class TestCompare:

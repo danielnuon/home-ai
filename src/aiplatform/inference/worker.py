@@ -14,6 +14,7 @@ Each call returns a `CallRecord` with counts and timings only; the router writes
 ledger (8.8.1). The words go to the caller's ``on_token`` as they stream, never to the ledger.
 """
 
+import contextlib
 import threading
 import time
 from collections import deque
@@ -23,7 +24,7 @@ from datetime import UTC, datetime
 from enum import IntEnum
 from typing import Any
 
-from aiplatform.inference.arbiter import Arbiter
+from aiplatform.inference.arbiter import Arbiter, Mode, SwitchRefused
 from aiplatform.inference.engine import EngineRequest, Token
 from aiplatform.inference.families import SPECS, Family
 from aiplatform.inference.ledger import CallRecord
@@ -53,6 +54,7 @@ class ContextTooLong(ValueError):
 LONG_CONTEXT = 32_768
 # How long a request above 32k waits for the one long slot before it is refused (decision 251).
 LONG_WAIT_S = 900.0
+SWITCH_WAIT_S = 120.0  # How long a mode switch waits for the running calls to stop.
 
 
 class NotLoaded(RuntimeError):
@@ -134,7 +136,7 @@ class Worker:
         self.cond = threading.Condition()
         self.interactive = 0
         self.active = 0
-        self.switching = False  # true while a mode switch waits or runs; nothing sets it yet
+        self.switching = False  # true while a mode switch waits or runs
         self.long_active = 0
         self.long_wait_s = LONG_WAIT_S
 
@@ -154,6 +156,49 @@ class Worker:
             with self.cond:
                 self.long_active -= long
                 self.cond.notify_all()
+
+    def switch(
+        self, mode: Mode, family: Family | None = None, wait_s: float = SWITCH_WAIT_S
+    ) -> None:
+        """Change the pool's mode without unloading a model in use.
+
+        New calls wait. Going back to mode L stops batch calls; any other mode is refused while
+        a call runs. A switch that fails half way returns the pool to mode L.
+
+        Args:
+            mode: The mode to enter.
+            family: The specialist family, for mode S.
+            wait_s: How long to wait for the running calls to stop.
+
+        Raises:
+            SwitchRefused: Another switch or a call is in the way, or the arbiter refuses.
+        """
+        with self.cond:
+            if self.switching:
+                raise SwitchRefused("a mode switch is already running")
+            if mode is not Mode.L and self.active + self.interactive:
+                raise SwitchRefused("a call is running")
+            self.switching = True
+            self.cond.notify_all()
+            idle = self.cond.wait_for(lambda: not self.active, wait_s)
+        try:  # without the lock: loading takes seconds, and streams need it to stop
+            if not idle:
+                raise SwitchRefused("a running call did not stop")
+            self._enter(mode, family)
+        finally:
+            with self.cond:
+                self.switching = False
+                self.cond.notify_all()
+
+    def _enter(self, mode: Mode, family: Family | None) -> None:
+        """Enter a mode, and go back to mode L when a model does not load."""
+        try:
+            self.arbiter.enter(mode, family=family)
+        except SwitchRefused:  # refused before anything was unloaded
+            raise
+        except Exception:
+            self.arbiter.enter(Mode.L)
+            raise
 
     def _run(self, call: Call) -> list[CallRecord]:
         """The attempt, and the loop guard's one retry."""
@@ -180,11 +225,20 @@ class Worker:
             self.active += 1
             return model, self.active
 
+    def _end_window(self) -> None:
+        """Bring the Owner's usual model back when a review window is open."""
+        with self.cond:
+            self.cond.wait_for(lambda: not self.switching)
+        if self.arbiter.mode is Mode.S:
+            with contextlib.suppress(SwitchRefused):  # the small model answers then
+                self.switch(Mode.L)
+
     def _interactive(self, call: Call, seed: int, queued: float) -> CallRecord:
         """Owner chat: batch streams pause while it runs."""
         with self.cond:
             self.interactive += 1
         try:
+            self._end_window()
             return self._stream(call, seed, queued)
         finally:
             with self.cond:
@@ -266,14 +320,17 @@ class Worker:
 
     def _interrupted(self, call: Call, model: str, counts: _Counts) -> str:
         """Pause for Owner chat, and stop when cancelled or preempted."""
-        if call.priority is not Priority.INTERACTIVE:
+        batch = call.priority is not Priority.INTERACTIVE
+        if batch:
             paused = time.perf_counter()
             with self.cond:
-                self.cond.wait_for(lambda: self.interactive == 0 or call.cancel.is_set())
+                self.cond.wait_for(
+                    lambda: self.interactive == 0 or call.cancel.is_set() or self.switching
+                )
             counts.paused_ms += (time.perf_counter() - paused) * 1000
         if call.cancel.is_set():
             return "cancelled"
-        if model not in self.arbiter.state.loaded:
+        if (batch and self.switching) or model not in self.arbiter.state.loaded:
             return "preempted"
         return ""
 
