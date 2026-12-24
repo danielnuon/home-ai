@@ -5,14 +5,16 @@ this file every ten minutes as the Owner. It ships **switched off**: without the
 :data:`SWITCH` file it does nothing at all. Turning it on also needs branch protection on ``main``
 and the integrator's token, which are the Owner's steps (P-6 in the v2 spec).
 
-``main_watch.response`` still needs a reader of ``main``'s CI history, so :func:`run` refuses to
-merge while ``main``'s newest commit is not green.
+While ``main``'s newest commit is not green, :func:`run` merges nothing and ``main_heal`` repairs
+it.
 
 Queue tasks fw1-fw2 write the bodies; the docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
 import contextlib
+import datetime
+import functools
 import json
 import re
 import subprocess
@@ -161,19 +163,47 @@ def run(  # noqa: PLR0913,PLR0917 each collaborator is injected so tests need no
     return lines
 
 
+def _say(lines: Sequence[str]) -> None:
+    """Log each line after the time, because the log is one file for every pass."""
+    for line in lines:
+        print(datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"), line)  # noqa: T201
+
+
 def _main() -> int:
     """One pass on the queue folder and the checkout given as the two arguments."""
+    import ci_report
     import github_client
     import integrator
+    import main_heal
     import validator
 
     queue, checkout = (Path(argument) for argument in sys.argv[1:3])
 
+    @functools.cache
+    def github() -> github_client.GitHub:
+        """Made on first use: a pass that is switched off never reads the keychain."""
+        token = github_client.token_from_keychain()
+        return github_client.GitHub(REPO, token, github_client.urllib_transport)
+
     def main_green() -> bool:
         """Ask GitHub, because the checkout may be behind ``main``."""
-        token = github_client.token_from_keychain()
-        github = github_client.GitHub(REPO, token, github_client.urllib_transport)
-        return github.check_state(github.main_sha()) == "success"
+        return github().check_state(github().main_sha()) == "success"
+
+    def check_state(sha: str) -> str:
+        """The state of the ``ci`` check on a branch's commit."""
+        return github().check_state(sha)
+
+    def failed_jobs(sha: str) -> list[str]:
+        """The CI jobs that failed on a branch's commit."""
+        return github().failed_jobs(sha)
+
+    def history() -> list[tuple[str, str, str]]:
+        """The newest commits of ``main`` with their CI state."""
+        return github()._main_history()
+
+    def rerun(sha: str) -> None:
+        """Run the failed CI jobs of a commit again."""
+        github().rerun_failed(sha)
 
     def git(args: Sequence[str]) -> str:
         """Run git in the checkout; an error never holds what git said."""
@@ -193,8 +223,10 @@ def _main() -> int:
         integrate=integrator.main,
         validate=validator.main,
     )
-    for line in lines:
-        print(line)  # noqa: T201
+    _say(lines)
+    _say(ci_report.report(queue, main_green, check_state, failed_jobs))
+    tools = main_heal.Tools(history=history, failed_jobs=failed_jobs, rerun=rerun)
+    _say(main_heal.watch(queue, tools, datetime.datetime.now(datetime.UTC)))
     return 0
 
 
