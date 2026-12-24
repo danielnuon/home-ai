@@ -335,8 +335,11 @@ def test_verify_apply_fails(tmp_path: Path) -> None:
             sys.modules["run"] = orig_run
 
 
-def test_verify_passes_with_fake_run_contained(tmp_path: Path) -> None:
+def test_verify_passes_with_fake_run_contained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify with passing apply and fake run_contained returns (True, '1 checks')."""
+    monkeypatch.setattr(tq, "_run_gates", lambda *_: (True, ""))
     fake = _make_fake_sh()
     orig_sh = tq.sh
     tq.sh = fake
