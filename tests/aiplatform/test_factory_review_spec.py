@@ -64,7 +64,8 @@ class TestReviewSpec:
         assert parsed["persona"] == "qa-3-redline"
         assert parsed["depends_on"] == ["mu1-changed-lines"]
         assert parsed["allowed_paths"] == ["review/verdict.md"]
-        assert parsed["checks"] == ["test -s review/verdict.md"]
+        assert parsed["checks"][0] == "test -s review/verdict.md"
+        assert len(parsed["checks"]) == 2
 
     def test_body_content(self) -> None:
         """The body names the diff file and the base, and holds every given text and heading."""
@@ -114,7 +115,8 @@ class TestReviewSpec:
         assert parsed["persona"] == "qa-3-redline"
         assert parsed["depends_on"] == ["mu1-changed-lines"]
         assert parsed["allowed_paths"] == ["review/verdict.md"]
-        assert parsed["checks"] == ["test -s review/verdict.md"]
+        assert parsed["checks"][0] == "test -s review/verdict.md"
+        assert len(parsed["checks"]) == 2
 
 
 def test_review_target_is_exact_and_valid() -> None:
