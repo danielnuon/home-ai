@@ -25,6 +25,7 @@ from aiplatform.jobs.idea_chat import (
     rounds_left,
     wants_frame,
 )
+from aiplatform.jobs.idea_frame import frame_draft
 
 SESSION_VERSION = 1
 """Format version of a stored session file."""
@@ -542,9 +543,28 @@ class IdeaSessions:
             KeyError: As :meth:`get`.
             ValueError: The session is ``"confirmed"``, or the reply can't be parsed (the
                 session is left unchanged).
-        """  # noqa: DOC502, DOC503 the queue task writing the body raises it
-        _ = session_id
-        _not_written("is5-frame")
+        """  # noqa: DOC503 self.get() can raise KeyError
+        session = self.get(session_id)
+        if session.state == "confirmed":
+            raise ValueError("session is confirmed")
+        messages = frame_messages(session.idea, session.turns)
+        reply = self._ask(messages)
+        problem, assumptions, recommendation = parse_frame(reply)
+        framed = frame_draft(problem, assumptions, recommendation)
+        note_rel = self._save_note(f"{session_id}.md", note_text(session, framed, self._now()))
+        framed_session = IdeaSession(
+            id=session.id,
+            idea=session.idea,
+            turns=session.turns,
+            state="framed",
+            framed=framed,
+            note_rel=note_rel,
+            request_rel="",
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session_id}.json"
+        path.write_text(to_json(framed_session))
+        return framed_session
 
     def confirm(self, session_id: str) -> IdeaSession:
         """Send the framed idea to the factory.
