@@ -68,7 +68,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -957,21 +957,28 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
     }
 
 
-def recent_events(path: Path, count: int = EXPORT_EVENTS) -> list[dict[str, str]]:
-    """The last ``count`` events, newest first, read from the file's tail."""
+def recent_events(
+    path: Path, count: int = EXPORT_EVENTS, hidden: Collection[str] = ()
+) -> list[dict[str, str]]:
+    """The last ``count`` events, newest first, read from the file's tail.
+
+    Events of ``hidden`` tasks and ``local_review`` events are skipped before the cut.
+    """
     try:
         with path.open("rb") as src:
             src.seek(max(0, src.seek(0, os.SEEK_END) - 64_000))
-            lines = src.read().decode(errors="replace").splitlines()[-count:]
+            lines = src.read().decode(errors="replace").splitlines()
     except OSError:
         return []
-    events = []
+    events: list[dict[str, str]] = []
     for line in reversed(lines):
         try:
             event = json.loads(line)
         except ValueError:
             continue  # the first line of the tail may be cut
-        if isinstance(event, dict):
+        if len(events) == count:
+            break
+        if isinstance(event, dict) and not _about_review(event, hidden):
             keys = ("time", "id", "event")
             events.append({k: clean(event.get(k), 64) for k in keys})
             events[-1]["note"] = clean_note(event.get("note"))
@@ -1006,8 +1013,18 @@ FINISHED_EVENTS = ("review",)
 FAILED_EVENTS = ("failed", "blocked")
 
 
-def hourly_activity(path: Path, at: datetime.datetime) -> list[dict[str, Any]]:
-    """Tasks started, finished and failed in each of the last 24 hours, oldest first."""
+def _about_review(event: dict[str, Any], hidden: Collection[str]) -> bool:
+    """Whether an event belongs to an advisory review, which Brain does not show."""
+    return event.get("id") in hidden or event.get("event") == "local_review"
+
+
+def hourly_activity(
+    path: Path, at: datetime.datetime, hidden: Collection[str] = ()
+) -> list[dict[str, Any]]:
+    """Tasks started, finished and failed in each of the last 24 hours, oldest first.
+
+    Events of ``hidden`` tasks are not counted.
+    """
     top = at.replace(minute=0, second=0, microsecond=0)
     hours = [top - datetime.timedelta(hours=ACTIVITY_HOURS - 1 - i) for i in range(ACTIVITY_HOURS)]
     buckets: dict[datetime.datetime, dict[str, Any]] = {
@@ -1027,7 +1044,7 @@ def hourly_activity(path: Path, at: datetime.datetime) -> list[dict[str, Any]]:
             continue
         bucket = buckets.get(when.replace(minute=0, second=0, microsecond=0))
         kind = event.get("event")
-        if bucket is None:
+        if bucket is None or _about_review(event, hidden):
             continue
         for key, kinds in (
             ("started", STARTED_EVENTS),
@@ -1088,14 +1105,22 @@ def export_window(tasks: list[Task], limit: int = EXPORT_TASKS) -> list[Task]:
 def export_view(
     q: Queue, tasks: list[Task], by_id: dict[str, Task], counts: dict[str, int]
 ) -> dict[str, Any]:
-    """Everything Brain's Local agents page shows, built from scratch from allowlisted fields."""
+    """Everything Brain's Local agents page shows, built from scratch from allowlisted fields.
+
+    Advisory reviews are left out everywhere.
+    """
+    reviews = {t["id"]: t["state"] for t in tasks if t.get("job") == "review"}
+    states = list(reviews.values())
+    shown = {k: int(v) - states.count(k) for k, v in counts.items()}
+    window = export_window([t for t in tasks if t["id"] not in reviews])
+    events, at = q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)
     return {
         "version": 1,
         "updated": now(),
-        "counts": {clean(k, 16): int(v) for k, v in counts.items()},
-        "tasks": [export_task(t, by_id, q) for t in export_window(tasks)],
-        "events": recent_events(q.root / "events.jsonl"),
-        "activity": hourly_activity(q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)),
+        "counts": {clean(k, 16): v for k, v in shown.items() if v},
+        "tasks": [export_task(t, by_id, q) for t in window],
+        "events": recent_events(events, hidden=reviews),
+        "activity": hourly_activity(events, at, hidden=reviews),
         "reviews": review_lists(q.root),
     }
 
