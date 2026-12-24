@@ -498,3 +498,628 @@ class TestParseForecast:
         place = Place("Test", 40.0, -74.0, False)
         with pytest.raises(WeatherError):
             parse_forecast(data, place, 1)
+
+
+class TestWeatherErrorMessages:
+    """Verify every WeatherError message matches ^unexpected answer$."""
+
+    def test_parse_place_dict_error(self) -> None:
+        """parse_place raises WeatherError with exact message for non-dict data."""
+        with pytest.raises(WeatherError, match=r"^unexpected answer$"):
+            parse_place([1, 2])
+
+    def test_parse_place_non_list_results(self) -> None:
+        """parse_place raises WeatherError for non-list results value."""
+        with pytest.raises(WeatherError, match=r"^unexpected answer$"):
+            parse_place({"results": "not a list"})
+
+    def test_parse_place_non_dict_result(self) -> None:
+        """parse_place raises WeatherError for non-dict result item."""
+        with pytest.raises(WeatherError, match=r"^unexpected answer$"):
+            parse_place({"results": ["string"]})
+
+    def test_parse_forecast_non_dict(self) -> None:
+        """parse_forecast raises WeatherError for non-dict data."""
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError, match=r"^unexpected answer$"):
+            parse_forecast("not a dict", place, 1)
+
+    def test_parse_forecast_missing_current(self) -> None:
+        """parse_forecast raises WeatherError for missing current key."""
+        data = {
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            }
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError, match=r"^unexpected answer$"):
+            parse_forecast(data, place, 1)
+
+    def test_parse_forecast_missing_daily(self) -> None:
+        """parse_forecast raises WeatherError for missing daily key."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": 0,
+                "wind_speed_10m": 5,
+            }
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError, match=r"^unexpected answer$"):
+            parse_forecast(data, place, 1)
+
+
+class TestMissingKeysRaise:
+    """Missing keys in forecast data must raise WeatherError, not silently become defaults."""
+
+    def test_missing_weather_code_raises(self) -> None:
+        """Missing weather_code key raises WeatherError."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_missing_temperature_2m_raises(self) -> None:
+        """Missing temperature_2m key raises WeatherError."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "apparent_temperature": 18,
+                "weather_code": 0,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_null_temperature_2m_is_unknown(self) -> None:
+        """Null temperature_2m gives 'unknown'."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": None,
+                "apparent_temperature": 18,
+                "weather_code": 0,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        result = parse_forecast(data, place, 1)
+        assert result["now"]["temperature"] == "unknown"
+
+    def test_missing_apparent_temperature_raises(self) -> None:
+        """Missing apparent_temperature key raises WeatherError."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "weather_code": 0,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_null_apparent_temperature_is_unknown(self) -> None:
+        """Null apparent_temperature gives 'unknown'."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": None,
+                "weather_code": 0,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        result = parse_forecast(data, place, 1)
+        assert result["now"]["feels_like"] == "unknown"
+
+    def test_missing_wind_speed_raises(self) -> None:
+        """Missing wind_speed_10m key raises WeatherError."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": 0,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_null_wind_speed_is_unknown(self) -> None:
+        """Null wind_speed_10m gives 'unknown'."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": 0,
+                "wind_speed_10m": None,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        result = parse_forecast(data, place, 1)
+        assert result["now"]["wind"] == "unknown"
+
+
+class TestWeatherCodeHelper:
+    """Test the _parse_weather_code helper behavior."""
+
+    def test_none_code_gives_unknown(self) -> None:
+        """None weather_code gives 'unknown'."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": None,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        result = parse_forecast(data, place, 1)
+        assert result["now"]["sky"] == "unknown"
+
+    def test_bool_code_raises(self) -> None:
+        """Boolean weather_code raises WeatherError."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": True,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_string_code_raises(self) -> None:
+        """String weather_code raises WeatherError."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": "x",
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_nan_code_raises(self) -> None:
+        """NaN weather_code raises WeatherError."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": float("nan"),
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_infinity_code_raises(self) -> None:
+        """Infinity weather_code raises WeatherError."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": float("inf"),
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_non_whole_float_code_gives_unknown(self) -> None:
+        """Non-whole float weather_code gives 'unknown'."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": 3.7,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        result = parse_forecast(data, place, 1)
+        assert result["now"]["sky"] == "unknown"
+
+    def test_out_of_range_code_gives_unknown(self) -> None:
+        """Weather code not in CODES gives 'unknown'."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": 999,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        result = parse_forecast(data, place, 1)
+        assert result["now"]["sky"] == "unknown"
+
+
+class TestOverflowError:
+    """Test that 10**400 raises OverflowError which is caught."""
+
+    def test_huge_temperature_raises(self) -> None:
+        """10**400 as temperature raises WeatherError (OverflowError caught)."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 10**400,
+                "apparent_temperature": 18,
+                "weather_code": 0,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_huge_latitude_raises(self) -> None:
+        """10**400 as latitude raises WeatherError (OverflowError caught)."""
+        data = {
+            "results": [
+                {
+                    "name": "Test",
+                    "latitude": 10**400,
+                    "longitude": 0,
+                    "country_code": "US",
+                }
+            ]
+        }
+        with pytest.raises(WeatherError):
+            parse_place(data)
+
+
+class TestDateValidation:
+    """Test date validation with fullmatch and re.ASCII."""
+
+    def test_date_with_trailing_newline_raises(self) -> None:
+        """A date with a final newline is rejected."""
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": 0,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": ["2026-12-24\n"],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+    def test_date_with_arabic_digits_raises(self) -> None:
+        """A date with Arabic digits is rejected."""
+        arabic_digits = "٢٠٢٦-١٢-٢٤"  # Arabic-Indic digits
+        data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20,
+                "apparent_temperature": 18,
+                "weather_code": 0,
+                "wind_speed_10m": 5,
+            },
+            "daily": {
+                "time": [arabic_digits],
+                "weather_code": [0],
+                "temperature_2m_max": [20],
+                "temperature_2m_min": [10],
+                "precipitation_probability_max": [0],
+            },
+        }
+        place = Place("Test", 0.0, 0.0, False)
+        with pytest.raises(WeatherError):
+            parse_forecast(data, place, 1)
+
+
+class TestGeocoderResultsEdgeCases:
+    """Test geocoder results edge cases: null, 0, "", {"a": 1}."""
+
+    def test_results_null_returns_none(self) -> None:
+        """{'results': None} returns None."""
+        assert parse_place({"results": None}) is None
+
+    def test_results_zero_raises(self) -> None:
+        """{'results': 0} raises WeatherError."""
+        with pytest.raises(WeatherError):
+            parse_place({"results": 0})
+
+    def test_results_empty_string_raises(self) -> None:
+        """{'results': ''} raises WeatherError."""
+        with pytest.raises(WeatherError):
+            parse_place({"results": ""})
+
+    def test_results_missing_key_returns_none(self) -> None:
+        """{'a': 1} returns None (missing 'results' key)."""
+        assert parse_place({"a": 1}) is None
+
+
+class TestBlankAdminAndCountry:
+    """Test blank admin1/country after _clean."""
+
+    def test_blank_admin1_space(self) -> None:
+        """admin1 of ' ' (space) is blank after _clean, so omitted."""
+        data = {
+            "results": [
+                {
+                    "name": "Springfield",
+                    "latitude": 39.8,
+                    "longitude": -89.64,
+                    "country_code": "US",
+                    "country": "United States",
+                    "admin1": " ",
+                }
+            ]
+        }
+        result = parse_place(data)
+        assert result is not None
+        assert result.name == "Springfield, United States"
+
+    def test_blank_admin1_null_char(self) -> None:
+        """admin1 of '\u0000' is blank after _clean, so omitted."""
+        data = {
+            "results": [
+                {
+                    "name": "Springfield",
+                    "latitude": 39.8,
+                    "longitude": -89.64,
+                    "country_code": "US",
+                    "country": "United States",
+                    "admin1": "\u0000",
+                }
+            ]
+        }
+        result = parse_place(data)
+        assert result is not None
+        assert result.name == "Springfield, United States"
+
+    def test_blank_country_space(self) -> None:
+        """Country of ' ' (space) is blank after _clean, so omitted."""
+        data = {
+            "results": [
+                {
+                    "name": "Springfield",
+                    "latitude": 39.8,
+                    "longitude": -89.64,
+                    "country_code": "US",
+                    "country": " ",
+                    "admin1": "Illinois",
+                }
+            ]
+        }
+        result = parse_place(data)
+        assert result is not None
+        assert result.name == "Springfield, Illinois"
+
+    def test_blank_country_null_char(self) -> None:
+        """Country of '\u0000' is blank after _clean, so omitted."""
+        data = {
+            "results": [
+                {
+                    "name": "Springfield",
+                    "latitude": 39.8,
+                    "longitude": -89.64,
+                    "country_code": "US",
+                    "country": "\u0000",
+                    "admin1": "Illinois",
+                }
+            ]
+        }
+        result = parse_place(data)
+        assert result is not None
+        assert result.name == "Springfield, Illinois"
+
+    def test_blank_name_after_clean_raises(self) -> None:
+        """A name that is blank after _clean raises WeatherError."""
+        data = {
+            "results": [
+                {
+                    "name": " \u0000 ",
+                    "latitude": 39.8,
+                    "longitude": -89.64,
+                    "country_code": "US",
+                }
+            ]
+        }
+        with pytest.raises(WeatherError):
+            parse_place(data)
+
+
+class TestFullForecastResult:
+    """Compare the whole result of the two-day sample forecast."""
+
+    def test_full_two_day_result(self) -> None:
+        """The two-day sample forecast matches the expected dict exactly."""
+        place = Place("Springfield, Illinois, United States", 39.8, -89.64, True)
+        result = parse_forecast(SAMPLE_FORECAST, place, 2)
+
+        expected = {
+            "place": "Springfield, Illinois, United States",
+            "now": {
+                "temperature": "42 °F",
+                "feels_like": "35 °F",
+                "wind": "9 mph",
+                "sky": "overcast",
+            },
+            "days": [
+                {
+                    "date": "2026-12-24",
+                    "sky": "light rain",
+                    "high": "44 °F",
+                    "low": "31 °F",
+                    "rain_chance": "80%",
+                },
+                {
+                    "date": "2026-12-25",
+                    "sky": "clear sky",
+                    "high": "48 °F",
+                    "low": "28 °F",
+                    "rain_chance": "unknown",
+                },
+            ],
+        }
+
+        assert result == expected

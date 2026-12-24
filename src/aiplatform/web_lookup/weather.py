@@ -30,6 +30,8 @@ CODES: dict[int, str] = {
 }  # fmt: skip
 """WMO weather codes in plain words; any other code is ``"unknown"``."""
 
+_MISSING = object()  # sentinel for missing keys
+
 
 class WeatherError(ValueError):
     """The service's answer doesn't have the expected shape. The message holds none of it."""
@@ -58,9 +60,15 @@ def _is_finite_number(val: Any) -> bool:
         return False
     if not isinstance(val, (int, float)):
         return False
-    if math.isnan(val):
+    try:
+        if math.isnan(val):
+            return False
+    except OverflowError:
         return False
-    return not math.isinf(val)
+    try:
+        return not math.isinf(val)
+    except OverflowError:
+        return False
 
 
 def place_path(place: str) -> str:
@@ -80,6 +88,29 @@ def place_path(place: str) -> str:
         "format": "json",
     }
     return f"/v1/search?{urlencode(params)}"
+
+
+def _build_name(result: dict[str, Any]) -> str:
+    """Build the full name from a geocoder result's parts."""
+    name = result["name"]
+    cleaned_name = _clean(name)
+    if not cleaned_name.strip():
+        raise WeatherError("unexpected answer")
+    parts: list[str] = [cleaned_name]
+
+    admin1 = result.get("admin1")
+    if isinstance(admin1, str):
+        cleaned_admin1 = _clean(admin1)
+        if cleaned_admin1.strip():
+            parts.append(cleaned_admin1)
+
+    country = result.get("country")
+    if isinstance(country, str):
+        cleaned_country = _clean(country)
+        if cleaned_country.strip():
+            parts.append(cleaned_country)
+
+    return ", ".join(parts)[:MAX_NAME]
 
 
 def _validate_result(result: dict[str, Any]) -> tuple[str, float, float, str]:
@@ -132,30 +163,22 @@ def parse_place(data: Any) -> Place | None:
         raise WeatherError("unexpected answer")
 
     results = data.get("results")
-    if not results:
+    if results is None:
         return None
 
-    if not isinstance(results, list) or len(results) == 0:
+    if not isinstance(results, list):
+        raise WeatherError("unexpected answer")
+
+    if len(results) == 0:
         return None
 
     result = results[0]
     if not isinstance(result, dict):
         raise WeatherError("unexpected answer")
 
-    name, latitude, longitude, country_code = _validate_result(result)
+    _, latitude, longitude, country_code = _validate_result(result)
 
-    parts: list[str] = [_clean(name)]
-
-    admin1 = result.get("admin1")
-    if isinstance(admin1, str) and admin1:
-        parts.append(_clean(admin1))
-
-    country = result.get("country")
-    if isinstance(country, str) and country:
-        parts.append(_clean(country))
-
-    full_name = ", ".join(parts)
-    full_name = full_name[:MAX_NAME]
+    full_name = _build_name(result)
 
     fahrenheit = country_code == "US"
 
@@ -199,8 +222,32 @@ def forecast_path(place: Place, days: int) -> str:
     return f"/v1/forecast?{urlencode(params, safe=',')}"
 
 
+def _parse_weather_code(val: Any) -> str:
+    """Parse a weather code value.
+
+    None gives ``"unknown"``. A bool, text, NaN or infinity raises WeatherError.
+    A finite number that is not whole, or not in CODES, gives ``"unknown"``.
+    """
+    if val is _MISSING:
+        raise WeatherError("unexpected answer")
+    if val is None:
+        return "unknown"
+    if isinstance(val, bool):
+        raise WeatherError("unexpected answer")
+    if not isinstance(val, (int, float)):
+        raise WeatherError("unexpected answer")
+    if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+        raise WeatherError("unexpected answer")
+    code = int(val)
+    if float(val) != code:
+        return "unknown"
+    return CODES.get(code, "unknown")
+
+
 def _fmt_temp(val: Any, fahrenheit: bool) -> str:
     """Format a temperature value."""
+    if val is _MISSING:
+        raise WeatherError("unexpected answer")
     if val is None:
         return "unknown"
     if not _is_finite_number(val):
@@ -212,6 +259,8 @@ def _fmt_temp(val: Any, fahrenheit: bool) -> str:
 
 def _fmt_wind(val: Any, fahrenheit: bool) -> str:
     """Format a wind speed value."""
+    if val is _MISSING:
+        raise WeatherError("unexpected answer")
     if val is None:
         return "unknown"
     if not _is_finite_number(val):
@@ -223,6 +272,8 @@ def _fmt_wind(val: Any, fahrenheit: bool) -> str:
 
 def _fmt_rain(val: Any) -> str:
     """Format a precipitation probability value."""
+    if val is _MISSING:
+        raise WeatherError("unexpected answer")
     if val is None:
         return "unknown"
     if not _is_finite_number(val):
@@ -278,24 +329,24 @@ def parse_forecast(data: Any, place: Place, days: int) -> dict[str, Any]:
     daily_rain = _validate_daily_list(daily, "precipitation_probability_max", days)
 
     now: dict[str, str] = {
-        "temperature": _fmt_temp(current.get("temperature_2m"), place.fahrenheit),
-        "feels_like": _fmt_temp(current.get("apparent_temperature"), place.fahrenheit),
-        "wind": _fmt_wind(current.get("wind_speed_10m"), place.fahrenheit),
-        "sky": CODES.get(int(current.get("weather_code", 0)), "unknown"),
+        "temperature": _fmt_temp(current.get("temperature_2m", _MISSING), place.fahrenheit),
+        "feels_like": _fmt_temp(current.get("apparent_temperature", _MISSING), place.fahrenheit),
+        "wind": _fmt_wind(current.get("wind_speed_10m", _MISSING), place.fahrenheit),
+        "sky": _parse_weather_code(current.get("weather_code", _MISSING)),
     }
-
-    date_re = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
     days_list: list[dict[str, str]] = []
     for i in range(days):
         date_str = daily_times[i]
-        if not isinstance(date_str, str) or not date_re.match(date_str):
+        if not isinstance(date_str, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}", date_str, re.ASCII
+        ):
             raise WeatherError("unexpected answer")
 
         days_list.append(
             {
                 "date": date_str,
-                "sky": CODES.get(int(daily_codes[i]), "unknown"),
+                "sky": _parse_weather_code(daily_codes[i]),
                 "high": _fmt_temp(daily_max[i], place.fahrenheit),
                 "low": _fmt_temp(daily_min[i], place.fahrenheit),
                 "rain_chance": _fmt_rain(daily_rain[i]),
