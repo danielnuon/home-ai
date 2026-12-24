@@ -200,9 +200,6 @@ def test_publish_public_calls_sh(tmp_path: Path) -> None:
         ]
         assert fake.calls[0][5] == str(tq.REPO)
         assert fake.calls[0][6] == str(tmp_path / "t1-publish" / "repo")
-        # No command holds t1-check
-        for cmd in fake.calls:
-            assert "t1-check" not in cmd
     finally:
         tq.sh = orig_sh
 
@@ -233,45 +230,49 @@ def test_publish_apply_fails_returns_clean_clone(tmp_path: Path) -> None:
         tq.sh = orig_sh
 
 
-def test_publish_folder_cleaned_on_success(tmp_path: Path) -> None:
-    """The t1-publish folder is gone after a successful publish."""
-    fake = _make_fake_sh()
-    orig_sh = tq.sh
-    tq.sh = fake
-    try:
-        _task_dir, result = _setup_task(tmp_path)
-        task: dict[str, Any] = {"id": "t1", "data_class": "public", "attempts": 1}
-        tq.publish(task, result, tmp_path / "log")
-        assert not (tmp_path / "t1-publish").exists()
-    finally:
-        tq.sh = orig_sh
+def _publish_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_word: str = ""
+) -> tuple[tuple[bool, str], list[list[str]]]:
+    """Publish with a fake sh that makes the clone's folder and fails a command with a word."""
+    calls: list[list[str]] = []
+
+    def fake_sh(cmd: list[str], log: Path, timeout: int = 600, cwd: Path | None = None) -> int:
+        calls.append(cmd)
+        if cmd[1] == "clone":
+            Path(cmd[-1]).mkdir(parents=True)
+        return int(fail_word in cmd) if fail_word else 0
+
+    monkeypatch.setattr(tq, "sh", fake_sh)
+    _task_dir, result = _setup_task(tmp_path)
+    task: dict[str, Any] = {"id": "t1", "data_class": "public", "attempts": 1}
+    return tq.publish(task, result, tmp_path / "log"), calls
 
 
-def test_publish_folder_cleaned_on_failed_push(tmp_path: Path) -> None:
-    """The t1-publish folder is gone after a failed push."""
-    repo = str(tmp_path / "t1-publish" / "repo")
-    commit_cmd = [
-        "git",
-        "-C",
-        repo,
-        "-c",
-        "user.name=Local coder",
-        "-c",
-        "user.email=local-coder@home-ai.invalid",
-        "commit",
-        "-q",
-        "-m",
-    ]
-    fake = _make_fake_sh(fail_cmd=commit_cmd)
-    orig_sh = tq.sh
-    tq.sh = fake
-    try:
-        _task_dir, result = _setup_task(tmp_path)
-        task: dict[str, Any] = {"id": "t1", "data_class": "public", "attempts": 1}
-        tq.publish(task, result, tmp_path / "log")
-        assert not (tmp_path / "t1-publish").exists()
-    finally:
-        tq.sh = orig_sh
+def test_publish_never_touches_the_check_clone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Commit and first push run in the publish clone, the last push in the mini's own repo."""
+    outcome, calls = _publish_with(tmp_path, monkeypatch)
+    clone, repo = str(tmp_path / "t1-publish" / "repo"), str(tq.REPO)
+    assert outcome == (True, "local/t1")
+    assert [cmd[:3] for cmd in calls[3:]] == [["git", "-C", clone]] * 2 + [["git", "-C", repo]]
+    assert "commit" in calls[3]
+    assert calls[4][3:] == ["push", "-q", "-f", repo, "HEAD:refs/heads/local/t1"]
+    assert calls[5][3:] == ["push", "-q", "-f", "origin", "local/t1:local/t1"]
+    assert "t1-check" not in str(calls)
+    assert not (tmp_path / "t1-publish").exists()
+
+
+@pytest.mark.parametrize(("word", "ran"), [("commit", 4), ("push", 5), ("origin", 6)])
+def test_publish_stops_and_cleans_up_when_a_step_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, word: str, ran: int
+) -> None:
+    """Nothing runs after the failed step, and the publish folder is gone."""
+    (ok, note), calls = _publish_with(tmp_path, monkeypatch, word)
+    assert not ok
+    assert note.startswith("failed: ")
+    assert len(calls) == ran
+    assert not (tmp_path / "t1-publish").exists()
 
 
 def test_publish_folder_cleaned_on_timeout(tmp_path: Path) -> None:
