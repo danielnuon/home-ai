@@ -11,16 +11,21 @@ The vault service decides who may ask and for which classes. Queue tasks fc1a an
 bodies; the docstrings and constants are the contract (pinned in ``test_pivot_contracts.py``).
 """
 
+import re
+from datetime import date
 from pathlib import Path
 from typing import NoReturn
 
 from aiplatform.aivault.changes import Edit
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import notes
 
 FILE_FOLDERS = {"note": "notes", "task": "notes", "project": "projects"}
 """What a capture can become, and the folder it goes to."""
 FILE_KEYS = ("type", "area", "status", "due")
 """The front matter keys filing sets; every other line of the note stays as it is."""
+
+_DUE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class FilingError(ValueError):
@@ -37,6 +42,66 @@ def _not_written(task: str) -> NoReturn:
         NotImplementedError: Always.
     """
     raise NotImplementedError(f"written by queue task {task}")
+
+
+def _build_front_matter(kind: str, area: str, due: str, fm_lines: list[str]) -> str:
+    """Build the new front matter block from old lines minus FILE_KEYS.
+
+    Args:
+        kind: The note kind.
+        area: The area slug.
+        due: The due date or empty string.
+        fm_lines: Lines from the original front matter block.
+
+    Returns:
+        The complete front matter block as a string.
+    """
+    result = ["---", f"type: {kind}", f"area: {area}"]
+    if kind != "note":
+        result.append("status: active")
+    if due:
+        result.append(f"due: {due}")
+    for line in fm_lines:
+        skip = False
+        for key in FILE_KEYS:
+            if line.startswith(key + ":"):
+                skip = True
+                break
+        if not skip:
+            result.append(line)
+    result.append("---")
+    return "\n".join(result)
+
+
+def _validate_parsed(note: notes.Note, kind: str, area: str, due: str) -> None:
+    """Validate the parsed note matches the expected values.
+
+    Args:
+        note: The parsed note.
+        kind: The expected kind.
+        area: The expected area.
+        due: The expected due date or empty string.
+
+    Raises:
+        FilingError: If the note doesn't match expectations.
+    """
+    if note.type != kind or note.area != area:
+        raise FilingError(
+            "The note's front matter can't be read. Fix it in your editor first."
+        ) from None
+    if kind != "note" and note.status != "active":
+        raise FilingError(
+            "The note's front matter can't be read. Fix it in your editor first."
+        ) from None
+    if due:
+        if note.due is None or note.due.isoformat() != due:
+            raise FilingError(
+                "The note's front matter can't be read. Fix it in your editor first."
+            ) from None
+    elif note.due is not None:
+        raise FilingError(
+            "The note's front matter can't be read. Fix it in your editor first."
+        ) from None
 
 
 def filed_text(text: str, kind: str, area: str, due: str) -> str:
@@ -69,8 +134,44 @@ def filed_text(text: str, kind: str, area: str, due: str) -> str:
             a ``due`` that isn't one; "The note's front matter can't be read. Fix it in your
             editor first." for everything else.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text, kind, area, due
-    _not_written("fc1a-filed-text")
+    if kind not in FILE_FOLDERS:
+        raise FilingError("Pick note, task or project.")
+    if kind == "note" and due:
+        raise FilingError("A note has no due date; make it a task.")
+    text = text.replace("\r\n", "\n")
+    try:
+        _values, body, _ = notes.split_front_matter(text)
+    except notes.NoteError:
+        raise FilingError(
+            "The note's front matter can't be read. Fix it in your editor first."
+        ) from None
+    if due:
+        if not _DUE_RE.fullmatch(due):
+            raise FilingError("The due date must be a real date.") from None
+        try:
+            date.fromisoformat(due)
+        except ValueError:
+            raise FilingError("The due date must be a real date.") from None
+    lines = text.split("\n")
+    if lines[0].rstrip(" ") == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i] == "---"), None)
+        fm_lines = lines[1:end] if end is not None else []
+    else:
+        fm_lines = []
+    fm_block = _build_front_matter(kind, area, due, fm_lines)
+    result = fm_block + "\n" + body
+    try:
+        note = notes.parse_note(result, rel="notes/x.md", cls=DataClass.INTERNAL)
+    except notes.NoteError:
+        raise FilingError(
+            "The note's front matter can't be read. Fix it in your editor first."
+        ) from None
+    _validate_parsed(note, kind, area, due)
+    if len(result.encode()) > notes.MAX_NOTE_BYTES:
+        raise FilingError(
+            "The note's front matter can't be read. Fix it in your editor first."
+        ) from None
+    return result
 
 
 def filing_edits(  # noqa: PLR0913, PLR0917 -- one move, all of it checked
