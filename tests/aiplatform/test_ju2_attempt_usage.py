@@ -28,6 +28,9 @@ def test_single_call_log_with_noisy_bytes(tmp_path: Path) -> None:
         "tokens_in": 100,
         "cached_tokens": 50,
         "tokens_out": 500,
+        "prefill_ms": 5,
+        "decode_ms": 10,
+        "max_streams": 1,
     }
 
 
@@ -40,6 +43,9 @@ def test_missing_log(tmp_path: Path) -> None:
         "tokens_in": None,
         "cached_tokens": None,
         "tokens_out": None,
+        "prefill_ms": None,
+        "decode_ms": None,
+        "max_streams": None,
     }
 
 
@@ -51,6 +57,9 @@ def test_directory_path(tmp_path: Path) -> None:
         "tokens_in": None,
         "cached_tokens": None,
         "tokens_out": None,
+        "prefill_ms": None,
+        "decode_ms": None,
+        "max_streams": None,
     }
 
 
@@ -70,6 +79,9 @@ def test_boundary_exactly_4_million_bytes(tmp_path: Path) -> None:
         "tokens_in": 10,
         "cached_tokens": 5,
         "tokens_out": 5,
+        "prefill_ms": 1,
+        "decode_ms": 1,
+        "max_streams": 1,
     }
 
 
@@ -89,6 +101,9 @@ def test_boundary_limit_plus_one(tmp_path: Path) -> None:
         "tokens_in": None,
         "cached_tokens": None,
         "tokens_out": None,
+        "prefill_ms": None,
+        "decode_ms": None,
+        "max_streams": None,
     }
 
 
