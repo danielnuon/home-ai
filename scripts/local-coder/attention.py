@@ -9,6 +9,9 @@ Queue tasks at1 and at2 write the bodies; the docstrings and constants are the c
 in ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import datetime as dt
+import hashlib
+import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -52,6 +55,12 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _row(kind: str, row_id: str, since: str, page: str, detail: str = "") -> dict[str, str]:
+    """One row with the title of ``kind``, and its detail unless another is given."""
+    title, fixed = TEXTS[kind]
+    return {"id": row_id, "title": title, "detail": detail or fixed, "since": since, "page": page}
+
+
 def main_rows(
     case: Mapping[str, Any] | None, checked: datetime | None, now: datetime
 ) -> list[dict[str, str]]:
@@ -73,8 +82,15 @@ def main_rows(
     Returns:
         Rows with exactly ``id``, ``title``, ``detail``, ``since`` and ``page``.
     """
-    _ = case, checked, now
-    _not_written("at1-attention-rows")
+    found = []
+    if case is not None and case["step"] in {"fix", "parked"}:
+        began = datetime.fromisoformat(case["since"]).astimezone(dt.UTC)
+        case_id = f"main-{case['first'][:12]}-{case['step']}-{began:%Y%m%d%H%M}"
+        found.append(_row(case["step"], case_id, case["since"], "jobs"))
+    if checked is not None and now - checked > SILENT_FOR:
+        silent_id = f"silent-{checked.astimezone(dt.UTC):%Y%m%d}"
+        found.append(_row("silent", silent_id, checked.isoformat(), "jobs"))
+    return found
 
 
 def install_row(validation: Mapping[str, Any], since: str) -> dict[str, str] | None:
@@ -94,8 +110,24 @@ def install_row(validation: Mapping[str, Any], since: str) -> dict[str, str] | N
     Returns:
         A row shaped like :func:`main_rows`'s, or None.
     """
-    _ = validation, since
-    _not_written("at1-attention-rows")
+    import validator
+
+    problems = validation.get("failures")
+    if validation.get("ok") is True or not isinstance(problems, list) or not problems:
+        return None
+    if not all(isinstance(line, str) for line in problems):
+        return None
+    first = problems[0]
+    commit, page = "[0-9a-f]{12}", "/[a-z0-9/_-]{0,127}"
+    known = (
+        "installed commit unknown"
+        f"|installed {commit} is not main {commit}"
+        f"|page {page} (?:is not in Brain|shows as not built)"
+    )
+    detail = "The check after the install failed."
+    if re.fullmatch(known, first):
+        detail = first[0].upper() + first[1:] + "."
+    return _row("install", f"install-{validator.signature(first)}", since, "updates", detail)
 
 
 def item_rows(items: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
@@ -111,8 +143,13 @@ def item_rows(items: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
     Returns:
         The rows.
     """
-    _ = items
-    _not_written("at1-attention-rows")
+    found = []
+    for item in items:
+        if item["state"] == "parked":
+            reason = hashlib.sha256(item["note"].encode()).hexdigest()[:8]
+            item_id, detail = f"item-{item['id']}-{reason}", f"{item['id']}: {item['note']}"
+            found.append(_row("item", item_id, item["updated"], "jobs", detail))
+    return found
 
 
 def rows(root: Path, now: datetime) -> list[dict[str, str]]:
