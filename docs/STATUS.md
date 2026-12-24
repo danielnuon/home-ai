@@ -234,6 +234,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   to ag16), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
   with the passkey, and the two-week approval rate.
+- **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
+  `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. Queue tasks
+  `wl1` to `wl13` write them; nothing runs yet, and chat still has no web tool. After `wl13` it needs
+  a desk step (the policy's `lookup` hosts and the home town). The choice of search company is with
+  the Owner; the adapter is written for Tavily without an account.
 - **Products from one directive** (decision 266, spec v2 §16): designed, not built, and it waits for
   the first working version and factory stage F3. The research service, a repository per product,
   the release service and the Products page are all missing.

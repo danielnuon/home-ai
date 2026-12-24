@@ -478,7 +478,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 26–27 (decisions, sources) | Kept; decisions 251 and 256 added |
 | 28 (out of scope) | Plus: OpenClaw core, marketplace skills, Discord, multi-front-end parity |
 
-## 12. Decisions 251, 256–263 (also in v1 §26)
+## 12. Decisions 251, 256–267 (also in v1 §26)
 
 | 251 | Lean pivot, 2026-12-16/17 (the Owner delegated the call). After an adversarial review (OpenClaw record: 211 advisories by 2026-11, gateway RCE CVE-2026-25593, one trust boundary per gateway, ClawHub infostealers per Unit 42; OpenCode CVE-2026-22812 showing that thin CLIs need containment too), the platform keeps its built security glue and runs on mlx-lm, mini-swe-agent in Colima, a class-split Markdown vault and a slimmed Brain. OpenClaw is not adopted (quarantined messaging lane only on request). Pipelines A–D, the roster and gates G1–G7 are superseded: frozen now, removed in Phase 3. External free models see `public` data only by default; `internal` needs zero-retention enforcement and the scrubber; `restricted` never. | Fits 1–2 sequential jobs and one Owner; keeps everything built for security; stops review cost on unused process | v2 §1–12 |
 | 256 | Parallel burst lane, 2026-12-17 (the Owner's 2026-12-12 request; approved on the decision card "Write it as proposed"). Adds up to 2 free-model cloud slots beside the 2 local workers for `public` code jobs only, opted in per spec, behind a path denylist, pre-flight scrub, review-backlog cap, per-endpoint daily budget and breaker, one attempt then local, model-id and diff checks. `internal` stays off for the lane. Built only if a week of queue data shows ≥ 3 runnable eligible jobs ≥ 20% of active time. | Adds capacity where the local model is saturated without sending anything private out; daily caps and Claude review, not the model, limit it | v2 §4.4.1, §9.1, §9.2, Appendix A.8 |
@@ -492,6 +492,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 264 | One agent for each queue worker, 2026-12-22 (the Owner: "there can't be two bedrocks working"; "we should have two agent identities"). Amends 263: the queue's first worker is **Bedrock** and its second is **Mantle** (`eng-0-mantle`), the layer under the bedrock. Both have the same grants. The queue records which worker has a job, so an agent keeps its job from start to finish. The Live deck shows each agent once: at work on its job, or asleep. Amended the same day (the Owner: "redline isn't reviewing the queue. it's claude or codex"): the next stop on a build job reads "Cloud reviewer" with a cloud and a magnifying glass, one icon for both, because nothing reports which of them is reviewing. Extended 2026-12-24 for four build jobs at once (the Owner: "Batching on, 4 agents now"): the third worker is **Basalt** (`eng-0-basalt`), the first rock to set, and the fourth is **Magma** (`eng-0-magma`), the melt every rock came from. The deck leaves out a builder whose worker is off. Extended the same day for up to eight at once: **Core**, **Flint**, **Geode** and **Quartz**. Past four working jobs the deck seats everyone on one ring and Jobs lists the jobs as rows. The Owner then chose to add agents one at a time with no fixed ceiling ("let's not limit ourselves to 8"): a worker past the eighth is a plain face with its number, so no identity repeats. | One identity in two places at once is false, and the page exists to say who is doing what | §8.1 |
 | 265 | Proactive Atlas, 2026-12-23 (the Owner: "let's get atlas closer to a dot, muse, or duet but it should never do anything without my approval and i should be able to revert any action it's done"). Atlas looks through public and internal notes a few times a day and puts a few suggestions on Today. Looking and suggesting need no approval; every change does, one at a time, bound to the exact text shown. An action kind exists only if its undo is built and tested, and undo has no time limit. Atlas's persona loses its write grants. The dev factory's own merge rules (§9.3) are unchanged. For things that can't be undone (the Owner, same day: "those should require my explicit approval. atlas should only be able to make reversible decisions and actions"), Atlas only prepares them, and each one goes out only on the Owner's passkey approval of the exact content | Gives the useful part of an always-on agent without letting a model change anything alone; stricter than the products it copies, which save drafts or add events without asking | v2 §1, §4.2, §15 |
 | 266 | Products from one directive, 2026-12-23 (the Owner: from a single directive, "have it researching, validate, plan, build, deploy, etc with little to no involvement by me. however i should be able to monitor its progress at every stage and be able to steer it"). A product project runs alone inside limits the Owner sets once, in its own folder and repository, with no access to private data. It stops for a passkey before anything goes public, and the Owner opens every account and makes every payment. Each release of a product that is already online needs the passkey too (the Owner chose this over letting small updates go out alone, same day). Real visitors, not a model, decide whether an idea is worth building. Products run on a free host outside the Mac. Built after the first working version and factory stage F3 | Meets the goal while keeping the rule that what can't be undone needs the Owner's explicit approval | v2 §16 |
+| 267 | Web lookups for Atlas, 2026-12-24 (the Owner: "why isn't it wired to make web searches? i asked it for the weather and it flat out didn't have any tooling for it"). Atlas gets one read-only tool, `web.lookup`: a web search or a forecast, with its sources under the reply. The search words come from a separate model call that sees only what the Owner typed in that chat, never a note, a result or Atlas's own words. Results go to a reader with no tools. A small daemon with a list of three hosts does the sending. Looking up needs no approval, because it changes nothing | An everyday assistant has to know about today, and this gives it that without a path from private notes to the web | v2 §17 |
 
 ## 13. Open items
 
@@ -665,7 +666,7 @@ The Owner hears from a project only when it needs something, when a test ends, w
 
 ### 16.5 Research without letting the web in
 
-`web.research` is only a name in the policy today; nothing implements it. It becomes a host service with two operations:
+`web.research` is only a name in the policy today; nothing implements it (§17 adds a smaller tool for chat). It becomes a host service with two operations:
 
 - **search:** one provider behind one adapter. The queries come from the project folder, which holds nothing private. The Owner opens the account. A free plan of about 1,000 searches a month, with no card, is enough for several projects ([comparison](https://www.firecrawl.dev/blog/best-free-web-search-apis); free plans change often, so the choice is made when this is built).
 - **fetch:** public pages that a search returned, or one link away on the same site, through the egress proxy. Text only, with size and time caps, no private addresses, no sign-in, and `robots.txt` respected.
@@ -744,6 +745,64 @@ By the author before merging (standing rule). An independent review is still due
 | 9 | Product work could crowd out the system's own build | Lowest priority, one worker, and nothing is queued before the first working version |
 | 10 | Selling under the Owner's account may show the Owner's name to buyers | The card lists it before launch |
 | 11 | Product work would use the factory with weaker checks than `home-ai` | Named as such in 16.6; the release check and the passkey stand between a merge and the public |
+
+## 17. Web lookups for Atlas (decision 267)
+
+Chat had no web tool. `web.research` was a name in the policy with nothing behind it (§16.5). This section adds a smaller tool for everyday questions: weather, news, opening hours, prices, facts. It reads no whole pages and follows no links; that stays with §16.5, which can reuse the adapter and the transport.
+
+### 17.1 One question, step by step
+
+1. The Owner asks. Atlas calls `web.lookup`, which takes **no arguments**. One lookup per message.
+2. **The writer**, a model call of its own, turns the Owner's message into `search` words or a `weather` town (`web_lookup/query.py`). Code checks the form.
+3. **The lookup daemon** (`com.aiplatform.web-lookup`, user `aiegress`) checks it again and sends it through the egress proxy (`service.py`, `transport.py`).
+4. **The reader**, a model call with no tools, turns up to five results into a short answer and points with source numbers (`reading.py`). Code drops a point whose numbers aren't in its source. A forecast skips this step: code reads the numbers.
+5. Atlas answers from those fields. Code adds what was looked up and the source links under the reply (`reply_links.py`).
+
+### 17.2 What can leave the Mac
+
+- Search words written only from the Owner's last message and up to two before it. The writer never sees a note, a tool result, a summary or a reply of Atlas's, so nothing Atlas has read can end up in a search.
+- For weather, a town's name and position. The home town is in a file on the Mac, set at the desk. No device location is used.
+- The daemon refuses a query the scrubber (§4.3) finds an email, phone, address, account number or key in, and one over 120 characters. A `restricted` chat gets no lookup at all.
+- The Owner sees every search under the reply. The audit log records that a lookup happened, not what it was.
+
+### 17.3 What a page can do
+
+A page can lie, and Atlas may repeat it: the sources are there to check. It can't do more:
+
+- The reader has no tools, and Atlas gets fields, not text. Atlas holds no tool that changes anything (§15), and a turn that looked something up can't start build work.
+- **Links.** A page could get Atlas to write a link with something from a note in its address, and one tap would send it. So every link a model writes loses its `https:` and shows as words, unless the Owner typed it or it was already a source in that chat. Atlas never sees the addresses; code adds them.
+
+### 17.4 Where it goes
+
+| | Source | Terms |
+| --- | --- | --- |
+| Weather | [Open-Meteo](https://open-meteo.com/en/terms) | No key or account; free for private use under 10,000 calls a day; logs kept 90 days; the source is named |
+| Search | [Tavily](https://docs.tavily.com/documentation/keyless) without an account [DEFAULT, the Owner chooses] | Free with an unpublished limit; it [may use queries](https://www.tavily.com/privacy) to improve its service |
+
+[Brave](https://api-dashboard.search.brave.com/documentation/pricing) is the alternative: $5 per 1,000 searches with $5 of credit a month, [queries kept at most 90 days](https://api-dashboard.search.brave.com/privacy-policy), and an account the Owner opens. Running SearXNG on the Mac was left out: it needs no company of its own, but the engines it asks often block it. Changing company means one adapter, its host in the policy and, for Brave, a secret.
+
+The `lookup` network profile lists exactly these hosts, so the wide `research` profile stays unused. Limits: 100 searches and 200 forecasts a day.
+
+**Desk step:** `policy.yaml` changes only at the desk, and the home town is set there too. Until then Atlas isn't offered the tool.
+
+### 17.5 Adversarial review, 2026-12-24
+
+By the author before queueing (standing rule). Each returned task gets a full frontier review.
+
+| # | Finding | Change |
+| --- | --- | --- |
+| 1 | Once chat reads notes, a search written by Atlas can carry them out | A separate writer that sees only the Owner's typed words; the tool takes no arguments, and any the model adds are ignored and not logged |
+| 2 | Atlas's earlier replies can quote notes, so "the chat so far" isn't safe either | Only turns the Owner wrote, on this branch, up to the question |
+| 3 | A link in a reply can carry a note out on one tap | Links by a model are broken; allowed ones match exactly |
+| 4 | Removing `https:` can join two halves into a new address, and Python and the browser disagree about blank space | A marker is put in its place, four named characters end an address, and a property test checks both |
+| 5 | A page's title is its author's text | The source list shows the site's name only |
+| 6 | Brain's process holds the Owner's chats and would need the internet | It doesn't get it: a daemon with one caller and three hosts |
+| 7 | The `research` profile allows every host | A new profile with exact names |
+| 8 | Redirects, endless answers, a slow site | No redirects, 512 KiB, 20 seconds |
+| 9 | The local model makes up numbers when it sums up | A number has to be in the source |
+| 10 | "Nothing sent" under each reply would be false | Removed; the reply says what was looked up |
+
+**Accepted:** the Owner's own words can be private, and the writer may use them; the search is shown, short and scrubbed, but a person's name can get through. Text the Owner pastes into chat counts as typed. A wrong page can give a wrong answer. Whether the local model writes good searches, and how long a lookup takes, is unknown until it runs on the Mac: check 20 questions, five of them weather, before calling it done.
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 

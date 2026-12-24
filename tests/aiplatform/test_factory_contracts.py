@@ -51,8 +51,16 @@ CONTRACTS = {
     "weekly_numbers": "f262b100ebaa7861",
 }
 SRC_CONTRACTS = {
+    "aiplatform.pipeline_engine.lead_web": "5e36ce7e21a675f1",
+    "aiplatform.pipeline_engine.reply_links": "729cf908cca1dcbf",
     "aiplatform.voice.speech": "6f8955f634cfd068",
     "aiplatform.wayfinder": "24537f394df4607f",
+    "aiplatform.web_lookup.query": "a0a3835229492160",
+    "aiplatform.web_lookup.reading": "8addf118bc7b27f7",
+    "aiplatform.web_lookup.search": "7de1744cf955309c",
+    "aiplatform.web_lookup.service": "b379deacceb11c0d",
+    "aiplatform.web_lookup.transport": "8201de09551be853",
+    "aiplatform.web_lookup.weather": "98c6abb8bebfdc54",
 }
 """Interface stubs under ``src/`` that queue tasks fill in, by import name."""
 
