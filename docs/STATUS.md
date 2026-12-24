@@ -81,9 +81,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),
-  read from the queue's `work.json` and answered through the outbox (specs `rq1` to `rq6`). They
-  stay "not built" until the bodies are in. The page is built (`/idea-chats`): a box under each of
-  Spark's questions, the framed idea with changes, the approval and the way to the install. New
+  read from the queue's `work.json` and answered through the outbox (specs `rq1` to `rq6`).
+  `rq1`, which reads one request, is in; `rq1t` closes gaps in its tests. The rest stays "not
+  built" until the bodies are in. The page is built (`/idea-chats`): a box under each of Spark's
+  questions, the framed idea with changes, the approval and the way to the install. New
   work and "Your requests" on Jobs show only once it opens. To open it, wire `rfi5` and `rq6`,
   check the page on real answers, then set `cleared` in `build.py`.
 
