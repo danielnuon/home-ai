@@ -18,6 +18,7 @@ _fake_run = type(
     (),
     {
         "IMAGE": "fake-image",
+        "TASKS": Path("/nonexistent/work"),
         "run_args": lambda *a: [],
         "proxy_problems": lambda *a: [],
     },
@@ -156,7 +157,7 @@ class TestPreflight:
 
         def fake_run_contained(run, check_dir, cls, check, log):
             if check == "ruff check a/x.py":
-                return False, "lint error"
+                return False, "exit 1"
             return True, "ok"
 
         orig_rc = tq.run_contained
@@ -261,8 +262,8 @@ class TestPreflight:
         try:
             passed, _note = tq.preflight(task, "main", q, log)
             assert passed is True
-            # The preflight folder should be gone
-            assert not (q.root / "preflight" / "task-1").exists()
+            # Nothing is made in the queue's own folder (test_pf2 covers the real one)
+            assert not (q.root / "preflight").exists()
         finally:
             self._unpatch_sh(tq, orig_sh)
             tq.run_contained = orig_rc  # type: ignore[assignment]

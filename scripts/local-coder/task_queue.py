@@ -609,6 +609,8 @@ class Queue:
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
+            task.update({k: outcome[k] for k in ("sha", "risk") if k in outcome})
+            task.pop("review", None)  # an approval was for the commit before this one
             self.save(task, "review", task["note"])
             return
         if outcome.get("infra"):
@@ -1197,15 +1199,17 @@ def _base_sha(base: str) -> str | None:
 def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
     """Run baseline checks on the unchanged starting code.
 
-    Clones REPO into ``q.root / "preflight" / task["id"] / "repo"`` exactly like verify does
-    (no hardlinks, no checkout, then a detached checkout of ``base``).  Runs each baseline
-    check with ``run_contained``.  The first failure returns ``(False, note)``; all passing
-    returns ``(True, "n baseline checks passed")``.  The preflight folder is removed in a
+    Clones REPO into ``run.TASKS / "preflight-<id>" / "repo"`` exactly like verify does (no
+    hardlinks, no checkout, then a detached checkout of ``base``): the sandbox mounts nothing
+    from the queue's own folder.  Runs each baseline check with ``run_contained``.  The first
+    failure returns ``(False, note)``; a check that could not start returns ``(True, "baseline
+    skipped: ...")``, because that is not the spec's fault; all passing returns ``(True, "n
+    baseline checks passed")``.  The preflight folder is removed in a
     ``finally``.  Clone/checkout failures return ``(True, "baseline skipped: clone failed")``.
     """
     import run  # needs the local-coder venv (mini-swe-agent), so only imported on the fly
 
-    clone_dir = q.root / "preflight" / task["id"]
+    clone_dir = run.TASKS / f"preflight-{task['id']}"
     clone = clone_dir / "repo"
     sha = _base_sha(base)
     if sha is None:
@@ -1220,6 +1224,8 @@ def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
         baseline = baseline_checks(checks, lambda p: (clone / p).exists())
         for check in baseline:
             ok, why = run_contained(run, clone_dir, task["class"], str(check), log)
+            if not ok and not why.startswith("exit "):
+                return True, f"baseline skipped: {why}"
             if not ok:
                 return False, f"check fails before any change: {check} ({why})"
         return True, f"{len(baseline)} baseline checks passed"
@@ -1261,6 +1267,34 @@ def _publish_or_fail(task: Task, result: dict[str, Any], log: Path) -> str:
     if where == "refused: only public code jobs are pushed":
         raise AttemptFailed(where, final=True)
     raise AttemptFailed(where, infra=True)
+
+
+def published_commit(branch: str) -> str:
+    """The commit ``branch`` points to in the mini's own repo.
+
+    Read there, never from the clone that ran the tests: the queue has just pushed it.
+
+    Args:
+        branch: The branch :func:`publish` pushed, ``local/<id>``.
+
+    Returns:
+        The full commit id.
+
+    Raises:
+        AttemptFailed: Git gave no full commit id; the attempt is tried again later.
+    """
+    cmd = ["git", "-C", str(REPO), "rev-parse", "--verify", f"refs/heads/{branch}"]
+    done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+    sha = done.stdout.strip()
+    if done.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise AttemptFailed("failed: rev-parse", infra=True)
+    return sha
+
+
+def risk_of(spec: str) -> str:
+    """The risk a spec's front matter names: ``R0``, ``R1`` or ``R2``; anything else is ``R1``."""
+    risk = parse_front(spec).get("risk")
+    return risk if risk in ("R0", "R1", "R2") else "R1"
 
 
 class AttemptFailed(Exception):
@@ -1422,7 +1456,9 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     if not passed:
         raise AttemptFailed(note)
     where = _publish_or_fail(task, result, log)
-    return {"ok": True, "branch": where, "note": note}
+    risk = risk_of((q.root / "tasks" / f"{task['id']}.md").read_text())
+    sha = published_commit(where)
+    return {"ok": True, "branch": where, "sha": sha, "risk": risk, "note": note}
 
 
 def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:

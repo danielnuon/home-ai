@@ -23,9 +23,17 @@ lr4 write the bodies; the docstrings, signatures and constants are the contract 
 ``test_factory_contracts.py``).
 """
 
+import argparse
+import json
+import re
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import Any, NoReturn
+from pathlib import Path
+from typing import Any
+
+import diffcheck
+import review_job
+import verdict
 
 REVIEWERS = (("qwen3.6-27b", "mlx-community/Qwen3.6-27B-OptiQ-4bit"),)
 """Models that may review, best first: the name in ``models.lock`` and the repository."""
@@ -55,16 +63,80 @@ OUTCOMES = (
 """Every value :func:`compare` returns."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _qualifies_basic(t: Mapping[str, Any]) -> bool:
+    """Check basic qualification: job, data_class, was_private, branch."""
+    tid = t.get("id", "")
+    if t.get("job") not in (None, "code"):
+        return False
+    if t.get("data_class") != "public":
+        return False
+    if t.get("was_private"):
+        return False
+    return bool(t.get("branch") == "local/" + tid)
 
-    Args:
-        task: The queue task id.
 
-    Raises:
-        NotImplementedError: Always.
+def _qualifies_state(t: Mapping[str, Any], frontier: Mapping[str, Mapping[str, Any]]) -> bool:
+    """Check state qualification: done/cancelled/superseded need frontier record."""
+    state = t.get("state")
+    if state == "review":
+        return True
+    if state in ("done", "cancelled", "superseded"):
+        tid = t.get("id", "")
+        return tid in frontier
+    return False
+
+
+def _qualifies_local_review(t: Mapping[str, Any]) -> bool:
+    """Check local_review sha does not match task sha."""
+    lr = t.get("local_review")
+    if lr is not None:
+        task_sha = t.get("sha")
+        if task_sha is None:
+            return False
+        if lr.get("sha") == task_sha:
+            return False
+    return True
+
+
+def _qualifies_review_task(
+    t: Mapping[str, Any],
+    id_to_task: dict[str, Mapping[str, Any]],
+) -> bool:
+    """Check no review task blocks this task.
+
+    A review task blocks unless it has reviews==this_id, is not
+    pending/running, and its review_sha differs from the task's sha
+    (the task must have one).
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    tid = t.get("id", "")
+    rid = review_job.review_id(tid)
+    if rid not in id_to_task:
+        return True
+    rev_task = id_to_task[rid]
+    reviews = rev_task.get("reviews")
+    state = rev_task.get("state")
+    task_sha = t.get("sha")
+    review_sha = rev_task.get("review_sha")
+    if reviews != tid:
+        return False
+    if state in ("pending", "running"):
+        return False
+    return bool(task_sha and review_sha != task_sha)
+
+
+def _task_qualifies(
+    t: Mapping[str, Any],
+    frontier: Mapping[str, Mapping[str, Any]],
+    id_to_task: dict[str, Mapping[str, Any]],
+) -> bool:
+    """Check whether a task qualifies for review."""
+    if not _qualifies_basic(t):
+        return False
+    if not _qualifies_state(t, frontier):
+        return False
+    if not _qualifies_local_review(t):
+        return False
+    return _qualifies_review_task(t, id_to_task)
 
 
 def pick_reviewer(loaded: Collection[str], coder: str) -> str | None:
@@ -80,8 +152,10 @@ def pick_reviewer(loaded: Collection[str], coder: str) -> str | None:
     Returns:
         The reviewer's name in ``models.lock``, or None.
     """
-    _ = (loaded, coder)
-    _not_written("lr1-candidates")
+    for name, repo in REVIEWERS:
+        if name in loaded and repo != coder:
+            return name
+    return None
 
 
 def coder_of(task: Mapping[str, Any]) -> str:
@@ -96,8 +170,14 @@ def coder_of(task: Mapping[str, Any]) -> str:
     Returns:
         The model repository.
     """
-    _ = task
-    _not_written("lr1-candidates")
+    history = task.get("history") or []
+    for entry in reversed(history):
+        if entry.get("ok") is True:
+            model = entry.get("model")
+            if isinstance(model, str) and model:
+                return model
+            return DEFAULT_CODER
+    return DEFAULT_CODER
 
 
 def candidates(
@@ -130,8 +210,34 @@ def candidates(
     Returns:
         The ids, best first.
     """
-    _ = (tasks, frontier)
-    _not_written("lr1-candidates")
+    # Calculate room: MAX_OPEN minus review tasks that are pending or running
+    open_count = sum(
+        1 for t in tasks if t.get("job") == "review" and t.get("state") in ("pending", "running")
+    )
+    room = max(0, MAX_OPEN - open_count)
+
+    # Build a lookup: task_id -> task
+    id_to_task: dict[str, Mapping[str, Any]] = {t.get("id", ""): t for t in tasks}
+
+    qualified = [t for t in tasks if _task_qualifies(t, frontier, id_to_task)]
+
+    # Sort with three stable sorts: by id, then by updated desc, then by group
+    # Group: fix/rejected=0, other frontier=1, rest=2
+    def _group(t: Mapping[str, Any]) -> int:
+        tid = t.get("id", "")
+        f = frontier.get(tid)
+        if f is not None:
+            verdict = f.get("verdict", "")
+            if verdict in ("fix", "rejected"):
+                return 0
+            return 1
+        return 2
+
+    qualified.sort(key=lambda t: t.get("id", ""))
+    qualified.sort(key=lambda t: str(t.get("updated") or ""), reverse=True)
+    qualified.sort(key=_group)
+
+    return [t.get("id", "") for t in qualified[:room]]
 
 
 def verdict_text(patch: str) -> str:
@@ -152,8 +258,22 @@ def verdict_text(patch: str) -> str:
             than once, it has no lines, or its ``new file mode`` is not ``100644`` or
             ``100755`` (a link or a submodule).
     """
-    _ = patch
-    _not_written("lr2-read-review")
+    path = re.escape(review_job.VERDICT_PATH)
+    headers = re.findall(rf"^diff --git a/{path} b/{path}\n(.*)$", patch, re.MULTILINE)
+    if len(headers) != 1:
+        raise ValueError("the review wrote no verdict file")
+
+    next_line = headers[0]
+    if not next_line.startswith("new file mode "):
+        raise ValueError("the review wrote no verdict file")
+    if next_line not in ("new file mode 100644", "new file mode 100755"):
+        raise ValueError("the verdict is not a plain file")
+
+    files = [fd for fd in diffcheck.parse_diff(patch) if fd.path == review_job.VERDICT_PATH]
+    if len(files) != 1 or not files[0].created or not files[0].added:
+        raise ValueError("the review wrote no verdict file")
+
+    return "\n".join(line for _, line in files[0].added)
 
 
 def read_review(patch: str, meta: Mapping[str, Any]) -> dict[str, Any]:
@@ -175,8 +295,40 @@ def read_review(patch: str, meta: Mapping[str, Any]) -> dict[str, Any]:
     Returns:
         The record.
     """
-    _ = (patch, meta)
-    _not_written("lr2-read-review")
+    record: dict[str, Any] = {
+        "version": RECORD_VERSION,
+        "verdict": "none",
+        "blocks": None,
+        "findings": [],
+        "probes": 0,
+        "error": "",
+        "model": meta.get("model"),
+        "sha": meta.get("sha"),
+        "time": meta.get("time"),
+        "minutes": meta.get("minutes"),
+    }
+
+    try:
+        text = verdict_text(patch)
+        parsed = verdict.parse_verdict(text)
+    except ValueError as exc:
+        record["error"] = str(exc)[:MAX_ERROR]
+        return record
+    except RecursionError:
+        record["error"] = "the verdict is nested too deeply"
+        return record
+
+    is_blocking = verdict.blocks(parsed, 0)
+    record["verdict"] = parsed.verdict
+    record["blocks"] = is_blocking
+    record["findings"] = [
+        {"file": f.file, "line": f.line, "severity": f.severity, "why": f.why}
+        for f in parsed.findings
+    ]
+    record["probes"] = len(parsed.probes)
+    record["error"] = ""
+
+    return record
 
 
 def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
@@ -197,8 +349,47 @@ def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
         The records by id, the last valid line winning, and one ``"line <n>: <why>"`` per bad
         line (1-based; ``why`` never quotes the line).
     """
-    _ = text
-    _not_written("lr3-compare")
+    lines = text.split("\n")
+    records: dict[str, dict[str, Any]] = {}
+    problems: list[str] = []
+
+    for lineno, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+        except (ValueError, RecursionError):
+            problems.append(f"line {lineno}: not JSON")
+            continue
+        if not isinstance(data, dict):
+            problems.append(f"line {lineno}: not an object")
+            continue
+        if not data.keys() <= set(FRONTIER_KEYS):
+            problems.append(f"line {lineno}: unknown key")
+            continue
+        checks: dict[str, bool] = {}
+        id_val = data.get("id")
+        checks["id"] = (
+            isinstance(id_val, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", id_val) is not None
+        )
+        checks["verdict"] = data.get("verdict") in FRONTIER_VERDICTS
+        sha_val = data.get("sha")
+        checks["sha"] = sha_val is None or (
+            isinstance(sha_val, str) and re.fullmatch(r"[0-9a-f]{40}", sha_val) is not None
+        )
+        conf = data.get("confirmed")
+        checks["confirmed"] = conf is None or type(conf) is bool
+        checks["reviewer"] = data.get("reviewer") is None or isinstance(data.get("reviewer"), str)
+        checks["time"] = data.get("time") is None or isinstance(data.get("time"), str)
+        checks["defect"] = data.get("defect") is None or isinstance(data.get("defect"), str)
+        for field_name, valid in checks.items():
+            if not valid:
+                problems.append(f"line {lineno}: bad {field_name}")
+                break
+        else:
+            records[data["id"]] = data
+
+    return records, problems
 
 
 def compare(frontier: Mapping[str, Any], local: Mapping[str, Any] | None) -> str:
@@ -224,8 +415,26 @@ def compare(frontier: Mapping[str, Any], local: Mapping[str, Any] | None) -> str
     Returns:
         One of :data:`OUTCOMES`.
     """
-    _ = (frontier, local)
-    _not_written("lr3-compare")
+    if not local:
+        return "no_local"
+    f_sha = frontier.get("sha")
+    l_sha = local.get("sha")
+    if f_sha is not None and l_sha is not None and f_sha != l_sha:
+        return "other_commit"
+    if local.get("verdict") not in verdict.VERDICTS:
+        return "unreadable"
+    blocks = local.get("blocks") is True
+    if not blocks:
+        return "agree" if frontier.get("verdict") == "as_is" else "miss"
+    confirmed = frontier.get("confirmed")
+    if confirmed is None:
+        return "to_confirm"
+    fv = frontier.get("verdict")
+    return (
+        ("extra_catch", "false_alarm")[not confirmed]
+        if fv == "as_is"
+        else ("catch", "wrong_reason")[not confirmed]
+    )
 
 
 def rates(outcomes: Iterable[str]) -> dict[str, tuple[int, int]]:
@@ -241,8 +450,40 @@ def rates(outcomes: Iterable[str]) -> dict[str, tuple[int, int]]:
     Returns:
         ``{"caught": (n, of), "false_alarms": (n, of)}``.
     """
-    _ = outcomes
-    _not_written("lr3-compare")
+    outcomes_list = list(outcomes)
+    caught = outcomes_list.count("catch")
+    defective = sum(1 for o in outcomes_list if o in ("catch", "miss", "wrong_reason"))
+    alarms = outcomes_list.count("false_alarm")
+    accepted = sum(1 for o in outcomes_list if o in ("agree", "false_alarm", "extra_catch"))
+    return {"caught": (caught, defective), "false_alarms": (alarms, accepted)}
+
+
+def _share(pair: tuple[int, int]) -> str:
+    """Return a share string for the Owner.
+
+    Args:
+        pair: A (count, total) tuple.
+
+    Returns:
+        ``no data yet`` when total is 0, otherwise ``<n> of <of> (<percent>%)``.
+    """
+    n, of = pair
+    if of == 0:
+        return "no data yet"
+    return f"{n} of {of} ({round(100 * n / of)}%)"
+
+
+def _cell(value: object) -> str:
+    """Format a table cell.
+
+    Args:
+        value: The value to format.
+
+    Returns:
+        A single-line string with whitespace collapsed, ``|`` replaced by ``/``,
+        truncated to 120 characters.
+    """
+    return " ".join(str(value or "").split()).replace("|", "/")[:120]
 
 
 def report(
@@ -276,8 +517,68 @@ def report(
     Returns:
         The Markdown, ending with one newline.
     """
-    _ = (tasks, frontier, problems)
-    _not_written("lr4-report")
+    by_id = {task["id"]: task.get("local_review") for task in tasks}
+    results = [(fid, compare(frontier[fid], by_id.get(fid))) for fid in sorted(frontier)]
+
+    found = rates(result for _, result in results)
+
+    caught = found["caught"]
+    false_alarms = found["false_alarms"]
+    to_confirm_count = sum(1 for _, r in results if r == "to_confirm")
+
+    parts: list[str] = []
+    parts.append("# Local reviewer compared with the frontier reviews")
+    parts.append(
+        f"- Defects it caught: {_share(caught)}\n"
+        f"- False alarms on good branches: {_share(false_alarms)}\n"
+        f"- Waiting for someone to compare the findings: {to_confirm_count}"
+    )
+
+    # Totals
+    outcome_counts: dict[str, int] = {}
+    for _, r in results:
+        outcome_counts[r] = outcome_counts.get(r, 0) + 1
+
+    totals_lines = []
+    for outcome in OUTCOMES:
+        if outcome_counts.get(outcome, 0) > 0:
+            totals_lines.append(f"- {outcome}: {outcome_counts[outcome]}")
+
+    parts.append("## Totals")
+    if totals_lines:
+        parts.append("\n".join(totals_lines))
+    else:
+        parts.append("- nothing reviewed yet")
+
+    # By task table
+    parts.append("## By task")
+
+    rows: list[str] = []
+    for fid, outcome in results:
+        local = by_id.get(fid)
+        if local:
+            row = [
+                fid,
+                frontier[fid].get("verdict", ""),
+                local.get("verdict", ""),
+                outcome,
+                frontier[fid].get("defect", ""),
+            ]
+            rows.append("| " + " | ".join(_cell(v) for v in row) + " |")
+
+    if rows:
+        header = "| Task | Frontier | Local | Result | Defect |"
+        rule = "|---|---|---|---|---|"
+        parts.append("\n".join([header, rule, *rows]))
+    else:
+        parts.append("Nothing yet.")
+
+    # Problems
+    if problems:
+        parts.append("## Lines that could not be read")
+        parts.append("\n".join(f"- {_cell(p)}" for p in problems))
+
+    return "\n\n".join(parts) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -292,8 +593,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0.
     """
-    _ = argv
-    _not_written("lr4-report")
+    parser = argparse.ArgumentParser(prog="local_review.py")
+    parser.add_argument("--root", type=Path, required=True)
+    args = parser.parse_args(argv)
+    tasks = json.loads((args.root / "status.json").read_text())["tasks"]
+    frontier_path = args.root / FRONTIER_FILE
+    text = frontier_path.read_text() if frontier_path.is_file() else ""
+    records, problems = frontier_records(text)
+    sys.stdout.write(report(tasks, records, problems))
+    return 0
 
 
 if __name__ == "__main__":

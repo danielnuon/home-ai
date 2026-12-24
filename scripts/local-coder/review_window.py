@@ -25,8 +25,9 @@ docstrings, signatures and constants are the contract (pinned in ``test_factory_
 """
 
 import datetime
+import json
+import math
 from dataclasses import dataclass
-from typing import NoReturn
 
 PHASES = ("code", "closing", "opening", "review", "leaving", "restart")
 SETTINGS_FILE = "config/factory/review_window.json"
@@ -35,18 +36,6 @@ STATE_FILE = "review-window.json"
 MAX_HOURS = 5
 GRACE_MINUTES = 30
 """Added to the time asked of the worker, so a review that started in time can finish."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"local queue task {task} writes this")
 
 
 @dataclass(frozen=True)
@@ -98,8 +87,28 @@ def parse_settings(text: str) -> Settings:
     Returns:
         The settings.
     """
-    _ = text
-    _not_written("rw4-window-phases")
+    try:
+        raw = json.loads(text)
+    except (ValueError, RecursionError):
+        return Settings()
+    if not isinstance(raw, dict) or set(raw) != {"enabled", "start_hour", "hours"}:
+        return Settings()
+    enabled, start, hours = raw["enabled"], raw["start_hour"], raw["hours"]
+    typed = type(enabled) is bool and type(start) is int and type(hours) is int
+    if not typed or not 0 <= start <= 23 or not 1 <= hours <= MAX_HOURS:
+        return Settings()
+    return Settings(enabled, start, hours)
+
+
+def _start(now: datetime.datetime, settings: Settings) -> datetime.datetime | None:
+    """The start of the window ``now`` is in, or None."""
+    if not settings.enabled:
+        return None
+    for day in (now.date(), now.date() - datetime.timedelta(days=1)):
+        start = datetime.datetime.combine(day, datetime.time(settings.start_hour))
+        if start <= now < start + datetime.timedelta(hours=settings.hours):
+            return start
+    return None
 
 
 def night(now: datetime.datetime, settings: Settings) -> str:
@@ -115,8 +124,34 @@ def night(now: datetime.datetime, settings: Settings) -> str:
     Returns:
         The date, or ``""``.
     """
-    _ = (now, settings)
-    _not_written("rw4-window-phases")
+    start = _start(now, settings)
+    return start.date().isoformat() if start else ""
+
+
+def _after_code(facts: Facts, tonight: str) -> str:
+    if facts.window_open:
+        return "review"
+    if facts.waiting and tonight not in ("", facts.last_night):
+        return "closing"
+    return "code"
+
+
+def _after_closing(facts: Facts, tonight: str) -> str:
+    if tonight == "" or not facts.waiting:
+        return "code"
+    if facts.running == 0:
+        return "opening"
+    return "closing"
+
+
+def _after_review(facts: Facts, tonight: str) -> str:
+    if not facts.window_open:
+        return "code"
+    if facts.update or tonight == "":
+        return "leaving"
+    if not facts.waiting and facts.running == 0:
+        return "leaving"
+    return "review"
 
 
 def next_phase(phase: str, facts: Facts, settings: Settings) -> str:
@@ -148,8 +183,20 @@ def next_phase(phase: str, facts: Facts, settings: Settings) -> str:
     Raises:
         ValueError: ``phase`` is not one of :data:`PHASES`.
     """
-    _ = (phase, facts, settings)
-    _not_written("rw4-window-phases")
+    if phase not in PHASES:
+        raise ValueError(f"unknown phase {phase!r}")
+    if facts.update and phase in ("code", "closing"):
+        return "restart"
+    tonight = night(facts.now, settings)
+
+    dispatch: dict[str, str] = {
+        "code": _after_code(facts, tonight),
+        "closing": _after_closing(facts, tonight),
+        "opening": "review" if facts.window_open else "code",
+        "review": _after_review(facts, tonight),
+        "leaving": "code" if facts.running == 0 and not facts.window_open else "leaving",
+    }
+    return dispatch.get(phase, "restart")
 
 
 def may_start(phase: str, job: str | None) -> bool:
@@ -165,8 +212,9 @@ def may_start(phase: str, job: str | None) -> bool:
     Returns:
         True when it may start.
     """
-    _ = (phase, job)
-    _not_written("rw4-window-phases")
+    if phase == "review":
+        return job == "review"
+    return phase == "code" and job != "review"
 
 
 def ask_minutes(now: datetime.datetime, settings: Settings) -> int:
@@ -179,5 +227,8 @@ def ask_minutes(now: datetime.datetime, settings: Settings) -> int:
     Returns:
         Minutes left, rounded up, plus :data:`GRACE_MINUTES`; 0 outside the window.
     """
-    _ = (now, settings)
-    _not_written("rw4-window-phases")
+    start = _start(now, settings)
+    if start is None:
+        return 0
+    left = start + datetime.timedelta(hours=settings.hours) - now
+    return math.ceil(left.total_seconds() / 60) + GRACE_MINUTES
