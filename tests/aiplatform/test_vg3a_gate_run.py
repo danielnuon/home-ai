@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 _PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "task_queue.py"
 _SPEC = importlib.util.spec_from_file_location("task_queue", _PATH)
 assert _SPEC is not None and _SPEC.loader is not None
@@ -451,7 +453,7 @@ def test_gate_run_timeout(tmp_path: Path, monkeypatch: Any) -> None:
 
 
 def test_gate_run_proxy_problem(tmp_path: Path, monkeypatch: Any) -> None:
-    """A proxy problem gives (125, '') and sh is never called."""
+    """A proxy problem is not the task's fault, and sh is never called."""
     log = tmp_path / "log.txt"
     sh_called = []
 
@@ -469,14 +471,14 @@ def test_gate_run_proxy_problem(tmp_path: Path, monkeypatch: Any) -> None:
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
     run = _make_run_with_proxy(problems=["some problem"])
-    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-    assert code == 125
-    assert output == ""
+    with pytest.raises(tq.AttemptFailed) as stop:
+        tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert (stop.value.note, stop.value.infra) == ("gate: containment refused", True)
     assert len(sh_called) == 0
 
 
 def test_gate_run_failed_create(tmp_path: Path, monkeypatch: Any) -> None:
-    """A failed create gives (125, '')."""
+    """A failed create is not the task's fault."""
     log = tmp_path / "log.txt"
     sh_called = []
 
@@ -494,9 +496,9 @@ def test_gate_run_failed_create(tmp_path: Path, monkeypatch: Any) -> None:
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
     run = _make_run_with_proxy()
-    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-    assert code == 125
-    assert output == ""
+    with pytest.raises(tq.AttemptFailed) as stop:
+        tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert (stop.value.note, stop.value.infra) == ("gate: the sandbox could not be made", True)
     assert len(sh_called) == 0
 
 
@@ -542,7 +544,9 @@ def test_gate_run_container_removed_on_proxy(tmp_path: Path, monkeypatch: Any) -
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
     run = _make_run_with_proxy(problems=["refused"])
-    tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    with pytest.raises(tq.AttemptFailed) as stop:
+        tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert (stop.value.note, stop.value.infra) == ("gate: containment refused", True)
     assert len(rm_calls) == 1
 
 
@@ -571,7 +575,7 @@ def test_gate_run_container_removed_on_timeout(tmp_path: Path, monkeypatch: Any)
 
 
 def test_gate_run_container_removed_on_failed_create(tmp_path: Path, monkeypatch: Any) -> None:
-    """A failed create gives (125, '') and no container to remove."""
+    """A failed create is not the task's fault, and there is no container to remove."""
     log = tmp_path / "log.txt"
     rm_calls: list[Any] = []
 
@@ -585,8 +589,8 @@ def test_gate_run_container_removed_on_failed_create(tmp_path: Path, monkeypatch
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
     run = _make_run_with_proxy()
-    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-    assert code == 125
-    assert output == ""
+    with pytest.raises(tq.AttemptFailed) as stop:
+        tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert (stop.value.note, stop.value.infra) == ("gate: the sandbox could not be made", True)
     # No container was created, so no removal
     assert len(rm_calls) == 0
