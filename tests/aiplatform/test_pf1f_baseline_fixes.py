@@ -11,13 +11,14 @@ _DIR = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 
 
 @pytest.fixture(autouse=True)
-def _setup_task_queue(monkeypatch: pytest.MonkeyPatch) -> Any:
+def _setup_task_queue(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     # Insert a fake run module so run_contained can be called without docker
     _fake_run = type(
         "run",
         (),
         {
             "IMAGE": "fake-image",
+            "TASKS": tmp_path / "work",
             "run_args": lambda *a: [],
             "proxy_problems": lambda *a: [],
         },
@@ -89,7 +90,7 @@ class TestPreflightRunContainedArg:
         assert len(captured_dirs) == 1
         d = captured_dirs[0]
         # The key check: d should be clone_dir, so d / "repo" is the clone folder
-        expected_clone_dir = _root / "preflight" / task["id"]
+        expected_clone_dir = tmp_path / "work" / "preflight-test-task"
         assert d == expected_clone_dir
 
 
