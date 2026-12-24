@@ -74,6 +74,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import diffcheck
 import host_stats
 import local_review
 import occupancy
@@ -85,6 +86,7 @@ import sandbox_kills
 import shim
 import spec_check
 import verify_gates
+import work_plan
 
 HERE = Path(__file__).resolve().parent
 HOME_AI = Path.home() / "home-ai"
@@ -1804,6 +1806,48 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     risk = risk_of((q.root / "tasks" / f"{task['id']}.md").read_text())
     sha = published_commit(where)
     return {"ok": True, "branch": where, "sha": sha, "risk": risk, "note": note}
+
+
+def _clear(text: str) -> bool:
+    """Whether the scrubber finds no secret and no personal data in ``text``."""
+    src = str(HERE.parents[1] / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    from aiplatform.inference import scrubber
+
+    return bool(scrubber.scan(text).clear)
+
+
+def read_plan(step: str, patch: str, base: str) -> dict[str, Any]:
+    """Read a planner's answer out of its patch and check it; the planner's folder stays unread.
+
+    Args:
+        step: ``"requirements"`` or ``"plan"``.
+        patch: The run's ``patch.diff``.
+        base: The commit the planner started from; its protected list and files count.
+
+    Returns:
+        What ``work_items.store_answer`` stores for this step.
+
+    Raises:
+        AttemptFailed: The base has no protected list.
+        ValueError: Another ``step``, or an answer the parser refuses; the message says what to
+            change and quotes nothing.
+    """
+    if step == "requirements":
+        text = work_plan.created_text(patch, work_plan.REQUIREMENTS_FILE)
+        return work_plan.parse_requirements(text, _clear)
+    if step != "plan":
+        raise ValueError("not a planner step")
+    protected = _base_file(base, "config/factory/protected_paths.txt")
+    if protected is None:
+        raise AttemptFailed("protected list missing on the base", infra=True)
+    slices = work_plan.parse_plan(
+        work_plan.created_text(patch, work_plan.PLAN_FILE),
+        diffcheck.load_patterns(protected),
+        lambda path: _base_file(base, path) is not None,
+    )
+    return {"version": 1, "slices": slices}
 
 
 def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
