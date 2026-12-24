@@ -4,10 +4,16 @@ On the installed Brain this class is never real (it lives in the mock package), 
 chat stays "Not built yet" until ``SessionIdeas`` over the local planner replaces it.
 """
 
-from typing import NoReturn
-
+from aiplatform.jobs.idea_chat import IdeaTurn, rounds_left, wants_frame
 from aiplatform.jobs.idea_sessions import idea_title
-from control_center.contract.ideas import IDEAS_SHOWN, IdeaList, IdeaRow, IdeaView
+from control_center.backends.errors import ConflictError, NotFoundError
+from control_center.contract.ideas import (
+    IDEAS_SHOWN,
+    IdeaList,
+    IdeaRow,
+    IdeaTurnView,
+    IdeaView,
+)
 
 MOCK_QUESTIONS = ("Who is it for?", "What does done look like?", "What must it never do?")
 """The canned planner questions, asked in this order each round."""
@@ -18,16 +24,9 @@ MOCK_FRAMED = (
 """The canned framed body."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+def _to_idea_turn(t: IdeaTurnView) -> IdeaTurn:
+    """Convert a stored turn to an IdeaTurn for idea_chat helpers."""
+    return IdeaTurn(role=t.role, text=t.text)
 
 
 class MockIdeas:
@@ -47,6 +46,7 @@ class MockIdeas:
     def __init__(self) -> None:
         """Start with no ideas."""
         self._ideas: dict[str, IdeaView] = {}
+        self._counter: int = 0
 
     def recent(self) -> IdeaList:
         """The newest ``IDEAS_SHOWN`` conversations, newest first."""
@@ -60,25 +60,96 @@ class MockIdeas:
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation with the canned questions."""
-        _ = text
-        _not_written("im1-mock-ideas")
+        self._counter += 1
+        idea_id = f"idea-mock-{self._counter}"
+        questions_text = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(MOCK_QUESTIONS))
+        planner_turn = IdeaTurnView(role="planner", text=questions_text)
+        idea_view = IdeaView(
+            id=idea_id,
+            idea=text,
+            state="asking",
+            turns=[planner_turn],
+            rounds_left=rounds_left([_to_idea_turn(planner_turn)]),
+            framed="",
+            note_rel="",
+            request_rel="",
+        )
+        self._ideas[idea_id] = idea_view
+        return idea_view
 
     def get(self, idea_id: str) -> IdeaView:
         """One conversation."""
-        _ = idea_id
-        _not_written("im1-mock-ideas")
+        if idea_id not in self._ideas:
+            raise NotFoundError(f"idea {idea_id} not found")
+        return self._ideas[idea_id]
 
     def answer(self, idea_id: str, text: str) -> IdeaView:
         """Add an answer; ask again or frame."""
-        _ = idea_id, text
-        _not_written("im1-mock-ideas")
+        idea = self.get(idea_id)
+        if idea.state != "asking":
+            raise ConflictError(f"idea {idea_id} is not asking")
+        owner_turn = IdeaTurnView(role="owner", text=text)
+        new_turns = [*idea.turns, owner_turn]
+        if wants_frame(text):
+            framed_view = idea.model_copy(
+                update={
+                    "state": "framed",
+                    "framed": MOCK_FRAMED,
+                    "note_rel": f"drafts/{idea_id}.md",
+                }
+            )
+            self._ideas[idea_id] = framed_view
+            return framed_view
+        planner_count = sum(1 for t in new_turns if t.role == "planner")
+        if planner_count >= 3:
+            framed_view = idea.model_copy(
+                update={
+                    "state": "framed",
+                    "framed": MOCK_FRAMED,
+                    "note_rel": f"drafts/{idea_id}.md",
+                }
+            )
+            self._ideas[idea_id] = framed_view
+            return framed_view
+        questions_text = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(MOCK_QUESTIONS))
+        planner_turn = IdeaTurnView(role="planner", text=questions_text)
+        updated_turns = [*new_turns, planner_turn]
+        updated_view = idea.model_copy(
+            update={
+                "turns": updated_turns,
+                "rounds_left": rounds_left([_to_idea_turn(t) for t in updated_turns]),
+            }
+        )
+        self._ideas[idea_id] = updated_view
+        return updated_view
 
     def frame(self, idea_id: str) -> IdeaView:
         """Frame with the canned body."""
-        _ = idea_id
-        _not_written("im1-mock-ideas")
+        idea = self.get(idea_id)
+        if idea.state == "confirmed":
+            raise ConflictError(f"idea {idea_id} is already confirmed")
+        if idea.state != "asking":
+            raise ConflictError(f"idea {idea_id} is not asking")
+        framed_view = idea.model_copy(
+            update={
+                "state": "framed",
+                "framed": MOCK_FRAMED,
+                "note_rel": f"drafts/{idea_id}.md",
+            }
+        )
+        self._ideas[idea_id] = framed_view
+        return framed_view
 
     def confirm(self, idea_id: str) -> IdeaView:
-        """Mark confirmed with a made-up request path."""
-        _ = idea_id
-        _not_written("im1-mock-ideas")
+        """Confirm the framed idea."""
+        idea = self.get(idea_id)
+        if idea.state != "framed":
+            raise ConflictError(f"idea {idea_id} is not framed")
+        confirmed_view = idea.model_copy(
+            update={
+                "state": "confirmed",
+                "request_rel": f"requests/{idea_id}.md",
+            }
+        )
+        self._ideas[idea_id] = confirmed_view
+        return confirmed_view
