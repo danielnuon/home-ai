@@ -28,7 +28,6 @@ import datetime
 import json
 import math
 from dataclasses import dataclass
-from typing import NoReturn
 
 PHASES = ("code", "closing", "opening", "review", "leaving", "restart")
 SETTINGS_FILE = "config/factory/review_window.json"
@@ -37,18 +36,6 @@ STATE_FILE = "review-window.json"
 MAX_HOURS = 5
 GRACE_MINUTES = 30
 """Added to the time asked of the worker, so a review that started in time can finish."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"local queue task {task} writes this")
 
 
 @dataclass(frozen=True)
@@ -141,6 +128,32 @@ def night(now: datetime.datetime, settings: Settings) -> str:
     return start.date().isoformat() if start else ""
 
 
+def _after_code(facts: Facts, tonight: str) -> str:
+    if facts.window_open:
+        return "review"
+    if facts.waiting and tonight not in ("", facts.last_night):
+        return "closing"
+    return "code"
+
+
+def _after_closing(facts: Facts, tonight: str) -> str:
+    if tonight == "" or not facts.waiting:
+        return "code"
+    if facts.running == 0:
+        return "opening"
+    return "closing"
+
+
+def _after_review(facts: Facts, tonight: str) -> str:
+    if not facts.window_open:
+        return "code"
+    if facts.update or tonight == "":
+        return "leaving"
+    if not facts.waiting and facts.running == 0:
+        return "leaving"
+    return "review"
+
+
 def next_phase(phase: str, facts: Facts, settings: Settings) -> str:
     """The phase after ``phase``, given what is true now.
 
@@ -170,8 +183,20 @@ def next_phase(phase: str, facts: Facts, settings: Settings) -> str:
     Raises:
         ValueError: ``phase`` is not one of :data:`PHASES`.
     """
-    _ = (phase, facts, settings)
-    _not_written("rw4-window-phases")
+    if phase not in PHASES:
+        raise ValueError(f"unknown phase {phase!r}")
+    if facts.update and phase in ("code", "closing"):
+        return "restart"
+    tonight = night(facts.now, settings)
+
+    dispatch: dict[str, str] = {
+        "code": _after_code(facts, tonight),
+        "closing": _after_closing(facts, tonight),
+        "opening": "review" if facts.window_open else "code",
+        "review": _after_review(facts, tonight),
+        "leaving": "code" if facts.running == 0 and not facts.window_open else "leaving",
+    }
+    return dispatch.get(phase, "restart")
 
 
 def may_start(phase: str, job: str | None) -> bool:
