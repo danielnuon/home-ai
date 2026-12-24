@@ -1767,6 +1767,14 @@ WORKERS_DEFAULT = 2
 WORKERS_MAX = 8
 """The most parallel tasks the worker's batch can serve (its --batch-streams, R-64)."""
 
+RESTART_EXIT = 75
+"""Exit code after draining for new queue code; the LaunchAgent relaunches on a non-zero exit."""
+
+
+def restart_requested(root: Path) -> bool:
+    """Return True when ``root / "control" / "supervisor.restart"`` exists."""
+    return (root / "control" / "supervisor.restart").is_file()
+
 
 def worker_count(root: Path) -> int:
     """Parallel tasks to run: the number in ``<root>/workers``, else :data:`WORKERS_DEFAULT`.
@@ -1809,6 +1817,8 @@ def main() -> None:
     supervise(q, workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
     q.log("supervisor idle; exiting")
     lock.close()
+    if restart_requested(q.root):
+        sys.exit(RESTART_EXIT)
 
 
 if __name__ == "__main__":
