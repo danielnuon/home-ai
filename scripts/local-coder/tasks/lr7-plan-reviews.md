@@ -98,11 +98,11 @@ new = """            last_plan = _poll_reviews(q, planner, last_plan, draining)
 """
 assert text.count(old) == 1, old
 text = text.replace(old, new)
-old = """    supervise(q, args.workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
+old = """    supervise(q, workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
 """
 new = """    supervise(
         q,
-        args.workers,
+        workers,
         execute,
         update_check=lambda: update_ready(HERE.parent.parent),
         planner=plan_reviews,

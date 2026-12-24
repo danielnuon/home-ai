@@ -94,12 +94,6 @@ assert text.count(old) == 1, old
 text = text.replace(old, new)
 old = '''    """Everything Brain's Local agents page shows, built from scratch from allowlisted fields."""
     return {
-        "version": 1,
-        "updated": now(),
-        "counts": {clean(k, 16): int(v) for k, v in counts.items()},
-        "tasks": [export_task(t, by_id, q) for t in tasks],
-        "events": recent_events(q.root / "events.jsonl"),
-        "activity": hourly_activity(q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)),
 '''
 new = '''    """Everything Brain's Local agents page shows, built from scratch from allowlisted fields.
 
@@ -108,15 +102,34 @@ new = '''    """Everything Brain's Local agents page shows, built from scratch f
     reviews = {t["id"]: t["state"] for t in tasks if t.get("job") == "review"}
     states = list(reviews.values())
     shown = {k: int(v) - states.count(k) for k, v in counts.items()}
+    window = export_window([t for t in tasks if t["id"] not in reviews])
     events, at = q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)
     return {
-        "version": 1,
-        "updated": now(),
-        "counts": {clean(k, 16): v for k, v in shown.items() if v},
-        "tasks": [export_task(t, by_id, q) for t in tasks if t["id"] not in reviews],
-        "events": recent_events(events, hidden=reviews),
-        "activity": hourly_activity(events, at, hidden=reviews),
 '''
+assert text.count(old) == 1, old
+text = text.replace(old, new)
+old = """        "counts": {clean(k, 16): int(v) for k, v in counts.items()},
+"""
+new = """        "counts": {clean(k, 16): v for k, v in shown.items() if v},
+"""
+assert text.count(old) == 1, old
+text = text.replace(old, new)
+old = """        "tasks": [export_task(t, by_id, q) for t in export_window(tasks)],
+"""
+new = """        "tasks": [export_task(t, by_id, q) for t in window],
+"""
+assert text.count(old) == 1, old
+text = text.replace(old, new)
+old = """        "events": recent_events(q.root / "events.jsonl"),
+"""
+new = """        "events": recent_events(events, hidden=reviews),
+"""
+assert text.count(old) == 1, old
+text = text.replace(old, new)
+old = """        "activity": hourly_activity(q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)),
+"""
+new = """        "activity": hourly_activity(events, at, hidden=reviews),
+"""
 assert text.count(old) == 1, old
 text = text.replace(old, new)
 path.write_text(text)
