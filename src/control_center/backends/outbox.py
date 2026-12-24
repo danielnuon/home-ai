@@ -13,6 +13,7 @@ import contextlib
 import os
 import re
 import secrets
+import threading
 from pathlib import Path
 from typing import NoReturn
 
@@ -62,6 +63,7 @@ class Outbox:
             folder: The outbox folder.
         """
         self._folder = folder
+        self._lock = threading.Lock()
 
     def request(self, item: str, text: str) -> str:
         """Hand over a confirmed request as ``<item>.request.md``.
@@ -89,12 +91,38 @@ class Outbox:
         """
         if not re.fullmatch(ID_PATTERN, item):
             raise RefusedError("invalid work item id")
-        if not text:
+        if not text.strip():
             raise RefusedError("request text must not be blank")
         if "\x00" in text:
             raise RefusedError("request text must not contain NUL")
         if len(text) > MAX_REQUEST_CHARS:
             raise RefusedError("request text too long")
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise RefusedError("request text can't be saved") from None
+
+    def _write_file(self, tmp_path: Path, text_bytes: bytes) -> None:
+        """Write bytes to tmp_path, fsync, and close.
+
+        Args:
+            tmp_path: The file path to write to.
+            text_bytes: The bytes to write.
+        """
+        fd = os.open(
+            str(tmp_path),
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+            0o644,
+        )
+        try:
+            offset = 0
+            while offset < len(text_bytes):
+                written = os.write(fd, text_bytes[offset:])
+                offset += written
+            os.fchmod(fd, 0o644)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
     def _drop(self, item: str, kind: str, text: str) -> str:
         """Atomically write ``<item>.<kind>.md`` in the outbox folder.
@@ -117,41 +145,24 @@ class Outbox:
         filename = f"{item}.{kind}.md"
         final_path = self._folder / filename
 
-        # Check if final name already exists (not a symlink, just lexists)
-        if os.path.lexists(final_path):
-            raise ConflictError("That is already waiting for the queue.")
+        with self._lock:
+            # Check if final name already exists (not a symlink, just lexists)
+            if os.path.lexists(final_path):
+                raise ConflictError("That is already waiting for the queue.")
 
-        tmp_name = f".tmp-{secrets.token_hex(8)}"
-        tmp_path = self._folder / tmp_name
-        text_bytes = text.encode("utf-8")
+            tmp_name = f".tmp-{secrets.token_hex(8)}"
+            tmp_path = self._folder / tmp_name
+            text_bytes = text.encode("utf-8")
 
-        try:
-            fd = os.open(
-                str(tmp_path),
-                os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
-                0o644,
-            )
             try:
-                os.write(fd, text_bytes)
-                os.fchmod(fd, 0o644)
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        except OSError as exc:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_path)
-            raise ConflictError(
-                "Brain couldn't reach the queue's folder. Try again in a minute."
-            ) from exc
-
-        try:
-            os.rename(str(tmp_path), str(final_path))
-        except OSError as exc:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_path)
-            raise ConflictError(
-                "Brain couldn't reach the queue's folder. Try again in a minute."
-            ) from exc
+                self._write_file(tmp_path, text_bytes)
+                os.rename(str(tmp_path), str(final_path))
+            except OSError as exc:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_path)
+                raise ConflictError(
+                    "Brain couldn't reach the queue's folder. Try again in a minute."
+                ) from exc
 
         return f"queue/work/{item}/{kind}.md"
 
