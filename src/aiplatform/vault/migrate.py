@@ -9,6 +9,8 @@ it). Queue tasks vm1-vm3 write the bodies.
 import re
 from collections.abc import Mapping
 
+from aiplatform.vault import notes
+
 AREA_FOR_DOMAIN: dict[str, str] = {
     "admin": "family-admin",
     "home": "home-yard",
@@ -156,15 +158,36 @@ def front_matter(values: Mapping[str, str | int | None]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _kept_lines(table: str, row: Row) -> list[str]:
+    """Build ``- column: value`` lines for KEPT columns present in the row.
+
+    Only includes columns that are in the row, not None, not empty string,
+    and for links_json, not an empty dict. Values are collapsed to single
+    spaces.
+    """
+    lines: list[str] = []
+    for col in KEPT[table]:
+        if col not in row:
+            continue
+        val = row[col]
+        if val is None or val == "":
+            continue
+        if col == "links_json" and isinstance(val, dict) and len(val) == 0:
+            continue
+        lines.append(f"- {col}: {' '.join(str(val).split())}")
+    return lines
+
+
 def _status_for(table: str, row: Row) -> str | None:
     """Return the status string for a row, or None."""
     if table == "cases":
         return STATUS_FOR_CASE.get(str(row["status"]), str(row["status"]))
     if table == "projects":
-        return STATUS_FOR_PROJECT.get(str(row["status"]), "active")
+        st = str(row["status"]).strip().lower()
+        return STATUS_FOR_PROJECT.get(st, "active")
     if table == "leads":
-        st = str(row["status"])
-        if st in ("won", "lost"):
+        st = str(row["status"]).strip().lower()
+        if st in ("won", "lost", "closed"):
             return "done"
         return "active"
     return None
@@ -200,7 +223,9 @@ def _body_for(table: str, row: Row) -> str:
         details = row.get("details_json")
         if details and isinstance(details, dict):
             for dk in sorted(details):
-                parts.append(f"- {dk}: {details[dk]}")
+                k = " ".join(str(dk).split())
+                v = " ".join(str(details[dk]).split())
+                parts.append(f"- {k}: {v}")
         if "warranty_end" in row and row["warranty_end"] is not None:
             parts.append(f"- warranty_end: {row['warranty_end']}")
         if "odometer" in row and row["odometer"] is not None:
@@ -229,7 +254,7 @@ def _fm_base(table: str, row: Row) -> dict[str, str | int | None]:
     if table == "cases" and "next_action" in row:
         na = row["next_action"]
         if na is not None:
-            fm["next_action"] = str(na)
+            fm["next_action"] = str(na)[: notes.MAX_VALUE_CHARS]
     if "updated" in row:
         upd = row["updated"]
         if upd is not None:
@@ -297,7 +322,8 @@ def render(table: str, row: Row, *, asset_slugs: Mapping[str, str]) -> tuple[str
     if domain not in AREA_FOR_DOMAIN:
         raise MigrationError(f"restricted domain {domain!r} in {table}")
     row_id = str(row["id"])
-    title = str(row["title"]) if table in ("cases", "obligations") else str(row["name"])
+    title_text = str(row["title"]) if table in ("cases", "obligations") else str(row["name"])
+    title = " ".join(title_text.split())
     rel = FOLDERS[table] + "/" + slug(title, row_id) + ".md"
     fm = _fm_base(table, row)
     if table == "obligations":
@@ -309,5 +335,8 @@ def render(table: str, row: Row, *, asset_slugs: Mapping[str, str]) -> tuple[str
         text += body
     else:
         text += "\n"
+    kept = _kept_lines(table, row)
+    if kept:
+        text += "\n" + "\n".join(kept)
     text += "\nMigrated from personal.db " + table + " " + row_id + "."
     return rel, text

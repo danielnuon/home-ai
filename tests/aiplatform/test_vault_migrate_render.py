@@ -34,7 +34,10 @@ def test_case_basic() -> None:
     assert lines[10] == ""
     assert lines[11] == "Call roofer"
     assert lines[12] == ""
-    assert lines[13] == "Migrated from personal.db cases c1."
+    assert lines[13] == "- status: waiting_on_third_party"
+    assert lines[14] == "- due: 2026-12-20T00:00"
+    assert lines[15] == "- updated: 2026-12-17T10:00:00"
+    assert lines[16] == "Migrated from personal.db cases c1."
 
 
 def test_case_status_mapping() -> None:
