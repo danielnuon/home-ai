@@ -113,6 +113,9 @@ REVIEW_CHECK_S = 60
 """Seconds between checks for branches to review."""
 LEDGER = "ledger.json"
 """The integrator's record of its merges, in the queue folder."""
+DECIDE = "reviews.enabled"
+"""While the Owner keeps this file in the queue folder, a local review may approve or send back a
+work item."""
 EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
 EXPORT_TASKS = 600
@@ -2430,6 +2433,45 @@ def plan_reviews(q: "Queue") -> None:
         q.log(f"planning reviews failed: {err}")
 
 
+def plan_work(q: "Queue") -> None:
+    """What the supervisor does between tasks: move the work items on, then add reviews."""
+    step_items(q)
+    plan_reviews(q)
+
+
+def step_items(q: "Queue") -> None:
+    """Take every work item one step further; ``work_items`` holds the rules.
+
+    Tasks whose branch was merged are done, those of a cancelled item are cancelled, and each item
+    gets the tasks it needs next. A branch whose review passed is marked for the integrator, unless
+    its risk is above R1 or :data:`DECIDE` is missing. A fault is logged by its type alone, since
+    its message could hold the request's words.
+
+    Args:
+        q: The queue; no other thread may be changing its waiting or finished tasks.
+    """
+    try:
+        for task_id in work_items.merged_with(q.root, merged_ids(q.root), _by_id(q)):
+            q.save(q.load(task_id) | {"state": "done"}, "done", "merged by the integrator")
+        for task_id in work_items.to_cancel(q.root, _by_id(q)):
+            task = q.load(task_id) | {"state": "cancelled"}
+            task.pop("review", None)
+            q.save(task, "cancelled")
+        switch = q.root / DECIDE
+        act = switch.is_file() and not switch.is_symlink()
+        for task_id in work_items.advance(q.root, _by_id(q), act, now(), q.add_work):
+            task = q.load(task_id)
+            if task.get("risk") in ("R0", "R1") and task.get("review") != "approve":
+                q.save(task | {"review": "approve"}, "approved")
+    except Exception as err:  # noqa: BLE001 (one item must not stop the queue)
+        q.log(f"moving the work items on failed: {type(err).__name__}")
+
+
+def _by_id(q: "Queue") -> dict[str, Task]:
+    """Every task by its id."""
+    return {task["id"]: task for task in q.tasks()}
+
+
 def _step(
     window: "Window | None", running: int, draining: str | None, last_plan: float | None
 ) -> tuple[str, float | None]:
@@ -2533,7 +2575,7 @@ def main() -> None:
         workers,
         execute,
         update_check=lambda: update_ready(HERE.parent.parent),
-        planner=plan_reviews,
+        planner=plan_work,
         window=Window(q),
     )
     q.log("supervisor idle; exiting")
