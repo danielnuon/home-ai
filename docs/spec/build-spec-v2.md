@@ -788,7 +788,7 @@ Which agent takes a task stays the queue's choice.
 1. Reading: `ad1` to `ad3`.
 2. The queue's rules: `ad9a`, `ad9b`, `ad10`, `ad11`.
 3. Cards and sending: `ad4a` to `ad7`. The routes (`ad7b`) wait for step 2, so nothing can be sent before the rules hold.
-4. The card in chat, after the Owner has seen a picture of it.
+4. The card in chat: `ad8a`, `ad8b`. The Owner approved its picture on 2026-12-24.
 
 ### 19.6 Adversarial review, 2026-12-24
 

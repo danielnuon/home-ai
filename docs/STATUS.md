@@ -239,7 +239,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   the factory requests and the plan. Then the rules (ad9a to ad11, `scripts/local-coder/directed.py`):
   work sent through Atlas uses one worker at most and merges only with a verdict from Claude or Codex
   for the exact commit. Then the cards (ad4a to ad7b, `pipeline_engine/build_orders.py`): Atlas
-  proposes, and only the Owner's tap sends. The card in chat has no spec until the Owner has seen it.
+  proposes, and only the Owner's tap sends. Last comes the card in chat (ad8a, ad8b), whose picture the Owner approved.
 - **Products from one directive** (decision 266, spec v2 §16): designed, not built, and it waits for
   the first working version and factory stage F3. The research service, a repository per product,
   the release service and the Products page are all missing.
