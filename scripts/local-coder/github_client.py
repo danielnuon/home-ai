@@ -221,7 +221,9 @@ class GitHub:
             safe_path = path.replace(self.token, "[redacted]")
             raise GitHubError(status, f"{method} {safe_path} {status}")
         listing = method == "GET" and (
-            path.partition("?")[0].endswith("/files") or "/pulls?state=" in path
+            path.partition("?")[0].endswith("/files")
+            or "/pulls?state=" in path
+            or "/commits?sha=" in path
         )
         if listing:
             _objects(data)
@@ -428,6 +430,49 @@ class GitHub:
         """
         data = self._request("GET", f"/repos/{self.repo}/git/ref/heads/main", None, 200)
         return _sha(_field(data, "object").get("sha"))
+
+    def _main_history(self) -> list[tuple[str, str, str]]:
+        """Main's commits, newest first, down to the first green one."""
+        main = self.main_sha()
+        data = self._request("GET", f"/repos/{self.repo}/commits?sha={main}&per_page=30", None, 200)
+        if (
+            not isinstance(data, list)
+            or not (1 <= len(data) <= 30)
+            or not all(isinstance(d, dict) for d in data)
+        ):
+            raise GitHubError(200, "invalid commit list")
+        if _sha(data[0].get("sha")) != main:
+            raise GitHubError(200, "main changed while reading")
+        result: list[tuple[str, str, str]] = []
+        for i, entry in enumerate(data):
+            sha = _sha(entry.get("sha"))
+            first_parent = self._first_parent(entry)
+            if i < len(data) - 1 and first_parent != _sha(data[i + 1].get("sha")):
+                return result
+            state = self._map_state(self.check_state(sha))
+            result.append((sha, first_parent, state))
+            if state == "green":
+                break
+        return result
+
+    def _first_parent(self, entry: dict[str, Any]) -> str:
+        """Return the first parent sha or empty string for root commits."""
+        parents = entry.get("parents")
+        if not isinstance(parents, list):
+            raise GitHubError(200, "invalid commit list")
+        if len(parents) == 0:
+            return ""
+        if len(parents) == 1 and isinstance(parents[0], dict):
+            return _sha(parents[0].get("sha"))
+        raise GitHubError(200, "invalid commit list")
+
+    def _map_state(self, raw: str) -> str:
+        """Map check_state output to green/red/pending."""
+        if raw == "success":
+            return "green"
+        if raw == "failure":
+            return "red"
+        return "pending"
 
     def _main_patterns(self, base: str) -> list[str]:
         """Read the protected path patterns of commit base."""
