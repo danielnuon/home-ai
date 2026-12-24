@@ -111,6 +111,8 @@ INFRA_BACKOFF_S = 900
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
 REVIEW_CHECK_S = 60
 """Seconds between checks for branches to review."""
+LEDGER = "ledger.json"
+"""The integrator's record of its merges, in the queue folder."""
 EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
 EXPORT_TASKS = 600
@@ -347,8 +349,7 @@ class Queue:
             (self.root / "tasks" / f"{task_id}.md").write_text(text)
             spec.unlink()
             task = new_task(task_id, meta, old)
-            heading = re.search(r"^# (.+)$", text, re.MULTILINE)
-            task["title"] = heading.group(1).strip()[:120] if heading else task_id
+            task["title"] = spec_title(text, task_id)
             # A task based on a dependency's branch may name files that branch creates.
             exists = self.path_exists if not task["depends_on"] else (lambda _path: True)
             found = spec_check.problems(text, exists)
@@ -365,6 +366,20 @@ class Queue:
                     (self.root / "control" / f"{old_id}.split").write_text(task_id + "\n")
             added.append(task_id)
         return added
+
+    def add_work(self, item: str, task_id: str, spec: str) -> None:
+        """Queue one task of a work item; an id the queue already has is left alone."""
+        if self._maybe_load(task_id) is not None:
+            return
+        (self.root / "tasks" / f"{task_id}.md").write_text(spec)
+        task = new_task(task_id, parse_front(spec), None)
+        task.update(title=spec_title(spec, task_id), work_item=item)
+        if task["job"] == "plan":
+            task["work_step"] = "requirements" if task_id.endswith("-req") else "plan"
+        found = spec_check.problems(spec, lambda _path: True)  # an earlier task may make the file
+        if found:
+            task.update(state="blocked", note=("spec check: " + "; ".join(found))[:300])
+        self.save(task, "spec_refused" if found else "queued", task["note"])
 
     def _maybe_load(self, task_id: str) -> Task | None:
         """A task's state, or None when the id is new."""
@@ -398,6 +413,7 @@ class Queue:
                 task.update(state="pending", attempts=0, interrupts=0, not_before=None)
                 task["infra_failures"] = 0
                 task["replaced_by"] = []
+                task.pop("review", None)  # an approval was for the branch before this try
             else:
                 task["state"] = {"done": "done", "block": "blocked", "cancel": "cancelled"}[verb]
             self.save(task, verb, "control file")
@@ -853,6 +869,21 @@ def review_tips(deps: list[str], by_id: dict[str, Task]) -> list[str]:
 def known(value: Any, allowed: tuple[str, ...]) -> str:
     """``value`` if it is one of ``allowed``, else ``"unknown"`` (never a silent default)."""
     return value if isinstance(value, str) and value in allowed else "unknown"
+
+
+def spec_title(text: str, task_id: str) -> str:
+    """A spec's first heading, or the id when it has none."""
+    heading = re.search(r"^# (.+)$", text, re.MULTILINE)
+    return heading.group(1).strip()[:120] if heading else task_id
+
+
+def merged_ids(root: Path) -> list[str]:
+    """The tasks the integrator merged and did not undo; empty when its record can't be read."""
+    try:
+        merges = json.loads((root / LEDGER).read_text(encoding="utf-8"))["merges"]
+        return [str(row["item"]) for row in merges if row["reverted"] is False]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return []
 
 
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
