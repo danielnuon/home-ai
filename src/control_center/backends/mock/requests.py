@@ -4,6 +4,10 @@ On the installed Brain this class is never real (it lives in the mock package), 
 uses it stays "Not built yet" until ``FileRequests`` replaces it.
 """
 
+import datetime as dt
+import hashlib
+
+from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.contract.requests import RequestList, RequestRow, RequestView
 
 MOCK_REQUIREMENTS = (
@@ -28,8 +32,33 @@ class MockRequests:
     """
 
     def __init__(self) -> None:
-        """Start with no requests; the queue task adds the three."""
-        self._requests: dict[str, RequestView] = {}
+        """Start with the three made-up requests."""
+        waiting = RequestView(
+            id="idea-mock-a",
+            title="Reading list",
+            state="wait_owner",
+            note="read the requirements",
+            updated=dt.datetime(2026, 1, 2, 12, tzinfo=dt.UTC),
+            requirements=MOCK_REQUIREMENTS,
+            digest=hashlib.sha256(MOCK_REQUIREMENTS.encode()).hexdigest(),
+        )
+        building = waiting.model_copy(
+            update={
+                "id": "idea-mock-b",
+                "state": "building",
+                "note": "2 of 3 tasks done",
+                "updated": dt.datetime(2026, 1, 2, 11, tzinfo=dt.UTC),
+            }
+        )
+        merged = waiting.model_copy(
+            update={
+                "id": "idea-mock-c",
+                "state": "merged",
+                "note": "",
+                "updated": dt.datetime(2026, 1, 2, 10, tzinfo=dt.UTC),
+            }
+        )
+        self._requests = {r.id: r for r in (waiting, building, merged)}
 
     def overview(self) -> RequestList:
         """The made-up requests, without their requirements."""
@@ -41,12 +70,24 @@ class MockRequests:
 
     def get(self, request_id: str) -> RequestView:
         """One made-up request."""
-        raise NotImplementedError("written by queue task rq4-mock-requests")
+        if request_id not in self._requests:
+            raise NotFoundError("No such request.")
+        return self._requests[request_id]
 
     def approve(self, request_id: str, digest: str) -> None:
         """Move a waiting request on."""
-        raise NotImplementedError("written by queue task rq4-mock-requests")
+        request = self.get(request_id)
+        if request.state != "wait_owner":
+            raise ConflictError("This request isn't waiting for your approval.")
+        if digest != request.digest:
+            raise ConflictError("The requirements changed. Read them again.")
+        self._requests[request_id] = request.model_copy(
+            update={"state": "planning", "note": "splitting the work"}
+        )
 
     def cancel(self, request_id: str) -> None:
         """Cancel a request."""
-        raise NotImplementedError("written by queue task rq4-mock-requests")
+        request = self.get(request_id)
+        if request.state in {"merged", "cancelled"}:
+            raise ConflictError("This request is already finished.")
+        self._requests[request_id] = request.model_copy(update={"state": "cancelled", "note": ""})
