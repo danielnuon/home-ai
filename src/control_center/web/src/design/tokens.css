@@ -43,6 +43,11 @@
   --dept-mantle: #b06a45;
   --dept-basalt: #687384;
   --dept-magma: #9c4a68;
+  --dept-core: #a08430;
+  --dept-flint: #6d7a56;
+  --dept-geode: #7d64a8;
+  --dept-quartz: #45909a;
+  --dept-builder: #7b8582;
   --dept-engineering: var(--mist-fill);
   --dept-quality: var(--data-1);
   --dept-ideation: var(--data-2);

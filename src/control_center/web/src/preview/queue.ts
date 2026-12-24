@@ -60,6 +60,10 @@ const jobs = (): QueueTask[] => [
   job("garden-2", "Garden app: sort the beds by name", { ...working(4), job: "code", worker: 2 }),
   job("garden-3", "Garden app: show the next frost", { ...working(17), job: "code", worker: 3 }),
   job("garden-4", "Garden app: print a planting list", { ...working(2), job: "code", worker: 4 }),
+  job("garden-5", "Garden app: warn before a dry spell", { ...working(8), job: "code", worker: 5 }),
+  job("garden-6", "Garden app: list seeds by month", { ...working(6), job: "code", worker: 6 }),
+  job("garden-7", "Garden app: export the plan", { ...working(3), job: "code", worker: 7 }),
+  job("garden-8", "Garden app: undo a deleted bed", { ...working(1), job: "code", worker: 8 }),
   job("plants-1", "Compare three raised-bed kits"),
   job("notes-9", "Sort last month's notes", {
     state: "blocked",
@@ -102,7 +106,7 @@ export function localQueue(): LocalQueueOverview {
     counts,
     tasks,
     events: [],
-    workers: 4,
+    workers: 8,
     activity: activity(),
     reviews: [],
   };

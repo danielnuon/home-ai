@@ -9,7 +9,16 @@ import { Link } from "react-router-dom";
 import { useLocalQueueRun } from "../../api/queries";
 import type { QueueRun, QueueTask } from "../../api/types";
 import { Avatar } from "../../components/Avatar";
-import { type Agent, crew, jobLink, latestReason, SHOWN, titleOf } from "./words";
+import {
+  type Agent,
+  crew,
+  FEW,
+  jobLink,
+  latestReason,
+  overdueFirst,
+  SHOWN,
+  titleOf,
+} from "./words";
 
 /** The current time, every ten seconds while mounted: the cards count in minutes. */
 function useNow(): number {
@@ -30,13 +39,13 @@ function elapsed(from: string | null, now: number): string {
 }
 
 /** What a working job's agent last said, or why there is nothing to show. */
-export function Doing({ task, run }: { task: QueueTask; run?: QueueRun }) {
+function Doing({ task, run }: { task: QueueTask; run?: QueueRun }) {
   if (!SHOWN.has(task.data_class)) return <>Its steps stay on the Mac.</>;
   return <>{(run && latestReason(run)) || "Reading the task."}</>;
 }
 
 /** "41 tok/s", or nothing until the runner reports a speed. */
-export function Speed({ run }: { run?: QueueRun }) {
+function Speed({ run }: { run?: QueueRun }) {
   if (run?.tokens_per_second == null) return null;
   return <span className="small mono">{Math.round(run.tokens_per_second)} tok/s</span>;
 }
@@ -80,7 +89,7 @@ function Handoff({ from }: { from: Agent }) {
   return (
     <ol className="relay" aria-label="Who works on this job">
       <li className="relay-step">
-        <Link to={`/personas/${from.id}`} className="relay-stop state-running">
+        <Link to={from.page} className="relay-stop state-running">
           <Avatar
             department={from.department}
             state="generating"
@@ -170,12 +179,55 @@ function WorkingCard({ task, agent, now }: { task: QueueTask; agent?: Agent; now
   );
 }
 
-/** Every working job, or a line that says none is. */
+/** One working job: its agent, what the agent last said, and its speed, or that it is taking long. */
+export function WorkingRow({ task, agent }: { task: QueueTask; agent?: Agent }) {
+  const { data: run } = useLocalQueueRun(
+    SHOWN.has(task.data_class) ? task.id : null,
+    task.attempts,
+  );
+  if (!agent) return null;
+  return (
+    <Link to={jobLink(task)} className="list-row">
+      <Avatar
+        department={agent.department}
+        state="generating"
+        name={agent.name}
+        size={32}
+        rate={run?.tokens_per_second}
+        peek={false}
+      />
+      <span className="grow stack" style={{ ["--gap" as string]: "2px" }}>
+        <span className="row-title job-lines job-lines-3">
+          {agent.name} · {titleOf(task)}
+        </span>
+        <span className="muted small job-lines">
+          <Doing task={task} run={run} />
+        </span>
+      </span>
+      {task.overdue ? (
+        <span className="state-pill state-waiting">taking long</span>
+      ) : (
+        <Speed run={run} />
+      )}
+    </Link>
+  );
+}
+
+/** Every working job, as cards while there are few and as rows past that, or a line that says none is. */
 export function Working({ tasks, waiting }: { tasks: QueueTask[]; waiting: number }) {
   const now = useNow();
   const running = tasks.filter((task) => task.state === "running");
   const agents = crew(tasks);
   if (running.length === 0) return <NothingRunning waiting={waiting} />;
+  if (running.length > FEW) {
+    return (
+      <div className="list">
+        {overdueFirst(running).map((task) => (
+          <WorkingRow key={task.id} task={task} agent={agents.get(task.id)} />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="live-cards">
       {running.map((task) => (
