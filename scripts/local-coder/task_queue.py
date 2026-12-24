@@ -84,6 +84,7 @@ import run_export
 import sandbox_kills
 import shim
 import spec_check
+import verify_gates
 
 HERE = Path(__file__).resolve().parent
 HOME_AI = Path.home() / "home-ai"
@@ -1285,15 +1286,16 @@ def share_timeline(q: Queue, task: Task, trail: Path, *, running: bool) -> None:
         q.log(f"timeline export for {task['id']} failed: {err}")
 
 
-def patched_clone(folder: Path, base: str, patch: Path, log: Path) -> bool:
+def patched_clone(folder: Path, base: str, patch: Path, log: Path, *, include: str = "") -> bool:
     """Make a fresh clone at ``base`` in ``folder`` with ``patch`` staged; True if it worked."""
     clone = folder / "repo"
+    only = [f"--include={include}"] if include else []  # Then only matching files are applied.
     shutil.rmtree(folder, ignore_errors=True)
     # From the mini's own repo, never from the clone the agent could write to (its .git included).
     steps = [
         ["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)],
         ["git", "-C", str(clone), "checkout", "-q", "--detach", base],
-        ["git", "-C", str(clone), "apply", "--index", str(patch)],
+        ["git", "-C", str(clone), "apply", "--index", *only, str(patch)],
     ]
     return not any(sh(step, log) for step in steps)
 
@@ -1307,31 +1309,173 @@ def verify(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     check_dir = task_dir.parent / f"{task_dir.name}-check"
     if not patched_clone(check_dir, result["base"], task_dir / "patch.diff", log):
         return False, "patch does not apply to its base"
-    checks = parse_front((task_dir / "spec.md").read_text()).get("checks") or []
+    front = parse_front((task_dir / "spec.md").read_text())
+    checks = front.get("checks") or []
     for check in checks:
         ok, why = run_contained(run, check_dir, task["class"], str(check), log)
         if not ok:
             return False, f"check failed: {check} ({why})"
-    return True, f"{len(checks)} checks passed"
+    ok, note = _run_gates(run, task, result, front, log)
+    if not ok:
+        return False, note
+    return True, f"{len(checks)} checks passed" + (f"; {note}" if note else "")
 
 
 def run_contained(run: Any, check_dir: Path, cls: str, check: str, log: Path) -> tuple[bool, str]:
     """Run one check in a sandbox built like run.py's; refused unless the proxy allows it."""
+    code, cid_or_err = _docker_create(run, check_dir, cls, check)
+    if code:
+        return False, cid_or_err
+    try:
+        problems = run.proxy_problems(cid_or_err)
+        if problems:
+            return False, "containment refused: " + "; ".join(problems)
+        code = sh(["docker", "start", "-a", cid_or_err], log, timeout=900)
+        return code == 0, f"exit {code}"
+    finally:
+        subprocess.run(["docker", "rm", "-f", cid_or_err], capture_output=True, check=False)
+
+
+def _docker_create(run: Any, check_dir: Path, cls: str, check: str) -> tuple[int, str]:
+    """Create a docker container and return (returncode, cid_or_error)."""
     args = [a for a in run.run_args(check_dir, cls) if a != "--rm"]
     create = ["docker", "create", *args, "-e", "PYTHONPATH=/work/src:/work", "-e", "HOME=/tmp",
               "-w", "/work", run.IMAGE, "sh", "-c", check]  # fmt: skip
     made = subprocess.run(create, capture_output=True, text=True, check=False)
     if made.returncode:
-        return False, made.stderr.strip()[-200:]
-    cid = made.stdout.strip()
+        return made.returncode, made.stderr.strip()[-200:]
+    return 0, made.stdout.strip()
+
+
+def _base_file(base: str, path: str) -> str | None:
+    """Return the file content at <base>:<path> in the repo, or None."""
+    result = subprocess.run(
+        ["git", "-C", REPO, "show", f"{base}:{path}"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if result.returncode == 0:
+        return result.stdout
+    return None
+
+
+def _write_new(path: Path, text: str) -> None:
+    """Write *text* to *path* using O_EXCL; raise OSError if it exists or is a symlink."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text)
+
+
+def _read_report(path: Path) -> str:
+    """Read a report file; raise OSError if it is not a regular file <= 1_000_000 bytes."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
-        problems = run.proxy_problems(cid)
-        if problems:
-            return False, "containment refused: " + "; ".join(problems)
-        code = sh(["docker", "start", "-a", cid], log, timeout=900)
-        return code == 0, f"exit {code}"
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"{path} is not a regular file")
+        if st.st_size > 1_000_000:
+            raise OSError(f"{path} is too large ({st.st_size} bytes)")
+        data = os.read(fd, st.st_size)
     finally:
-        subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
+        os.close(fd)
+    return data.decode(errors="replace")
+
+
+def _gate_run(  # noqa: PLR0913, PLR0917 (gate_run needs all these params)
+    run: Any,
+    folder: Path,
+    cls: str,
+    command: str,
+    timeout_s: int,
+    log: Path,
+) -> tuple[int, str]:
+    """Run a command in a container, returning (exit_code, log_output)."""
+    code, cid_or_err = _docker_create(run, folder, cls, command)
+    if code:
+        return (125, "")
+    try:
+        problems = run.proxy_problems(cid_or_err)
+        if problems:
+            return (125, "")
+        start = 0
+        if log.exists():
+            start = log.stat().st_size
+        try:
+            code = sh(["docker", "start", "-a", cid_or_err], log, timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return (124, "")
+        # Read what the log gained after start, at most last 100_000 bytes
+        with log.open("rb") as f:
+            f.seek(max(start, log.stat().st_size - 100_000))
+            data = f.read(100_000)
+        return (code, data.decode(errors="replace"))
+    finally:
+        subprocess.run(["docker", "rm", "-f", cid_or_err], capture_output=True, check=False)
+
+
+def _run_gates(
+    run: Any, task: Task, result: dict[str, Any], front: dict[str, Any], log: Path
+) -> tuple[bool, str]:
+    """Run the factory's gates on the patch in clones of their own; (passed, note).
+
+    The checks' tests ran in the check clone and may have changed it, so it is not used here.
+    The protected list and the mutation script come from the task's base, never from the patch.
+    """
+    task_dir, base = Path(result["task_dir"]), result["base"]
+    patch_file = task_dir / "patch.diff"
+    patch = patch_file.read_text(encoding="utf-8", errors="replace")
+    protected = _base_file(base, "config/factory/protected_paths.txt")
+    if protected is None:
+        return False, "protected list missing on the base"
+    script = _base_file(base, "scripts/local-coder/mutate.py")
+    if script is None:
+        return False, "mutate.py missing on the base"
+    folder = task_dir.parent / f"{task_dir.name}-gates"
+    red = task_dir.parent / f"{task_dir.name}-red"
+
+    def runner(command: str, on_base: bool, timeout_s: int) -> tuple[int, str]:
+        """Run one gate command; on the base, with only the patch's tests, for the red check."""
+        if on_base and not patched_clone(red, base, patch_file, log, include="tests/*"):
+            return 125, ""
+        return _gate_run(run, red if on_base else folder, task["class"], command, timeout_s, log)
+
+    try:
+        if not patched_clone(folder, base, patch_file, log):
+            return False, "patch does not apply to its base"
+        try:
+            _write_new(folder / "repo" / verify_gates.MUTATE_SCRIPT, script)
+            _write_new(folder / "repo" / "patch.diff", patch)
+        except OSError:
+            return False, "gate: the patch may not add the gate's own files"
+        report = folder / "repo" / verify_gates.MUTATION_REPORT
+        return verify_gates.run_gates(front, patch, protected, runner, lambda: _read_report(report))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(red, ignore_errors=True)
+
+
+def _gate_feedback(note: str) -> str:
+    """Return what the next attempt should do about a failed gate, or "" for other failures."""
+    if note.startswith("gate:") and "touches protected paths" in note:
+        return (
+            "Do not change protected files (config/factory/protected_paths.txt lists them); "
+            "undo those changes."
+        )
+    if note.startswith("gate:") and "weakens tests" in note:
+        return "Do not remove or skip tests or weaken assertions; restore them."
+    if note.startswith("red check:"):
+        return (
+            "Your new tests must fail on the base before the code exists; make them test the "
+            "behaviour the spec asks for."
+        )
+    if note.startswith("mutation:"):
+        return (
+            "Your tests do not catch enough changes to the code you wrote; add assertions on "
+            "exact values and edge cases."
+        )
+    return ""
 
 
 def _needs_preflight(task: Task) -> bool:
@@ -1655,7 +1799,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
         raise AttemptFailed("no change", feedback="You submitted without changing any file.")
     passed, note = verify(task, result, log)
     if not passed:
-        raise AttemptFailed(note)
+        raise AttemptFailed(note, feedback=_gate_feedback(note))
     where = _publish_or_fail(task, result, log)
     risk = risk_of((q.root / "tasks" / f"{task['id']}.md").read_text())
     sha = published_commit(where)
