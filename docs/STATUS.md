@@ -65,7 +65,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
-- Nothing repairs `main` when its checks fail. Reading `main`'s history and the failed jobs is done (wp5, wp7); the task `mh1` was too big for the local model and is rewritten with finished edits. `mh1` to `mh6` (`scripts/local-coder/main_heal.py`)
+- Nothing repairs `main` when its checks fail. Reading `main`'s history and the failed jobs is done (wp5, wp7); so is the choice of the next step (mh1). `mh1` to `mh6` (`scripts/local-coder/main_heal.py`)
   run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
