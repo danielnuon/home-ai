@@ -14,6 +14,7 @@ from control_center.contract.vault import (
     AreaCard,
     AreaDetail,
     AreasOverview,
+    CaptureDestination,
     CaptureRequest,
     CaptureResult,
     FileCaptureRequest,
@@ -133,7 +134,15 @@ class MockVault:
             card = {"slug": slug, "name": name, "cls": cls, "last_activity": self._updated}
             cards.append(AreaCard.model_validate(card | counts))
         cards.sort(key=lambda c: c.name)
-        return AreasOverview(areas=cards, problems=0, updated=self._updated)
+        destinations = [
+            CaptureDestination(slug=slug, name=name, cls=cls)
+            for slug, (name, cls) in AREAS.items()
+            if cls == "internal"
+        ]
+        destinations.sort(key=lambda d: d.name)
+        return AreasOverview(
+            areas=cards, problems=0, updated=self._updated, destinations=destinations
+        )
 
     def area(self, slug: str, proof: str | None = None) -> AreaDetail:
         """One area's lists (the mock has no restricted areas, so `proof` is unused)."""
