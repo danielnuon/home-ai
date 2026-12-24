@@ -12,11 +12,13 @@ Queue tasks fw1-fw2 write the bodies; the docstrings and constants are the contr
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import contextlib
 import json
 import re
+import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import NoReturn
 
 SWITCH = "factory.enabled"
 """The file in the queue folder that turns the pass on; its content is not read."""
@@ -28,18 +30,6 @@ PATTERNS = "config/factory/protected_paths.txt"
 Git = Callable[[Sequence[str]], str]
 """Runs ``git`` with the given arguments in the checkout and returns stripped output; raises
 ``OSError`` when git fails."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def due_validation(queue: Path, installed: str, git: Git) -> str | None:
@@ -124,6 +114,89 @@ def run(  # noqa: PLR0913,PLR0917 each collaborator is injected so tests need no
 
     Returns:
         The log lines.
-    """  # noqa: DOC502
-    _ = queue, checkout, installed, git, main_green, integrate, validate
-    _not_written("fw2-run")
+    """
+    switch_path = queue / SWITCH
+    if not switch_path.is_file() or switch_path.is_symlink():
+        return ["factory: off"]
+
+    lines: list[str] = []
+
+    # Step 2: check main_green and integrate
+    green_ok = False
+    with contextlib.suppress(Exception):
+        green_ok = main_green()
+
+    if not green_ok:
+        lines.append("integrate: skipped, main is not green")
+    else:
+        try:
+            code = integrate(
+                [
+                    "--repo",
+                    REPO,
+                    "--status",
+                    str(queue / "status.json"),
+                    "--ledger",
+                    str(queue / "ledger.json"),
+                    "--patterns",
+                    str(checkout / PATTERNS),
+                ]
+            )
+            if code == 0:
+                lines.append("integrate: ok")
+            else:
+                lines.append("integrate: failed")
+        except Exception:  # noqa: BLE001
+            lines.append("integrate: failed")
+
+    # Step 3: validate if due
+    try:
+        sha = due_validation(queue, installed, git)
+        if sha is not None:
+            code = validate(["--queue", str(queue), "--main-sha", sha])
+            lines.append("validate: ok" if code == 0 else "validate: failed")
+    except Exception:  # noqa: BLE001
+        lines.append("validate: failed")
+
+    return lines
+
+
+def _main() -> int:
+    """One pass on the queue folder and the checkout given as the two arguments."""
+    import github_client
+    import integrator
+    import validator
+
+    queue, checkout = (Path(argument) for argument in sys.argv[1:3])
+
+    def main_green() -> bool:
+        """Ask GitHub, because the checkout may be behind ``main``."""
+        token = github_client.token_from_keychain()
+        github = github_client.GitHub(REPO, token, github_client.urllib_transport)
+        return github.check_state(github.main_sha()) == "success"
+
+    def git(args: Sequence[str]) -> str:
+        """Run git in the checkout; an error never holds what git said."""
+        command = ["git", "-C", str(checkout), *args]
+        # A git that hangs raises TimeoutExpired: then the check failed, not the install.
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+        if done.returncode != 0:
+            raise OSError("git failed")
+        return done.stdout.strip()
+
+    lines = run(
+        queue=queue,
+        checkout=checkout,
+        installed=validator._commit(),
+        git=git,
+        main_green=main_green,
+        integrate=integrator.main,
+        validate=validator.main,
+    )
+    for line in lines:
+        print(line)  # noqa: T201
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())
