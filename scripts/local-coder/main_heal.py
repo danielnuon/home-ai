@@ -24,7 +24,7 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 SWITCH = "factory.enabled"
 """The same switch file as ``factory_pass.SWITCH``."""
@@ -59,18 +59,6 @@ class Tools:
     history: Callable[[], list[tuple[str, str, str]]]
     failed_jobs: Callable[[str], list[str]]
     rerun: Callable[[str], None]
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def red_stretch(rows: Sequence[tuple[str, str, str]]) -> tuple[str, ...]:
@@ -505,5 +493,99 @@ def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
     Returns:
         The log lines, at most one.
     """
-    _ = queue, tools, now
-    _not_written("mh4-watch")
+    switch = queue / SWITCH
+    if switch.is_symlink() or not switch.is_file():
+        return []
+    try:
+        line = _look(queue, tools, now)
+        _mark_checked(queue, now)
+    except Exception:  # noqa: BLE001 (attention.py tells the Owner when no look works any more)
+        return ["main: not checked"]
+    return [line] if line else []
+
+
+def _mark_checked(queue: Path, now: datetime) -> None:
+    """Set the time of :data:`CHECKED` to ``now``."""
+    _heal_folder(queue)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
+    handle = os.open(queue / CHECKED, flags, 0o600)
+    try:
+        os.utime(handle, (now.timestamp(), now.timestamp()))
+    finally:
+        os.close(handle)
+
+
+def _look(queue: Path, tools: Tools, now: datetime) -> str:
+    """Read ``main``, choose the next step and take it; the line to log, or nothing."""
+    import heal
+
+    rows = tools.history()
+    head, _parent, state = rows[0]
+    case = read_case(queue)
+    red = state == "red"
+    jobs = tools.failed_jobs(head) if red else []
+    signature = heal.signature("main", ",".join(jobs)) if red else ""
+    first = _first(rows, case) if red else ""
+    allowed = heal.limits_ok(past_cases(queue), signature, now)
+    since = _time(case["since"]) if case else None
+    overdue = since is not None and now - since > DEADLINE
+    step = next_step(case, state, head, first, jobs, allowed, overdue)
+    facts = {"signature": signature, "head": head, "jobs": list(jobs)}
+    if step == "wait":
+        return ""
+    if step in ("watch", "rerun"):
+        return _open(queue, tools, now, case, {"first": first or head, **facts})
+    if case is None:
+        raise ValueError("no case to act on")
+    if step == "close":
+        close_case(queue, case, now)
+        return "" if case["step"] == "waiting" else "main: green again"
+    changed = {**case, **(facts if red else {"head": head}), "since": now.isoformat()}
+    if step == "fix" and _fix_requested(queue, case["first"], jobs):
+        save_case(queue, {**changed, "step": "fix"})
+        return "main: fix requested"
+    save_case(queue, {**changed, "step": "parked"})
+    return "main: needs the Owner"
+
+
+def _first(rows: Sequence[tuple[str, str, str]], case: Mapping[str, Any] | None) -> str:
+    """The oldest commit of the red stretch, or the case's own while nothing since was green."""
+    if case is not None and case["step"] != "waiting":
+        for commit, _parent, state in rows:
+            if state == "green":
+                break
+            if commit == case["first"]:
+                return commit
+        else:
+            return str(case["first"])
+    return red_stretch(rows)[0]
+
+
+def _open(
+    queue: Path,
+    tools: Tools,
+    now: datetime,
+    case: Mapping[str, Any] | None,
+    facts: Mapping[str, Any],
+) -> str:
+    """Open a new case: a red one closes the old case and runs the failed jobs again."""
+    red = bool(facts["signature"])
+    if red and case is not None:
+        close_case(queue, case, now)
+    times = {"opened": now.isoformat(), "since": now.isoformat()}
+    save_case(queue, {"version": 1, **facts, **times, "step": "rerun" if red else "waiting"})
+    if not red:
+        return ""
+    try:
+        tools.rerun(facts["head"])
+    except Exception:  # noqa: BLE001 (a main that is still red at the next look is really broken)
+        return "main: rerun refused"
+    return "main: checks run again"
+
+
+def _fix_requested(queue: Path, first: str, jobs: Sequence[str]) -> bool:
+    """Whether the work item is there; any failure to make it means the Owner is needed."""
+    try:
+        return fix_item(queue, first, jobs)
+    except Exception:  # noqa: BLE001 (the case parks instead)
+        return False
