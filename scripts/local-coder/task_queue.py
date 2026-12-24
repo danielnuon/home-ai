@@ -600,6 +600,7 @@ class Queue:
             "steps": outcome.get("steps"),
             "minutes": outcome.get("minutes"),
             "exit_status": outcome.get("exit_status"),
+            "gate_minutes": outcome.get("gate_minutes"),
             **self._usage_fields(outcome),
             **sandbox_kills.metrics_fields(outcome),
         }
@@ -1391,14 +1392,17 @@ def _gate_run(  # noqa: PLR0913, PLR0917 (gate_run needs all these params)
     timeout_s: int,
     log: Path,
 ) -> tuple[int, str]:
-    """Run a command in a container, returning (exit_code, log_output)."""
+    """Run a command in a container, returning (exit_code, log_output).
+
+    Raises AttemptFailed with ``infra`` when the sandbox can't be made or is refused.
+    """
     code, cid_or_err = _docker_create(run, folder, cls, command)
     if code:
-        return (125, "")
+        raise AttemptFailed("gate: the sandbox could not be made", infra=True)
     try:
         problems = run.proxy_problems(cid_or_err)
         if problems:
-            return (125, "")
+            raise AttemptFailed("gate: containment refused", infra=True)
         start = 0
         if log.exists():
             start = log.stat().st_size
@@ -1422,6 +1426,7 @@ def _run_gates(
 
     The checks' tests ran in the check clone and may have changed it, so it is not used here.
     The protected list and the mutation script come from the task's base, never from the patch.
+    Each gate command's minutes go into ``result["gate_minutes"]``, also when it fails.
     """
     task_dir, base = Path(result["task_dir"]), result["base"]
     patch_file = task_dir / "patch.diff"
@@ -1437,9 +1442,15 @@ def _run_gates(
 
     def runner(command: str, on_base: bool, timeout_s: int) -> tuple[int, str]:
         """Run one gate command; on the base, with only the patch's tests, for the red check."""
-        if on_base and not patched_clone(red, base, patch_file, log, include="tests/*"):
-            return 125, ""
-        return _gate_run(run, red if on_base else folder, task["class"], command, timeout_s, log)
+        started = time.monotonic()
+        try:
+            if on_base and not patched_clone(red, base, patch_file, log, include="tests/*"):
+                raise AttemptFailed("gate: no clone for the red check", infra=True)
+            where = red if on_base else folder
+            return _gate_run(run, where, task["class"], command, timeout_s, log)
+        finally:
+            spent = round((time.monotonic() - started) / 60, 2)
+            result.setdefault("gate_minutes", {})["red" if on_base else "mutation"] = spent
 
     try:
         if not patched_clone(folder, base, patch_file, log):
@@ -1797,6 +1808,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
         )
     if not result.get("files_touched"):
         raise AttemptFailed("no change", feedback="You submitted without changing any file.")
+    brief["gate_minutes"] = result["gate_minutes"] = {}  # verify fills it, also when it fails
     passed, note = verify(task, result, log)
     if not passed:
         raise AttemptFailed(note, feedback=_gate_feedback(note))
