@@ -14,6 +14,7 @@ token, which is how the Owner's Stop reaches the GPU; the records still follow, 
 """
 
 import argparse
+import contextlib
 import hmac
 import json
 import logging
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from aiplatform.inference import lock as lockfile
-from aiplatform.inference.arbiter import Arbiter, ArbiterSettings
+from aiplatform.inference.arbiter import Arbiter, ArbiterSettings, Mode, SwitchRefused
 from aiplatform.inference.engine import Engine, Token
 from aiplatform.inference.families import Family
 from aiplatform.inference.mlx_engine import MlxLmEngine
@@ -42,6 +43,12 @@ PORT = 8402
 
 MAX_BODY = 4 * 1024 * 1024
 """The largest request body accepted; a lead prompt is far smaller."""
+
+MAX_WINDOW_MINUTES = 360
+"""The longest review window anyone may ask for."""
+
+RETRY_CLOSE_S = 60.0
+"""Wait before the worker tries again to close a window that did not close."""
 
 log = logging.getLogger("aiplatform.mlx-worker")
 
@@ -118,6 +125,54 @@ class WorkerService:
         self.token = token
         self.running: dict[str, Call] = {}
         self.guard = threading.Lock()
+        self.window_timer: threading.Timer | None = None
+
+    def open_window(self, minutes: object) -> None:
+        """Load the reviewer model for at most ``minutes``.
+
+        Args:
+            minutes: A whole number from 1 to ``MAX_WINDOW_MINUTES``.
+
+        Raises:
+            ValueError: ``minutes`` is anything else.
+            SwitchRefused: The pool is not in mode L, or a call is running.
+        """
+        if type(minutes) is not int or not 1 <= minutes <= MAX_WINDOW_MINUTES:
+            raise ValueError(f"minutes must be a whole number from 1 to {MAX_WINDOW_MINUTES}")
+        if self.worker.arbiter.mode is not Mode.L:
+            raise SwitchRefused("a window opens only from mode L")
+        self.worker.switch(Mode.S, Family.REVIEW)
+        self._arm(minutes * 60)
+
+    def close_window(self) -> None:
+        """Bring the normal model back; does nothing when no window is open.
+
+        A window that does not close is tried again after ``RETRY_CLOSE_S``, and the error is
+        raised.
+        """
+        if self.worker.arbiter.mode is not Mode.S:
+            return
+        try:
+            self.worker.switch(Mode.L)
+        except Exception:
+            log.exception("the review window did not close")
+            self._arm(RETRY_CLOSE_S)
+            raise
+
+    def _arm(self, seconds: float) -> None:
+        """Close the window after ``seconds``, in place of any earlier deadline."""
+        timer = threading.Timer(seconds, self._deadline)
+        timer.daemon = True
+        with self.guard:
+            if self.window_timer is not None:
+                self.window_timer.cancel()
+            self.window_timer = timer
+        timer.start()
+
+    def _deadline(self) -> None:
+        """Close the window from the timer's thread."""
+        with contextlib.suppress(Exception):  # logged and tried again by close_window
+            self.close_window()
 
     def cancel(self, call_id: str) -> bool:
         """Stop a running call at its next token; whether it was running."""
