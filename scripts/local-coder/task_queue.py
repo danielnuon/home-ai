@@ -186,6 +186,9 @@ CODE_PATHS = [
 ]
 """What counts as the queue's own code; task specs and the README do not."""
 
+UPDATE_LOOKBACK = 5
+"""Main commits asked about per check: 5 every 10 minutes stays under GitHub's 60 an hour."""
+
 
 def now() -> str:
     """The current time, ISO 8601 in UTC, to the second."""
@@ -1910,11 +1913,51 @@ def main_ci_green(sha: str, fetch: Callable[[str], bytes] | None = None) -> bool
     return has_success and not has_other
 
 
+def same_code_commits(worktree: Path, tip: str) -> list[str]:
+    """List ``tip`` and the main commits just before it that hold the same queue code.
+
+    Args:
+        worktree: The queue's own checkout.
+        tip: The newest commit on main.
+
+    Returns:
+        At most ``UPDATE_LOOKBACK`` commits, newest first; only ``tip`` when git fails.
+    """
+    git = ["git", "-C", str(worktree)]
+    same = [tip]
+    try:
+        listed = subprocess.run(
+            [*git, "rev-list", "--first-parent", "-n", str(UPDATE_LOOKBACK), tip],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+        )
+        for sha in listed.stdout.split()[1:] if listed.returncode == 0 else []:
+            diff = subprocess.run(
+                [*git, "diff", "--quiet", sha, tip, "--", *CODE_PATHS],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+            if diff.returncode != 0:
+                break
+            same.append(sha)
+    except (subprocess.TimeoutExpired, OSError):
+        return [tip]
+    return same
+
+
 def update_ready(worktree: Path) -> str | None:
-    """Return the new sha when queue code is updated and CI is green."""
-    sha = queue_code_update(worktree)
-    if sha is not None and main_ci_green(sha):
-        return sha
+    """Return main's newest commit when its queue code is new here and passed CI.
+
+    The start script always moves to that commit, so an older green commit counts only when it
+    holds the same queue code. Otherwise a restart would run code that CI has not passed.
+    """
+    tip = queue_code_update(worktree)
+    if tip is not None and any(main_ci_green(sha) for sha in same_code_commits(worktree, tip)):
+        return tip
     return None
 
 
