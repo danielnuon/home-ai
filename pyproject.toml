@@ -74,7 +74,11 @@ convention = "google"
 [tool.ruff.lint.per-file-ignores]
 # Each test function still needs a one-line docstring naming the criterion it covers (17.18, "Tests").
 # How that line is laid out is not worth an agent's steps, so its style rules are off there.
-"tests/**" = ["D104", "D205", "D403", "D415"]
+# Nor are a long docstring, an import after a path is set up, a helper with many arguments, or a
+# leftover noqa for one of these.
+"tests/**" = [
+    "D104", "D205", "D403", "D415", "E402", "E501", "PLR0913", "PLR0917", "RUF100",
+]
 
 [tool.mypy]
 strict = true

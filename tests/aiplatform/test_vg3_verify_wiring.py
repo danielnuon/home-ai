@@ -46,9 +46,9 @@ class Bench:
         monkeypatch.setattr(tq, "_gate_run", self.gate_run)
 
     def base_file(self, base: str, path: str) -> str | None:
-        """A file of the base commit, and of no other commit."""
-        assert base == "abc"
-        return self.base_files.get(path)
+        """A file of the base commit; main has none here, so nothing can stand in for it."""
+        assert base in {"abc", "origin/main"}
+        return self.base_files.get(path) if base == "abc" else None
 
     def clone(self, folder: Path, base: str, patch: Path, log: Path, *, include: str = "") -> bool:
         """Make the clone's folder with one file that says which version it holds."""
@@ -280,13 +280,17 @@ def test_patched_clone_can_apply_part_of_a_patch(
             "exact values and edge cases.",
         ),
         ("gate: the patch may not add the gate's own files", ""),
-        ("check failed: weakens tests touches protected paths", ""),
+        (
+            "check failed: weakens tests touches protected paths",
+            "The queue ran the spec's checks on your files. "
+            "check failed: weakens tests touches protected paths",
+        ),
     ],
 )
 def test_the_retry_is_told_what_to_change(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, note: str, advice: str
 ) -> None:
-    """A failed gate's advice reaches the next attempt; other failures carry none."""
+    """A failed gate's advice reaches the next attempt; a failed check names itself."""
     done = {"exit_status": "Submitted", "files_touched": ["a"], "task_dir": str(tmp_path)}
     monkeypatch.setattr(tq, "sh", lambda *_, **__: 0)
     monkeypatch.setattr(tq, "_preflight_or_fail", lambda *_: None)

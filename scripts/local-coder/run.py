@@ -43,7 +43,9 @@ from minisweagent.environments.docker import DockerEnvironment
 from minisweagent.models.litellm_model import LitellmModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coach import Coach, add_note, checks_script, install_command
 from job_usage import latest_speed, usage_for_run
+from lead import give, keep, lead_file
 from review_diff import write_change
 from sandbox_kills import killed, oom_kills
 from shim import PLATFORM_PY, start_shim, worker_up
@@ -314,6 +316,13 @@ def staged_changes(repo: Path, base_sha: str) -> tuple[str, list[str], str]:
 class TimelineAgent(DefaultAgent):
     """The default agent, appending one timeline line per step for Brain (decision 257)."""
 
+    helped = False
+    """Whether this run got the helpers; see ``run_and_tidy``."""
+    led = False
+    """Whether this run could look at the files of the attempt before it."""
+    coach: Coach | None = None
+    """Set for a run with helpers: it adds a note when the agent repeats itself or runs late."""
+
     def __init__(
         self, *args: object, timeline: Timeline, model_log: Path, **kwargs: object
     ) -> None:
@@ -339,9 +348,19 @@ class TimelineAgent(DefaultAgent):
                 outputs,
                 tokens_per_second=latest_speed(self.model_log),
             )
-        return self.add_messages(
-            *self.model.format_observation_messages(message, outputs, self.get_template_vars())
-        )
+        seen = self.model.format_observation_messages(message, outputs, self.get_template_vars())
+        if self.coach is not None:
+            seen = add_note(seen, self.coach.note(outputs, self._used(), self._steps_left()))
+        return self.add_messages(*seen)
+
+    def _steps_left(self) -> int:
+        """Steps the agent may still take."""
+        return max(0, self.config.step_limit - self.n_calls)
+
+    def _used(self) -> float:
+        """The share of the step limit or of the time limit that is gone, whichever is more."""
+        minutes = (time.time() - self._start_time) / max(1, self.config.wall_time_limit_seconds)
+        return max(self.n_calls / max(1, self.config.step_limit), minutes)
 
 
 def make_agent(
@@ -368,13 +387,25 @@ def make_agent(
     return agent, timeline
 
 
-def run_and_tidy(agent: TimelineAgent, spec_text: str, meta: dict, review: bool) -> dict:
-    """Run the agent, then sort imports and format the spec's Python files in the sandbox.
+def run_and_tidy(
+    agent: TimelineAgent, spec_text: str, meta: dict, args: argparse.Namespace
+) -> dict:
+    """Give the agent its helpers, run it, then sort imports and format the spec's Python files.
 
-    A review writes no code, so its files stay as they are.
+    A coin decides for each coding run whether it gets the helpers (one command for every check,
+    and the coach's notes), and ``metrics.jsonl`` records it, so the two halves of the same days'
+    work show what the helpers are worth. A review writes no code and gets neither.
     """
-    outcome = agent.run(spec_text)
-    command = "" if review else tidy_command(meta.get("allowed_paths") or [])
+    allowed = meta.get("allowed_paths") or []
+    script = "" if args.review_model else checks_script(meta.get("checks") or [], allowed)
+    agent.helped = bool(script) and secrets.randbelow(2) == 1
+    if agent.helped:
+        agent.env.execute({"command": install_command(script)})
+        agent.coach = Coach()
+    lead = args.lead and lead_file(args.lead, args.base_sha)
+    agent.led = bool(lead) and give(agent.env.container_id, lead)
+    outcome = agent.run(spec_text, helped=agent.helped, led=agent.led)
+    command = "" if args.review_model else tidy_command(allowed)
     if command:
         agent.env.execute({"command": command})
     return outcome
@@ -399,7 +430,17 @@ def parse_args() -> argparse.Namespace:
         help="review with this worker model instead of the coder's",
     )
     ap.add_argument("--review-base", default="", help="the commit the reviewed change starts from")
+    ap.add_argument("--lead", type=Path, help="the failed attempt's task folder, to look at")
     return ap.parse_args()
+
+
+def paths_outside(touched: list[str], allowed: list[str]) -> list[str]:
+    """The touched paths the spec does not allow; none when it names no paths."""
+    if not allowed:
+        return []
+    return [
+        p for p in touched if not any(p == a or p.startswith(a.rstrip("/") + "/") for a in allowed)
+    ]
 
 
 def main() -> None:
@@ -414,7 +455,7 @@ def main() -> None:
     (task_dir / "spec.md").write_text(spec_text)
 
     # A clean clone at the base: the agent sees no remotes, hooks or other branches.
-    base_sha = git(args.repo.resolve(), "rev-parse", args.base).strip()
+    base_sha = args.base_sha = git(args.repo.resolve(), "rev-parse", args.base).strip()
     subprocess.run(
         [
             "git",
@@ -466,7 +507,7 @@ def main() -> None:
     agent, timeline = make_agent(model, env, args, config, task_dir)
     started = time.time()
     try:
-        outcome = run_and_tidy(agent, spec_text, meta, bool(args.review_model))
+        outcome = run_and_tidy(agent, spec_text, meta, args)
     finally:
         kills = oom_kills(env.container_id)  # the count goes away with the container
         env.cleanup()
@@ -486,16 +527,8 @@ def main() -> None:
         outcome.get("exit_status"),
         numstat,
     )
-    allowed = meta.get("allowed_paths") or []
-    outside = (
-        [
-            p
-            for p in touched
-            if not any(p == a or p.startswith(a.rstrip("/") + "/") for a in allowed)
-        ]
-        if allowed
-        else []
-    )
+    outside = paths_outside(touched, meta.get("allowed_paths") or [])
+    keep(host, [p for p in touched if p not in outside], lead_file(task_dir, base_sha))
     result = {
         "task_dir": str(task_dir),
         "base": base_sha,
@@ -507,6 +540,8 @@ def main() -> None:
         "outside_allowed_paths": outside,
         "submission": (outcome.get("submission") or "")[-2000:],
         "usage": usage_for_run(task_dir / "model-server.log"),
+        "helped": agent.helped,
+        "led": agent.led,
         "sandbox": {"oom_kills": kills, "exit_137": agent.exit_137},
     }
     (task_dir / "result.json").write_text(json.dumps(result, indent=2))
