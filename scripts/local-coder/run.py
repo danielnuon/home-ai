@@ -132,6 +132,10 @@ def start_server(log: Path, review_model: str = "") -> tuple[subprocess.Popen | 
     sys.exit(f"the model server did not start; see {log}")
 
 
+# How long the agent's container may take to go away before the run ends without a patch.
+GONE_TIMEOUT_S = 120
+
+
 class CheckedDockerEnvironment(DockerEnvironment):
     """mini-swe-agent's Docker environment, refusing a container the platform proxy would refuse."""
 
@@ -244,6 +248,35 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
     ).stdout
+
+
+def remove_container(container: str) -> None:
+    """Remove the agent's container and return only once Docker no longer lists it.
+
+    mini-swe-agent's own cleanup stops it in the background. While a process in it still runs, it
+    can swap a folder for a link just as git reads it, and a host file would end up in the patch.
+    An answer Docker could not give is not a "gone", so it keeps asking and then ends the run.
+    """
+    deadline = time.monotonic() + GONE_TIMEOUT_S
+    listing = ["docker", "ps", "-aq", "--no-trunc", "--filter", f"id={container}"]
+    while container and time.monotonic() < deadline:
+        subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)
+        left = subprocess.run(listing, capture_output=True, text=True, timeout=60)
+        if left.returncode == 0 and not left.stdout.strip():
+            return
+        time.sleep(1)
+    sys.exit("the agent's container could not be removed; no patch was made")
+
+
+def refuse_submodules(folder: Path) -> None:
+    """End the run when the kept git folder's index holds a submodule.
+
+    ``git add`` runs git inside a submodule's folder, with the config the agent could write there.
+    """
+    entries = git(folder, "ls-files", "--stage", "-z").split("\0")
+    found = [entry.partition("\t")[2] for entry in entries if entry.startswith("160000 ")]
+    if found:
+        sys.exit("submodules are not allowed; no patch was made: " + ", ".join(found)[:200])
 
 
 def keep_git(repo: Path, folder: Path) -> None:
@@ -389,6 +422,7 @@ def main() -> None:
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
     host = task_dir / "host"
     keep_git(repo, host)
+    refuse_submodules(host)
     if args.review_model:
         write_change(repo, args.review_base, base_sha)
 
@@ -423,9 +457,11 @@ def main() -> None:
             server.terminate()
 
     # The patch is made on the host with the git folder kept before the agent started. The agent
-    # could write the clone's own .git, and its container may still be stopping, so no host git
-    # command reads that folder again.
+    # could write the clone's own .git, so no host git command reads that folder again. Nothing may
+    # still run in the container while git reads the clone's files.
+    remove_container(env.container_id)
     stage_all(repo, host)
+    refuse_submodules(host)
     patch, touched, numstat = staged_changes(host, base_sha)
     (task_dir / "patch.diff").write_text(patch)
     timeline.final(
