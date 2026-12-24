@@ -524,7 +524,10 @@ class Queue:
         return task
 
     def _usage_fields(self, outcome: Outcome) -> dict[str, Any]:
-        """Return lane, model, calls, tokens_in, cached_tokens, tokens_out from outcome.
+        """Return usage fields from outcome.
+
+        Returns lane, model, calls, tokens_in, cached_tokens, tokens_out,
+        prefill_ms, decode_ms, max_streams.
 
         Model is included only when it is a nonempty ASCII string of letters, digits,
         dots, underscores, slashes or hyphens with length <= 120.  Usage counts come
@@ -560,6 +563,9 @@ class Queue:
             "tokens_in": _int_or_none("tokens_in"),
             "cached_tokens": _int_or_none("cached_tokens"),
             "tokens_out": _int_or_none("tokens_out"),
+            "prefill_ms": _int_or_none("prefill_ms"),
+            "decode_ms": _int_or_none("decode_ms"),
+            "max_streams": _int_or_none("max_streams"),
         }
 
     def _write_metrics(self, task: Task, outcome: Outcome) -> None:
