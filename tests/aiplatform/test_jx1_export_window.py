@@ -64,25 +64,28 @@ def test_limit_3_running_last_id_keeps_running_and_two_newest_done() -> None:
 
 
 def test_limit_1_running_wins() -> None:
-    """With limit 1, the running task is kept over a done one."""
+    """Limit 1 with a pending, a review, a blocked and a running task: the running one."""
     tasks = [
-        _task("a", "done", "2025-01-01"),
-        _task("b", "running", "2025-01-02"),
+        _task("a", "pending", "2025-01-01"),
+        _task("b", "review", "2025-01-02"),
+        _task("c", "blocked", "2025-01-03"),
+        _task("d", "running", "2025-01-04"),
     ]
     result = tq.export_window(tasks, limit=1)
     assert len(result) == 1
-    assert result[0]["id"] == "b"
+    assert result[0]["id"] == "d"
 
 
 def test_limit_1_blocked_wins_without_running() -> None:
     """Without running, the blocked one."""
     tasks = [
-        _task("a", "done", "2025-01-01"),
-        _task("b", "blocked", "2025-01-02"),
+        _task("a", "pending", "2025-01-01"),
+        _task("b", "review", "2025-01-02"),
+        _task("c", "blocked", "2025-01-03"),
     ]
     result = tq.export_window(tasks, limit=1)
     assert len(result) == 1
-    assert result[0]["id"] == "b"
+    assert result[0]["id"] == "c"
 
 
 def test_limit_1_review_wins_without_blocked() -> None:
