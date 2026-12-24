@@ -1764,8 +1764,8 @@ def _finish(q: "Queue", draining: str | None) -> None:
 
 WORKERS_DEFAULT = 2
 """Parallel tasks when ``<root>/workers`` is missing or unreadable."""
-WORKERS_MAX = 4
-"""The most parallel tasks the worker's batch can serve (R-64 benchmark, 2026-12-23)."""
+WORKERS_MAX = 8
+"""The most parallel tasks the worker's batch can serve (its --batch-streams, R-64)."""
 
 
 def worker_count(root: Path) -> int:
