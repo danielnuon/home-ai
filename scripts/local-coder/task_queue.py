@@ -1341,10 +1341,8 @@ def _base_file(base: str, path: str) -> str | None:
 def _write_new(path: Path, text: str) -> None:
     """Write *text* to *path* using O_EXCL; raise OSError if it exists or is a symlink."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-    try:
-        os.write(fd, text.encode())
-    finally:
-        os.close(fd)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text)
 
 
 def _read_report(path: Path) -> str:
@@ -1387,10 +1385,8 @@ def _gate_run(  # noqa: PLR0913, PLR0917 (gate_run needs all these params)
             return (124, "")
         # Read what the log gained after start, at most last 100_000 bytes
         with log.open("rb") as f:
-            f.seek(max(0, start))
-            data = f.read()
-        if len(data) > 100_000:
-            data = data[-100_000:]
+            f.seek(max(start, log.stat().st_size - 100_000))
+            data = f.read(100_000)
         return (code, data.decode(errors="replace"))
     finally:
         subprocess.run(["docker", "rm", "-f", cid_or_err], capture_output=True, check=False)

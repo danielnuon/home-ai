@@ -24,12 +24,20 @@ def _make_run() -> Any:
     )
 
 
+def _make_run_with_proxy(problems: list[str] | None = None) -> Any:
+    """Return a SimpleNamespace with optional proxy_problems."""
+    return SimpleNamespace(
+        run_args=lambda check_dir, cls: ["--some-arg"],
+        proxy_problems=lambda cid: problems,
+        IMAGE="test-image:latest",
+    )
+
+
 # ── _base_file ──────────────────────────────────────────────────────────────
 
 
-def test_base_file_exit_0(tmp_path: Path) -> None:
+def test_base_file_exit_0(tmp_path: Path, monkeypatch: Any) -> None:
     """Exit 0 returns the stdout."""
-    orig = subprocess.run
     captured: list[Any] = []
 
     def fake_run(cmd, **kwargs):
@@ -37,19 +45,15 @@ def test_base_file_exit_0(tmp_path: Path) -> None:
         result = subprocess.CompletedProcess(cmd, 0, stdout="file content\n", stderr="")
         return result
 
-    subprocess.run = fake_run
-    try:
-        result = tq._base_file("abc123", "README.md")
-        assert result == "file content\n"
-        assert captured[0][0] == ["git", "-C", tq.REPO, "show", "abc123:README.md"]
-        assert captured[0][1]["timeout"] == 60
-    finally:
-        subprocess.run = orig
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = tq._base_file("abc123", "README.md")
+    assert result == "file content\n"
+    assert captured[0][0] == ["git", "-C", tq.REPO, "show", "abc123:README.md"]
+    assert captured[0][1]["timeout"] == 60
 
 
-def test_base_file_exit_128(tmp_path: Path) -> None:
+def test_base_file_exit_128(tmp_path: Path, monkeypatch: Any) -> None:
     """Exit 128 returns None."""
-    orig = subprocess.run
     captured: list[Any] = []
 
     def fake_run(cmd, **kwargs):
@@ -57,12 +61,9 @@ def test_base_file_exit_128(tmp_path: Path) -> None:
         result = subprocess.CompletedProcess(cmd, 128, stdout="", stderr="")
         return result
 
-    subprocess.run = fake_run
-    try:
-        result = tq._base_file("abc123", "README.md")
-        assert result is None
-    finally:
-        subprocess.run = orig
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = tq._base_file("abc123", "README.md")
+    assert result is None
 
 
 # ── _write_new ──────────────────────────────────────────────────────────────
@@ -182,19 +183,146 @@ def test_read_report_non_utf8(tmp_path: Path) -> None:
     assert isinstance(result, str)
 
 
+# ── run_contained ───────────────────────────────────────────────────────────
+
+
+def test_run_contained_exit_0(tmp_path: Path, monkeypatch: Any) -> None:
+    """Exit 0 gives (True, 'exit 0')."""
+    log = tmp_path / "log.txt"
+
+    def fake_sh(cmd, log_path, timeout=600, cwd=None):
+        return 0
+
+    monkeypatch.setattr(tq, "sh", fake_sh)
+
+    captured: list[Any] = []
+
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            captured.append(cmd)
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    run = _make_run()
+    result = tq.run_contained(run, tmp_path, "MyClass", "echo hi", log)
+    assert result == (True, "exit 0")
+    assert captured[0] == [
+        "docker",
+        "create",
+        "--some-arg",
+        "-e",
+        "PYTHONPATH=/work/src:/work",
+        "-e",
+        "HOME=/tmp",
+        "-w",
+        "/work",
+        "test-image:latest",
+        "sh",
+        "-c",
+        "echo hi",
+    ]
+
+
+def test_run_contained_exit_3(tmp_path: Path, monkeypatch: Any) -> None:
+    """Exit 3 gives (False, 'exit 3')."""
+    log = tmp_path / "log.txt"
+
+    def fake_sh(cmd, log_path, timeout=600, cwd=None):
+        return 3
+
+    monkeypatch.setattr(tq, "sh", fake_sh)
+
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    run = _make_run()
+    result = tq.run_contained(run, tmp_path, "MyClass", "echo hi", log)
+    assert result == (False, "exit 3")
+
+
+def test_run_contained_timeout_900(tmp_path: Path, monkeypatch: Any) -> None:
+    """run_contained uses timeout=900."""
+    log = tmp_path / "log.txt"
+    sh_calls: list[Any] = []
+
+    def fake_sh(cmd, log_path, timeout=600, cwd=None):
+        sh_calls.append((cmd, timeout))
+        return 0
+
+    monkeypatch.setattr(tq, "sh", fake_sh)
+
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    run = _make_run()
+    tq.run_contained(run, tmp_path, "MyClass", "echo hi", log)
+    assert sh_calls[0][1] == 900
+
+
+def test_run_contained_proxy_refused(tmp_path: Path, monkeypatch: Any) -> None:
+    """Problems ['a', 'b'] give (False, 'containment refused: a; b') and sh is not called."""
+    log = tmp_path / "log.txt"
+    sh_called = []
+
+    def fake_sh(cmd, log_path, timeout=600, cwd=None):
+        sh_called.append(True)
+        return 0
+
+    monkeypatch.setattr(tq, "sh", fake_sh)
+
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    run = _make_run_with_proxy(problems=["a", "b"])
+    result = tq.run_contained(run, tmp_path, "MyClass", "echo hi", log)
+    assert result == (False, "containment refused: a; b")
+    assert len(sh_called) == 0
+
+
+def test_run_contained_failed_create(tmp_path: Path, monkeypatch: Any) -> None:
+    """A failed create gives the last 200 chars of stderr."""
+    log = tmp_path / "log.txt"
+    sh_called = []
+
+    def fake_sh(cmd, log_path, timeout=600, cwd=None):
+        sh_called.append(True)
+        return 0
+
+    monkeypatch.setattr(tq, "sh", fake_sh)
+
+    long_error = "x" * 300
+
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=1, stdout="", stderr=long_error)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    run = _make_run()
+    result = tq.run_contained(run, tmp_path, "MyClass", "echo hi", log)
+    assert result == (False, long_error[-200:])
+    assert len(sh_called) == 0
+
+
 # ── _gate_run ───────────────────────────────────────────────────────────────
 
 
-def _make_run_with_proxy(problems: list[str] | None = None) -> Any:
-    """Return a SimpleNamespace with optional proxy_problems."""
-    return SimpleNamespace(
-        run_args=lambda check_dir, cls: ["--some-arg"],
-        proxy_problems=lambda cid: problems,
-        IMAGE="test-image:latest",
-    )
-
-
-def test_gate_run_success(tmp_path: Path) -> None:
+def test_gate_run_success(tmp_path: Path, monkeypatch: Any) -> None:
     """A fake sh appends text to the log and returns 1, giving (1, <text>)."""
     log = tmp_path / "log.txt"
     log.write_text("old content\n")
@@ -207,92 +335,122 @@ def test_gate_run_success(tmp_path: Path) -> None:
             f.write("new output\n")
         return 1
 
-    orig_sh = tq.sh
-    orig_docker_create = tq._docker_create
-    orig_subprocess_run = tq.subprocess.run
+    monkeypatch.setattr(tq, "sh", fake_sh)
 
-    def fake_docker_create(run, folder, cls, check):
-        return (0, "container-id-123")
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
 
-    tq.sh = fake_sh
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = lambda *a, **kw: SimpleNamespace(returncode=0)
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy()
-        code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert code == 1
-        assert output == "new output\n"
-        # sh was called
-        assert len(captured_cmds) == 1
-    finally:
-        tq.sh = orig_sh
-        tq._docker_create = orig_docker_create
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy()
+    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert code == 1
+    assert output == "new output\n"
+    assert captured_cmds[0][0] == ["docker", "start", "-a", "cid"]
+    assert captured_cmds[0][2] == 60
 
 
-def test_gate_run_large_output(tmp_path: Path) -> None:
-    """150,000 bytes give the last 100,000."""
+def test_gate_run_large_output(tmp_path: Path, monkeypatch: Any) -> None:
+    """150,000 bytes: print 50,000 'a' then 100,000 'b', expect only 'b'."""
     log = tmp_path / "log.txt"
-    log.write_text("old\n")
+    log.write_text("a" * 50_000)
 
     def fake_sh(cmd, log_path, timeout=600, cwd=None):
         with log_path.open("a") as f:
-            f.write("x" * 150_000)
+            f.write("b" * 100_000)
         return 0
 
-    orig_sh = tq.sh
-    orig_docker_create = tq._docker_create
-    orig_subprocess_run = tq.subprocess.run
+    monkeypatch.setattr(tq, "sh", fake_sh)
 
-    def fake_docker_create(run, folder, cls, check):
-        return (0, "cid")
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
 
-    tq.sh = fake_sh
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = lambda *a, **kw: SimpleNamespace(returncode=0)
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy()
-        code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert code == 0
-        assert len(output) == 100_000
-    finally:
-        tq.sh = orig_sh
-        tq._docker_create = orig_docker_create
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy()
+    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert code == 0
+    assert len(output) == 100_000
+    assert output == "b" * 100_000
 
 
-def test_gate_run_timeout(tmp_path: Path) -> None:
+def test_gate_run_large_output_non_utf8(tmp_path: Path, monkeypatch: Any) -> None:
+    """Non-UTF-8 output doesn't raise."""
+    log = tmp_path / "log.txt"
+    log.write_bytes(b"\xff\xfe")
+
+    def fake_sh(cmd, log_path, timeout=600, cwd=None):
+        with log_path.open("ab") as f:
+            f.write(b"\xff\xfe\x00\x01")
+        return 0
+
+    monkeypatch.setattr(tq, "sh", fake_sh)
+
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    run = _make_run_with_proxy()
+    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert code == 0
+    assert isinstance(output, str)
+
+
+def test_gate_run_missing_log(tmp_path: Path, monkeypatch: Any) -> None:
+    """A log that does not exist yet works."""
+    log = tmp_path / "log.txt"
+    assert not log.exists()
+
+    def fake_sh(cmd, log_path, timeout=600, cwd=None):
+        with log_path.open("a") as f:
+            f.write("new output\n")
+        return 0
+
+    monkeypatch.setattr(tq, "sh", fake_sh)
+
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+
+    run = _make_run_with_proxy()
+    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert code == 0
+    assert output == "new output\n"
+
+
+def test_gate_run_timeout(tmp_path: Path, monkeypatch: Any) -> None:
     """TimeoutExpired gives (124, '')."""
     log = tmp_path / "log.txt"
 
     def fake_sh(cmd, log_path, timeout=600, cwd=None):
         raise subprocess.TimeoutExpired(cmd, timeout)
 
-    orig_sh = tq.sh
-    orig_docker_create = tq._docker_create
-    orig_subprocess_run = tq.subprocess.run
+    monkeypatch.setattr(tq, "sh", fake_sh)
 
-    def fake_docker_create(run, folder, cls, check):
-        return (0, "cid")
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
 
-    tq.sh = fake_sh
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = lambda *a, **kw: SimpleNamespace(returncode=0)
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy()
-        code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert code == 124
-        assert output == ""
-    finally:
-        tq.sh = orig_sh
-        tq._docker_create = orig_docker_create
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy()
+    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert code == 124
+    assert output == ""
 
 
-def test_gate_run_proxy_problem(tmp_path: Path) -> None:
+def test_gate_run_proxy_problem(tmp_path: Path, monkeypatch: Any) -> None:
     """A proxy problem gives (125, '') and sh is never called."""
     log = tmp_path / "log.txt"
     sh_called = []
@@ -301,30 +459,23 @@ def test_gate_run_proxy_problem(tmp_path: Path) -> None:
         sh_called.append(True)
         return 0
 
-    orig_sh = tq.sh
-    orig_docker_create = tq._docker_create
-    orig_subprocess_run = tq.subprocess.run
+    monkeypatch.setattr(tq, "sh", fake_sh)
 
-    def fake_docker_create(run, folder, cls, check):
-        return (0, "cid")
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=0)
 
-    tq.sh = fake_sh
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = lambda *a, **kw: SimpleNamespace(returncode=0)
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy(problems=["some problem"])
-        code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert code == 125
-        assert output == ""
-        assert len(sh_called) == 0
-    finally:
-        tq.sh = orig_sh
-        tq._docker_create = orig_docker_create
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy(problems=["some problem"])
+    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert code == 125
+    assert output == ""
+    assert len(sh_called) == 0
 
 
-def test_gate_run_failed_create(tmp_path: Path) -> None:
+def test_gate_run_failed_create(tmp_path: Path, monkeypatch: Any) -> None:
     """A failed create gives (125, '')."""
     log = tmp_path / "log.txt"
     sh_called = []
@@ -333,30 +484,23 @@ def test_gate_run_failed_create(tmp_path: Path) -> None:
         sh_called.append(True)
         return 0
 
-    orig_sh = tq.sh
-    orig_docker_create = tq._docker_create
-    orig_subprocess_run = tq.subprocess.run
+    monkeypatch.setattr(tq, "sh", fake_sh)
 
-    def fake_docker_create(run, folder, cls, check):
-        return (1, "create error")
+    def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=1, stdout="", stderr="create error")
+        return SimpleNamespace(returncode=0)
 
-    tq.sh = fake_sh
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = lambda *a, **kw: SimpleNamespace(returncode=0)
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy()
-        code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert code == 125
-        assert output == ""
-        assert len(sh_called) == 0
-    finally:
-        tq.sh = orig_sh
-        tq._docker_create = orig_docker_create
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy()
+    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert code == 125
+    assert output == ""
+    assert len(sh_called) == 0
 
 
-def test_gate_run_container_removed_on_success(tmp_path: Path) -> None:
+def test_gate_run_container_removed_on_success(tmp_path: Path, monkeypatch: Any) -> None:
     """The container is removed in every case where it was created."""
     log = tmp_path / "log.txt"
     rm_calls: list[Any] = []
@@ -366,58 +510,43 @@ def test_gate_run_container_removed_on_success(tmp_path: Path) -> None:
             f.write("output\n")
         return 0
 
-    orig_sh = tq.sh
-    orig_subprocess_run = tq.subprocess.run
-
-    def fake_docker_create(run, folder, cls, check):
-        return (0, "cid-to-remove")
+    monkeypatch.setattr(tq, "sh", fake_sh)
 
     def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid-to-remove\n")
         if cmd[0] == "docker" and cmd[1] == "rm":
             rm_calls.append(cmd)
         return SimpleNamespace(returncode=0)
 
-    tq.sh = fake_sh
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = fake_subprocess_run
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy()
-        tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert len(rm_calls) == 1
-        assert rm_calls[0][3] == "cid-to-remove"
-    finally:
-        tq.sh = orig_sh
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy()
+    tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert len(rm_calls) == 1
+    assert rm_calls[0] == ["docker", "rm", "-f", "cid-to-remove"]
 
 
-def test_gate_run_container_removed_on_proxy(tmp_path: Path) -> None:
+def test_gate_run_container_removed_on_proxy(tmp_path: Path, monkeypatch: Any) -> None:
     """The container is removed even when proxy refuses."""
     log = tmp_path / "log.txt"
     rm_calls: list[Any] = []
 
-    orig_subprocess_run = tq.subprocess.run
-
-    def fake_docker_create(run, folder, cls, check):
-        return (0, "cid-to-remove")
-
     def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid-to-remove\n")
         if cmd[0] == "docker" and cmd[1] == "rm":
             rm_calls.append(cmd)
         return SimpleNamespace(returncode=0)
 
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = fake_subprocess_run
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy(problems=["refused"])
-        tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert len(rm_calls) == 1
-    finally:
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy(problems=["refused"])
+    tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert len(rm_calls) == 1
 
 
-def test_gate_run_container_removed_on_timeout(tmp_path: Path) -> None:
+def test_gate_run_container_removed_on_timeout(tmp_path: Path, monkeypatch: Any) -> None:
     """The container is removed even on TimeoutExpired."""
     log = tmp_path / "log.txt"
     rm_calls: list[Any] = []
@@ -425,54 +554,39 @@ def test_gate_run_container_removed_on_timeout(tmp_path: Path) -> None:
     def fake_sh(cmd, log_path, timeout=600, cwd=None):
         raise subprocess.TimeoutExpired(cmd, timeout)
 
-    orig_sh = tq.sh
-    orig_subprocess_run = tq.subprocess.run
-
-    def fake_docker_create(run, folder, cls, check):
-        return (0, "cid-to-remove")
+    monkeypatch.setattr(tq, "sh", fake_sh)
 
     def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid-to-remove\n")
         if cmd[0] == "docker" and cmd[1] == "rm":
             rm_calls.append(cmd)
         return SimpleNamespace(returncode=0)
 
-    tq.sh = fake_sh
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = fake_subprocess_run
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy()
-        tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert len(rm_calls) == 1
-    finally:
-        tq.sh = orig_sh
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy()
+    tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert len(rm_calls) == 1
 
 
-def test_gate_run_container_removed_on_failed_create(tmp_path: Path) -> None:
+def test_gate_run_container_removed_on_failed_create(tmp_path: Path, monkeypatch: Any) -> None:
     """A failed create gives (125, '') and no container to remove."""
     log = tmp_path / "log.txt"
     rm_calls: list[Any] = []
 
-    orig_subprocess_run = tq.subprocess.run
-
-    def fake_docker_create(run, folder, cls, check):
-        return (1, "error")
-
     def fake_subprocess_run(cmd, **kw):
+        if cmd[0] == "docker" and cmd[1] == "create":
+            return SimpleNamespace(returncode=1, stdout="", stderr="error")
         if cmd[0] == "docker" and cmd[1] == "rm":
             rm_calls.append(cmd)
         return SimpleNamespace(returncode=0)
 
-    tq._docker_create = fake_docker_create
-    tq.subprocess.run = fake_subprocess_run
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
-    try:
-        run = _make_run_with_proxy()
-        code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
-        assert code == 125
-        assert output == ""
-        # No container was created, so no removal
-        assert len(rm_calls) == 0
-    finally:
-        tq.subprocess.run = orig_subprocess_run
+    run = _make_run_with_proxy()
+    code, output = tq._gate_run(run, tmp_path, "MyClass", "echo hi", 60, log)
+    assert code == 125
+    assert output == ""
+    # No container was created, so no removal
+    assert len(rm_calls) == 0
