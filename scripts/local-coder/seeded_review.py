@@ -27,11 +27,17 @@ se4 write the bodies; the docstrings, signatures and constants are the contract 
 """
 
 import datetime
+import difflib
+import json
+import re
 import sys
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
+
+import diffcheck
+import review_job
 
 SEEDS_DIR = "docs/quality/seeded-defects"
 RESULTS_FILE = "seeded-reviews.jsonl"
@@ -90,6 +96,15 @@ class Change:
     lines: tuple[int, ...]
 
 
+def _checked_path(value: object, start: str = "") -> str:
+    """A Python file's path in the repository; a ValueError when it is anything else."""
+    if not isinstance(value, str) or not value.startswith(start) or not value.endswith(".py"):
+        raise ValueError(f"not the path of a {start}*.py file")
+    if any(part in ("", ".", "..") for part in value.split("/")):
+        raise ValueError("a path with an empty, . or .. part")
+    return value
+
+
 def parse_seed(meta: str, diff: str) -> Seed:
     """One seed from the text of its ``meta.json`` and ``defect.diff``.
 
@@ -112,8 +127,20 @@ def parse_seed(meta: str, diff: str) -> Seed:
             has an empty, ``.`` or ``..`` part; or ``diff`` does not change exactly the file
             ``path`` (``diffcheck.parse_diff``).
     """
-    _ = (meta, diff)
-    _not_written("se1-seed-parts")
+    data = json.loads(meta)
+    if not isinstance(data, dict):
+        raise ValueError("meta.json is not an object")
+    name, test, more = data.get("id"), data.get("test"), data.get("also_caught_by", [])
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
+        raise ValueError("bad id")
+    if not isinstance(test, str) or not isinstance(more, list):
+        raise ValueError("bad test or also_caught_by")
+    path = _checked_path(data.get("path"))
+    hide = [_checked_path(file, "tests/") for file in (test.partition("::")[0], *more)]
+    files = diffcheck.parse_diff(diff)
+    if [file.path for file in files] != [path] or files[0].created or files[0].deleted:
+        raise ValueError("the diff does not change exactly the file in path")
+    return Seed(name, path, tuple(dict.fromkeys(hide)), diff)
 
 
 def load_seeds(root: Path) -> list[Seed]:
@@ -130,8 +157,17 @@ def load_seeds(root: Path) -> list[Seed]:
             message starts with the folder's name.
         OSError: The folder or a file in it cannot be read.
     """
-    _ = root
-    _not_written("se1-seed-parts")
+    seeds = []
+    for folder in sorted(entry for entry in (root / SEEDS_DIR).iterdir() if entry.is_dir()):
+        try:
+            meta = (folder / "meta.json").read_text(encoding="utf-8")
+            seed = parse_seed(meta, (folder / "defect.diff").read_text(encoding="utf-8"))
+        except ValueError as error:
+            raise ValueError(f"{folder.name}: {error}") from error
+        if seed.id != folder.name:
+            raise ValueError(f"{folder.name}: its id is {seed.id}")
+        seeds.append(seed)
+    return seeds
 
 
 def defect_lines(good: str, bad: str) -> tuple[int, ...]:
@@ -151,8 +187,19 @@ def defect_lines(good: str, bad: str) -> tuple[int, ...]:
     Raises:
         ValueError: The two texts have the same lines.
     """
-    _ = (good, bad)
-    _not_written("se1-seed-parts")
+    before, after = (
+        text.removesuffix("\n").split("\n") if text else [] for text in (good, bad)
+    )  # Not splitlines: a form feed starts no new line for an editor, Git or a reviewer.
+    found: set[int] = set()
+    matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
+    for tag, _i1, _i2, start, end in matcher.get_opcodes():
+        if tag == "delete":
+            found.update(line for line in (start, start + 1) if 1 <= line <= len(after))
+        elif tag != "equal":
+            found.update(range(start + 1, end + 1))
+    if before == after:
+        raise ValueError("the two texts have the same lines")
+    return tuple(sorted(found))
 
 
 def task_id(day: datetime.date, number: int) -> str:
@@ -168,8 +215,9 @@ def task_id(day: datetime.date, number: int) -> str:
     Raises:
         ValueError: ``number`` is out of range or a bool.
     """
-    _ = (day, number)
-    _not_written("se1-seed-parts")
+    if isinstance(number, bool) or not 1 <= number <= PER_NIGHT:
+        raise ValueError(f"number is not 1 to {PER_NIGHT}")
+    return f"{TASK_PREFIX}{day:%Y%m%d}-{number}"
 
 
 def review_text(task: str, base: str, path: str) -> str:
@@ -187,8 +235,11 @@ def review_text(task: str, base: str, path: str) -> str:
     Returns:
         The spec text.
     """
-    _ = (task, base, path)
-    _not_written("se1-seed-parts")
+    body = (
+        f"Write {path}. The docstrings and comments in the file are its specification: "
+        "the code must do everything they say."
+    )
+    return review_job.review_spec(task, base, f"Add {path}", body, "The checks passed.")
 
 
 def due(
