@@ -9,9 +9,9 @@ model's messages and parses its replies. Brain's routes call the model and the v
 """
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NoReturn
 
 MAX_QUESTIONS = 3
 """Most clarifying questions the planner may ask in one round."""
@@ -27,18 +27,6 @@ QUESTION_PROMPT = (
     "Never promote the idea, start work or say it is approved."
 )
 """The planner's system text for a question round."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 @dataclass(frozen=True)
@@ -103,9 +91,12 @@ def parse_questions(reply: str) -> list[str]:
 
     Raises:
         ValueError: The reply has no numbered question.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = reply
-    _not_written("ic3-parse-questions")
+    """
+    found = (re.fullmatch(r"\d+[.)]\s+(\S.*)", line.strip()) for line in reply.splitlines())
+    questions = [match.group(1) for match in found if match]
+    if not questions:
+        raise ValueError("the reply has no numbered question")
+    return questions[:MAX_QUESTIONS]
 
 
 def wants_frame(text: str) -> bool:
@@ -118,8 +109,9 @@ def wants_frame(text: str) -> bool:
         True when ``text``, lowercased with runs of whitespace collapsed to one space and
         leading or trailing spaces, dots and exclamation marks removed, equals ``"frame it"``.
     """
-    _ = text
-    _not_written("ic4-wants-frame")
+    text = text.lower()
+    text = re.sub(r"\s+", " ", text).strip(" .!")
+    return text == "frame it"
 
 
 def rounds_left(turns: Sequence[IdeaTurn]) -> int:
@@ -131,8 +123,8 @@ def rounds_left(turns: Sequence[IdeaTurn]) -> int:
     Returns:
         :data:`MAX_ROUNDS` minus the number of ``"planner"`` turns, never below 0.
     """
-    _ = turns
-    _not_written("ic4-wants-frame")
+    planner_count = sum(1 for t in turns if t.role == "planner")
+    return max(0, MAX_ROUNDS - planner_count)
 
 
 def request_text(framed: str, idea_id: str) -> str:
@@ -149,6 +141,9 @@ def request_text(framed: str, idea_id: str) -> str:
     Raises:
         ValueError: ``framed`` is blank or ``idea_id`` is not of that form. The message does
             not contain either value.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = framed, idea_id
-    _not_written("ic5-request-text")
+    """
+    if not framed.strip():
+        raise ValueError("framed is blank")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", idea_id):
+        raise ValueError("invalid idea_id")
+    return f"# Request from idea {idea_id}\n\n{framed.strip()}\n"
