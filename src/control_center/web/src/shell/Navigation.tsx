@@ -187,7 +187,7 @@ function StatusStrip({ back }: { back: boolean }) {
     <AnimatePresence initial={false}>
       {show && (
         <m.div key="strip" className="tab-strip" data-back={back || undefined} {...STRIP_FADE}>
-          <Link to="/work" state={FROM_NAV} className="tab-strip-link">
+          <Link to="/work" className="tab-strip-link">
             {/* Both wordings are always drawn, one over the other, and crossfade as the bar steps
                 back, so the line never changes in a single frame. */}
             <span className="tab-strip-text" aria-hidden="true">

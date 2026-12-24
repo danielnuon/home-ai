@@ -12,6 +12,13 @@ export const SHOWN = new Set<QueueTask["data_class"]>(["public", "internal"]);
 /** Where a job's timeline opens. */
 export const jobLink = (task: { id: string }) => `/agents?job=${encodeURIComponent(task.id)}`;
 
+/** The same from inside the Jobs page: keeps the list it is on, so closing returns to that list. */
+export function jobLinkFrom(params: URLSearchParams, task: { id: string }): string {
+  const to = new URLSearchParams(params);
+  to.set("job", task.id);
+  return `/agents?${to}`;
+}
+
 /** "just now", "12 min ago", "3 h ago" or "2 d ago". */
 export function ago(at: string | null, now = Date.now()): string {
   if (!at) return "never";

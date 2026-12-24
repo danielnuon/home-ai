@@ -34,16 +34,16 @@
   gap: var(--space-3);
 }
 
-/* Back to the page this one was opened from (decision 127): its own line above the title */
+/* Back to the page this one was opened from (decision 127): its own line above the page */
 .back-row {
-  flex-basis: 100%;
-  margin-block: calc(-1 * var(--space-2));
+  margin-block: calc(-1 * var(--space-2)) var(--space-1);
 }
 
 .back-button {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  max-width: 100%;
   min-height: 44px;
   margin-left: -10px;
   padding: 0 var(--space-2) 0 4px;
@@ -54,6 +54,13 @@
   font: inherit;
   font-size: 16px;
   cursor: pointer;
+}
+
+.back-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .back-button:hover {
