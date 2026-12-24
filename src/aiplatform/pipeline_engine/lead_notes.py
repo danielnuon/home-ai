@@ -1,8 +1,8 @@
-"""Chat can't see the vault.
+"""Read-only tools that let the chat lead see the Owner's notes.
 
-Create the new file src/aiplatform/pipeline_engine/lead_notes.py: three read-only tool handlers
-for the chat lead. Chat runs inside Brain's process, so they use Brain's own operations on the
-vault service (``brain.*``), which never return restricted notes. Another task connects them.
+Chat runs inside Brain's process, so these use Brain's own operations on the
+vault service (``brain.*``), which never return restricted notes without a
+passkey, and no passkey proof is ever sent from here.
 """
 
 from dataclasses import dataclass, field
@@ -85,8 +85,8 @@ class LeadNotes:
             result[key] = [
                 {
                     "title": item["title"],
-                    "due": item["due"],
-                    "area": item["area"],
+                    "due": item.get("due"),
+                    "area": item.get("area"),
                     "path": f"{item['cls']}/{item['rel']}",
                 }
                 for item in items
@@ -126,11 +126,14 @@ class LeadNotes:
                 and isinstance(item.get("rel"), str)
                 and item.get("cls") in CLASSES
             ):
+                snippet = item.get("snippet", "")
+                if not isinstance(snippet, str):
+                    snippet = ""
                 result["hits"].append(
                     {
                         "title": item["title"],
                         "path": f"{item['cls']}/{item['rel']}",
-                        "snippet": item.get("snippet", ""),
+                        "snippet": snippet,
                     }
                 )
         return result

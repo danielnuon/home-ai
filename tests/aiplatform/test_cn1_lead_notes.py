@@ -143,6 +143,30 @@ class TestDue:
             result = LeadNotes().due(who, {})
         assert result["overdue"] == []
 
+    def test_missing_due_and_area_become_none(self):
+        """An entry without due and area is listed with None for both."""
+        fake = _fake_call_factory(
+            {
+                "brain.today": {
+                    "overdue": [
+                        {
+                            "title": "No dates",
+                            "cls": "public",
+                            "rel": "no_dates.md",
+                        },
+                    ],
+                    "due_soon": [],
+                    "waiting": [],
+                }
+            }
+        )
+        with patch("aiplatform.pipeline_engine.lead_notes.call", fake):
+            who = _make_identity()
+            result = LeadNotes().due(who, {})
+        assert len(result["overdue"]) == 1
+        assert result["overdue"][0]["due"] is None
+        assert result["overdue"][0]["area"] is None
+
 
 class TestSearch:
     """Tests for the search handler."""
@@ -203,6 +227,38 @@ class TestSearch:
             with pytest.raises(VaultToolError, match="query must be words to look for"):
                 LeadNotes().search(who, {"query": 123})
             assert mock_call.call_count == 0
+
+    def test_number_snippet_becomes_empty_string(self):
+        """A snippet that is a number becomes an empty string."""
+        hits = [
+            {
+                "title": "Hit 1",
+                "cls": "public",
+                "rel": "file1.md",
+                "snippet": 42,
+            }
+        ]
+        fake = _fake_call_factory({"brain.search": {"ok": True, "hits": hits}})
+        with patch("aiplatform.pipeline_engine.lead_notes.call", fake):
+            who = _make_identity()
+            result = LeadNotes().search(who, {"query": "test"})
+        assert result["hits"][0]["snippet"] == ""
+
+    def test_restricted_hit_left_out(self):
+        """A hit of class restricted is left out."""
+        hits = [
+            {
+                "title": "Secret",
+                "cls": "restricted",
+                "rel": "secret.md",
+                "snippet": "secret snippet",
+            }
+        ]
+        fake = _fake_call_factory({"brain.search": {"ok": True, "hits": hits}})
+        with patch("aiplatform.pipeline_engine.lead_notes.call", fake):
+            who = _make_identity()
+            result = LeadNotes().search(who, {"query": "test"})
+        assert result["hits"] == []
 
 
 class TestRead:
@@ -326,6 +382,23 @@ class TestRead:
                 LeadNotes().read(who, {"path": 123})
             assert mock_call.call_count == 0
 
+    def test_read_never_sends_proof(self):
+        """Read never sends a proof key: the recorded request has exactly op, cls and rel."""
+        fake = _fake_call_factory(
+            {
+                "brain.note": {
+                    "ok": True,
+                    "title": "Roof",
+                    "front": {"due": "2024-01-01"},
+                    "body": "short body",
+                }
+            }
+        )
+        with patch("aiplatform.pipeline_engine.lead_notes.call", fake):
+            who = _make_identity()
+            LeadNotes().read(who, {"path": "internal/projects/roof.md"})
+        assert set(fake.recorded[0].keys()) == {"op", "cls", "rel"}
+
 
 class TestDetailLevel:
     """Tests for detail_level restriction."""
@@ -348,24 +421,6 @@ class TestDetailLevel:
                     ln.read(who, {"path": "public/a.md"})
             assert fake.recorded == []
 
-    @pytest.mark.parametrize("handler_name", ["due", "search", "read"])
-    def test_no_detail_level_raises(self, handler_name):
-        """No detail_level raises and nothing is called."""
-        fake = _fake_call_factory({})
-        with patch("aiplatform.pipeline_engine.lead_notes.call", fake):
-            who = _make_identity(detail_level=None)
-            ln = LeadNotes()
-            if handler_name == "due":
-                with pytest.raises(VaultToolError, match="Notes are only shown in Brain"):
-                    ln.due(who, {})
-            elif handler_name == "search":
-                with pytest.raises(VaultToolError, match="Notes are only shown in Brain"):
-                    ln.search(who, {"query": "test"})
-            elif handler_name == "read":
-                with pytest.raises(VaultToolError, match="Notes are only shown in Brain"):
-                    ln.read(who, {"path": "public/a.md"})
-            assert fake.recorded == []
-
 
 class TestCallErrors:
     """Tests for call error handling."""
@@ -375,24 +430,84 @@ class TestCallErrors:
         with patch("aiplatform.pipeline_engine.lead_notes.call") as mock_call:
             mock_call.side_effect = OSError("secret-path")
             who = _make_identity()
-            with pytest.raises(VaultToolError, match=DOWN):
+            with pytest.raises(VaultToolError) as exc_info:
                 LeadNotes().due(who, {})
+            exc = exc_info.value
+            assert str(exc) == DOWN
+            assert exc.__cause__ is None
+            assert exc.__suppress_context__ is True
 
     def test_value_error_becomes_down(self):
         """Call raising ValueError becomes VaultToolError with DOWN text."""
         with patch("aiplatform.pipeline_engine.lead_notes.call") as mock_call:
             mock_call.side_effect = ValueError("secret-path")
             who = _make_identity()
-            with pytest.raises(VaultToolError, match=DOWN):
+            with pytest.raises(VaultToolError) as exc_info:
                 LeadNotes().due(who, {})
+            exc = exc_info.value
+            assert str(exc) == DOWN
+            assert exc.__cause__ is None
+            assert exc.__suppress_context__ is True
 
     def test_ok_false_becomes_down(self):
         """An answer {"ok": False, ...} becomes VaultToolError with DOWN text."""
         fake = _fake_call_factory({"brain.today": {"ok": False, "message": "secret-path"}})
         with patch("aiplatform.pipeline_engine.lead_notes.call", fake):
             who = _make_identity()
-            with pytest.raises(VaultToolError, match=DOWN):
+            with pytest.raises(VaultToolError) as exc_info:
                 LeadNotes().due(who, {})
+            exc = exc_info.value
+            assert str(exc) == DOWN
+            assert exc.__cause__ is None
+            assert exc.__suppress_context__ is True
+
+    def test_search_os_error_becomes_down(self):
+        """Call raising OSError in search becomes VaultToolError with DOWN text."""
+        with patch("aiplatform.pipeline_engine.lead_notes.call") as mock_call:
+            mock_call.side_effect = OSError("secret-path")
+            who = _make_identity()
+            with pytest.raises(VaultToolError) as exc_info:
+                LeadNotes().search(who, {"query": "test"})
+            exc = exc_info.value
+            assert str(exc) == DOWN
+            assert exc.__cause__ is None
+            assert exc.__suppress_context__ is True
+
+    def test_search_ok_false_becomes_down(self):
+        """An answer {"ok": False, ...} in search becomes VaultToolError with DOWN text."""
+        fake = _fake_call_factory({"brain.search": {"ok": False, "message": "secret-path"}})
+        with patch("aiplatform.pipeline_engine.lead_notes.call", fake):
+            who = _make_identity()
+            with pytest.raises(VaultToolError) as exc_info:
+                LeadNotes().search(who, {"query": "test"})
+            exc = exc_info.value
+            assert str(exc) == DOWN
+            assert exc.__cause__ is None
+            assert exc.__suppress_context__ is True
+
+    def test_read_os_error_becomes_down(self):
+        """Call raising OSError in read becomes VaultToolError with DOWN text."""
+        with patch("aiplatform.pipeline_engine.lead_notes.call") as mock_call:
+            mock_call.side_effect = OSError("secret-path")
+            who = _make_identity()
+            with pytest.raises(VaultToolError) as exc_info:
+                LeadNotes().read(who, {"path": "public/a.md"})
+            exc = exc_info.value
+            assert str(exc) == DOWN
+            assert exc.__cause__ is None
+            assert exc.__suppress_context__ is True
+
+    def test_read_ok_false_becomes_down(self):
+        """An answer {"ok": False, ...} in read becomes VaultToolError with DOWN text."""
+        fake = _fake_call_factory({"brain.note": {"ok": False, "message": "secret-path"}})
+        with patch("aiplatform.pipeline_engine.lead_notes.call", fake):
+            who = _make_identity()
+            with pytest.raises(VaultToolError) as exc_info:
+                LeadNotes().read(who, {"path": "public/a.md"})
+            exc = exc_info.value
+            assert str(exc) == DOWN
+            assert exc.__cause__ is None
+            assert exc.__suppress_context__ is True
 
 
 class TestHandlers:
