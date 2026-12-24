@@ -94,12 +94,8 @@ def test_report_defect_with_linebreak(tmp_path):
         "a": {"id": "a", "verdict": "fix", "confirmed": True, "defect": defect},
     }
     output = lr.report(tasks, frontier, [])
-    lines = output.split("\n")
-    for line in lines:
-        if line.startswith("| a |"):
-            row = line.split("|")
-            assert row[5].strip() == "a" * 50 + " " + "b" * 69
-            break
+    (row,) = [line for line in output.split("\n") if line.startswith("| a |")]
+    assert row.split("|")[5].strip() == "a" * 50 + " " + "b" * 69
 
 
 def test_report_to_confirm(tmp_path):
