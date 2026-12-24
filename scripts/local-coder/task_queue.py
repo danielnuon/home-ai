@@ -74,6 +74,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import diffcheck
 import host_stats
 import local_review
 import occupancy
@@ -85,6 +86,8 @@ import sandbox_kills
 import shim
 import spec_check
 import verify_gates
+import work_items
+import work_plan
 
 HERE = Path(__file__).resolve().parent
 HOME_AI = Path.home() / "home-ai"
@@ -108,6 +111,11 @@ INFRA_BACKOFF_S = 900
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
 REVIEW_CHECK_S = 60
 """Seconds between checks for branches to review."""
+LEDGER = "ledger.json"
+"""The integrator's record of its merges, in the queue folder."""
+DECIDE = "reviews.enabled"
+"""While the Owner keeps this file in the queue folder, a local review may approve or send back a
+work item."""
 EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
 EXPORT_TASKS = 600
@@ -121,7 +129,7 @@ EXPORT_REVIEW_CAP = 16_000
 EXPORT_REVIEWS = 8
 SPLIT_NOTE = "needs a split or a rewrite: it hit its limit"
 """Prefix of the note on a task blocked by the limit rule; Brain and STATUS.md show it."""
-JOBS = ("code", "draft", "triage", "summarize", "review")
+JOBS = ("code", "draft", "triage", "summarize", "review", "plan")
 """Job kinds (spec v2 section 9); a spec names one in ``job:``, default ``code``."""
 DATA_CLASSES = ("public", "internal", "restricted")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -344,8 +352,7 @@ class Queue:
             (self.root / "tasks" / f"{task_id}.md").write_text(text)
             spec.unlink()
             task = new_task(task_id, meta, old)
-            heading = re.search(r"^# (.+)$", text, re.MULTILINE)
-            task["title"] = heading.group(1).strip()[:120] if heading else task_id
+            task["title"] = spec_title(text, task_id)
             # A task based on a dependency's branch may name files that branch creates.
             exists = self.path_exists if not task["depends_on"] else (lambda _path: True)
             found = spec_check.problems(text, exists)
@@ -362,6 +369,20 @@ class Queue:
                     (self.root / "control" / f"{old_id}.split").write_text(task_id + "\n")
             added.append(task_id)
         return added
+
+    def add_work(self, item: str, task_id: str, spec: str) -> None:
+        """Queue one task of a work item; an id the queue already has is left alone."""
+        if self._maybe_load(task_id) is not None:
+            return
+        (self.root / "tasks" / f"{task_id}.md").write_text(spec)
+        task = new_task(task_id, parse_front(spec), None)
+        task.update(title=spec_title(spec, task_id), work_item=item)
+        if task["job"] == "plan":
+            task["work_step"] = "requirements" if task_id.endswith("-req") else "plan"
+        found = spec_check.problems(spec, lambda _path: True)  # an earlier task may make the file
+        if found:
+            task.update(state="blocked", note=("spec check: " + "; ".join(found))[:300])
+        self.save(task, "spec_refused" if found else "queued", task["note"])
 
     def _maybe_load(self, task_id: str) -> Task | None:
         """A task's state, or None when the id is new."""
@@ -395,6 +416,7 @@ class Queue:
                 task.update(state="pending", attempts=0, interrupts=0, not_before=None)
                 task["infra_failures"] = 0
                 task["replaced_by"] = []
+                task.pop("review", None)  # an approval was for the branch before this try
             else:
                 task["state"] = {"done": "done", "block": "blocked", "cancel": "cancelled"}[verb]
             self.save(task, verb, "control file")
@@ -629,8 +651,13 @@ class Queue:
         task["pid"] = None
         self._write_metrics(task, outcome)
         record = outcome.pop("local_review", None)  # findings stay out of the history
+        self._store_answer(task, outcome)
         task["history"] = [*task.get("history", []), outcome | {"time": now()}][-10:]
         if task.get("job") == "review" and self._finish_review(task, outcome, record):
+            return
+        if task.get("job") == "plan" and outcome.get("ok"):  # there is no branch to review
+            task.update(state="done", note=outcome["note"])
+            self.save(task, "done", task["note"])
             return
         if outcome.get("ok"):
             task.update(state="review", branch=outcome["branch"], note=outcome.get("note", ""))
@@ -672,6 +699,17 @@ class Queue:
         task["state"] = "blocked" if out_of_tries else "pending"
         task["note"] = str(outcome.get("note", "failed"))[:300]
         self.save(task, "blocked" if out_of_tries else "failed", task["note"])
+
+    def _store_answer(self, task: Task, outcome: Outcome) -> None:
+        """Put a planner's checked answer into its item; the history keeps only the note."""
+        answer = outcome.pop("answer", None)
+        if answer is None:
+            return
+        folder = self.root / work_items.FOLDER / task["work_item"]
+        try:
+            work_items.store_answer(folder, task["work_step"], answer)
+        except OSError:
+            outcome.update(ok=False, infra=True, note="the planner's answer could not be stored")
 
     def store_local_review(self, task: Task, record: dict[str, Any]) -> None:
         """Put an advisory verdict on the task it is about, and change nothing else there.
@@ -723,9 +761,9 @@ class Queue:
         sha = task.get("sha")
         try:
             commit, base = branch_commits(task_id, sha)
-            text = (self.root / "tasks" / f"{task_id}.md").read_text()
+            base, title, text = self._review_subject(task, commit, base)
             body = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
-            spec = review_job.review_spec(task_id, base, task["title"], body, task["note"])
+            spec = review_job.review_spec(task_id, base, title, body, task["note"])
         except (OSError, ValueError, subprocess.SubprocessError) as err:
             meta = {"model": model, "sha": sha, "time": now()}
             task["local_review"] = local_review.read_review("", meta) | {"error": str(err)[:200]}
@@ -738,6 +776,14 @@ class Queue:
         review.update(title=f"Review {task_id}", depends_on=[], reviews=task_id)
         review.update(review_sha=commit, review_base=base, review_model=model)
         self.save(review, "queued")
+
+    def _review_subject(self, task: Task, commit: str, parent: str) -> tuple[str, str, str]:
+        """The base, title and text to review a branch against: its spec, or its whole item."""
+        folder = self.root / work_items.FOLDER / str(task.get("work_item"))
+        if folder not in work_items.items(self.root):
+            return parent, task["title"], (self.root / "tasks" / f"{task['id']}.md").read_text()
+        brief = work_items.review_brief(folder)  # The item's last branch holds all of it.
+        return item_base(commit), spec_title(brief, task["id"]), brief
 
     def write_status(self) -> None:
         """Rewrite ``status.json`` and ``STATUS.md`` from the task states."""
@@ -753,6 +799,8 @@ class Queue:
             return
         try:
             export_status(self.export_dir, export_view(self, tasks, by_id, counts))
+            work = {"version": 1, "updated": now(), "items": work_items.view(self.root)}
+            export_status(self.export_dir, work, "work.json")
         except Exception as err:  # noqa: BLE001 (Brain's view is best-effort; it never stops the queue)
             self.log(f"export to {self.export_dir} failed: {err}")
 
@@ -835,6 +883,21 @@ def review_tips(deps: list[str], by_id: dict[str, Task]) -> list[str]:
 def known(value: Any, allowed: tuple[str, ...]) -> str:
     """``value`` if it is one of ``allowed``, else ``"unknown"`` (never a silent default)."""
     return value if isinstance(value, str) and value in allowed else "unknown"
+
+
+def spec_title(text: str, task_id: str) -> str:
+    """A spec's first heading, or the id when it has none."""
+    heading = re.search(r"^# (.+)$", text, re.MULTILINE)
+    return heading.group(1).strip()[:120] if heading else task_id
+
+
+def merged_ids(root: Path) -> list[str]:
+    """The tasks the integrator merged and did not undo; empty when its record can't be read."""
+    try:
+        merges = json.loads((root / LEDGER).read_text(encoding="utf-8"))["merges"]
+        return [str(row["item"]) for row in merges if row["reverted"] is False]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return []
 
 
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
@@ -1125,20 +1188,20 @@ def export_view(
 ) -> dict[str, Any]:
     """Everything Brain's Local agents page shows, built from scratch from allowlisted fields.
 
-    Advisory reviews are left out everywhere.
+    Advisory reviews and the planner's own tasks are left out everywhere.
     """
-    reviews = {t["id"]: t["state"] for t in tasks if t.get("job") == "review"}
-    states = list(reviews.values())
+    hidden = {t["id"]: t["state"] for t in tasks if t.get("job") == "review" or t.get("work_step")}
+    states = list(hidden.values())
     shown = {k: int(v) - states.count(k) for k, v in counts.items()}
-    window = export_window([t for t in tasks if t["id"] not in reviews])
+    window = export_window([t for t in tasks if t["id"] not in hidden])
     events, at = q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)
     view: dict[str, Any] = {
         "version": 1,
         "updated": now(),
         "counts": {clean(k, 16): v for k, v in shown.items() if v},
         "tasks": [export_task(t, by_id, q) for t in window],
-        "events": recent_events(events, hidden=reviews),
-        "activity": hourly_activity(events, at, hidden=reviews),
+        "events": recent_events(events, hidden=hidden),
+        "activity": hourly_activity(events, at, hidden=hidden),
         "reviews": review_lists(q.root),
     }
     if q.workers is not None:
@@ -1146,8 +1209,8 @@ def export_view(
     return view
 
 
-def export_status(folder: Path, view: dict[str, Any]) -> bool:
-    """Write ``queue.json`` for Brain, atomically and mode 640; False if the folder is missing.
+def export_status(folder: Path, view: dict[str, Any], name: str = "queue.json") -> bool:
+    """Write ``name`` for Brain, atomically and mode 640; False if the folder is missing.
 
     The folder is ``owner:aiportal 750`` (install.sh), so a new file takes the aiportal group and
     Brain can read it but not change it. Brain gets nothing it could act on, and the queue reads
@@ -1155,13 +1218,13 @@ def export_status(folder: Path, view: dict[str, Any]) -> bool:
     """
     if not folder.is_dir():
         return False
-    tmp = folder / f".queue.json.{os.getpid()}.{threading.get_ident()}"
+    tmp = folder / f".{name}.{os.getpid()}.{threading.get_ident()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
     try:
         os.fchmod(fd, 0o640)
         with os.fdopen(fd, "w") as out:
             json.dump(view, out, allow_nan=False)
-        tmp.replace(folder / "queue.json")
+        tmp.replace(folder / name)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -1647,6 +1710,25 @@ def branch_commits(task_id: str, recorded: str | None) -> tuple[str, str]:
     return found[0], found[1]
 
 
+def item_base(commit: str) -> str:
+    """Where a work item's chain of branches left ``main``, in the mini's own repo.
+
+    Args:
+        commit: The commit of the item's last branch.
+
+    Returns:
+        The commit on ``main``.
+
+    Raises:
+        ValueError: Git gave no full commit id.
+    """
+    cmd = ["git", "-C", str(REPO), "merge-base", "refs/remotes/origin/main", commit]
+    done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+    if done.returncode or not re.fullmatch(r"[0-9a-f]{40}", done.stdout.strip()):
+        raise ValueError("the branch does not start on main")
+    return done.stdout.strip()
+
+
 def risk_of(spec: str) -> str:
     """The risk a spec's front matter names: ``R0``, ``R1`` or ``R2``; anything else is ``R1``."""
     risk = parse_front(spec).get("risk")
@@ -1818,6 +1900,48 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
     return {"ok": True, "branch": where, "sha": sha, "risk": risk, "note": note}
 
 
+def _clear(text: str) -> bool:
+    """Whether the scrubber finds no secret and no personal data in ``text``."""
+    src = str(HERE.parents[1] / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    from aiplatform.inference import scrubber
+
+    return bool(scrubber.scan(text).clear)
+
+
+def read_plan(step: str, patch: str, base: str) -> dict[str, Any]:
+    """Read a planner's answer out of its patch and check it; the planner's folder stays unread.
+
+    Args:
+        step: ``"requirements"`` or ``"plan"``.
+        patch: The run's ``patch.diff``.
+        base: The commit the planner started from; its protected list and files count.
+
+    Returns:
+        What ``work_items.store_answer`` stores for this step.
+
+    Raises:
+        AttemptFailed: The base has no protected list.
+        ValueError: Another ``step``, or an answer the parser refuses; the message says what to
+            change and quotes nothing.
+    """
+    if step == "requirements":
+        text = work_plan.created_text(patch, work_plan.REQUIREMENTS_FILE)
+        return work_plan.parse_requirements(text, _clear)
+    if step != "plan":
+        raise ValueError("not a planner step")
+    protected = _base_file(base, "config/factory/protected_paths.txt")
+    if protected is None:
+        raise AttemptFailed("protected list missing on the base", infra=True)
+    slices = work_plan.parse_plan(
+        work_plan.created_text(patch, work_plan.PLAN_FILE),
+        diffcheck.load_patterns(protected),
+        lambda path: _base_file(base, path) is not None,
+    )
+    return {"version": 1, "slices": slices}
+
+
 def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
     """Run the advisory reviewer on one commit and read its verdict from the patch.
 
@@ -1860,10 +1984,52 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
     return {"ok": True, "branch": None, "note": note, "local_review": record}
 
 
+def plan_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
+    """Run a planner task and check the one file it wrote. Nothing is committed or pushed.
+
+    Args:
+        task: The planner task, made by the queue: ``work_item`` and ``work_step`` say for what.
+        q: The queue.
+        log: The attempt's log file.
+        brief: Gets the run's numbers, also when the attempt fails.
+
+    Returns:
+        The outcome, with what the planner wrote as ``answer``.
+
+    Raises:
+        AttemptFailed: The queue did not make this task, the run failed, or its answer was
+            refused. The reason of a refusal is only in ``feedback``, because Brain shows notes.
+    """
+    step = task.get("work_step")
+    if not task.get("work_item") or step not in ("requirements", "plan"):
+        raise AttemptFailed("not a planner task the queue made", final=True)
+    fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
+             "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
+    if sh(fetch, log, timeout=180):
+        raise AttemptFailed("git fetch of main failed", infra=True)
+    result, output = run_agent(task, "origin/main", log, q)
+    if result is None:
+        raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
+    keys = ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
+    brief.update({k: result.get(k) for k in keys})
+    try:
+        patch = (Path(result["task_dir"]) / "patch.diff").read_text(errors="replace")
+    except OSError:
+        raise AttemptFailed("the planner left no patch", infra=True) from None
+    try:
+        answer = read_plan(step, patch, result["base"])
+    except ValueError as err:
+        advice = f"Your file was refused: {err}. Fix that, check it, and submit again."
+        raise AttemptFailed("the planner's answer was refused", feedback=advice) from None
+    return {"ok": True, "branch": None, "note": f"{step} written", "answer": answer}
+
+
 def attempt(task: Task, base: str, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
     """Agent run, independent checks, branch push; raises AttemptFailed on any failure."""
     if task.get("job") == "review":
         return review_attempt(task, q, log, brief)
+    if task.get("job") == "plan":
+        return plan_attempt(task, q, log, brief)
     if task.get("job", "code") != "code":
         return draft_attempt(task, q, log)
     return _run_code_path(task, base, q, log, brief)
@@ -1997,6 +2163,26 @@ def drain_fill(
     return choose(kept, running, free)
 
 
+def _live_count(q: Queue, workers: int, count: Callable[[], int] | None) -> int:
+    """Return the worker count for this pass, logging a change.
+
+    Args:
+        q: The queue, whose ``workers`` field Brain's export shows.
+        workers: The count used on the last pass.
+        count: Reads the current setting, or None to keep ``workers``.
+
+    Returns:
+        The count to use now.
+    """
+    if count is None:
+        return workers
+    now = count()
+    if now != workers:
+        q.log(f"workers: {workers} -> {now}")
+        q.workers = now
+    return now
+
+
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
@@ -2006,13 +2192,19 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
     update_check: Callable[[], str | None] = lambda: None,
     planner: Callable[[Queue], None] | None = None,
     window: "Window | None" = None,
+    count: Callable[[], int] | None = None,
 ) -> None:
-    """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
+    """Run eligible tasks, ``workers`` at a time, until none is running or ready.
+
+    ``count``, when given, is read on every pass and replaces ``workers`` from then on, so
+    the setting can change without a restart. A lower count never stops a running task: the
+    queue only claims less until enough have finished.
+    """
     q.workers = workers
     q.recover()
     running: dict[str, Future[Outcome]] = {}
     slots: dict[str, int] = {}
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with ThreadPoolExecutor(max_workers=max(workers, WORKERS_MAX)) as pool:
         last_sample: float | None = None
         draining: str | None = None
         last_plan: float | None = None
@@ -2031,6 +2223,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
+            workers = _live_count(q, workers, count)
             running_tasks = [q.load(i) for i in running]
             if phase == "restart":
                 to_claim = drain_fill(
@@ -2296,16 +2489,59 @@ class Window:
 def plan_reviews(q: "Queue") -> None:
     """Add advisory reviews of finished branches while a reviewer model is loaded.
 
-    Reviews never stop the queue: any fault is logged.
+    A work item is reviewed once, on its last branch. Reviews never stop the queue: any fault is
+    logged.
     """
     try:
         loaded = shim.loaded_models()
         if not any(name in loaded for name, _repo in local_review.REVIEWERS):
             return
-        for task_id in local_review.candidates(q.tasks(), _frontier(q)):
+        by_id = _by_id(q)
+        inner = work_items.not_reviewed_alone(q.root, by_id)
+        alone = [task for task_id, task in by_id.items() if task_id not in inner]
+        for task_id in local_review.candidates(alone, _frontier(q)):
             q.add_review(task_id, loaded)
     except Exception as err:  # noqa: BLE001 (reviews are advisory; they never stop the queue)
         q.log(f"planning reviews failed: {err}")
+
+
+def plan_work(q: "Queue") -> None:
+    """What the supervisor does between tasks: move the work items on, then add reviews."""
+    step_items(q)
+    plan_reviews(q)
+
+
+def step_items(q: "Queue") -> None:
+    """Take every work item one step further; ``work_items`` holds the rules.
+
+    Tasks whose branch was merged are done, those of a cancelled item are cancelled, and each item
+    gets the tasks it needs next. A branch whose review passed is marked for the integrator, unless
+    its risk is above R1 or :data:`DECIDE` is missing. A fault is logged by its type alone, since
+    its message could hold the request's words.
+
+    Args:
+        q: The queue; no other thread may be changing its waiting or finished tasks.
+    """
+    try:
+        for task_id in work_items.merged_with(q.root, merged_ids(q.root), _by_id(q)):
+            q.save(q.load(task_id) | {"state": "done"}, "done", "merged by the integrator")
+        for task_id in work_items.to_cancel(q.root, _by_id(q)):
+            task = q.load(task_id) | {"state": "cancelled"}
+            task.pop("review", None)
+            q.save(task, "cancelled")
+        switch = q.root / DECIDE
+        act = switch.is_file() and not switch.is_symlink()
+        for task_id in work_items.advance(q.root, _by_id(q), act, now(), q.add_work):
+            task = q.load(task_id)
+            if task.get("risk") in ("R0", "R1") and task.get("review") != "approve":
+                q.save(task | {"review": "approve"}, "approved")
+    except Exception as err:  # noqa: BLE001 (one item must not stop the queue)
+        q.log(f"moving the work items on failed: {type(err).__name__}")
+
+
+def _by_id(q: "Queue") -> dict[str, Task]:
+    """Every task by its id."""
+    return {task["id"]: task for task in q.tasks()}
 
 
 def _step(
@@ -2411,8 +2647,9 @@ def main() -> None:
         workers,
         execute,
         update_check=lambda: update_ready(HERE.parent.parent),
-        planner=plan_reviews,
+        planner=plan_work,
         window=Window(q),
+        count=None if args.workers is not None else lambda: worker_count(q.root),
     )
     q.log("supervisor idle; exiting")
     lock.close()

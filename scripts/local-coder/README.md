@@ -185,7 +185,7 @@ bugs we already know. Queue tasks se1 to se6 build it, after lr7.
 
 The factory's planning steps (spec v2 §9.3.1, steps 1 to 6 and 8). The contract is `work_plan.py`
 (what the planner may write and what becomes of it) and `work_items.py` (the folder of each item).
-Queue tasks wp1 to wp5 connect them; until then nothing calls them.
+The queue's supervisor takes every item one step further between tasks (`step_items`).
 
 1. The Owner's request arrives as `queue/work/<id>/request.md`. A planner task (`<id>-req`) turns it
    into requirements. It counts as internal: its text is never pushed.
