@@ -42,7 +42,7 @@ old = """    \"\"\"  # noqa: DOC502 the queue task writing the body raises it
     _ = queue, first, jobs
     _not_written("mh2-fix-item")
 """
-new = """    \"\"\"
+new = """    \"\"\"  # noqa: DOC503 the bare raise passes on what the writes raised
     import work_items
     import work_plan
 

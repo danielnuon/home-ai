@@ -117,7 +117,7 @@ old = """    \"\"\"  # noqa: DOC502 the queue task writing the body raises it
     _ = queue, case
     _not_written("mh3-case-file")
 """
-new = """    \"\"\"  # noqa: DOC502 _heal_folder and the writes raise it
+new = """    \"\"\"  # noqa: DOC502, DOC503 _heal_folder and the writes raise it
     folder = _heal_folder(queue)
     handle, name = tempfile.mkstemp(prefix=".main-", dir=folder)
     try:
