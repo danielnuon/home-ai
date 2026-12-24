@@ -760,9 +760,9 @@ class Queue:
         sha = task.get("sha")
         try:
             commit, base = branch_commits(task_id, sha)
-            text = (self.root / "tasks" / f"{task_id}.md").read_text()
+            base, title, text = self._review_subject(task, commit, base)
             body = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
-            spec = review_job.review_spec(task_id, base, task["title"], body, task["note"])
+            spec = review_job.review_spec(task_id, base, title, body, task["note"])
         except (OSError, ValueError, subprocess.SubprocessError) as err:
             meta = {"model": model, "sha": sha, "time": now()}
             task["local_review"] = local_review.read_review("", meta) | {"error": str(err)[:200]}
@@ -775,6 +775,14 @@ class Queue:
         review.update(title=f"Review {task_id}", depends_on=[], reviews=task_id)
         review.update(review_sha=commit, review_base=base, review_model=model)
         self.save(review, "queued")
+
+    def _review_subject(self, task: Task, commit: str, parent: str) -> tuple[str, str, str]:
+        """The base, title and text to review a branch against: its spec, or its whole item."""
+        folder = self.root / work_items.FOLDER / str(task.get("work_item"))
+        if folder not in work_items.items(self.root):
+            return parent, task["title"], (self.root / "tasks" / f"{task['id']}.md").read_text()
+        brief = work_items.review_brief(folder)  # The item's last branch holds all of it.
+        return item_base(commit), spec_title(brief, task["id"]), brief
 
     def write_status(self) -> None:
         """Rewrite ``status.json`` and ``STATUS.md`` from the task states."""
@@ -1689,6 +1697,25 @@ def branch_commits(task_id: str, recorded: str | None) -> tuple[str, str]:
     return found[0], found[1]
 
 
+def item_base(commit: str) -> str:
+    """Where a work item's chain of branches left ``main``, in the mini's own repo.
+
+    Args:
+        commit: The commit of the item's last branch.
+
+    Returns:
+        The commit on ``main``.
+
+    Raises:
+        ValueError: Git gave no full commit id.
+    """
+    cmd = ["git", "-C", str(REPO), "merge-base", "refs/remotes/origin/main", commit]
+    done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+    if done.returncode or not re.fullmatch(r"[0-9a-f]{40}", done.stdout.strip()):
+        raise ValueError("the branch does not start on main")
+    return done.stdout.strip()
+
+
 def risk_of(spec: str) -> str:
     """The risk a spec's front matter names: ``R0``, ``R1`` or ``R2``; anything else is ``R1``."""
     risk = parse_front(spec).get("risk")
@@ -2421,13 +2448,17 @@ class Window:
 def plan_reviews(q: "Queue") -> None:
     """Add advisory reviews of finished branches while a reviewer model is loaded.
 
-    Reviews never stop the queue: any fault is logged.
+    A work item is reviewed once, on its last branch. Reviews never stop the queue: any fault is
+    logged.
     """
     try:
         loaded = shim.loaded_models()
         if not any(name in loaded for name, _repo in local_review.REVIEWERS):
             return
-        for task_id in local_review.candidates(q.tasks(), _frontier(q)):
+        by_id = _by_id(q)
+        inner = work_items.not_reviewed_alone(q.root, by_id)
+        alone = [task for task_id, task in by_id.items() if task_id not in inner]
+        for task_id in local_review.candidates(alone, _frontier(q)):
             q.add_review(task_id, loaded)
     except Exception as err:  # noqa: BLE001 (reviews are advisory; they never stop the queue)
         q.log(f"planning reviews failed: {err}")
