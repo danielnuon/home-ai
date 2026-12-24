@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 _PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "task_queue.py"
 _SPEC = importlib.util.spec_from_file_location("task_queue", _PATH)
 assert _SPEC is not None and _SPEC.loader is not None
@@ -34,8 +36,11 @@ def make(tmp_path: Path, **specs: str) -> Any:
     return q
 
 
-def test_pre_dispatch_occupancy_snapshot(tmp_path: Path) -> None:
+def test_pre_dispatch_occupancy_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Supervise writes one occupancy.jsonl line capturing the pre-dispatch snapshot."""
+    memory = {"pressure_level": 2, "swap_used_mb": 10.5}
+    monkeypatch.setattr(tq.host_stats, "read_host", lambda: memory)
+
     q = make(tmp_path, a="", b="", c="gates: [missing_gate]\n")
     calls: list[tuple[str, str, int]] = []
     tq.supervise(q, 1, fake_runner(set(), calls), idle_poll_s=0.01)
@@ -48,7 +53,9 @@ def test_pre_dispatch_occupancy_snapshot(tmp_path: Path) -> None:
 
     record = json.loads(lines[0])
 
-    assert set(record.keys()) == {"time", "running", "ready", "eligible"}
+    assert set(record.keys()) == {"time", "running", "ready", "eligible", *memory}
+    assert record["pressure_level"] == 2
+    assert record["swap_used_mb"] == 10.5
 
     assert record["running"] == 0
     assert record["ready"] == 2
