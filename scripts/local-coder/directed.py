@@ -1,0 +1,122 @@
+"""Rules for work the Owner sent through Atlas (spec v2 section 19.4, decision 269).
+
+Claude and Codex come first. Work directed through Atlas uses one worker at most, starts behind
+their ready work, and merges only after one of them approved exactly the commit to be merged. A
+local review or a green CI is not enough, and while both are at their usage limits it waits.
+
+Where work came from is read from its id: Brain gives every request sent from Atlas's chat an id
+that starts with :data:`PREFIX`, and ``work_plan`` builds every task id from it. A split, a fix or
+a task built on such a branch is directed too, whatever its own id says.
+
+Pure functions, standard library only. Queue tasks ad9a and ad9b write the bodies; the docstrings
+and constants are the contract (pinned in ``test_factory_contracts.py``). This file is a protected
+path.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, NoReturn
+
+PREFIX = "atlas-"
+REVIEWERS = ("claude", "codex")
+"""Whose verdict counts: the exact ``reviewer`` in ``queue/frontier-reviews.jsonl``."""
+APPROVES = "as_is"
+SHARE_FROM = 3
+"""The number of workers from which one may go to Atlas's work while other work is ready."""
+WAITS = "waits for Claude or Codex to check it"
+
+Task = Mapping[str, Any]
+
+
+def _not_written(task: str) -> NoReturn:
+    """Stand in for a body that local queue task ``task`` writes; the last task deletes this.
+
+    Args:
+        task: The queue task id.
+
+    Raises:
+        NotImplementedError: Always.
+    """
+    raise NotImplementedError(f"written by queue task {task}")
+
+
+def directed(task_id: str, by_id: Mapping[str, Task]) -> bool:
+    """Whether a task is, or contains, work directed through Atlas.
+
+    True when any task reached from ``task_id`` has an id or a ``work_item`` that starts with
+    :data:`PREFIX`. ``task_id`` itself is reached; from a reached task, so are:
+
+    - every id in its ``depends_on``, unless that task's ``state`` is ``done``: until it is
+      merged, its commits are part of this branch. For a ``superseded`` one with a
+      ``replaced_by``, the tasks listed there count in its place;
+    - every task whose ``replaced_by`` lists it: a split keeps its origin.
+
+    An id that ``by_id`` lacks is judged by the id alone. Each id is followed once, so a cycle
+    ends. A ``depends_on`` or ``replaced_by`` that is missing or None counts as empty.
+
+    Args:
+        task_id: The task.
+        by_id: Every task record by id.
+
+    Returns:
+        True when the rules of this file apply to it.
+    """
+    _ = task_id, by_id
+    _not_written("ad9a-directed")
+
+
+def missing_check(
+    task: Task, by_id: Mapping[str, Task], verdicts: Mapping[str, Mapping[str, Any]]
+) -> str:
+    """Why a finished task may not merge yet, or ``""``.
+
+    ``""`` when the task is not :func:`directed`. Otherwise ``""`` only when ``verdicts`` has a
+    record for its id whose ``verdict`` is :data:`APPROVES`, whose ``reviewer`` is one of
+    :data:`REVIEWERS` and whose ``sha`` is a non-empty string equal to the task's own ``sha``. In
+    every other case, a malformed value included, :data:`WAITS`.
+
+    Args:
+        task: The task record.
+        by_id: Every task record by id.
+        verdicts: ``local_review.frontier_records`` of the queue's verdict file.
+
+    Returns:
+        The reason, or an empty string.
+    """
+    _ = task, by_id, verdicts
+    _not_written("ad9a-directed")
+
+
+def pick(  # noqa: PLR0913,PLR0917 (what the supervisor knows at this moment)
+    ready: Sequence[Task],
+    running: Sequence[Task],
+    free: int,
+    workers: int,
+    by_id: Mapping[str, Task],
+    choose: Callable[[list[Task], list[Task], int], list[Task]],
+) -> list[Task]:
+    """The tasks to start now, with Atlas's behind the others and on one worker at most.
+
+    1. With ``free`` below 1: an empty list.
+    2. ``chosen`` is ``choose(<ready without the directed ones>, <running>, free)``.
+    3. The candidate is the first :func:`directed` task of ``ready``. There is none while a
+       directed task is in ``running``.
+    4. With a candidate: it is added at the end while ``chosen`` is shorter than ``free``. When
+       ``chosen`` is full it takes the last place if ``workers`` is at least
+       :data:`SHARE_FROM`; with fewer workers it waits.
+
+    So work directed through Atlas moves on a busy queue but never slows it by more than one
+    worker, and on a small queue it runs only when nothing else can.
+
+    Args:
+        ready: The tasks that can start, best first.
+        running: The tasks running now.
+        free: Workers without a task.
+        workers: All workers.
+        by_id: Every task record by id.
+        choose: ``task_queue.choose``.
+
+    Returns:
+        The tasks to start, at most ``free``.
+    """
+    _ = ready, running, free, workers, by_id, choose
+    _not_written("ad9b-pick")
