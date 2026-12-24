@@ -464,6 +464,56 @@ def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
     return [r["caught"] for r in filtered]
 
 
+def _model_section(
+    model: str,
+    all_model_results: list[Mapping[str, Any]],
+) -> list[str]:
+    """Build the markdown section for one model."""
+    import merge_policy
+
+    window = (
+        all_model_results[-merge_policy.SEEDED_WINDOW :]
+        if len(all_model_results) >= merge_policy.SEEDED_WINDOW
+        else all_model_results
+    )
+
+    caught_count = sum(1 for r in window if r["caught"])
+    total = len(window)
+    percent = round(caught_count * 100 / total) if total else 0
+
+    approved = sum(1 for r in window if r["verdict"] == "approve" and not r["caught"])
+    blocked = sum(1 for r in window if r["verdict"] == "changes" and not r["caught"])
+    no_verdict = sum(1 for r in window if r["verdict"] == "none" and not r["caught"])
+
+    lines: list[str] = [f"## {model}"]
+    lines.append(f"- Caught: {caught_count} of {total} ({percent}%)")
+    lines.append(f"- Approved the bug: {approved}")
+    lines.append(f"- Blocked, but not for the bug: {blocked}")
+    lines.append(f"- No readable verdict: {no_verdict}")
+
+    if total < merge_policy.SEEDED_MIN_SAMPLES:
+        lines.append(f"- Too few to judge: {merge_policy.SEEDED_MIN_SAMPLES} are needed")
+
+    # Per-seed bullets over ALL results for this model
+    seed_stats: dict[str, tuple[int, int]] = {}
+    for r in all_model_results:
+        seed = r["seed"]
+        if seed not in seed_stats:
+            seed_stats[seed] = (0, 0)
+        seed_stats[seed] = (
+            seed_stats[seed][0] + (1 if r["caught"] else 0),
+            seed_stats[seed][1] + 1,
+        )
+
+    lines.append("")
+    for seed in sorted(seed_stats.keys()):
+        c, t = seed_stats[seed]
+        lines.append(f"- {seed}: {c} of {t}")
+
+    lines.append("")
+    return lines
+
+
 def report(results: Sequence[Mapping[str, Any]], problems: Sequence[str]) -> str:
     """The results as Markdown, for the Owner to read.
 
@@ -488,8 +538,43 @@ def report(results: Sequence[Mapping[str, Any]], problems: Sequence[str]) -> str
     Returns:
         The Markdown, ending with one newline.
     """
-    _ = (results, problems)
-    _not_written("se3-seed-report")
+    from collections import defaultdict
+    from datetime import date
+
+    if not results:
+        return "# Known bugs the local reviewer caught\nNo results yet.\n"
+
+    # Group results by model
+    model_results: dict[str, list[Mapping[str, Any]]] = {}
+    for r in results:
+        model_results.setdefault(r["model"], []).append(r)
+
+    # Sort models: newest result first (then by name for same day)
+    def newest_day(model: str) -> date:
+        return max(date.fromisoformat(r["day"]) for r in model_results[model])
+
+    # Group models by their newest day
+    day_groups: dict[date, list[str]] = defaultdict(list)
+    for m in model_results:
+        day_groups[newest_day(m)].append(m)
+
+    # Sort days descending, models within each day ascending
+    sorted_models: list[str] = []
+    for d in sorted(day_groups.keys(), reverse=True):
+        sorted_models.extend(sorted(day_groups[d]))
+
+    lines: list[str] = ["# Known bugs the local reviewer caught"]
+
+    for model in sorted_models:
+        lines.extend(_model_section(model, model_results[model]))
+
+    # Problems section
+    if problems:
+        lines.append("## Lines that could not be read")
+        for p in problems:
+            lines.append(f"- {p}")
+
+    return "\n".join(lines) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -504,8 +589,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0.
     """
-    _ = argv
-    _not_written("se3-seed-report")
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(prog="seeded_review.py")
+    parser.add_argument("--root", type=Path, required=True)
+    args = parser.parse_args(argv)
+
+    results_path = args.root / RESULTS_FILE
+    if results_path.is_file():
+        text = results_path.read_text(encoding="utf-8", errors="replace")
+    else:
+        text = ""
+
+    results, problems = parse_results(text)
+    sys.stdout.write(report(results, problems))
+    return 0
 
 
 def build(seed: Seed, ref: str, git: Callable[..., str]) -> Change:
