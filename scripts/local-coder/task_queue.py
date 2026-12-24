@@ -79,6 +79,7 @@ import local_review
 import occupancy
 import review_fix
 import review_job
+import review_window
 import run_export
 import shim
 import spec_check
@@ -1676,6 +1677,9 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
         raise AttemptFailed("the review left no patch", infra=True) from None
     meta = {"model": model, "sha": sha, "time": now(), "minutes": result.get("minutes")}
     record = local_review.read_review(patch, meta)
+    usable = result.get("exit_status") == "Submitted" and record["verdict"] != "none"
+    if not usable and not shim.window_open([name for name, _repo in local_review.REVIEWERS]):
+        raise AttemptFailed("the review window closed", infra=True)  # the Owner took the model
     if record["verdict"] == "none":
         advice = f"Write {review_job.VERDICT_PATH} exactly in the answer format, then submit."
         raise AttemptFailed(f"no usable verdict: {record['error']}", feedback=advice)
@@ -1775,6 +1779,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
     *,
     update_check: Callable[[], str | None] = lambda: None,
     planner: Callable[[Queue], None] | None = None,
+    window: "Window | None" = None,
 ) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
@@ -1790,15 +1795,18 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             q.apply_controls()
             collect(q, running)
             last_check, draining = _poll_update(q, update_check, last_check, draining)
-            last_plan = _poll_reviews(q, planner, last_plan, draining)
-            ready = q.eligible()
+            phase, last_plan = _step(window, len(running), draining, last_plan)
+            last_plan = _poll_reviews(
+                q, planner, last_plan, draining if phase == "restart" else None
+            )
+            ready = _startable(q.eligible(), window, phase)
             now_mono = time.monotonic()
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
             for task in (
                 []
-                if draining
+                if phase == "restart"
                 else choose(ready, [q.load(i) for i in running], workers - len(running))
             ):
                 # Drop ids no longer in running
@@ -1809,7 +1817,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
                 base = q.base_for(task)
                 running[task["id"]] = pool.submit(runner, q.claim(task, worker), base, q)
                 slots[task["id"]] = worker
-            if not running:
+            if not running and phase in ("code", "restart"):
                 _finish(q, draining)
                 return
             time.sleep(idle_poll_s)
@@ -1926,6 +1934,92 @@ def _poll_update(
     return (now, sha)
 
 
+def _frontier(q: "Queue") -> dict[str, dict[str, Any]]:
+    """The frontier verdicts in the queue folder; a missing file counts as empty."""
+    path = q.root / local_review.FRONTIER_FILE
+    text = path.read_text(errors="replace") if path.is_file() else ""
+    return local_review.frontier_records(text)[0]
+
+
+class Window:
+    """Moves the queue through the phases of the nightly review window (``review_window.py``)."""
+
+    def __init__(self, q: "Queue") -> None:
+        """Start with normal work."""
+        self.q = q
+        self.phase = "code"
+
+    def step(self, running: int, update: bool) -> str:
+        """Move to the next phase and do what it needs; a fault is logged and changes nothing.
+
+        Args:
+            running: How many tasks are running.
+            update: Whether merged queue code waits for a restart.
+
+        Returns:
+            The phase from now on.
+        """
+        before = self.phase
+        try:
+            self.phase = self._next(running, update)
+        except Exception as err:  # noqa: BLE001 (the window must never stop the queue)
+            self.q.log(f"review window: step from {before} failed: {err}")
+        if self.phase != before:
+            self.q.log(f"review window: {before} to {self.phase}")
+        return self.phase
+
+    def _next(self, running: int, update: bool) -> str:
+        """The next phase; asks the worker to swap models on the way in and out."""
+        now, settings = self._now(), self._settings()
+        night = review_window.night(now, settings)
+
+        def after(phase: str) -> str:
+            found = shim.window_open([name for name, _repo in local_review.REVIEWERS])
+            waiting = bool(night) and self._waiting()
+            last = self._last_night()
+            facts = review_window.Facts(now, update, running, found, waiting, last)
+            return review_window.next_phase(phase, facts, settings)
+
+        phase = after(self.phase)
+        if phase == "opening":
+            # Written first, so that a crash cannot try again all night.
+            state = self.q.root / review_window.STATE_FILE
+            state.write_text(json.dumps({"night": night}) + "\n")
+            shim.set_window(review_window.ask_minutes(now, settings))
+            return after("opening")
+        if phase == self.phase == "leaving" and not running:
+            shim.set_window(0)
+        return phase
+
+    def _now(self) -> datetime.datetime:
+        """The Mac's wall-clock time: the window's hours are local."""
+        return datetime.datetime.now()
+
+    def _settings(self) -> review_window.Settings:
+        """The settings in the repo; a file that cannot be read means no window."""
+        try:
+            text = (HERE.parent.parent / review_window.SETTINGS_FILE).read_text()
+        except (OSError, UnicodeDecodeError):
+            text = ""
+        return review_window.parse_settings(text)
+
+    def _last_night(self) -> str:
+        """The night of the last window tried, or nothing."""
+        try:
+            data = json.loads((self.q.root / review_window.STATE_FILE).read_text())
+        except (OSError, ValueError):
+            return ""
+        found = data.get("night") if isinstance(data, dict) else None
+        return found if isinstance(found, str) else ""
+
+    def _waiting(self) -> bool:
+        """Whether a review task, or a branch without one, waits for a review."""
+        tasks = self.q.tasks()
+        if any(t.get("job") == "review" and t["state"] == "pending" for t in tasks):
+            return True
+        return bool(local_review.candidates(tasks, _frontier(self.q)))
+
+
 def plan_reviews(q: "Queue") -> None:
     """Add advisory reviews of finished branches while a reviewer model is loaded.
 
@@ -1935,13 +2029,29 @@ def plan_reviews(q: "Queue") -> None:
         loaded = shim.loaded_models()
         if not any(name in loaded for name, _repo in local_review.REVIEWERS):
             return
-        path = q.root / local_review.FRONTIER_FILE
-        text = path.read_text(errors="replace") if path.is_file() else ""
-        frontier, _problems = local_review.frontier_records(text)
-        for task_id in local_review.candidates(q.tasks(), frontier):
+        for task_id in local_review.candidates(q.tasks(), _frontier(q)):
             q.add_review(task_id, loaded)
     except Exception as err:  # noqa: BLE001 (reviews are advisory; they never stop the queue)
         q.log(f"planning reviews failed: {err}")
+
+
+def _step(
+    window: "Window | None", running: int, draining: str | None, last_plan: float | None
+) -> tuple[str, float | None]:
+    """The phase of this pass, and None as the last planning time when reviews begin."""
+    if window is None:
+        return ("restart" if draining else "code"), last_plan
+    before = window.phase
+    phase = window.step(running, draining is not None)
+    begins = phase == "review" and before != "review"
+    return phase, None if begins else last_plan
+
+
+def _startable(ready: list[Task], window: "Window | None", phase: str) -> list[Task]:
+    """The tasks this phase may start; without a window, all of them."""
+    if window is None:
+        return ready
+    return [t for t in ready if review_window.may_start(phase, t.get("job"))]
 
 
 def _poll_reviews(
@@ -2028,6 +2138,7 @@ def main() -> None:
         execute,
         update_check=lambda: update_ready(HERE.parent.parent),
         planner=plan_reviews,
+        window=Window(q),
     )
     q.log("supervisor idle; exiting")
     lock.close()
