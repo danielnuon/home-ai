@@ -10,11 +10,14 @@ Queue tasks rq1-rq3 write the bodies; the docstrings and constants are the contr
 ``test_pivot_contracts.py``).
 """
 
+import hashlib
+import re
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, get_args
 
+from control_center.backends import local_queue, outbox
 from control_center.backends.outbox import Outbox
-from control_center.contract.requests import RequestList, RequestView
+from control_center.contract.requests import RequestList, RequestState, RequestView
 
 EXPORT_NAME = "work.json"
 """In the folder of the queue's export (``config.queue_export``)."""
@@ -38,6 +41,46 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _valid_id(raw: dict[str, object]) -> str | None:
+    """Return the id if it is a string matching ID_PATTERN, else None."""
+    item_id = raw.get("id")
+    if not isinstance(item_id, str):
+        return None
+    if not re.fullmatch(outbox.ID_PATTERN, item_id):
+        return None
+    return item_id
+
+
+def _valid_state(raw: dict[str, object]) -> RequestState | None:
+    """Return the state if it is one of RequestState values, else None."""
+    state = raw.get("state")
+    if state not in get_args(RequestState):
+        return None
+    return state  # type: ignore[return-value]
+
+
+def _compute_digest(raw_req: str, shown_req: str, raw_digest: str) -> str:
+    """Compute the digest: "" unless text is non-blank, unchanged, and hash matches."""
+    if not shown_req.strip():
+        return ""
+    if raw_req != shown_req:
+        return ""
+    actual_hash = hashlib.sha256(shown_req.encode("utf-8")).hexdigest()
+    if raw_digest != actual_hash:
+        return ""
+    return raw_digest
+
+
+def _extract_title(shown_req: str) -> str:
+    """Extract title from first line starting with '# ', cut to TITLE_CAP."""
+    if not shown_req:
+        return ""
+    first_line = shown_req.split("\n")[0]
+    if not first_line.startswith("# "):
+        return ""
+    return first_line[2:].strip()[:TITLE_CAP]
+
+
 def read_request(raw: object) -> RequestView | None:
     """One entry of the export's ``items``, checked; None for one Brain can't use.
 
@@ -59,8 +102,53 @@ def read_request(raw: object) -> RequestView | None:
     Returns:
         The request, or None.
     """
-    _ = raw
-    _not_written("rq1-read-request")
+    if not isinstance(raw, dict):
+        return None
+
+    item_id = _valid_id(raw)
+    if item_id is None:
+        return None
+
+    state = _valid_state(raw)
+    if state is None:
+        return None
+
+    # Handle requirements: non-string counts as ""
+    raw_requirements = raw.get("requirements", "")
+    if not isinstance(raw_requirements, str):
+        raw_requirements = ""
+
+    # Show requirements through _text at REQUIREMENTS_CAP
+    shown_requirements = local_queue._text(raw_requirements, REQUIREMENTS_CAP)
+
+    # Handle digest: non-string counts as ""
+    raw_digest = raw.get("digest", "")
+    if not isinstance(raw_digest, str):
+        raw_digest = ""
+
+    computed_digest = _compute_digest(raw_requirements, shown_requirements, raw_digest)
+
+    # Handle note: non-string counts as "", then clean/cap
+    raw_note = raw.get("note", "")
+    if not isinstance(raw_note, str):
+        raw_note = ""
+    note = local_queue._text(raw_note, NOTE_CAP)
+
+    # Handle updated
+    updated = local_queue._when(raw.get("updated"))
+
+    # Handle title
+    title = _extract_title(shown_requirements)
+
+    return RequestView(
+        id=item_id,
+        title=title,
+        state=state,
+        note=note,
+        updated=updated,
+        requirements=shown_requirements,
+        digest=computed_digest,
+    )
 
 
 class FileRequests:
