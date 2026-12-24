@@ -691,6 +691,36 @@ class Queue:
         self.save(task, task["state"], task["note"])
         return True
 
+    def add_review(self, task_id: str, loaded: list[str]) -> None:
+        """Queue an advisory review of a finished task's branch, if a loaded model may do it.
+
+        Args:
+            task_id: The finished code task.
+            loaded: Names of the models the worker holds now.
+        """
+        task = self.load(task_id)
+        model = local_review.pick_reviewer(loaded, local_review.coder_of(task))
+        if model is None:
+            return
+        sha = task.get("sha")
+        try:
+            commit, base = branch_commits(task_id, sha)
+            text = (self.root / "tasks" / f"{task_id}.md").read_text()
+            body = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
+            spec = review_job.review_spec(task_id, base, task["title"], body, task["note"])
+        except (OSError, ValueError, subprocess.SubprocessError) as err:
+            meta = {"model": model, "sha": sha, "time": now()}
+            task["local_review"] = local_review.read_review("", meta) | {"error": str(err)[:200]}
+            self.save(task, "local_review")
+            return
+        rid = review_job.review_id(task_id)
+        (self.root / "tasks" / f"{rid}.md").write_text(spec)
+        review = new_task(rid, parse_front(spec), self._maybe_load(rid))
+        # No dependency: the reviewed task may be merged before the review runs.
+        review.update(title=f"Review {task_id}", depends_on=[], reviews=task_id)
+        review.update(review_sha=commit, review_base=base, review_model=model)
+        self.save(review, "queued")
+
     def write_status(self) -> None:
         """Rewrite ``status.json`` and ``STATUS.md`` from the task states."""
         tasks = self.tasks()
@@ -1372,6 +1402,33 @@ def published_commit(branch: str) -> str:
     if done.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise AttemptFailed("failed: rev-parse", infra=True)
     return sha
+
+
+def branch_commits(task_id: str, recorded: str | None) -> tuple[str, str]:
+    """The commit of a task's branch in the mini's own repo, and its parent.
+
+    Every queue branch is exactly one commit on its base, so the parent is the base.
+
+    Args:
+        task_id: The finished code task.
+        recorded: The commit the queue stored for it, if any.
+
+    Returns:
+        The branch's commit and its base.
+
+    Raises:
+        ValueError: Git gave no full commit id, or the branch is not at the recorded commit.
+    """
+    found = []
+    for ref in (f"refs/heads/local/{task_id}", f"refs/heads/local/{task_id}^"):
+        cmd = ["git", "-C", str(REPO), "rev-parse", "--verify", "-q", ref + "^{commit}"]
+        done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+        if done.returncode or not re.fullmatch(r"[0-9a-f]{40}", done.stdout.strip()):
+            raise ValueError("the branch is not in the mini's repo")
+        found.append(done.stdout.strip())
+    if recorded not in (None, found[0]):
+        raise ValueError("the branch is not at the recorded commit")
+    return found[0], found[1]
 
 
 def risk_of(spec: str) -> str:
