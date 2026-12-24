@@ -237,6 +237,12 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   to ag16), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
   with the passkey, and the two-week approval rate.
+- **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
+  `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. Queue tasks
+  `wl1` to `wl17` write them; nothing runs yet, and chat still has no web tool. It will search up to
+  three times and open up to three pages per question, through Tavily without an account (the Owner's
+  choice). After `wl13` it needs a desk step: the policy's `lookup` hosts, the home town and the
+  planted-instruction check (`wl17`) on the real model.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): contracts and task specs only,
   nothing is connected yet. Reading comes first (ad1 to ad3): Atlas answers from the queue's report,
   the factory requests and the plan. Then the rules (ad9a to ad11, `scripts/local-coder/directed.py`):

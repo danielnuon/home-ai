@@ -9,6 +9,9 @@ src/aiplatform/policy/
 src/aiplatform/secrets_broker/
 src/aiplatform/audit_logger/
 src/aiplatform/egress_proxy/
+src/aiplatform/web_lookup/
+src/aiplatform/pipeline_engine/lead_web.py
+src/aiplatform/pipeline_engine/reply_links.py
 src/aiplatform/docker_api_proxy/
 src/aiplatform/mount_wrapper/
 src/aiplatform/isolation/
