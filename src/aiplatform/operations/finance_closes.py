@@ -10,9 +10,13 @@ Queue task mr1 writes the bodies; the docstrings and constants are the contract 
 ``test_pivot_contracts.py``).
 """
 
+import contextlib
+import os
+import re
+import stat
 from pathlib import Path
-from typing import NoReturn
 
+from aiplatform.operations import finance_ops, monthly_job
 from aiplatform.operations.monthly_job import MONTHLY_DIR
 from aiplatform.personal.restricted import RESTRICTED_PATH
 
@@ -22,16 +26,43 @@ MAX_CLOSES = 24
 MAX_CLOSE_BYTES = 262_144
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _resolve_principal(
+    principal: str,
+    settings: dict[str, str],
+    *,
+    path: Path,
+    stepped_up: bool,
+) -> str | None:
+    """Open the store, get the principal id, and validate it with SAFE_ID.
+
+    Returns the principal id or None when the principal is unknown, the store
+    is missing, the principal is not in the store, or the id does not match
+    SAFE_ID.
 
     Args:
-        task: The queue task id.
+        principal: ``owner``, ``mom`` or ``dad``.
+        settings: The gate's settings.
+        path: The restricted store.
+        stepped_up: A view grant is live.
+
+    Returns:
+        The principal id or None.
 
     Raises:
-        NotImplementedError: Always.
+        finance_ops.FinanceRefusedError: When the principal is not in BRAIN_PRINCIPALS.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    if principal not in finance_ops.BRAIN_PRINCIPALS:
+        raise finance_ops.FinanceRefusedError("Unknown principal.")
+    conn = finance_ops._open(settings, path, stepped_up)
+    if conn is None:
+        return None
+    with contextlib.closing(conn):
+        pid = finance_ops.store_principal(conn, principal)
+        if pid is None:
+            return None
+        if not monthly_job.SAFE_ID.fullmatch(pid):
+            return None
+        return pid
 
 
 def list_closes(
@@ -63,11 +94,39 @@ def list_closes(
         FinanceRefusedError: As ``finance_ops.overview`` (``FinanceStepUpError`` when it needs the
             passkey).
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = principal, settings, path, folder, stepped_up
-    _not_written("mr1-read-closes")
+    pid = _resolve_principal(principal, settings, path=path, stepped_up=stepped_up)
+    if pid is None:
+        return {"months": []}
+
+    pattern = re.compile(rf"^{CLOSE_MONTH}-{re.escape(pid)}\.md$")
+    months: list[str] = []
+
+    if not folder.exists():
+        return {"months": []}
+
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return {"months": []}
+
+    for entry in entries:
+        m = pattern.fullmatch(entry)
+        if m is None:
+            continue
+        filepath = folder / entry
+        try:
+            st = os.lstat(filepath)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        months.append(m.group(0)[:7])
+
+    months.sort(reverse=True)
+    return {"months": months[:MAX_CLOSES]}
 
 
-def read_close(  # noqa: PLR0913 -- the read, its month and its step-up
+def read_close(  # noqa: PLR0911,PLR0913,C901 -- the read, its month and its step-up
     principal: str,
     month: str,
     settings: dict[str, str],
@@ -96,5 +155,52 @@ def read_close(  # noqa: PLR0913 -- the read, its month and its step-up
     Raises:
         FinanceRefusedError: As `list_closes`.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = principal, month, settings, path, folder, stepped_up
-    _not_written("mr1-read-closes")
+    pid = _resolve_principal(principal, settings, path=path, stepped_up=stepped_up)
+    if pid is None:
+        return {"text": None}
+
+    if re.fullmatch(CLOSE_MONTH, month) is None:
+        return {"text": None}
+
+    filename = f"{month}-{pid}.md"
+    filepath = folder / filename
+
+    if not folder.exists():
+        return {"text": None}
+
+    try:
+        st = os.lstat(filepath)
+    except OSError:
+        return {"text": None}
+
+    if not stat.S_ISREG(st.st_mode):
+        return {"text": None}
+
+    if st.st_nlink > 1:
+        return {"text": None}
+
+    if st.st_size > MAX_CLOSE_BYTES:
+        return {"text": None}
+
+    try:
+        fd = os.open(
+            str(filepath),
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
+    except OSError:
+        return {"text": None}
+
+    try:
+        data = os.read(fd, MAX_CLOSE_BYTES + 1)
+    finally:
+        os.close(fd)
+
+    if len(data) > MAX_CLOSE_BYTES:
+        return {"text": None}
+
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return {"text": None}
+
+    return {"text": text}
