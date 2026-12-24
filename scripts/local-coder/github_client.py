@@ -171,6 +171,29 @@ def _sha(value: object) -> str:
     return value
 
 
+def _is_failed_run(run: dict[str, Any], sha: str) -> bool:
+    """Return True if the run is a failed github-actions check for sha."""
+    app = run.get("app")
+    if not isinstance(app, dict) or app.get("slug") != "github-actions":
+        return False
+    if run.get("head_sha") != sha:
+        return False
+    if run.get("status") != "completed":
+        return False
+    conclusion = run.get("conclusion")
+    return conclusion not in ("success", "skipped", "neutral")
+
+
+def _job_name(run: dict[str, Any]) -> str | None:
+    """Return the job name if valid and not excluded, else None."""
+    name = run.get("name")
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9 _().-]{1,60}", name):
+        name = "other"
+    if name in ("ci", "dependency audit"):
+        return None
+    return name
+
+
 class GitHub:
     """The integrator's view of one repository.
 
@@ -221,7 +244,9 @@ class GitHub:
             safe_path = path.replace(self.token, "[redacted]")
             raise GitHubError(status, f"{method} {safe_path} {status}")
         listing = method == "GET" and (
-            path.partition("?")[0].endswith("/files") or "/pulls?state=" in path
+            path.partition("?")[0].endswith("/files")
+            or "/pulls?state=" in path
+            or "/commits?sha=" in path
         )
         if listing:
             _objects(data)
@@ -354,6 +379,48 @@ class GitHub:
             return "success"
         return "failure"
 
+    def failed_jobs(self, sha: str) -> list[str]:
+        """List the names of the check runs that failed on commit ``sha``.
+
+        ``GET /commits/<sha>/check-runs?filter=latest&per_page=100`` (200). Of the runs
+        whose ``app`` slug is ``"github-actions"``, ``head_sha`` matches ``sha``,
+        ``status`` is ``"completed"`` and ``conclusion`` is not ``"success"``,
+        ``"skipped"`` or ``"neutral"``, return their names sorted and unique,
+        excluding ``"ci"`` and ``"dependency audit"``. A name that is not a string
+        matching ``[A-Za-z0-9 _().-]{1,60}`` becomes ``"other"``.
+
+        Args:
+            sha: The commit.
+
+        Returns:
+            Sorted list of failed job names.
+        """
+        sha = _sha(sha)
+        data = self._request(
+            "GET",
+            f"/repos/{self.repo}/commits/{sha}/check-runs?filter=latest&per_page={PAGE_SIZE}",
+            None,
+            200,
+        )
+        if not isinstance(data, dict):
+            raise GitHubError(200, "incomplete check runs")
+        check_runs = data.get("check_runs")
+        if not isinstance(check_runs, list) or not all(isinstance(r, dict) for r in check_runs):
+            raise GitHubError(200, "incomplete check runs")
+        total_count = data.get("total_count")
+        if type(total_count) is not int:
+            raise GitHubError(200, "incomplete check runs")
+        if total_count != len(check_runs):
+            raise GitHubError(200, "incomplete check runs")
+        names: set[str] = set()
+        for run in check_runs:
+            if not _is_failed_run(run, sha):
+                continue
+            name = _job_name(run)
+            if name is not None:
+                names.add(name)
+        return sorted(names)
+
     def merge(self, number: int, sha: str) -> str:
         """Squash-merge PR ``number`` only if its head is still ``sha``.
 
@@ -428,6 +495,49 @@ class GitHub:
         """
         data = self._request("GET", f"/repos/{self.repo}/git/ref/heads/main", None, 200)
         return _sha(_field(data, "object").get("sha"))
+
+    def _main_history(self) -> list[tuple[str, str, str]]:
+        """Main's commits, newest first, down to the first green one."""
+        main = self.main_sha()
+        data = self._request("GET", f"/repos/{self.repo}/commits?sha={main}&per_page=30", None, 200)
+        if (
+            not isinstance(data, list)
+            or not (1 <= len(data) <= 30)
+            or not all(isinstance(d, dict) for d in data)
+        ):
+            raise GitHubError(200, "invalid commit list")
+        if _sha(data[0].get("sha")) != main:
+            raise GitHubError(200, "main changed while reading")
+        result: list[tuple[str, str, str]] = []
+        for i, entry in enumerate(data):
+            sha = _sha(entry.get("sha"))
+            first_parent = self._first_parent(entry)
+            state = self._map_state(self.check_state(sha))
+            result.append((sha, first_parent, state))
+            if state == "green":
+                break
+            if i < len(data) - 1 and first_parent != _sha(data[i + 1].get("sha")):
+                break
+        return result
+
+    def _first_parent(self, entry: dict[str, Any]) -> str:
+        """Return the first parent sha or empty string for root commits."""
+        parents = entry.get("parents")
+        if not isinstance(parents, list):
+            raise GitHubError(200, "invalid commit list")
+        if len(parents) == 0:
+            return ""
+        if isinstance(parents[0], dict):
+            return _sha(parents[0].get("sha"))
+        raise GitHubError(200, "invalid commit list")
+
+    def _map_state(self, raw: str) -> str:
+        """Map check_state output to green/red/pending."""
+        if raw == "success":
+            return "green"
+        if raw == "failure":
+            return "red"
+        return "pending"
 
     def _main_patterns(self, base: str) -> list[str]:
         """Read the protected path patterns of commit base."""
