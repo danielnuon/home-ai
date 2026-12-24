@@ -51,7 +51,7 @@ def nudges(
     hidden_clause = ""
     if hidden_areas:
         placeholders = ", ".join("?" for _ in hidden_areas)
-        hidden_clause = f"AND area NOT IN ({placeholders})"
+        hidden_clause = f"AND (area IS NULL OR area NOT IN ({placeholders}))"
 
     rows = conn.execute(
         f"""
@@ -131,7 +131,7 @@ def renewals(
     hidden_clause = ""
     if hidden_areas:
         placeholders = ", ".join("?" for _ in hidden_areas)
-        hidden_clause = f"AND area NOT IN ({placeholders})"
+        hidden_clause = f"AND (area IS NULL OR area NOT IN ({placeholders}))"
 
     rows = conn.execute(
         f"""

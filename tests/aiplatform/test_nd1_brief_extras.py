@@ -520,6 +520,26 @@ class TestRenewals:
         result = extras.renewals(conn, [], TODAY)
         assert len(result) == 0
 
+    def test_no_area_with_hidden_area_is_in(self) -> None:
+        """An asset with no area is included even when some areas are hidden."""
+        idx = _make_index()
+        conn = idx.conn
+        _insert_note(
+            conn,
+            rel="assets/noarea.md",
+            note_type="asset",
+            title="No area asset",
+            area=None,
+            status="active",
+            next_action=None,
+            updated=None,
+            mtime=_mtime(1),
+            body="- warranty_end: 2026-06-15\nSome notes",
+        )
+        result = extras.renewals(conn, ["secret"], TODAY)
+        assert len(result) == 1
+        assert result[0]["area"] == ""
+
     def test_two_warranty_lines_invalid_then_valid(self) -> None:
         """First line has invalid date 2026-02-31, second has valid 2026-06-10.
 
@@ -565,6 +585,26 @@ class TestBoth:
         )
         result = extras.nudges(conn, ["secret"], TODAY)
         assert len(result) == 0
+
+    def test_no_area_with_hidden_area_is_in(self) -> None:
+        """A task with no area is included even when some areas are hidden."""
+        idx = _make_index()
+        conn = idx.conn
+        _insert_note(
+            conn,
+            rel="tasks/noarea.md",
+            note_type="task",
+            title="No area task",
+            area=None,
+            status="active",
+            next_action="Do it",
+            updated=None,
+            mtime=_mtime(5),
+            body="Some body",
+        )
+        result = extras.nudges(conn, ["secret"], TODAY)
+        assert len(result) == 1
+        assert result[0]["area"] == ""
 
     def test_no_area_returns_empty_string(self) -> None:
         """A note with no area returns area as empty string."""
@@ -652,6 +692,29 @@ class TestBoth:
         repr_str = repr(result)
         assert "secret" not in repr_str
         assert "body text" not in repr_str
+
+    def test_when_is_later_of_updated_and_mtime(self) -> None:
+        """When updated is 10 days ago and mtime is 4 days ago, when is the later (mtime)."""
+        idx = _make_index()
+        conn = idx.conn
+        # updated is 10 days ago, mtime is 4 days ago
+        # The later date is mtime (4 days ago), which is within the nudge range
+        _insert_note(
+            conn,
+            rel="tasks/when.md",
+            note_type="task",
+            title="When test",
+            area="work",
+            status="active",
+            next_action="Do it",
+            updated=(TODAY - __import__("datetime").timedelta(days=10)).isoformat(),
+            mtime=_mtime(4),
+            body="Some body",
+        )
+        result = extras.nudges(conn, [], TODAY)
+        assert len(result) == 1
+        # mtime is 4 days ago, which is within NUDGE_AFTER_DAYS(3) to NUDGE_UNTIL_DAYS(14)
+        assert result[0]["when"] == (TODAY - __import__("datetime").timedelta(days=4)).isoformat()
 
     def test_no_body_in_renewals_repr(self) -> None:
         """No body text is in repr of renewals answer."""
