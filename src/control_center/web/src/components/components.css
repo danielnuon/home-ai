@@ -973,9 +973,8 @@ dl.list.facts {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer,
-  .shell-phone .composer {
-    animation: none;
+  /* The fade in stays: it moves nothing. */
+  .composer {
     transition: none;
   }
 }
