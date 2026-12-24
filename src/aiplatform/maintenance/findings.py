@@ -8,6 +8,8 @@ the repository is always the caller's, never the record's.
 ``Findings`` is the only writer of ``findings``. It enforces the status moves of 18.7, that a
 finding in review names its review request and a proposed one its work item, and that a fixed
 finding seen again reopens (a regression) while a won't-fix one stays closed.
+A complete scan also closes findings: those in open or unconfirmed status
+whose last_seen is older than the scan are fixed.
 """
 
 import hashlib
@@ -16,10 +18,10 @@ import re
 import secrets
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from aiplatform.task_store.store import migrate
 
@@ -325,6 +327,81 @@ class Findings:
 
     # Written by the local agent (f1-f3) ----------------------------------------------------
 
+    def _record(self, finding: FindingRecord, now: str) -> tuple[str, bool]:
+        """Add a scanned finding to the register, or update the one with its fingerprint.
+
+        New (no row with this ``repo`` and ``fingerprint``): insert with id ``new_id()``,
+        ``status = 'open'``, ``evidence_json = json.dumps(list(finding.evidence))``, and
+        ``first_seen == last_seen == updated == now``. Existing: update ``title``,
+        ``detail``, the four scores, ``evidence_json``, ``last_seen`` and ``updated``; keep
+        ``id``, ``first_seen``, ``status``, ``link`` and ``reason`` - except that a ``fixed``
+        finding seen again is a regression: set ``status = 'open'``, ``link = NULL`` and
+        ``reason = 'seen again after fix'``.
+
+        Args:
+            finding: A parsed record.
+            now: The timestamp string to store.
+
+        Returns:
+            The finding's id, and whether it was new.
+        """
+        row = self.conn.execute(
+            "SELECT id, status FROM findings WHERE repo = ? AND fingerprint = ?",
+            (finding.repo, finding.fingerprint),
+        ).fetchone()
+        if row is None:
+            fid = new_id()
+            self.conn.execute(
+                "INSERT INTO findings "
+                "(id, repo, fingerprint, title, detail, location, category, "
+                "severity, confidence, blast_radius, effort, evidence_json, "
+                "status, link, reason, first_seen, last_seen, updated) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, NULL, ?, ?, ?)",
+                (
+                    fid,
+                    finding.repo,
+                    finding.fingerprint,
+                    finding.title,
+                    finding.detail,
+                    finding.location,
+                    finding.category,
+                    finding.severity,
+                    finding.confidence,
+                    finding.blast_radius,
+                    finding.effort,
+                    json.dumps(list(finding.evidence)),
+                    now,
+                    now,
+                    now,
+                ),
+            )
+            return (fid, True)
+        regression = row["status"] == "fixed"
+        self.conn.execute(
+            "UPDATE findings SET title = ?, detail = ?, severity = ?, confidence = ?, "
+            "blast_radius = ?, effort = ?, evidence_json = ?, last_seen = ?, updated = ?, "
+            "status = CASE WHEN ? THEN 'open' ELSE status END, "
+            "link = CASE WHEN ? THEN NULL ELSE link END, "
+            "reason = CASE WHEN ? THEN 'seen again after fix' ELSE reason END "
+            "WHERE id = ?",
+            (
+                finding.title,
+                finding.detail,
+                finding.severity,
+                finding.confidence,
+                finding.blast_radius,
+                finding.effort,
+                json.dumps(list(finding.evidence)),
+                now,
+                now,
+                regression,
+                regression,
+                regression,
+                row["id"],
+            ),
+        )
+        return (row["id"], False)
+
     def record(self, finding: FindingRecord) -> tuple[str, bool]:
         """Add a scanned finding to the register, or update the one with its fingerprint.
 
@@ -343,64 +420,97 @@ class Findings:
             The finding's id, and whether it was new.
         """
         with self._write():
+            return self._record(finding, self.now())
+
+    def import_scan(
+        self,
+        repo: str,
+        records: Iterable[FindingRecord],
+        scanned: datetime,
+        *,
+        complete: bool,
+    ) -> bool:
+        """Take in one whole scan of ``repo``.
+
+        ``scanned`` must be timezone-aware and no more than one hour ahead of
+        ``self.clock()``, else ``FindingError``: a wrong future time would block
+        every later scan.
+
+        Returns False and changes nothing when ``scanned`` is not later than the
+        newest ``last_seen`` of ``repo`` (compare as datetimes), so one scan
+        never counts twice; records each distinct fingerprint once with
+        ``scanned.astimezone(UTC).isoformat()`` in place of now, the form
+        ``record`` stores. A record of another repo raises ``FindingError``, and
+        the whole import is rolled back.
+
+        When ``complete`` is true, closes what the scan no longer sees: every
+        finding of ``repo`` in status ``open`` or ``unconfirmed`` whose
+        ``last_seen`` is older than ``scanned`` becomes ``fixed``, with
+        ``reason = "not in the scan of <date>"``, ``link = NULL`` and
+        ``updated`` now. ``record`` already reopens a fixed finding that is seen
+        again. Other statuses stay. An incomplete scan closes nothing, because a
+        check that did not finish says nothing.
+
+        Closing unseen findings is right only while the scan is the register's
+        only source.
+
+        Args:
+            repo: The repository being scanned.
+            records: Parsed scan records.
+            scanned: The scan timestamp (timezone-aware).
+            complete: Whether the scan completed fully.
+
+        Returns:
+            True on success, False if the scan is stale.
+
+        Raises:
+            FindingError: ``scanned`` is naive, too far in the future, or a
+                record belongs to another repo.
+        """
+        if scanned.tzinfo is None:
+            raise FindingError("scanned must be timezone-aware")
+        if scanned > self.clock() + timedelta(hours=1):
+            raise FindingError("scanned is more than one hour in the future")
+
+        with self._write():
+            scanned_utc = scanned.astimezone(UTC)
+            scanned_iso = scanned_utc.isoformat()
+            scanned_now = self.now()
+
+            # Check for stale scan: compare with newest last_seen of repo
             row = self.conn.execute(
-                "SELECT id, status FROM findings WHERE repo = ? AND fingerprint = ?",
-                (finding.repo, finding.fingerprint),
+                "SELECT MAX(last_seen) AS mx FROM findings WHERE repo = ?",
+                (repo,),
             ).fetchone()
-            if row is None:
-                fid = new_id()
-                now = self.now()
+            if row["mx"] is not None:
+                newest = datetime.fromisoformat(row["mx"]).replace(tzinfo=UTC)
+                if scanned_utc <= newest:
+                    return False
+
+            # Collect distinct fingerprints and record each
+            seen_fps: set[str] = set()
+            for rec in records:
+                if rec.repo != repo:
+                    raise FindingError("record belongs to another repo")
+                if rec.fingerprint not in seen_fps:
+                    seen_fps.add(rec.fingerprint)
+                    self._record(rec, scanned_iso)
+
+            # Close unseen findings if complete
+            if complete:
                 self.conn.execute(
-                    "INSERT INTO findings "
-                    "(id, repo, fingerprint, title, detail, location, category, "
-                    "severity, confidence, blast_radius, effort, evidence_json, "
-                    "status, link, reason, first_seen, last_seen, updated) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, NULL, ?, ?, ?)",
+                    "UPDATE findings SET status = 'fixed', link = NULL, "
+                    "reason = ?, updated = ? WHERE repo = ? AND "
+                    "status IN ('open', 'unconfirmed') AND last_seen < ?",
                     (
-                        fid,
-                        finding.repo,
-                        finding.fingerprint,
-                        finding.title,
-                        finding.detail,
-                        finding.location,
-                        finding.category,
-                        finding.severity,
-                        finding.confidence,
-                        finding.blast_radius,
-                        finding.effort,
-                        json.dumps(list(finding.evidence)),
-                        now,
-                        now,
-                        now,
+                        f"not in the scan of {scanned_utc.strftime('%Y-%m-%d')}",
+                        scanned_now,
+                        repo,
+                        scanned_iso,
                     ),
                 )
-                return (fid, True)
-            regression = row["status"] == "fixed"
-            now = self.now()
-            self.conn.execute(
-                "UPDATE findings SET title = ?, detail = ?, severity = ?, confidence = ?, "
-                "blast_radius = ?, effort = ?, evidence_json = ?, last_seen = ?, updated = ?, "
-                "status = CASE WHEN ? THEN 'open' ELSE status END, "
-                "link = CASE WHEN ? THEN NULL ELSE link END, "
-                "reason = CASE WHEN ? THEN 'seen again after fix' ELSE reason END "
-                "WHERE id = ?",
-                (
-                    finding.title,
-                    finding.detail,
-                    finding.severity,
-                    finding.confidence,
-                    finding.blast_radius,
-                    finding.effort,
-                    json.dumps(list(finding.evidence)),
-                    now,
-                    now,
-                    regression,
-                    regression,
-                    regression,
-                    row["id"],
-                ),
-            )
-            return (row["id"], False)
+
+            return True
 
     def register(self, repo: str, *, statuses: tuple[str, ...] = STATUSES) -> list[Finding]:
         """The repository's findings in ``statuses``, highest ``priority`` first.
