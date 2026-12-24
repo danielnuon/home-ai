@@ -60,7 +60,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   (`ob3`) and the queue can check one file (`ob1`, `ob1c`); storing it (`ob2a`, `ob2b`, `ob2`), approvals
   (`ob4`) and the switch-on (`ob5`) are still to come, so nothing uses the folder yet.
 - Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
-  switched off; the part that decides when an install needs checking is written (`fw1`). `fw4` lets it tell a work item that CI failed on its branch.
+  switched off; the part that decides when an install needs checking is written (`fw1`). `fw4` lets it tell a
+  work item that CI failed on its branch, and puts the time on every line it logs.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
@@ -71,6 +72,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   they run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
+- Two gaps in the work items, both for `wp8`: one damaged plan holds up every item, and a local
+  approval stays after the Owner removes `reviews.enabled`.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The rows are written
   (`at1`); nothing exports or shows them yet.
