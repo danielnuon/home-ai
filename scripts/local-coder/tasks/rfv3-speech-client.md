@@ -6,7 +6,7 @@ priority: 66
 steps: 70
 minutes: 45
 data_class: public
-gates: [done:rfv1-wav-check, done:rfv2-speech-chunks]
+gates: [done:rfv1-wav-check, done:rfv8-speech-pieces]
 allowed_paths:
   - src/aiplatform/voice/local_tts.py
   - tests/aiplatform/test_rfv3_speech_client.py
