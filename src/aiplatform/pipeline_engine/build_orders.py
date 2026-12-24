@@ -14,7 +14,10 @@ Queue tasks ad4a and ad4b write the bodies; the docstrings, signatures and const
 contract (pinned in ``test_pivot_contracts.py``).
 """
 
+import hashlib
+import secrets
 import sqlite3
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -96,8 +99,10 @@ def new_id(kind: str, now: datetime) -> str:
     Returns:
         The id, a full match of :data:`ORDER_ID`.
     """
-    _ = kind, now
-    _not_written("ad4a-order-text")
+    prefix = "atlas-" if kind == "new" else "stop-"
+    timestamp = now.strftime("%Y%m%d-%H%M%S")
+    random_hex = secrets.token_hex(3)
+    return f"{prefix}{timestamp}-{random_hex}"
 
 
 def digest_of(kind: str, item: str, text: str) -> str:
@@ -111,8 +116,19 @@ def digest_of(kind: str, item: str, text: str) -> str:
     Returns:
         The lowercase hex SHA-256 of ``f"{kind}\n{item}\n{text}"`` in UTF-8.
     """
-    _ = kind, item, text
-    _not_written("ad4a-order-text")
+    payload = f"{kind}\n{item}\n{text}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _has_invalid_chars(s: str, is_text: bool) -> bool:
+    """Return True if s contains characters forbidden by the spec."""
+    for ch in s:
+        cat = unicodedata.category(ch)
+        if cat.startswith("C") or cat.startswith("Zl") or cat.startswith("Zp"):
+            if is_text and ch == "\n":
+                continue
+            return True
+    return False
 
 
 def request_text(title: str, text: str) -> str:
@@ -135,8 +151,29 @@ def request_text(title: str, text: str) -> str:
     Raises:
         OrderError: A rule is broken. The message says which, without quoting the words.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = title, text
-    _not_written("ad4a-order-text")
+    title = title.strip()
+    text = text.strip()
+
+    # Validate title: 1 to MAX_TITLE characters, one line
+    if not title:
+        raise OrderError("title must not be empty")
+    if len(title) > MAX_TITLE:
+        raise OrderError("title too long")
+    if "\n" in title:
+        raise OrderError("title must not contain line breaks")
+
+    # Validate text: 1 to MAX_TEXT characters
+    if not text:
+        raise OrderError("text must not be empty")
+    if len(text) > MAX_TEXT:
+        raise OrderError("text too long")
+
+    # Check forbidden characters
+    for s, label in [(title, "title"), (text, "text")]:
+        if _has_invalid_chars(s, label == "text"):
+            raise OrderError(f"{label} contains invalid characters")
+
+    return f"# {title}\n\n{text}\n"
 
 
 class BuildOrders:
