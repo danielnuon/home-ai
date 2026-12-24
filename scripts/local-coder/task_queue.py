@@ -262,6 +262,7 @@ class Queue:
         """Use (and create) the queue folder at ``root``; export Brain's view to ``export_dir``."""
         self.root = root
         self.export_dir = export_dir
+        self.workers: int | None = None  # jobs at once; None until a supervisor starts
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
         self._mutex = threading.Lock()
@@ -1118,7 +1119,7 @@ def export_view(
     shown = {k: int(v) - states.count(k) for k, v in counts.items()}
     window = export_window([t for t in tasks if t["id"] not in reviews])
     events, at = q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)
-    return {
+    view: dict[str, Any] = {
         "version": 1,
         "updated": now(),
         "counts": {clean(k, 16): v for k, v in shown.items() if v},
@@ -1127,6 +1128,9 @@ def export_view(
         "activity": hourly_activity(events, at, hidden=reviews),
         "reviews": review_lists(q.root),
     }
+    if q.workers is not None:
+        view["workers"] = q.workers
+    return view
 
 
 def export_status(folder: Path, view: dict[str, Any]) -> bool:
@@ -1782,6 +1786,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
     window: "Window | None" = None,
 ) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
+    q.workers = workers
     q.recover()
     running: dict[str, Future[Outcome]] = {}
     slots: dict[str, int] = {}
