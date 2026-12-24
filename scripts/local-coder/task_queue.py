@@ -1268,6 +1268,18 @@ def share_timeline(q: Queue, task: Task, trail: Path, *, running: bool) -> None:
         q.log(f"timeline export for {task['id']} failed: {err}")
 
 
+def patched_clone(folder: Path, base: str, patch: Path, log: Path) -> bool:
+    """Clone the repo, checkout base, and apply the patch."""
+    clone = folder / "repo"
+    shutil.rmtree(folder, ignore_errors=True)
+    steps = [
+        ["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)],
+        ["git", "-C", str(clone), "checkout", "-q", "--detach", base],
+        ["git", "-C", str(clone), "apply", "--index", str(patch)],
+    ]
+    return not any(sh(step, log) for step in steps)
+
+
 def verify(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     """Re-run the spec's checks on the patch in a fresh contained clone; (passed, note)."""
     sys.path.insert(0, str(HERE))
@@ -1275,12 +1287,7 @@ def verify(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
 
     task_dir = Path(result["task_dir"])
     check_dir = task_dir.parent / f"{task_dir.name}-check"
-    clone = check_dir / "repo"
-    shutil.rmtree(check_dir, ignore_errors=True)
-    # From the mini's own repo, never from the clone the agent could write to (its .git included).
-    sh(["git", "clone", "-q", "--no-hardlinks", "--no-checkout", str(REPO), str(clone)], log)
-    sh(["git", "-C", str(clone), "checkout", "-q", "--detach", result["base"]], log)
-    if sh(["git", "-C", str(clone), "apply", "--index", str(task_dir / "patch.diff")], log):
+    if not patched_clone(check_dir, result["base"], task_dir / "patch.diff", log):
         return False, "patch does not apply to its base"
     checks = parse_front((task_dir / "spec.md").read_text()).get("checks") or []
     for check in checks:
@@ -1379,7 +1386,9 @@ def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
     """Commit the checked patch as ``local/<id>`` in the mini's repo and push it to origin."""
     if task.get("data_class") != "public":
         return (False, "refused: only public code jobs are pushed")
-    clone = Path(result["task_dir"]).parent / f"{Path(result['task_dir']).name}-check" / "repo"
+    task_dir = Path(result["task_dir"])
+    folder = task_dir.parent / f"{task_dir.name}-publish"
+    clone = folder / "repo"
     branch = f"local/{task['id']}"
     title = task.get("title") or task["id"]
     message = (
@@ -1388,15 +1397,21 @@ def publish(task: Task, result: dict[str, Any], log: Path) -> tuple[bool, str]:
         "Not reviewed: a Claude thread reviews it before any pull request (decision 230).\n"
     )
     ident = ["-c", "user.name=Local coder", "-c", "user.email=local-coder@home-ai.invalid"]
-    steps = [
-        ["git", "-C", str(clone), *ident, "commit", "-q", "-m", message],
-        ["git", "-C", str(clone), "push", "-q", "-f", str(REPO), f"HEAD:refs/heads/{branch}"],
-        ["git", "-C", str(REPO), "push", "-q", "-f", "origin", f"{branch}:{branch}"],
-    ]
-    for cmd in steps:
-        if sh(cmd, log, timeout=180):
-            return False, f"failed: {' '.join(cmd[3:5])}"
-    return True, branch
+    try:
+        if not patched_clone(folder, result["base"], task_dir / "patch.diff", log):
+            return (False, "failed: clean clone")
+        # The check clone is never used here; it's only for a clean working tree.
+        steps = [
+            ["git", "-C", str(clone), *ident, "commit", "-q", "-m", message],
+            ["git", "-C", str(clone), "push", "-q", "-f", str(REPO), f"HEAD:refs/heads/{branch}"],
+            ["git", "-C", str(REPO), "push", "-q", "-f", "origin", f"{branch}:{branch}"],
+        ]
+        for cmd in steps:
+            if sh(cmd, log, timeout=180):
+                return False, f"failed: {' '.join(cmd[3:5])}"
+        return True, branch
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _publish_or_fail(task: Task, result: dict[str, Any], log: Path) -> str:
@@ -1956,8 +1971,8 @@ def _finish(q: "Queue", draining: str | None) -> None:
 
 WORKERS_DEFAULT = 2
 """Parallel tasks when ``<root>/workers`` is missing or unreadable."""
-WORKERS_MAX = 4
-"""The most parallel tasks the worker's batch can serve (R-64 benchmark, 2026-12-23)."""
+WORKERS_MAX = 8
+"""The most parallel tasks the worker's batch can serve (its --batch-streams, R-64)."""
 
 
 def worker_count(root: Path) -> int:
