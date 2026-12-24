@@ -10,7 +10,9 @@ the worker and its one caller, the router; the token is compared in constant tim
 ``{"error", "message"}``. ``POST /v1/cancel`` with the call's ``call_id`` stops it at its next
 token, which is how the Owner's Stop reaches the GPU; the records still follow, with stop reason
 ``cancelled``, so the ledger misses no call. A dropped connection cancels the call too.
-``GET /v1/status`` reports the pool for the router and Brain.
+``GET /v1/status`` reports the pool for the router and Brain. ``POST /v1/mode`` opens the nightly
+review window for some minutes, or closes it. Only the task queue calls it, with the token it
+already holds; the coding sandbox never has that token.
 """
 
 import argparse
@@ -233,7 +235,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not service.authorized(self.headers.get("Authorization")):
             self._json(401, {"error": "unauthorized"})
             return
-        if self.path not in ("/v1/run", "/v1/cancel"):
+        if self.path not in ("/v1/run", "/v1/cancel", "/v1/mode"):
             self._json(404, {"error": "not_found"})
             return
         length = int(self.headers.get("Content-Length") or 0)
@@ -243,8 +245,8 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(length))
             call_id = str(body.get("call_id", ""))
-            if self.path == "/v1/cancel":
-                self._json(200, {"cancelled": service.cancel(call_id)})
+            if self.path != "/v1/run":
+                self._control(body, call_id)
                 return
             call = call_from_json(body)
         except (ValueError, AttributeError) as exc:
@@ -261,6 +263,31 @@ class _Handler(BaseHTTPRequestHandler):
         finally:
             with service.guard:
                 service.running.pop(call_id, None)
+
+    def _control(self, body: dict[str, Any], call_id: str) -> None:
+        """Answer ``/v1/cancel`` and ``/v1/mode``; a bad mode request raises ``ValueError``."""
+        service = self.server.service
+        if self.path == "/v1/cancel":
+            self._json(200, {"cancelled": service.cancel(call_id)})
+            return
+        opens = body.keys() == {"mode", "family", "minutes"}
+        opens = opens and (body["mode"], body["family"]) == ("S", "REVIEW")
+        if not opens and body != {"mode": "L"}:
+            raise ValueError("a mode request opens the review window or closes it")
+        try:
+            if opens:
+                service.open_window(body["minutes"])
+            else:
+                service.close_window()
+        except ValueError:
+            raise
+        except SwitchRefused as exc:
+            self._json(409, {"error": "refused", "message": str(exc)})
+        except Exception as exc:  # a model did not load; the worker lives on
+            log.exception("mode switch failed")
+            self._json(500, {"error": "engine_error", "message": type(exc).__name__})
+        else:
+            self._json(200, service.status())
 
     def _line(self, body: dict[str, Any], call: Call) -> None:
         """Send one line; a closed connection cancels the call."""
