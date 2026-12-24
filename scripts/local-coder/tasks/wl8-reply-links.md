@@ -31,7 +31,7 @@ Create tests/aiplatform/test_wl8_reply_links.py. Write A for `https://example.co
 - `hthttps:tps://evil.example` has no address left after one call.
 - An address that is being written (`https://exam`) is broken and the finished allowed one is kept.
 - Hypothesis (max_examples=200), text built from the pieces `ht`, `tps:`, `https:`, `HTTP:`, `mailto:`, `//`, `\\`, A, `)`, `]`, `(`, blank space and letters: `links_in(without_links(text, [A])) <= {A}`, and a second call changes nothing.
-- `footer("tide times", [A, "https://www.example.org/b"])` in full; no addresses gives no "Sources"; six give five; `"a](https://x) *b*\n c"` as `searched` shows none of the listed characters.
+- `footer(["tide times", "high tide today"], [A, "https://www.example.org/b"], 1)` in full; one search has no "then"; no addresses gives no "Sources"; nine give eight; 0 ignored gives no last paragraph and 2 gives "2 pages"; `"a](https://x) *b*\n c"` as a search shows none of the listed characters.
 
 ## Read only these
 - `cat src/aiplatform/pipeline_engine/reply_links.py`

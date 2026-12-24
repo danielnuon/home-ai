@@ -23,9 +23,9 @@ In src/aiplatform/web_lookup/query.py write the bodies of `messages` and `parse`
 
 ## Tests
 Create tests/aiplatform/test_wl1_query.py.
-- `messages`: four texts give the last three, oldest first, inside marked lines; a 3,000-character text is cut to 2,000; blank texts are left out; a text that holds the nonce loses it, also when removing it once would join a new copy (`"abab" + "cdcd"` halves: with nonce `abcd`, the text `ababcdcd` must not leave `abcd` behind, so remove until none is left); only blank texts raise QueryError "nothing to look up".
-- `parse`: each of the three forms, alone, in a fence and in a ```json fence.
-- `parse` refuses: a missing or extra key; an unknown kind; `days` 0, 8, true, 1.0 and "1"; a query that is empty, only blank space, 121 characters, or holds a zero-width space, "://" or "@"; a newline inside a query becomes one space; two objects; a list; NaN; 1,001 characters; deep nesting (`"[" * 900`) raises QueryError and not RecursionError.
+- `messages`: four texts give the last three, oldest first, inside marked lines; a 3,000-character text is cut to 2,000; blank texts are left out; a text that holds the nonce loses it, also when removing it once would join a new copy (`"abab" + "cdcd"` halves: with nonce `abcd`, the text `ababcdcd` must not leave `abcd` behind, so remove until none is left); only blank texts raise QueryError "nothing to look up"; with `tried=("tide times",)` the user message ends with the two lines of the docstring, and without it nothing of them is there.
+- `parse`: each of the four forms, alone, in a fence and in a ```json fence; every value of `WHEN`.
+- `parse` refuses: a missing or extra key, also an extra key beside `{"kind": "page"}`; an unknown kind; `when` "hour" and null; `near_home` 1 and "true"; `days` 0, 8, true, 1.0 and "1"; a query that is empty, only blank space, 121 characters, or holds a zero-width space, "://" or "@"; a newline inside a query becomes one space; two objects; a list; NaN; 1,001 characters; deep nesting (`"[" * 900`) raises QueryError and not RecursionError.
 - Every refusal has the text "the lookup could not be read", `__cause__` None and `__suppress_context__` True.
 - Hypothesis (max_examples=200): for any text, `parse` returns a Lookup or None or raises QueryError, and a returned query is printable and 1 to 120 characters long when `kind` is "search".
 

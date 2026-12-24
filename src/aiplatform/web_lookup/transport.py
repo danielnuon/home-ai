@@ -18,7 +18,7 @@ TASK = "web-lookup"
 TTL_SECONDS = 60
 TIMEOUT_S = 10.0
 DEADLINE_S = 20.0
-MAX_BYTES = 512 * 1024
+MAX_BYTES = 2 * 1024 * 1024
 USER_AGENT = "home-ai"
 
 

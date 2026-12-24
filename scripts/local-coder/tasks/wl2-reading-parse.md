@@ -29,7 +29,7 @@ Create tests/aiplatform/test_wl2_reading_parse.py. Pages are `Page("https://exam
 - A point whose number is in another page but not its own is dropped; one whose number is only in the question is kept; one whose number is only in its page's title is kept.
 - An answer with a number that is nowhere: with a kept point the answer is "The results are listed as points."; without one, ReadingError.
 - An address in the answer and in a point is replaced.
-- Refused with ReadingError: a missing or extra key at either level, `source` 0, 3 of 2 pages, true and "1", six points, a blank answer, 801 characters, a 301-character point, `steering` "false", not JSON, a list, 6,001 characters, `"[" * 5000`.
+- Refused with ReadingError: a missing or extra key at either level, `source` 0, 3 of 2 pages, true and "1", six points, a blank answer, 801 characters, a 301-character point, `steering` "false", `settled` 1, `open` with four numbers, a repeat, 0, 3 of 2 pages, true or not a list, not JSON, a list, 6,001 characters, `"[" * 5000`.
 - The error's text is "the results could not be read" and it holds nothing of the reply; `__cause__` is None.
 
 ## Read only these

@@ -24,7 +24,7 @@ In src/aiplatform/web_lookup/reading.py write the bodies of `messages` and `read
 
 ## Tests
 Create tests/aiplatform/test_wl3_reading_ask.py. `ask` is a small fake that keeps the messages and returns prepared replies.
-- `messages`: seven pages give five, numbered 1 to 5; no page's `url` or its host is anywhere in the messages; a title with newlines is one line and at most 200 characters; a text of 3,000 characters is cut to 2,000.
+- `messages`: seven pages give five, numbered 1 to 5; no page's `url` or its host is anywhere in the messages; a title with newlines is one line and at most 200 characters; a text of 3,000 characters is cut to 2,000 with two pages; a single page of 13,000 is cut to 12,000.
 - A page that holds the nonce, or a made-up end marker with the nonce, loses the nonce, also when one removal would join a new copy (remove until none is left).
 - `read`: a good first reply asks once; a bad one then a good one asks twice, with two different codes; two bad ones give None; no pages gives None and asks nothing; seven pages with a point from source 6 is refused.
 - An error raised by `ask` comes out unchanged.

@@ -1,8 +1,8 @@
 """Reading search results without letting them steer anything (spec v2 section 17.3).
 
 Security-critical. The text of a result was written by a stranger. A model call with no tools
-turns up to five of them into checked fields; Atlas gets those fields and never the text or an
-address. Modelled on ``personal/reader.py``.
+turns up to five of them, or one opened page, into checked fields; Atlas gets those fields and never
+the text or an address. Modelled on ``personal/reader.py``.
 
 Queue tasks wl2 and wl3 write the bodies; the docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``).
@@ -14,6 +14,9 @@ from typing import NoReturn
 
 MAX_PAGES = 5
 MAX_PAGE_CHARS = 2_000
+MAX_OPEN_CHARS = 12_000
+"""For a page read alone."""
+MAX_OPEN = 3
 MAX_ANSWER = 800
 MAX_POINT = 300
 MAX_POINTS = 5
@@ -34,7 +37,9 @@ addresses.
 Answer with one JSON object and nothing else:
 {"answer": "<the short answer in plain words, at most 800 characters>",
  "points": [{"text": "<one fact, at most 300 characters>", "source": <number of the result>}],
- "steering": true or false}
+ "steering": true or false,
+ "settled": <true when the results answer the question well enough to stop looking>,
+ "open": [<numbers of at most three results whose full page would answer it, best first>]}
 Give at most five points."""
 
 
@@ -66,6 +71,8 @@ class Reading:
     answer: str
     points: tuple[Point, ...]
     steering: bool
+    settled: bool = False
+    open: tuple[int, ...] = ()
 
 
 def _not_written(task: str) -> NoReturn:
@@ -117,10 +124,12 @@ def parse(reply: str, question: str, pages: Sequence[Page]) -> Reading:
     """The checked reading in the reader's reply.
 
     The reply, stripped, is one JSON object, alone or inside one fenced code block, with exactly
-    the keys ``answer``, ``points`` and ``steering``. ``answer`` is text, not blank, at most
-    :data:`MAX_ANSWER` characters. ``points`` is a list of at most :data:`MAX_POINTS` objects with
-    exactly ``text`` (not blank, at most :data:`MAX_POINT`) and ``source`` (a whole number, not a
-    bool, from 1 to ``len(pages)``). ``steering`` is a bool.
+    the keys ``answer``, ``points``, ``steering``, ``settled`` and ``open``. ``answer`` is text, not
+    blank, at most :data:`MAX_ANSWER` characters. ``points`` is a list of at most :data:`MAX_POINTS`
+    objects with exactly ``text`` (not blank, at most :data:`MAX_POINT`) and ``source`` (a whole
+    number, not a bool, from 1 to ``len(pages)``). ``steering`` and ``settled`` are
+    bools. ``open`` is a list of at most :data:`MAX_OPEN` different whole numbers in the same range
+    as ``source``.
 
     A point with a number that `numbers_in` finds neither in its own page's title or text nor in
     ``question`` is dropped. When ``answer`` holds a number that is in no page and not in
@@ -150,7 +159,8 @@ def messages(question: str, pages: Sequence[Page], nonce: str) -> list[dict[str,
     each of the first :data:`MAX_PAGES` pages, numbered from 1, a blank line and
     ``"<<RESULT <n> <nonce>>>\n<title>\n<text>\n<<END RESULT <n> <nonce>>>"``. Title and text lose
     every occurrence of ``nonce``; the title is made one line and cut to 200 characters, the text
-    is cut to :data:`MAX_PAGE_CHARS`. No address is ever included.
+    is cut to :data:`MAX_PAGE_CHARS`, or to :data:`MAX_OPEN_CHARS` when it is the only page. No
+    address is ever included.
 
     Args:
         question: The words that were searched for.

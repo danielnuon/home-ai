@@ -51,15 +51,18 @@ CONTRACTS = {
     "weekly_numbers": "f262b100ebaa7861",
 }
 SRC_CONTRACTS = {
-    "aiplatform.pipeline_engine.lead_web": "5e36ce7e21a675f1",
-    "aiplatform.pipeline_engine.reply_links": "729cf908cca1dcbf",
+    "aiplatform.pipeline_engine.lead_web": "bc5d2a2d190d9b5f",
+    "aiplatform.pipeline_engine.reply_links": "e3c0821066fb7e3d",
     "aiplatform.voice.speech": "6f8955f634cfd068",
     "aiplatform.wayfinder": "24537f394df4607f",
-    "aiplatform.web_lookup.query": "a0a3835229492160",
-    "aiplatform.web_lookup.reading": "8addf118bc7b27f7",
-    "aiplatform.web_lookup.search": "7de1744cf955309c",
-    "aiplatform.web_lookup.service": "b379deacceb11c0d",
-    "aiplatform.web_lookup.transport": "8201de09551be853",
+    "aiplatform.web_lookup.query": "9a8fb96b8278a31d",
+    "aiplatform.web_lookup.reading": "47344b70d637ae66",
+    "aiplatform.web_lookup.rounds": "34d01991c9d69eb7",
+    "aiplatform.web_lookup.screen": "5bde4c62f3d67800",
+    "aiplatform.web_lookup.search": "b2b3857be9ae2f4e",
+    "aiplatform.web_lookup.service": "9934aea95023f342",
+    "aiplatform.web_lookup.sift": "a59c263532389137",
+    "aiplatform.web_lookup.transport": "d12cb8bc769bae56",
     "aiplatform.web_lookup.weather": "98c6abb8bebfdc54",
 }
 """Interface stubs under ``src/`` that queue tasks fill in, by import name."""

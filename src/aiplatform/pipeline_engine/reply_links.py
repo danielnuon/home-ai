@@ -14,7 +14,7 @@ from typing import NoReturn
 MARK = "(link) "
 BLANK = " \t\r\n"
 """What ends an address here. Python's ``\\s`` differs from the browser's, so it is not used."""
-MAX_SOURCES = 5
+MAX_SOURCES = 8
 
 
 def _not_written(task: str) -> NoReturn:
@@ -67,21 +67,24 @@ def without_links(text: str, allowed: Collection[str]) -> str:
     _not_written("wl8")
 
 
-def footer(searched: str, urls: Sequence[str]) -> str:
+def footer(searched: Sequence[str], urls: Sequence[str], ignored: int = 0) -> str:
     r"""The lines code adds under a reply that used a lookup.
 
-    A blank line, then ``"Looked up: “<searched>”"`` with each of the characters
-    ``\\`*_{}[]()<>#|~`` in ``searched`` left out and runs of blank space made one space. When
+    A blank line, then ``"Looked up: “<first>”, then “<second>”"`` with each of the characters
+    ``\\`*_{}[]()<>#|~`` left out of the searches and runs of blank space made one space. When
     ``urls`` is not empty, a new paragraph ``"Sources: "`` and at most :data:`MAX_SOURCES` links
-    ``[<host>](<url>)`` joined with ``" · "``. ``<host>`` is ``urlsplit(url).hostname`` without a
-    leading ``www.``. A page's title is never shown, since its author chose it.
+    ``[<n> <host>](<url>)`` joined with ``" · "``, where ``<n>`` counts from 1, so ``[1]`` in the
+    reply points at one. ``<host>`` is ``urlsplit(url).hostname`` without a leading ``www.``. A
+    page's title is never shown, since its author chose it. When ``ignored`` is 1 or more, a last
+    paragraph ``"Left out 1 page that tried to give Atlas orders."`` (``"2 pages"``).
 
     Args:
-        searched: The search words, or ``weather in <place>``.
+        searched: What was looked up, in order; not empty.
         urls: Addresses that passed `web_lookup.search.safe_url`.
+        ignored: How many pages were left out.
 
     Returns:
         The text to add, starting with two newlines.
     """
-    _ = (searched, urls)
+    _ = (searched, urls, ignored)
     _not_written("wl8")
