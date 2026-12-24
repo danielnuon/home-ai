@@ -11,6 +11,7 @@ the whole batch before the first write. Queue tasks mg3a and mg3b write the bodi
 """
 
 import errno
+import json
 import os
 import sys
 from collections.abc import Iterator, Sequence
@@ -195,7 +196,7 @@ def _request(data: bytes) -> tuple[Path, list[Entry]] | None:
         A tuple of (root path, list of entries) or None if the input is invalid.
     """
     try:
-        obj = __import__("json").loads(data)
+        obj = json.loads(data.decode("utf-8"))
     except (RecursionError, ValueError):
         return None
     if not (isinstance(obj, dict) and set(obj.keys()) == {"root", "notes"}):
@@ -203,6 +204,8 @@ def _request(data: bytes) -> tuple[Path, list[Entry]] | None:
     root_text = obj["root"]
     notes = obj["notes"]
     if not (isinstance(root_text, str) and root_text.startswith("/") and isinstance(notes, list)):
+        return None
+    if "\x00" in root_text:
         return None
     result_list: list[Entry] = []
     for note in notes:
@@ -232,8 +235,6 @@ def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
     Returns:
         The exit status.
     """
-    import json
-
     if os.geteuid() == 0:
         print(json.dumps({"ok": False, "error": "Refusing to run as root."}), file=stdout)
         return 1
