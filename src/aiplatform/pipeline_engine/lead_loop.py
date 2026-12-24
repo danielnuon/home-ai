@@ -66,9 +66,10 @@ CHAT_RULES = (
     "the Owner's calendar, contacts, notes, mail or files, or earlier conversations, and you can't "
     "fetch them: ask the Owner to paste what you need. You can always think, plan, explain and "
     "write.\n\n"
-    "Before you send a reply, check two things. If it says you checked or looked at something and "
-    "no tool result here shows it, take that out. If it ends with an offer of more help, stop one "
-    "sentence earlier."
+    "Before you send a reply, check three things. If it says you checked or looked at something "
+    "and no tool result here shows it, take that out. If it says you will watch, remember or flag "
+    "something later, take that out too. If it ends with an offer of more help, stop one sentence "
+    "earlier. Don't bring up the platform unless the Owner does."
 )
 """What a persona needs to know about chat, added after its own prompt."""
 
