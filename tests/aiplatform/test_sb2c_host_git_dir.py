@@ -149,7 +149,17 @@ def test_stage_all_names_the_kept_folder(
     monkeypatch.chdir(tmp_path)
     kept = str((tmp_path / "host" / ".git").resolve())
     run_mod.stage_all(Path("repo"), Path("host"))
-    expected = (Path("repo"), "--git-dir", kept, "--work-tree", ".", "add", "-A")
+    expected = (
+        Path("repo"),
+        "-c",
+        "core.fileMode=false",
+        "--git-dir",
+        kept,
+        "--work-tree",
+        ".",
+        "add",
+        "-A",
+    )
     assert calls == [expected]
 
 
