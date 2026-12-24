@@ -48,11 +48,11 @@ class TestFetch:
                 }
             ],
         }
-        expected_nudge = Item("Team standup", "2025-01-16", "nudge/meeting", "work")
+        expected_nudge = Item("Team standup", "2025-01-16", "public/meeting", "work")
         expected_renewal = Item(
             "Warranty warranty ends",
             "2025-06-01",
-            "renewal/laptop",
+            "internal/laptop",
             "assets",
         )
         expected = Extras(nudges=(expected_nudge,), renewals=(expected_renewal,))
@@ -153,6 +153,52 @@ class TestFetch:
                     "area": "a",
                     "when": "2025-01-01",
                     "cls": "restricted",
+                }
+            ],
+            "renewals": [],
+        }
+
+        with patch("aiplatform.personal.vault_extras.ipc.call") as mock_call:
+            mock_call.return_value = answer
+            result = fetch(today, socket=FAKE_SOCKET)
+
+        assert result is None
+
+    def test_fetch_none_on_area_not_text(self) -> None:
+        """Area as int gives None."""
+        today = dt.date(2025, 1, 15)
+        answer = {
+            "ok": True,
+            "nudges": [
+                {
+                    "rel": "x",
+                    "title": "t",
+                    "area": 7,
+                    "when": "2025-01-01",
+                    "cls": "public",
+                }
+            ],
+            "renewals": [],
+        }
+
+        with patch("aiplatform.personal.vault_extras.ipc.call") as mock_call:
+            mock_call.return_value = answer
+            result = fetch(today, socket=FAKE_SOCKET)
+
+        assert result is None
+
+    def test_fetch_none_on_short_when(self) -> None:
+        """When '20260102' gives None."""
+        today = dt.date(2025, 1, 15)
+        answer = {
+            "ok": True,
+            "nudges": [
+                {
+                    "rel": "x",
+                    "title": "t",
+                    "area": "a",
+                    "when": "20260102",
+                    "cls": "public",
                 }
             ],
             "renewals": [],
@@ -267,6 +313,28 @@ class TestAddNudges:
         assert alice_group.nudges[0].when == "2025-01-16"
         assert alice_group.nudges[1].title == "Nudge B"
         assert alice_group.nudges[1].when == "2025-01-17"
+
+    def test_add_nudges_into_existing_owner_group_sorts_together(self) -> None:
+        """An Owner group with a nudge later than a new one ends in date order."""
+        brief = self._make_brief(
+            groups=(
+                Group(
+                    "alice",
+                    "Alice",
+                    nudges=(Item("Later nudge", "2025-01-20", "nudge/late", "work"),),
+                ),
+            )
+        )
+        extras = Extras(nudges=(Item("Earlier nudge", "2025-01-16", "nudge/early", "work"),))
+        owner = ("alice", "Alice")
+
+        result = add_nudges(brief, extras, owner)
+
+        assert len(result.groups[0].nudges) == 2
+        assert result.groups[0].nudges[0].title == "Earlier nudge"
+        assert result.groups[0].nudges[0].when == "2025-01-16"
+        assert result.groups[0].nudges[1].title == "Later nudge"
+        assert result.groups[0].nudges[1].when == "2025-01-20"
 
     def test_add_nudges_as_new_first_group(self) -> None:
         """As a new first group."""

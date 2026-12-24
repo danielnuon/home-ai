@@ -48,27 +48,32 @@ def _validate_entry(entry: object) -> bool:  # noqa: PLR0911
         return False
     if not isinstance(title, str) or not title:
         return False
+    area = entry["area"]
+    if not isinstance(area, str):
+        return False
     when = entry["when"]
     if not isinstance(when, str):
         return False
     try:
-        dt.date.fromisoformat(when)
+        parsed = dt.date.fromisoformat(when)
     except (ValueError, TypeError):
+        return False
+    if parsed.isoformat() != when:
         return False
     cls = entry.get("cls")
     return cls in ("public", "internal")
 
 
-def _make_item(entry: dict[str, str], cls: str) -> Item:
+def _make_item(entry: dict[str, str], entry_type: str) -> Item:
     """Build an Item from a validated extras entry."""
     rel = entry["rel"]
     title = entry["title"]
     area = entry["area"]
     when = entry["when"]
-    if cls == "nudge":
-        return Item(title, when, f"{cls}/{rel}", area)
+    if entry_type == "nudge":
+        return Item(title, when, f"{entry['cls']}/{rel}", area)
     # renewal
-    return Item(f"{title} warranty ends", when, f"{cls}/{rel}", area)
+    return Item(f"{title} warranty ends", when, f"{entry['cls']}/{rel}", area)
 
 
 def fetch(  # noqa: PLR0911
@@ -165,8 +170,12 @@ def add_nudges(
     for group in brief.groups:
         if group.principal == owner_principal:
             found_owner = True
-            new_nudges = group.nudges + tuple(sorted_nudges)
-            new_groups.append(dataclasses.replace(group, nudges=new_nudges))
+            all_nudges = group.nudges + tuple(sorted_nudges)
+            new_nudges = sorted(
+                all_nudges,
+                key=lambda i: (i.when is None, i.when or "", i.title),
+            )
+            new_groups.append(dataclasses.replace(group, nudges=tuple(new_nudges)))
         else:
             new_groups.append(group)
 
