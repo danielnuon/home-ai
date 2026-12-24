@@ -1747,12 +1747,38 @@ def _finish(q: "Queue", draining: str | None) -> None:
         (control_dir / "supervisor.restart").touch()
 
 
+WORKERS_DEFAULT = 2
+"""Parallel tasks when ``<root>/workers`` is missing or unreadable."""
+WORKERS_MAX = 4
+"""The most parallel tasks the worker's batch can serve (R-64 benchmark, 2026-12-23)."""
+
+
+def worker_count(root: Path) -> int:
+    """Parallel tasks to run: the number in ``<root>/workers``, else :data:`WORKERS_DEFAULT`.
+
+    The file is the queue's own setting, so the count can follow the MLX worker's batch size
+    without a code change. A value outside 1 to :data:`WORKERS_MAX` or not a whole number falls
+    back to the default.
+
+    Args:
+        root: The queue folder.
+
+    Returns:
+        The worker count.
+    """
+    try:
+        value = int((root / "workers").read_text().strip())
+    except (OSError, ValueError):
+        return WORKERS_DEFAULT
+    return value if 1 <= value <= WORKERS_MAX else WORKERS_DEFAULT
+
+
 def main() -> None:
     """``run`` the supervisor or print ``status``."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("command", choices=["run", "status"])
     ap.add_argument("--root", type=Path, default=ROOT)
-    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=None, help="default: <root>/workers, else 2")
     args = ap.parse_args()
     q = Queue(args.root, EXPORT_DIR)
     if args.command == "status":
@@ -1763,7 +1789,9 @@ def main() -> None:
     q.log(f"supervisor start, pid {os.getpid()}")
     for folder in (q.root / "runs", EXPORT_DIR / "runs"):
         run_export.prune(folder)  # timelines are kept 90 days (decision 257)
-    supervise(q, args.workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
+    workers = args.workers if args.workers is not None else worker_count(q.root)
+    q.log(f"workers: {workers}")
+    supervise(q, workers, execute, update_check=lambda: update_ready(HERE.parent.parent))
     q.log("supervisor idle; exiting")
     lock.close()
 
