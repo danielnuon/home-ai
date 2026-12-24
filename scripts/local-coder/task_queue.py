@@ -284,7 +284,8 @@ class Queue:
         """Use (and create) the queue folder at ``root``; export Brain's view to ``export_dir``."""
         self.root = root
         self.export_dir = export_dir
-        self.outbox_dir = outbox_dir
+        self.outbox_dir = outbox_dir  # what Brain leaves here is collected; None: nothing is
+        self.outbox_said: set[str] = set()  # the lines of the last pass, not logged twice
         self.workers: int | None = None  # jobs at once; None until a supervisor starts
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
@@ -2196,17 +2197,19 @@ def _live_count(q: Queue, workers: int, count: Callable[[], int] | None) -> int:
 def _collect_decisions(q: Queue) -> None:
     """Collect Brain's decisions from the outbox and log each line.
 
-    Returns immediately when ``q.outbox_dir`` is None.  On OSError or
-    ValueError the error is logged as ``outbox: failed`` with no other
-    text, and the supervisor continues.
+    An error is logged as ``outbox: failed`` without its text, and the supervisor goes on. This
+    runs every few seconds, so a line that the last pass gave too is not logged again.
     """
     if q.outbox_dir is None:
         return
     try:
-        for line in outbox.collect(q.outbox_dir, q.root / "work"):
-            q.log(line)
+        lines = outbox.collect(q.outbox_dir, q.root / "work")
     except (OSError, ValueError):
-        q.log("outbox: failed")
+        lines = ["outbox: failed"]
+    for line in lines:
+        if line not in q.outbox_said:
+            q.log(line)
+    q.outbox_said = set(lines)
 
 
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
