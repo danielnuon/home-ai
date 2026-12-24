@@ -329,3 +329,41 @@ def test_title_without_hash_prefix():
     result = read_request(item)
     assert result is not None
     assert result.title == ""
+
+
+def test_digest_of_the_cleaned_text_is_refused():
+    """A digest that fits only the cleaned text can't approve the exported one."""
+    shown = "HelloWorld"
+    digest = hashlib.sha256(shown.encode("utf-8")).hexdigest()
+    result = read_request(_make_good_item(requirements="Hello\u202eWorld", digest=digest))
+    assert result is not None
+    assert result.requirements == shown
+    assert result.digest == ""
+
+
+def test_note_is_cleaned():
+    """Characters that don't print are taken out of the note."""
+    result = read_request(_make_good_item(note="Bad\x00 note\u202e"))
+    assert result is not None
+    assert result.note == "Bad note"
+
+
+def test_title_is_stripped():
+    """Spaces around the title are taken off."""
+    result = read_request(_make_good_item(requirements="#   Title  \nMore"))
+    assert result is not None
+    assert result.title == "Title"
+
+
+def test_title_only_from_the_first_line():
+    """A heading after a blank line is not the title."""
+    result = read_request(_make_good_item(requirements="\n# Title"))
+    assert result is not None
+    assert result.title == ""
+
+
+def test_title_comes_from_the_shown_text():
+    """The title is cleaned like the text it comes from."""
+    result = read_request(_make_good_item(requirements="# Ti\u202etle"))
+    assert result is not None
+    assert result.title == "Title"
