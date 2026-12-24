@@ -4,7 +4,7 @@
  * functions, shared by the Jobs page and Today's Live widget.
  */
 import type { QueueRun, QueueTask, StatusLabel } from "../../api/types";
-import type { FaceGroup } from "../../components/Avatar";
+import type { FaceGroup } from "../../components/antennas";
 
 /** Only these classes have their title and steps shown; any other job stays private. */
 export const SHOWN = new Set<QueueTask["data_class"]>(["public", "internal"]);
@@ -175,12 +175,20 @@ export interface Agent {
 /** Who runs everyday jobs. */
 const ATLAS: Agent = { name: "Atlas", department: "personal", id: "po-1-atlas" };
 const BEDROCK: Agent = { name: "Bedrock", department: "foundation", id: "eng-0-bedrock" };
-const MANTLE: Agent = { name: "Mantle", department: "mantle", id: "eng-0-mantle" };
-const BASALT: Agent = { name: "Basalt", department: "basalt", id: "eng-0-basalt" };
-const MAGMA: Agent = { name: "Magma", department: "magma", id: "eng-0-magma" };
 
 /** The agents that build, one for each worker of the queue, in the workers' order. */
-const BUILDERS = [BEDROCK, MANTLE, BASALT, MAGMA];
+const BUILDERS: Agent[] = [
+  BEDROCK,
+  { name: "Mantle", department: "mantle", id: "eng-0-mantle" },
+  { name: "Basalt", department: "basalt", id: "eng-0-basalt" },
+  { name: "Magma", department: "magma", id: "eng-0-magma" },
+  { name: "Core", department: "core", id: "eng-0-core" },
+  { name: "Flint", department: "flint", id: "eng-0-flint" },
+  { name: "Geode", department: "geode", id: "eng-0-geode" },
+  { name: "Quartz", department: "quartz", id: "eng-0-quartz" },
+];
+/** Past this many jobs at once, the working jobs show as rows instead of cards. */
+export const FEW = 4;
 
 /**
  * Everyone who works a queue that runs `workers` jobs at once, as the deck shows them; whoever has

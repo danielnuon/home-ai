@@ -29,6 +29,19 @@ export const EMBLEMS: Record<string, ReactNode> = {
   Magma: (
     <path d="M18.6 38.6a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M23.7 35a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M26.6 39.4a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0" />
   ),
+  /** The fifth build worker: a core inside its shell. */
+  Core: (
+    <>
+      <path d="M20 37a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+      {dot(24, 37, 1.5)}
+    </>
+  ),
+  /** The sixth build worker: the spark a flint gives. */
+  Flint: <path d="M24 32.8v8.4M19.8 37h8.4M21.4 34.4l5.2 5.2M26.6 34.4l-5.2 5.2" />,
+  /** The seventh build worker: a cut crystal. */
+  Geode: <path d="M20.5 33.6h7l2.5 2.8-6 4.8-6-4.8zM18 36.4h12" />,
+  /** The eighth build worker: a crystal standing on its point, one edge toward you. */
+  Quartz: <path d="M24 32.6l3 2.4v3.8l-3 2.6-3-2.6V35zM24 32.6v8.8" />,
 
   // Personal operations
   /** Chief of Staff: a globe, the whole household in view. */

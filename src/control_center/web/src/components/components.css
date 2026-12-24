@@ -1726,6 +1726,19 @@ dl.list.facts {
   }
 }
 
+/* One ring for everyone needs the height for a number under each face. */
+.live-orbit.full,
+.field-card .live-orbit.full {
+  height: 260px;
+}
+
+@media (min-width: 900px) {
+  .live-orbit.full,
+  .field-card .live-orbit.full {
+    height: 320px;
+  }
+}
+
 .live-ring {
   position: absolute;
   left: 50%;

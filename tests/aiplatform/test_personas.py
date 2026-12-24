@@ -180,7 +180,7 @@ PERSONAS = Path(__file__).resolve().parents[2] / "personas"
 def test_every_shipped_persona_loads() -> None:
     """Every persona file in personas/ parses, matches its file name and stays in its profile."""
     files = sorted(f for f in PERSONAS.glob("*.md") if f.name != "README.md")
-    assert len(files) == 59
+    assert len(files) == 63
     personas = [load(f) for f in files]
     assert len({p.id for p in personas}) == len(personas)
     for p in personas:

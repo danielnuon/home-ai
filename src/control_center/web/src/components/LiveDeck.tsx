@@ -13,7 +13,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { LiveTask } from "../api/types";
-import { Avatar, type FaceGroup } from "./Avatar";
+import type { FaceGroup } from "./antennas";
+import { Avatar } from "./Avatar";
 import { Counter } from "./Counter";
 
 /** The filters under the deck, in the order they are listed. */
@@ -97,14 +98,24 @@ function clear(angle: number, inner: number[]): number {
   return angle;
 }
 
-/** Where each face sits: writers on the inner ring, everyone else spread round the outer one. */
+/** The most writers the inner ring holds; with more, everyone shares the outer ring. */
+const INNER_SEATS = 4;
+
+/**
+ * Where each face sits: writers on the inner ring, everyone else spread round the outer one. Too many
+ * writers for the inner ring sit on the outer one, in turn with everyone else, so no two overlap.
+ */
 function orbit(tasks: DeckFace[]): { task: DeckFace; x: number; y: number; inner: boolean }[] {
   const inner = tasks.filter((task) => task.session_state === "running");
   const outer = tasks.filter((task) => task.session_state !== "running").slice(0, 9);
   const spread = (count: number, start: number) =>
     Array.from({ length: count }, (_, index) => start + (index / Math.max(count, 1)) * Math.PI * 2);
-  const innerAngles = spread(inner.length, Math.PI);
-  const outerAngles = spread(outer.length, -Math.PI / 2).map((angle) => clear(angle, innerAngles));
+  const full = inner.length > INNER_SEATS;
+  const shared = spread(inner.length + outer.length, Math.PI);
+  const innerAngles = full ? shared : spread(inner.length, Math.PI);
+  const outerAngles = full
+    ? shared.slice(inner.length)
+    : spread(outer.length, -Math.PI / 2).map((angle) => clear(angle, innerAngles));
   const at = (task: DeckFace, angle: number, radius: number, isInner: boolean) => ({
     task,
     x: 50 + Math.cos(angle) * radius,
@@ -112,7 +123,7 @@ function orbit(tasks: DeckFace[]): { task: DeckFace; x: number; y: number; inner
     inner: isInner,
   });
   return [
-    ...inner.map((task, index) => at(task, innerAngles[index] ?? 0, 26, true)),
+    ...inner.map((task, index) => at(task, innerAngles[index] ?? 0, full ? 43 : 26, true)),
     ...outer.map((task, index) => at(task, outerAngles[index] ?? 0, 43, false)),
   ];
 }
@@ -120,10 +131,11 @@ function orbit(tasks: DeckFace[]): { task: DeckFace; x: number; y: number; inner
 /** Every session as a face in orbit; writers on the inner ring, with light flowing to the core. */
 function Orbit({ tasks, to }: { tasks: DeckFace[]; to?: (task: DeckFace) => string }) {
   const faces = orbit(tasks);
+  const full = faces.filter((face) => face.inner).length > INNER_SEATS;
   return (
-    <div className="live-orbit">
+    <div className={`live-orbit${full ? " full" : ""}`}>
       <span className="live-ring live-ring-outer" aria-hidden="true" />
-      <span className="live-ring live-ring-inner" aria-hidden="true" />
+      {!full && <span className="live-ring live-ring-inner" aria-hidden="true" />}
       <span className="live-core" aria-hidden="true" />
       <svg
         className="live-beams"
