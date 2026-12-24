@@ -14,10 +14,17 @@ Queue tasks mh1 to mh4 write the bodies; the docstrings and constants are the co
 """
 
 import dataclasses
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 SWITCH = "factory.enabled"
 """The same switch file as ``factory_pass.SWITCH``."""
@@ -52,18 +59,6 @@ class Tools:
     history: Callable[[], list[tuple[str, str, str]]]
     failed_jobs: Callable[[str], list[str]]
     rerun: Callable[[str], None]
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def red_stretch(rows: Sequence[tuple[str, str, str]]) -> tuple[str, ...]:
@@ -175,9 +170,79 @@ def fix_item(queue: Path, first: str, jobs: Sequence[str]) -> bool:
     Raises:
         ValueError: ``first`` is not 40 lowercase hex digits, or ``jobs`` is empty or holds
             another name.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = queue, first, jobs
-    _not_written("mh2-fix-item")
+    """  # noqa: DOC503 the bare raise passes on what the writes raised
+    import work_items
+    import work_plan
+
+    if not re.fullmatch(r"[0-9a-f]{40}", first):
+        raise ValueError("first must be a full commit id")
+    if not jobs or not set(jobs) <= set(work_plan.CI_JOBS):
+        raise ValueError("jobs must be some that the factory can repeat")
+    work = queue / "work"
+    if work.is_symlink():
+        return False
+    folder = _item_folder(queue, first)
+    if os.path.lexists(folder):
+        return _can_go_on(folder)
+    work.mkdir(parents=True, exist_ok=True)
+    wanted = _requirements(first, [job for job in work_plan.CI_JOBS if job in jobs])
+    made = Path(tempfile.mkdtemp(prefix=".heal-", dir=work))
+    try:
+        work_items.write_file(made / work_items.REQUEST, work_plan.requirements_text(wanted))
+        work_items.store_answer(made, "requirements", wanted)
+        digest = hashlib.sha256((made / work_items.SHOWN).read_bytes()).hexdigest()
+        approval = json.dumps({"version": 1, "digest": digest}) + "\n"
+        work_items.write_file(made / work_items.APPROVED, approval)
+        made.rename(folder)
+    except BaseException:
+        shutil.rmtree(made, ignore_errors=True)
+        raise
+    return True
+
+
+def _item_folder(queue: Path, first: str) -> Path:
+    """The folder of the work item for the red stretch that began at ``first``."""
+    return queue / "work" / f"heal-{first[:12]}"
+
+
+def _can_go_on(folder: Path) -> bool:
+    """Whether what has the item's name is a real folder of an item that has not ended."""
+    import work_items
+
+    if folder.is_symlink() or not folder.is_dir():
+        return False
+    if os.path.lexists(folder / work_items.CANCELLED):
+        return False
+    try:
+        found = json.loads(work_items.read_file(folder / work_items.STATE) or "null")
+    except (ValueError, RecursionError):
+        found = None
+    state = found.get("state") if isinstance(found, dict) else None
+    return state not in ("merged", "parked", "cancelled")
+
+
+def _requirements(first: str, jobs: Sequence[str]) -> dict[str, Any]:
+    """What the work item must reach: every one of ``jobs`` passes again."""
+    import work_plan
+
+    since = first[:12]
+    return {
+        "version": 1,
+        "title": "Get main's checks green again",
+        "problem": [f"CI's {job} job fails on main since commit {since}." for job in jobs],
+        "criteria": [
+            {
+                "given": "main as it is now",
+                "when": f"{work_plan.CI_JOBS[job]} runs",
+                "then": "it passes",
+            }
+            for job in jobs
+        ],
+        "leaves_out": [
+            "Skipping, loosening or removing a test or a check",
+            "Any change the failure doesn't need",
+        ],
+    }
 
 
 def drop_item(queue: Path, first: str) -> bool:
@@ -198,8 +263,29 @@ def drop_item(queue: Path, first: str) -> bool:
         True when the fix was merged. A missing or unreadable status file and an empty chain
         count as not merged, and so does a missing folder, where nothing is written.
     """
-    _ = queue, first
-    _not_written("mh2-fix-item")
+    import work_items
+
+    folder = _item_folder(queue, first)
+    if folder.is_symlink() or not folder.is_dir():
+        return False
+    by_id = _task_records(queue)
+    ids = work_items.chain(folder, by_id)
+    if ids and by_id.get(ids[-1], {}).get("state") == "done":
+        return True
+    work_items.write_file(folder / work_items.CANCELLED, json.dumps({"version": 1}) + "\n")
+    return False
+
+
+def _task_records(queue: Path) -> dict[str, dict[str, Any]]:
+    """The queue's tasks by id; empty when the status file is missing or unreadable."""
+    try:
+        found = json.loads((queue / "status.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    tasks = found.get("tasks") if isinstance(found, dict) else None
+    if not isinstance(tasks, list):
+        return {}
+    return {t["id"]: t for t in tasks if isinstance(t, dict) and isinstance(t.get("id"), str)}
 
 
 def read_case(queue: Path) -> dict[str, Any] | None:
@@ -213,8 +299,74 @@ def read_case(queue: Path) -> dict[str, Any] | None:
         bytes, not an object with exactly the documented keys and types, or its ``step`` is
         unknown.
     """
-    _ = queue
-    _not_written("mh3-case-file")
+    raw = _read_regular(queue / CASE, _MAX_CASE)
+    try:
+        found = json.loads(raw or b"null")
+    except (ValueError, RecursionError):
+        return None
+    return found if _is_case(found) else None
+
+
+_MAX_CASE = 16_384
+_KEPT_LINES = 200
+
+
+def _read_regular(path: Path, most: int | None = None) -> bytes | None:
+    """A regular file's bytes; None when it is missing, a link, another kind or too large."""
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            return None
+        with os.fdopen(handle, "rb", closefd=False) as src:
+            raw = src.read() if most is None else src.read(most + 1)
+    finally:
+        os.close(handle)
+    return None if most is not None and len(raw) > most else raw
+
+
+def _time(value: object) -> datetime | None:
+    """An ISO time with a zone, or None for anything else."""
+    try:
+        found = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return found if found is not None and found.tzinfo is not None else None
+
+
+def _is_case(found: object) -> bool:
+    """Whether ``found`` has exactly the keys and types that :data:`CASE` documents."""
+    keys = {"version", "signature", "first", "head", "jobs", "opened", "step", "since"}
+    if not isinstance(found, dict) or set(found) != keys:
+        return False
+    texts = [found["signature"], found["first"], found["head"], found["step"]]
+    jobs = found["jobs"]
+    if not isinstance(jobs, list) or not all(isinstance(t, str) for t in [*texts, *jobs]):
+        return False
+    if type(found["version"]) is not int or found["version"] != 1 or found["step"] not in STEPS:
+        return False
+    return _time(found["opened"]) is not None and _time(found["since"]) is not None
+
+
+def _heal_folder(queue: Path) -> Path:
+    """The queue's ``heal`` folder, made when missing.
+
+    Args:
+        queue: The queue folder.
+
+    Returns:
+        The folder.
+
+    Raises:
+        OSError: It is a symbolic link.
+    """
+    folder = (queue / CASE).parent
+    if folder.is_symlink():
+        raise OSError("heal is a symbolic link")
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def save_case(queue: Path, case: Mapping[str, Any]) -> None:
@@ -226,9 +378,16 @@ def save_case(queue: Path, case: Mapping[str, Any]) -> None:
 
     Raises:
         OSError: ``heal`` is a symbolic link, or the write failed.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = queue, case
-    _not_written("mh3-case-file")
+    """  # noqa: DOC502, DOC503 _heal_folder and the writes raise it
+    folder = _heal_folder(queue)
+    handle, name = tempfile.mkstemp(prefix=".main-", dir=folder)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(json.dumps(dict(case), indent=2) + "\n")
+        os.replace(name, queue / CASE)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
 
 
 def close_case(queue: Path, case: Mapping[str, Any], now: datetime) -> None:
@@ -245,8 +404,25 @@ def close_case(queue: Path, case: Mapping[str, Any], now: datetime) -> None:
         case: The case.
         now: The time, timezone-aware.
     """
-    _ = queue, case, now
-    _not_written("mh3-case-file")
+    if case["step"] != "waiting":
+        ends = {"rerun": "flaky", "parked": "parked"}
+        state = ends.get(case["step"])
+        if state is None:
+            state = "healed" if drop_item(queue, case["first"]) else "cleared"
+        line = {
+            "version": 1,
+            "signature": case["signature"],
+            "source": "ci",
+            "first": case["first"],
+            "opened": case["opened"],
+            "closed": now.isoformat(),
+            "state": state,
+        }
+        _heal_folder(queue)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+        with os.fdopen(os.open(queue / CLOSED, flags, 0o600), "a", encoding="utf-8") as out:
+            out.write(json.dumps(line) + "\n")
+    (queue / CASE).unlink(missing_ok=True)
 
 
 def past_cases(queue: Path) -> list[dict[str, Any]]:
@@ -261,8 +437,19 @@ def past_cases(queue: Path) -> list[dict[str, Any]]:
         False. Lines whose ``state`` is ``"flaky"`` are left out, because the limit counts fixes.
         Other lines are skipped; no file, or a symbolic link, gives an empty list.
     """
-    _ = queue
-    _not_written("mh3-case-file")
+    raw = _read_regular(queue / CLOSED) or b""
+    out: list[dict[str, Any]] = []
+    for line in raw.splitlines()[-_KEPT_LINES:]:
+        try:
+            found = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(found, dict) or found.get("state") not in ("healed", "cleared", "parked"):
+            continue
+        opened = _time(found.get("opened"))
+        if opened is not None and isinstance(found.get("signature"), str):
+            out.append({"signature": found["signature"], "time": opened, "open": False})
+    return out
 
 
 def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
@@ -306,5 +493,99 @@ def watch(queue: Path, tools: Tools, now: datetime) -> list[str]:
     Returns:
         The log lines, at most one.
     """
-    _ = queue, tools, now
-    _not_written("mh4-watch")
+    switch = queue / SWITCH
+    if switch.is_symlink() or not switch.is_file():
+        return []
+    try:
+        line = _look(queue, tools, now)
+        _mark_checked(queue, now)
+    except Exception:  # noqa: BLE001 (attention.py tells the Owner when no look works any more)
+        return ["main: not checked"]
+    return [line] if line else []
+
+
+def _mark_checked(queue: Path, now: datetime) -> None:
+    """Set the time of :data:`CHECKED` to ``now``."""
+    _heal_folder(queue)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
+    handle = os.open(queue / CHECKED, flags, 0o600)
+    try:
+        os.utime(handle, (now.timestamp(), now.timestamp()))
+    finally:
+        os.close(handle)
+
+
+def _look(queue: Path, tools: Tools, now: datetime) -> str:
+    """Read ``main``, choose the next step and take it; the line to log, or nothing."""
+    import heal
+
+    rows = tools.history()
+    head, _parent, state = rows[0]
+    case = read_case(queue)
+    red = state == "red"
+    jobs = tools.failed_jobs(head) if red else []
+    signature = heal.signature("main", ",".join(jobs)) if red else ""
+    first = _first(rows, case) if red else ""
+    allowed = heal.limits_ok(past_cases(queue), signature, now)
+    since = _time(case["since"]) if case else None
+    overdue = since is not None and now - since > DEADLINE
+    step = next_step(case, state, head, first, jobs, allowed, overdue)
+    facts = {"signature": signature, "head": head, "jobs": list(jobs)}
+    if step == "wait":
+        return ""
+    if step in ("watch", "rerun"):
+        return _open(queue, tools, now, case, {"first": first or head, **facts})
+    if case is None:
+        raise ValueError("no case to act on")
+    if step == "close":
+        close_case(queue, case, now)
+        return "" if case["step"] == "waiting" else "main: green again"
+    changed = {**case, **(facts if red else {"head": head}), "since": now.isoformat()}
+    if step == "fix" and _fix_requested(queue, case["first"], jobs):
+        save_case(queue, {**changed, "step": "fix"})
+        return "main: fix requested"
+    save_case(queue, {**changed, "step": "parked"})
+    return "main: needs the Owner"
+
+
+def _first(rows: Sequence[tuple[str, str, str]], case: Mapping[str, Any] | None) -> str:
+    """The oldest commit of the red stretch, or the case's own while nothing since was green."""
+    if case is not None and case["step"] != "waiting":
+        for commit, _parent, state in rows:
+            if state == "green":
+                break
+            if commit == case["first"]:
+                return commit
+        else:
+            return str(case["first"])
+    return red_stretch(rows)[0]
+
+
+def _open(
+    queue: Path,
+    tools: Tools,
+    now: datetime,
+    case: Mapping[str, Any] | None,
+    facts: Mapping[str, Any],
+) -> str:
+    """Open a new case: a red one closes the old case and runs the failed jobs again."""
+    red = bool(facts["signature"])
+    if red and case is not None:
+        close_case(queue, case, now)
+    times = {"opened": now.isoformat(), "since": now.isoformat()}
+    save_case(queue, {"version": 1, **facts, **times, "step": "rerun" if red else "waiting"})
+    if not red:
+        return ""
+    try:
+        tools.rerun(facts["head"])
+    except Exception:  # noqa: BLE001 (a main that is still red at the next look is really broken)
+        return "main: rerun refused"
+    return "main: checks run again"
+
+
+def _fix_requested(queue: Path, first: str, jobs: Sequence[str]) -> bool:
+    """Whether the work item is there; any failure to make it means the Owner is needed."""
+    try:
+        return fix_item(queue, first, jobs)
+    except Exception:  # noqa: BLE001 (the case parks instead)
+        return False
