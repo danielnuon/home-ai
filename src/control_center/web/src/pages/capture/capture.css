@@ -1,0 +1,62 @@
+/* Quick notes and a note's page: two columns beside each other, except on a phone. */
+.note-columns {
+  display: grid;
+  gap: var(--space-5);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.shell:not(.shell-phone) .note-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* A column with nothing in it yet gives its room to the other. */
+.shell:not(.shell-phone) .note-columns:has(> :last-child:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.note-columns > :empty {
+  display: none;
+}
+
+.note-columns > .stack {
+  --gap: var(--space-5);
+}
+
+.note-form {
+  --gap: var(--space-4);
+}
+
+.note-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-weight: var(--weight-medium);
+}
+
+.note-label .field {
+  font-weight: 400;
+}
+
+.note-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.note-picker legend {
+  padding: 0 0 var(--space-2);
+  font-weight: var(--weight-medium);
+}
+
+.note-ask-icon {
+  color: var(--accent-text);
+}
+
+/* Room for the ring around Atlas's face. */
+.note-started {
+  padding-top: var(--space-2);
+}

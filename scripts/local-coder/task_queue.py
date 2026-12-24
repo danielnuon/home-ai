@@ -19,6 +19,8 @@ Folder (``~/home-ai/queue`` unless ``--root``):
 - ``control/<id>.<verb>``: an empty file asks for ``done`` (reviewed and merged), ``retry``
   (reset attempts), ``block`` or ``cancel``. ``control/<id>.split`` lists, in the file, the ids
   of the tasks that replace ``<id>`` (for a split made before ``replaces`` existed).
+- ``control/<id>.fix`` holds a reviewer's findings, one per line,
+  and queues the fix task ``<id>-f<n>`` that depends on ``<id>``.
 - ``tasks/<id>.md`` and ``tasks/<id>.json``: the spec and its state. Only the supervisor writes
   these, under the queue lock.
 - ``logs/``: ``supervisor.log`` and one log per attempt. ``events.jsonl``: every transition.
@@ -73,6 +75,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import occupancy
+import review_fix
 import run_export
 import shim
 import spec_check
@@ -84,7 +87,7 @@ REPO = HOME_AI / "repo"
 PYTHON = HOME_AI / "local-coder" / ".venv" / "bin" / "python"
 FETCH_GAP_S = 60
 """Least time between two fetches of main that ``Queue.path_exists`` makes for missing paths."""
-VERBS = ("done", "retry", "block", "cancel", "split")
+VERBS = ("done", "retry", "block", "cancel", "split", "fix")
 REPLACEABLE = ("pending", "blocked", "cancelled", "review", "superseded")
 """States a task may be superseded from: never while it runs, and never once merged."""
 READY_DEPS = ("review", "done")
@@ -182,8 +185,13 @@ def now() -> str:
 
 
 def unquote(value: str) -> str:
-    """``value`` without one pair of matching surrounding quotes."""
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+    """``value`` without one pair of matching surrounding quotes.
+
+    For single-quoted values, replaces every ``''`` with ``'`` (YAML style).
+    """
+    if len(value) >= 2 and value[0] == value[-1] and value[0] == "'":
+        return value[1:-1].replace("''", "'")
+    if len(value) >= 2 and value[0] == value[-1] and value[0] == '"':
         return value[1:-1]
     return value
 
@@ -365,6 +373,9 @@ class Queue:
                 if outcome != "no replacement yet":  # otherwise kept until the specs arrive
                     path.unlink()
                 continue
+            if verb == "fix":
+                self._handle_fix(task_id, task, path)
+                continue
             path.unlink()
             if verb == "retry":
                 task.update(state="pending", attempts=0, interrupts=0, not_before=None)
@@ -373,6 +384,31 @@ class Queue:
             else:
                 task["state"] = {"done": "done", "block": "blocked", "cancel": "cancelled"}[verb]
             self.save(task, verb, "control file")
+
+    def _handle_fix(self, task_id: str, task: Task, path: Path) -> None:
+        """Handle a control/<id>.fix file: queue a fix task from reviewer findings."""
+        findings = path.read_text(errors="replace")[:8000]
+        path.unlink()
+        if task["state"] != "review":
+            self.log(f"refused fix for {task_id}: state {task['state']}")
+            return
+        number = 1 + sum(
+            1
+            for p in (self.root / "tasks").glob("*.json")
+            if re.fullmatch(re.escape(task_id[:58]) + r"-f\d+", p.stem)
+        )
+        task_path = self.root / "tasks" / f"{task_id}.md"
+        text = task_path.read_text()
+        front = parse_front(text)
+        match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+        body = text[match.end() :] if match else text
+        try:
+            new_id, spec = review_fix.fix_spec(task_id, front, body, findings, number)
+        except ValueError as err:
+            self.log(f"refused fix for {task_id}: {err}")
+            return
+        (self.root / "inbox" / f"{new_id}.md").write_text(spec)
+        self.save(task, "fix_requested", f"fix queued as {new_id}")
 
     def supersede(self, old_id: str, new_ids: list[str]) -> str:
         """Mark ``old_id`` as replaced by ``new_ids``; returns "superseded" or why it was not.

@@ -142,7 +142,13 @@ from control_center.contract.vault import (
     AreasOverview,
     CaptureRequest,
     CaptureResult,
+    FileCaptureRequest,
+    FileCaptureResult,
+    JobStart,
+    JobStarted,
     NoteView,
+    RecentFolder,
+    RecentNotes,
     VaultClass,
     VaultToday,
 )
@@ -942,8 +948,24 @@ class Vault(Protocol):
         """Write a new note under ``<cls>/captures/``; `RefusedError` for an unknown area."""
         ...
 
+    def recent(self, folder: RecentFolder) -> RecentNotes:
+        """The newest notes in the captures or drafts folder, newest first."""
+        ...
+
+    def file_capture(self, request: FileCaptureRequest) -> FileCaptureResult:
+        """Move one capture to its place in the same class; `RefusedError` says why not."""
+        ...
+
     def fingerprint(self) -> str:
         """Changes whenever `areas` would; Brain polls it to publish `changed: vault`."""
+        ...
+
+
+class VaultJobs(Protocol):
+    """Starting a draft, summary or triage job on the Owner's notes (spec v2 8.1 and 9)."""
+
+    def start(self, request: JobStart, areas: list[tuple[str, str]]) -> JobStarted:
+        """Hand one job to the local queue; `RefusedError` or `ConflictError` says why not."""
         ...
 
 
@@ -1025,3 +1047,4 @@ class Backends:
     vault: Vault
     ideas: Ideas
     requests: Requests
+    vault_jobs: VaultJobs

@@ -199,3 +199,6 @@ export const useNote = (cls: string, rel: string) =>
   );
 /** The vault section of Today: across every area, at most 20 per list. */
 export const useVaultToday = () => useResource<T.VaultToday>(["vault-today"], "/vault-today");
+/** The newest quick notes or drafts, at most 30; off while that part of Brain is held. */
+export const useVaultRecent = (folder: "captures" | "drafts", enabled: boolean) =>
+  useResource<T.RecentNotes>(["vault-recent", folder], `/vault-recent/${folder}`, enabled);

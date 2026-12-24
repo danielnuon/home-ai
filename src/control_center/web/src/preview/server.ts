@@ -170,6 +170,7 @@ const GET: Record<string, Handler> = {
   "/areas/:slug": (_w, c) => vault.areaDetail(p(c, "slug")),
   "/notes/:cls/*": (_w, c) => vault.noteView(p(c, "cls"), p(c, "*")),
   "/vault-today": () => vault.vaultToday(),
+  "/vault-recent/:folder": (_w, c) => vault.vaultRecent(p(c, "folder")),
 };
 
 const POST: Record<string, Handler> = {
@@ -321,6 +322,9 @@ const POST: Record<string, Handler> = {
     ),
   "/exports": (w, c) => accounts.exportData(w, str(c.body.scope), c.stepUp),
   "/capture": (_w, c) => vault.capture(c.body),
+  "/capture/file": (_w, c) =>
+    vault.fileCapture(c.body as components["schemas"]["FileCaptureRequest"]),
+  "/capture/jobs": () => vault.startJob(),
   "/idea-chats": (_w, c) => ideas.startIdea(str(c.body.text)),
   "/idea-chats/:id/answer": (_w, c) => ideas.answerIdea(p(c, "id"), str(c.body.text)),
   "/idea-chats/:id/frame": (_w, c) => ideas.frameIdea(p(c, "id")),
