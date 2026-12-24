@@ -16,6 +16,9 @@ the employee's list and the principal scope; these handlers add the store rules:
   restricted file units, leases, tenants and rent-ledger rows; of a transaction only its
   ``category``. The id, principal and domain of a record are set from the call, never from
   ``values``, and never change. Accounts, principals, rules and spaces are the Owner's (Brain).
+- **Moved tables.** When the vault cutover marker exists, tables in ``cutover.MOVED_TABLES``
+  are read-only: ``records.write`` refuses them with an error, and ``records.read`` adds a
+  ``"moved"`` key to the answer.
 - **History.** Every write goes through ``store.Records`` with the agent as actor, tier T1.
 - **Imports.** ``finance.import`` reads one file inside the caller's workspace (at most
   ``MAX_IMPORT_BYTES``), parses it with code and imports it for an account of that principal in
@@ -51,6 +54,7 @@ from aiplatform.personal.store import (
     utc_now,
 )
 from aiplatform.tool_server.identity import DataClass, Identity
+from aiplatform.vault import cutover
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 200
@@ -98,11 +102,13 @@ class RecordTools:
         restricted: Path = RESTRICTED_PATH,
         *,
         clock: Callable[[], str] = utc_now,
+        marker: Path | None = None,
     ) -> None:
         """Serve the two stores at these paths."""
         self.internal = internal
         self.restricted = restricted
         self.clock = clock
+        self.marker = marker if marker is not None else internal.parent / cutover.MARKER.name
 
     def handlers(self) -> dict[str, Callable[[Identity, dict[str, Any]], dict[str, Any]]]:
         """The tool name to handler map the tool server merges into its own."""
@@ -171,6 +177,33 @@ class RecordTools:
             return False
         return self._owner_of(rec, table, row) == (principal, domain)
 
+    def _check_moved_for_write(self, domain: str, table: str) -> None:
+        """Raise RecordToolError when the table has moved to the vault.
+
+        Raises RecordToolError with the table name when the table has moved,
+        or with a generic message when the marker check itself fails.
+        """
+        if not is_restricted(domain) and table in cutover.MOVED_TABLES:
+            try:
+                if cutover.moved(self.marker):
+                    raise RecordToolError(f"{table} moved to the vault; ask for a note instead")
+            except OSError as exc:
+                raise RecordToolError("can't tell whether this table has moved") from exc
+
+    def _get_moved_info(self, domain: str, table: str) -> str | None:
+        """Return moved info when the table has moved to the vault, else None.
+
+        Returns None when the domain is restricted, the table is not in
+        MOVED_TABLES, or the marker check itself fails.
+        """
+        if not is_restricted(domain) and table in cutover.MOVED_TABLES:
+            try:
+                if cutover.moved(self.marker):
+                    return "this table moved to the vault; these rows are a frozen copy"
+            except OSError:
+                pass
+        return None
+
     # --- handlers --------------------------------------------------------------------------
 
     def read(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
@@ -189,15 +222,22 @@ class RecordTools:
         rec, domain, principal = self._open(who, args)
         try:
             table = self._table(args, domain, READABLE)
+            moved_info = self._get_moved_info(domain, table)
             if "id" in args:
                 row = rec.get(table, str(args["id"]))
                 if not self._visible(rec, table, row, domain, principal):
                     raise RecordToolError(_NOT_FOUND)
-                return {"record": row}
+                result: dict[str, Any] = {"record": row}
+                if moved_info is not None:
+                    result["moved"] = moved_info
+                return result
             limit = min(int(args.get("limit", 50)), MAX_ROWS)
             rows = [dict(r) for r in rec.conn.execute(f"SELECT * FROM {table} ORDER BY rowid")]
             mine = [r for r in rows if self._visible(rec, table, r, domain, principal)]
-            return {"records": mine[: max(limit, 0)]}
+            result = {"records": mine[: max(limit, 0)]}
+            if moved_info is not None:
+                result["moved"] = moved_info
+            return result
         finally:
             rec.conn.close()
 
@@ -218,6 +258,7 @@ class RecordTools:
         try:
             update_only = WRITABLE_COLUMNS_OVERRIDE.keys()
             table = self._table(args, domain, WRITABLE | frozenset(update_only))
+            self._check_moved_for_write(domain, table)
             values = args.get("values")
             if not isinstance(values, dict) or not values:
                 raise RecordToolError("values must be a non-empty object")

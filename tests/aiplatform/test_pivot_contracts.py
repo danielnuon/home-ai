@@ -54,6 +54,9 @@ MODULE_CONTRACTS = {
     "aiplatform.vault.migration_run": "7ea3cf3e6654930c",
     "aiplatform.vault.migration_source": "456c49c56c0c2dcb",
     "aiplatform.vault.migration_write": "51cfd84fc6ae3927",
+    "aiplatform.pipeline_engine.build_view": "9cce940168dfe167",
+    "aiplatform.pipeline_engine.build_orders": "c7ac995c733d6d07",
+    "control_center.backends.build_orders": "ca9118d1b50c4170",
 }
 OCCUPANCY = "f836fe4b40e81128"
 """``scripts/local-coder/occupancy.py`` (not a package; loaded by path)."""

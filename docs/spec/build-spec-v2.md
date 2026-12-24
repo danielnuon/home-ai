@@ -493,6 +493,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 265 | Proactive Atlas, 2026-12-23 (the Owner: "let's get atlas closer to a dot, muse, or duet but it should never do anything without my approval and i should be able to revert any action it's done"). Atlas looks through public and internal notes a few times a day and puts a few suggestions on Today. Looking and suggesting need no approval; every change does, one at a time, bound to the exact text shown. An action kind exists only if its undo is built and tested, and undo has no time limit. Atlas's persona loses its write grants. The dev factory's own merge rules (§9.3) are unchanged. For things that can't be undone (the Owner, same day: "those should require my explicit approval. atlas should only be able to make reversible decisions and actions"), Atlas only prepares them, and each one goes out only on the Owner's passkey approval of the exact content | Gives the useful part of an always-on agent without letting a model change anything alone; stricter than the products it copies, which save drafts or add events without asking | v2 §1, §4.2, §15 |
 | 266 | Products from one directive, 2026-12-23 (the Owner: from a single directive, "have it researching, validate, plan, build, deploy, etc with little to no involvement by me. however i should be able to monitor its progress at every stage and be able to steer it"). A product project runs alone inside limits the Owner sets once, in its own folder and repository, with no access to private data. It stops for a passkey before anything goes public, and the Owner opens every account and makes every payment. Each release of a product that is already online needs the passkey too (the Owner chose this over letting small updates go out alone, same day). Real visitors, not a model, decide whether an idea is worth building. Products run on a free host outside the Mac. Built after the first working version and factory stage F3 | Meets the goal while keeping the rule that what can't be undone needs the Owner's explicit approval | v2 §16 |
 | 267 | Web lookups for Atlas, 2026-12-24 (the Owner: "why isn't it wired to make web searches? i asked it for the weather and it flat out didn't have any tooling for it"). Atlas gets one read-only tool, `web.lookup`, that works the way Claude and Codex search: up to three searches, up to three pages opened, or a forecast, with numbered sources under the reply. The Owner chose Tavily without an account and asked for every reasonable protection against planted instructions. The search words come from a separate model call that sees only what the Owner typed in that chat, never a note, a result or Atlas's own words. Results are screened by code and go to a reader with no tools; after a lookup, only tools that read are left in the turn. A small daemon with a list of three hosts does the sending. Looking up needs no approval, because it changes nothing | An everyday assistant has to know about today, and this gives it that without a path from private notes to the web | v2 §17 |
+| 269 | Atlas sees and directs the build, 2026-12-24 (the Owner: "atlas should also have more visibility into the state of the build and be able to delegate the current build agents too. claude and codex should still have precedence and need to validate any work directed by atlas"). Atlas reads the real build state in chat. It can propose new work for the coding agents, or stop work sent that way; a proposal is a card, and only the Owner's tap sends it. Such work uses one worker at most, behind Claude's and Codex's, and merges only after one of them approved the exact commit. While both are away it waits. The rest of the factory still runs without either (decision 259) | Gives the Owner one place to ask and to hand out work, without letting a model that reads outside text start or merge anything | v2 §19 |
 
 ## 13. Open items
 
@@ -828,6 +829,72 @@ By the author before queueing (standing rule); 11 to 17 came with repeat searche
 | 17 | A link the Owner pastes can hold a private key in its address | The scrubber checks it, and only a public page can be opened that way |
 
 **Accepted:** the Owner's own words can be private, and the writer may use them; the search is shown, short and scrubbed, but a person's name can get through. Text the Owner pastes into chat counts as typed. A wrong page can give a wrong answer. The screen doesn't know every wording or language. A link with an unusual private code in it can pass the scrubber. Whether the local model writes good searches, and how long a lookup takes, is unknown until it runs on the Mac: check 20 questions, five of them weather, before calling it done.
+
+## 19. Atlas sees and directs the build (decision 269)
+
+Reading comes first and stands alone. Directing waits until the queue enforces the rules in §19.4.
+
+### 19.1 Who may do what
+
+| | Atlas | The Owner | Claude or Codex |
+| --- | --- | --- | --- |
+| Read the build state | Yes, in chat | Yes | Yes |
+| Propose new work, or stopping work sent through Atlas | Yes, as a card | Taps **Send** or **Not now** | n/a |
+| Approve the requirements | No | Yes, as for any request (§9.3.1) | No |
+| Block, fix, cancel or reorder any task | No | Through Claude or Codex | Yes |
+| Approve the finished work | No | No | **Yes, required** |
+| Install | No | Passkey | No |
+
+### 19.2 What Atlas can see
+
+`pipeline.status` answers from the queue's own export, the factory requests and the build plan: what each agent is building, what waits and why, what is stuck, what waits for a check, what needs the Owner, and the plan's current step. Every answer carries the time of the queue's last report. Restricted jobs appear as "Private job". Agents' words, commands and code stay on the Jobs page. Without a report Atlas says so; it never gets made-up data.
+
+### 19.3 How Atlas hands over work
+
+1. The Owner asks in chat. Atlas writes a title and a request of at most 4,000 characters and calls `pipeline.start`. That stores a card in the engine's own database and does nothing else.
+2. The card shows the whole text, as plain text. **Send** is bound to its digest. At most 3 cards are open; one lapses after 7 days.
+3. On the tap, Brain, not the engine, puts the text in its outbox for the queue (§9.3). The queue plans it like any request: the Owner approves the requirements, then tests, code and review follow.
+4. **To stop work**, Atlas proposes a second kind of card. It can name only a request that was sent this way. Before the merge, stopping undoes everything, because the work is only on its own branches. After the merge, Claude or Codex reverts it in a reviewed change.
+
+Which agent takes a task stays the queue's choice.
+
+**Outside text:** in an answer where Atlas read a web page or mail, `pipeline.start` is refused. If the chat read one earlier, the card says "Atlas had read web pages or mail in this chat. Check that this is what you asked for." Restricted and temporary chats can't propose work.
+
+### 19.4 Claude and Codex come first
+
+- The id of the work starts with `atlas-` for good. Splits, fixes and tasks built on such a branch count as the same work.
+- One worker at most, behind all other ready work. With one or two workers it waits until nothing else is ready.
+- It merges only when `queue/frontier-reviews.jsonl` holds an `as_is` verdict from `claude` or `codex` for that exact commit. The queue checks this before it marks a branch as approved, and the integrator checks it again. A new commit needs a new verdict.
+- When both are at their limits, the work is built and then waits. Nothing else waits for it.
+
+### 19.5 Build order
+
+1. Reading: `ad1` to `ad3`.
+2. The queue's rules: `ad9a`, `ad9b`, `ad10`, `ad11`.
+3. Cards and sending: `ad4a` to `ad7`. The routes (`ad7b`) wait for step 2, so nothing can be sent before the rules hold.
+4. The card in chat: `ad8a`, `ad8b`. The Owner approved its picture on 2026-12-24.
+
+### 19.6 Adversarial review, 2026-12-24
+
+By the author before queueing (standing rule). Each returned patch still gets a full review by Claude or Codex.
+
+| # | Finding | Change |
+| --- | --- | --- |
+| 1 | A web page or mail could talk Atlas into starting work | Refused in the same answer, marked on the card later in the chat, and nothing starts without the Owner's tap on the whole text |
+| 2 | Hidden or reordered characters could make the card read differently from what is sent | Control, format and separator characters are refused; the tap is bound to the digest |
+| 3 | Giving such work risk class R2 would stop automatic merges, but R2 also lets a task edit protected paths | A rule of its own, by id; the risk class is unchanged |
+| 4 | A split, a fix or a dependent task gets a new id and loses the mark | Origin is followed through replacements and unmerged dependencies |
+| 5 | The approval could be for an older commit | The verdict must name the commit to be merged |
+| 6 | Atlas's work items get a better priority number than much of the first-version work | Started behind everything else, on one worker |
+| 7 | Always behind a full queue means never | With three or more workers, one may take it |
+| 8 | Stopping work that has merged would show it as cancelled | The stop goes through the same check as the Owner's own Cancel, which refuses finished work |
+| 9 | Atlas could stop Claude's or Codex's work | Only requests sent from a card can be named |
+| 10 | Brain stops between handing over and marking the card sent | The order's id is the work item's id; a second tap changes nothing |
+| 11 | The repository is public and a chat is private | The request itself never leaves the queue. Only requirements the Owner approved as public do (§9.3) |
+| 12 | Atlas may say that work started when it only made a card | The tool answers "started: false" and tells Atlas to say so |
+| 13 | Notes in the report were partly written by models | Cut short, labeled as data, and the worst they can lead to is a card |
+
+Accepted: a person who takes over Brain could send a request and approve its requirements, as with an idea chat; the check by Claude or Codex now also stands in the way of its merge. A pasted note in the vault doesn't count as outside text, so its card carries no warning.
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 

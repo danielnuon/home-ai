@@ -286,9 +286,9 @@ def keep_git(repo: Path, folder: Path) -> None:
 
 
 def stage_all(repo: Path, folder: Path) -> None:
-    """Stage every file of ``repo`` in the kept git folder; the clone's own one is never read."""
+    """Stage every file of ``repo`` in the kept git folder, which the clone can't change; modes stay."""  # noqa: E501
     kept = (folder / ".git").resolve()
-    git(repo, "--git-dir", str(kept), "--work-tree", ".", "add", "-A")
+    git(repo, "-c", "core.fileMode=false", "--git-dir", str(kept), "--work-tree", ".", "add", "-A")
 
 
 def staged_changes(repo: Path, base_sha: str) -> tuple[str, list[str], str]:
