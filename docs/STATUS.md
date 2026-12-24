@@ -85,7 +85,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),
   read from the queue's `work.json` and answered through the outbox (specs `rq1` to `rq6`).
-  Reading the list and one request is in (`rq1`, `rq2`), and so are the made-up ones (`rq4`).
+  Reading the list and one request is in (`rq1`, `rq2`), and so are the made-up ones (`rq4`)
+  with tests of the routes (`rq5t`, `rq5u`).
   The rest stays "not built" until the bodies are in. The page is built (`/idea-chats`): a box under each of Spark's
   questions, the framed idea with changes, the approval and the way to the install. New
   work and "Your requests" on Jobs show only once it opens. To open it, wire `rfi5` and `rq6`,
