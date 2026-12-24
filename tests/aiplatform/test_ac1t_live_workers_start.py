@@ -26,7 +26,7 @@ def start(root: Path, *extra: str) -> tuple[int, Any]:
         patch.object(tq, "take_lock", return_value=SimpleNamespace(close=lambda: None)),
         patch.object(tq, "supervise", supervise),
         patch.object(tq, "run_export", SimpleNamespace(prune=lambda _folder: None)),
-        patch.object(tq, "Queue", lambda _root, _export: queue),
+        patch.object(tq, "Queue", lambda _root, _export, _outbox: queue),
         patch.object(sys, "argv", ["task_queue.py", "run", "--root", str(root), *extra]),
     ):
         tq.main()

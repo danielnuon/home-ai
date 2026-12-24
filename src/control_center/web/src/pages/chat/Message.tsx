@@ -20,7 +20,6 @@ import { useAction } from "../../api/actions";
 import { send } from "../../api/client";
 import type { ChatMessage, ChatThread } from "../../api/types";
 import { ApprovalPeek } from "../../components/ApprovalPeek";
-import { Avatar } from "../../components/Avatar";
 import { Markdown } from "../../components/Markdown";
 import { ARRIVE, m } from "../../design/motion";
 import { clockTime } from "../../design/time";
@@ -174,7 +173,10 @@ function Bubble({ message }: { message: ChatMessage }) {
     </span>
   );
   return (
-    <div className="bubble stack" style={{ ["--gap" as string]: "var(--space-1)" }}>
+    <div
+      className={`${message.author === "owner" ? "bubble" : "reply"} stack`}
+      style={{ ["--gap" as string]: "var(--space-1)" }}
+    >
       {message.author === "owner" ? (
         <p className="plain-text">{message.text}</p>
       ) : (
@@ -206,14 +208,7 @@ export function Message({ message, chat, control, latest }: MessageProps) {
   const settled = !message.streaming && !editing && chat.thread !== null;
   return (
     <m.li className={`message ${mine ? "mine" : "theirs"}`} {...ARRIVE}>
-      {!mine && (
-        <Avatar
-          department={chat.lead.department}
-          state={message.streaming ? "generating" : "idle"}
-          name={chat.lead.name}
-          size={28}
-        />
-      )}
+      {!mine && <span className="visually-hidden">{chat.lead.name}</span>}
       <div className="message-body stack" style={{ ["--gap" as string]: "var(--space-1)" }}>
         {editing ? (
           <EditField message={message} control={control} onDone={() => setEditing(false)} />

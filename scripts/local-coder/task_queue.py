@@ -78,6 +78,7 @@ import diffcheck
 import host_stats
 import local_review
 import occupancy
+import outbox
 import review_fix
 import review_job
 import review_window
@@ -109,6 +110,7 @@ MAX_RETRY_MINUTES = 90
 INFRA_BACKOFF_S = 900
 """Wait after a failure outside the task (model server, Docker, git), before it is tried again."""
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
+OUTBOX_DIR = Path(os.environ.get("AIPLATFORM_OUTBOX", outbox.OUTBOX))
 REVIEW_CHECK_S = 60
 """Seconds between checks for branches to review."""
 LEDGER = "ledger.json"
@@ -190,11 +192,13 @@ CI_CHECKS_URL = (
 )
 """GitHub's check runs named ``ci`` for one commit (public repository, no token)."""
 CODE_PATHS = [
+    "config/factory/",
     "scripts/local-coder/",
     ":(exclude)scripts/local-coder/tasks/",
     ":(exclude)scripts/local-coder/README.md",
 ]
-"""What counts as the queue's own code; task specs and the README do not."""
+"""What counts as the queue's own code: its scripts, and the settings and protected paths it reads
+from its checkout. Task specs and the README do not."""
 
 UPDATE_LOOKBACK = 5
 """Main commits asked about per check: 5 every 10 minutes stays under GitHub's 60 an hour."""
@@ -271,10 +275,17 @@ def orphan_run(pid: int) -> bool:
 class Queue:
     """The queue's folder and the state transitions on it. One process holds it at a time."""
 
-    def __init__(self, root: Path, export_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        export_dir: Path | None = None,
+        outbox_dir: Path | None = None,
+    ) -> None:
         """Use (and create) the queue folder at ``root``; export Brain's view to ``export_dir``."""
         self.root = root
         self.export_dir = export_dir
+        self.outbox_dir = outbox_dir  # what Brain leaves here is collected; None: nothing is
+        self.outbox_said: set[str] = set()  # the lines of the last pass, not logged twice
         self.workers: int | None = None  # jobs at once; None until a supervisor starts
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
@@ -2196,6 +2207,24 @@ def _live_count(q: Queue, workers: int, count: Callable[[], int] | None) -> int:
     return now
 
 
+def _collect_decisions(q: Queue) -> None:
+    """Collect Brain's decisions from the outbox and log each line.
+
+    An error is logged as ``outbox: failed`` without its text, and the supervisor goes on. This
+    runs every few seconds, so a line that the last pass gave too is not logged again.
+    """
+    if q.outbox_dir is None:
+        return
+    try:
+        lines = outbox.collect(q.outbox_dir, q.root / "work")
+    except (OSError, ValueError):
+        lines = ["outbox: failed"]
+    for line in lines:
+        if line not in q.outbox_said:
+            q.log(line)
+    q.outbox_said = set(lines)
+
+
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
@@ -2223,6 +2252,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
         last_plan: float | None = None
         last_check = time.monotonic()
         while True:
+            _collect_decisions(q)
             q.ingest()
             q.apply_controls()
             collect(q, running)
@@ -2644,7 +2674,11 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=None, help="default: <root>/workers, else 2")
     args = ap.parse_args()
     # Only the supervisor writes Brain's export: `status` doesn't know the worker count.
-    q = Queue(args.root, None if args.command == "status" else EXPORT_DIR)
+    q = Queue(
+        args.root,
+        None if args.command == "status" else EXPORT_DIR,
+        None if args.command == "status" else OUTBOX_DIR,
+    )
     if args.command == "status":
         q.write_status()
         sys.stdout.write((q.root / "STATUS.md").read_text())

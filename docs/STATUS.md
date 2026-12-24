@@ -57,10 +57,14 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
   `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties. The installer
   makes its folder (`ob6`; it needs one more install at the desk). Brain can write a request
-  (`ob3`) and the queue can check one file (`ob1`, `ob1c`); storing it (`ob2a`, `ob2b`, `ob2`), approvals
-  (`ob4`) and the switch-on (`ob5`) are still to come, so nothing uses the folder yet.
-- Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
-  switched off; the part that decides when an install needs checking is written (`fw1`). `fw4` lets it tell a work item that CI failed on its branch.
+  (`ob3`), and the queue checks each file (`ob1`, `ob1c`), stores it (`ob2`) and does so on every
+  pass (`ob5`, `ob5b`). Brain's approvals (`ob4`) are still to come. The Owner reruns
+  `install-queue.sh` so that a new file wakes the queue; until then it looks every 15 minutes.
+- Nothing starts the integrator or the validator yet. The pass that runs both is written (`fw1`,
+  `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. `fw3` schedules it, installed
+  switched off. `fw4` lets it tell a work item that CI failed on its branch, and puts the time on
+  every line it logs. A change to
+  `config/factory/` now restarts the queue too, so its checkout has the newest protected paths.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
@@ -71,6 +75,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   they run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
+- Two gaps in the work items, both for `wp8`: one damaged plan holds up every item, and a local
+  approval stays after the Owner removes `reviews.enabled`.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The rows are written
   (`at1`); nothing exports or shows them yet.
@@ -113,6 +119,8 @@ Live verification of the new card follows installation.
 - Approval gate with passkey step-up, settings with history, passkey-approved updates from Brain
   (v1 Phase 4, decision 225).
 - Front door: Brain chat through the pipeline engine. Discord is out of scope.
+  Merged but not installed until the next update: Atlas talks from its persona file, with a warmer
+  prompt (decision 268, spec v2 §18). The other leads keep the short built-in prompt.
 - Operations: scheduler (as root), monitor, heartbeat, pruning, daily brief at 06:15, monthly
   finance close on the 1st (v1 Phase 8, decision 223; PR 179).
 - Restricted finance (v1 Phase 10): restricted store, CSV/OFX import from Brain (decision 255),
@@ -234,6 +242,12 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   to ag16), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
   with the passkey, and the two-week approval rate.
+- **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
+  `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. Queue tasks
+  `wl1` to `wl17` write them; nothing runs yet, and chat still has no web tool. It will search up to
+  three times and open up to three pages per question, through Tavily without an account (the Owner's
+  choice). After `wl13` it needs a desk step: the policy's `lookup` hosts, the home town and the
+  planted-instruction check (`wl17`) on the real model.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): contracts and task specs only,
   nothing is connected yet. Reading comes first (ad1 to ad3): Atlas answers from the queue's report,
   the factory requests and the plan. Then the rules (ad9a to ad11, `scripts/local-coder/directed.py`):
