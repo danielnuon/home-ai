@@ -28,6 +28,7 @@ import {
 import { JobsDeck } from "./agents/JobsDeck";
 import { Numbers } from "./agents/Numbers";
 import { TimelineSheet } from "./agents/Timeline";
+import { ScheduledNow } from "./agents/ScheduledNow";
 import { Working } from "./agents/Working";
 import { ago, finished, upNext } from "./agents/words";
 import { Requests } from "./ideas/Requests";
@@ -64,6 +65,7 @@ function Glance({ overview }: { overview: LocalQueueOverview }) {
           <Section title="Working now">
             <Working tasks={tasks} waiting={next.length} />
           </Section>
+          <ScheduledNow />
           <Attention overview={overview} />
           <Section
             title="Just finished"
