@@ -9,7 +9,6 @@ bodies; the contract is pinned in ``tests/aiplatform/test_factory_contracts.py``
 import ast
 from collections.abc import Sequence
 from pathlib import Path
-from typing import NoReturn
 
 MAP_CAP_TOKENS = 6000
 """Default size cap of one map, in tokens."""
@@ -17,18 +16,6 @@ CHARS_PER_TOKEN = 4
 """Characters counted as one token when applying the cap."""
 TRUNCATED = "… (map cut at the token cap)"
 """Last line of a map that hit the cap."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def signatures(source: str) -> list[str]:
@@ -192,6 +179,86 @@ def repo_map(root: Path, packages: Sequence[str], cap_tokens: int = MAP_CAP_TOKE
     Raises:
         ValueError: ``cap_tokens`` under 1, or a package that is absolute, contains ``..`` or
             is not a folder under ``root``.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, packages, cap_tokens
-    _not_written("rm2-repo-map")
+    """
+    if cap_tokens < 1:
+        raise ValueError("cap_tokens must be at least 1")
+
+    seen: set[str] = set()
+    blocks: list[str] = []
+
+    for pkg in packages:
+        _validate_package(root, pkg)
+        py_files = _collect_py_files(root, pkg, seen)
+        for fpath in py_files:
+            rel = str(fpath.relative_to(root))
+            block = _make_block(rel, fpath)
+            if block is not None:
+                blocks.append(block)
+
+    if not blocks:
+        return ""
+
+    result = "\n\n".join(blocks) + "\n"
+    return _apply_cap(result, cap_tokens)
+
+
+def _validate_package(root: Path, pkg: str) -> None:
+    """Validate a package path and raise ValueError if invalid."""
+    if pkg.startswith("/") or ".." in pkg.split("/"):
+        raise ValueError(f"package {pkg!r} is absolute or contains '..'")
+    pkg_path = root / pkg
+    if not pkg_path.is_dir():
+        raise ValueError(f"package {pkg!r} is not a folder under root")
+
+
+def _collect_py_files(root: Path, pkg: str, seen: set[str]) -> list[Path]:
+    """Collect .py files under a package, skipping __pycache__ and duplicates."""
+    pkg_path = root / pkg
+    py_files: list[Path] = []
+    for dirpath, dirnames, filenames in pkg_path.walk():
+        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        _add_py_files(root, dirpath, filenames, seen, py_files)
+    py_files.sort(key=lambda p: str(p.relative_to(root)))
+    return py_files
+
+
+def _add_py_files(
+    root: Path, dirpath: Path, filenames: list[str], seen: set[str], py_files: list[Path]
+) -> None:
+    """Add .py files from a directory to the list, skipping duplicates."""
+    for fname in sorted(filenames):
+        if fname.endswith(".py"):
+            full = dirpath / fname
+            rel = str(full.relative_to(root))
+            if rel not in seen:
+                seen.add(rel)
+                py_files.append(full)
+
+
+def _make_block(rel: str, fpath: Path) -> str | None:
+    """Create a block for a single file, or None if it should be skipped."""
+    header = f"## {rel}"
+    try:
+        source = fpath.read_text()
+        lines = signatures(source)
+    except SyntaxError:
+        lines = ["(does not parse)"]
+    if not lines:
+        return None
+    return "\n".join([header, *lines])
+
+
+def _apply_cap(result: str, cap_tokens: int) -> str:
+    """Apply the token cap to the result, truncating with TRUNCATED if needed."""
+    max_chars = cap_tokens * CHARS_PER_TOKEN
+    if len(result) <= max_chars:
+        return result
+    lines_list = result.splitlines()
+    kept_lines: list[str] = []
+    for line in lines_list:
+        candidate = "\n".join([*kept_lines, line]) + "\n" + TRUNCATED
+        if len(candidate) <= max_chars:
+            kept_lines.append(line)
+        else:
+            break
+    return "\n".join(kept_lines) + "\n" + TRUNCATED
