@@ -1941,6 +1941,48 @@ class Window:
         self.q = q
         self.phase = "code"
 
+    def step(self, running: int, update: bool) -> str:
+        """Move to the next phase and do what it needs; a fault is logged and changes nothing.
+
+        Args:
+            running: How many tasks are running.
+            update: Whether merged queue code waits for a restart.
+
+        Returns:
+            The phase from now on.
+        """
+        before = self.phase
+        try:
+            self.phase = self._next(running, update)
+        except Exception as err:  # noqa: BLE001 (the window must never stop the queue)
+            self.q.log(f"review window: step from {before} failed: {err}")
+        if self.phase != before:
+            self.q.log(f"review window: {before} to {self.phase}")
+        return self.phase
+
+    def _next(self, running: int, update: bool) -> str:
+        """The next phase; asks the worker to swap models on the way in and out."""
+        now, settings = self._now(), self._settings()
+        night = review_window.night(now, settings)
+
+        def after(phase: str) -> str:
+            found = shim.window_open([name for name, _repo in local_review.REVIEWERS])
+            waiting = bool(night) and self._waiting()
+            last = self._last_night()
+            facts = review_window.Facts(now, update, running, found, waiting, last)
+            return review_window.next_phase(phase, facts, settings)
+
+        phase = after(self.phase)
+        if phase == "opening":
+            # Written first, so that a crash cannot try again all night.
+            state = self.q.root / review_window.STATE_FILE
+            state.write_text(json.dumps({"night": night}) + "\n")
+            shim.set_window(review_window.ask_minutes(now, settings))
+            return after("opening")
+        if phase == self.phase == "leaving" and not running:
+            shim.set_window(0)
+        return phase
+
     def _now(self) -> datetime.datetime:
         """The Mac's wall-clock time: the window's hours are local."""
         return datetime.datetime.now()
