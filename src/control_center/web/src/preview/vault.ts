@@ -18,7 +18,7 @@ interface SampleNote {
   body: string;
 }
 
-const AREAS: { slug: string; name: string; cls: Cls }[] = [
+const AREAS: S["CaptureDestination"][] = [
   { slug: "home-yard", name: "Home and yard", cls: "internal" },
   { slug: "reading", name: "Reading and learning", cls: "internal" },
   { slug: "side-projects", name: "Side projects", cls: "public" },
@@ -128,9 +128,10 @@ export function areasOverview(): S["AreasOverview"] {
       locked: false,
     };
   });
-  return { areas, problems: 0, updated: "2026-12-17T08:00:00Z" };
+  // As the real vault: only internal notes have a captures folder.
+  const destinations = AREAS.filter((a) => a.cls === "internal");
+  return { areas, destinations, problems: 0, updated: "2026-12-17T08:00:00Z" };
 }
-
 /** GET /areas/:slug. */
 export function areaDetail(slug: string): S["AreaDetail"] {
   const area = AREAS.find((a) => a.slug === slug);
@@ -159,12 +160,19 @@ export function vaultToday(): S["VaultToday"] {
   return { overdue: l.overdue, due_soon: l.due_soon, waiting: l.waiting };
 }
 
+/** Check that the area exists and matches the expected class. */
+function checkArea(slug: string, cls: Cls): void {
+  const area = AREAS.find((a) => a.slug === slug);
+  if (!area) throw refused("No such area.");
+  if (area.cls !== cls) throw refused("Area class mismatch.");
+}
+
 /** POST /capture. */
 export function capture(body: Record<string, unknown>): S["CaptureResult"] {
   const area = typeof body.area === "string" ? body.area : "";
   const text = typeof body.text === "string" ? body.text : "";
   const cls = body.cls === "public" ? "public" : "internal";
-  if (!AREAS.some((a) => a.slug === area)) throw refused("No such area.");
+  checkArea(area, cls);
   if (!text.trim()) throw refused("Write the note first.");
   const title =
     (typeof body.title === "string" && body.title) ||

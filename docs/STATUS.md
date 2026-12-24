@@ -207,9 +207,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   `/capture/jobs`). Delete an entry when the queue's half is merged (`nl1` and `nl2`; `fc1a` to
   `fc2`, with the undo tasks `uc1` to `uc5`; `jb1` to `jb5`), and test it against the real service
   in the same change. An Undo button on a filed note waits for `uc7`.
-- The vault service now sends where a quick note may go, also on an empty vault. The page that uses the
-  list waits for fixes (`vc14` to `vc16`). Fixes are also queued for the vault brief (`vb7`) and for
-  chat reading notes (`cn1b`).
+- The vault service now sends where a quick note may go, also on an empty vault. The Quick
+  notes page and the browser preview use that list, so the first note can be saved and only classes
+  with a folder for it are offered. On mock data nothing can be saved until `vc16`. Fixes are also
+  queued for the vault brief (`vb7`) and for chat reading notes (`cn1b`).
 - **Burst endpoints** (open item P-1): none is enabled until the Owner picks one and its budget.
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
