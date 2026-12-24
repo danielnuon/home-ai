@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
+from aiplatform.jobs import idea_chat
 from aiplatform.jobs.idea_chat import (
     IdeaTurn,
     parse_questions,
@@ -582,6 +583,22 @@ class IdeaSessions:
         Raises:
             KeyError: As :meth:`get`.
             ValueError: The session is not ``"framed"``.
-        """  # noqa: DOC502, DOC503 the queue task writing the body raises it
-        _ = session_id
-        _not_written("is6-confirm")
+        """  # noqa: DOC503 self.get() can raise KeyError
+        session = self.get(session_id)
+        if session.state != "framed":
+            raise ValueError("session is not framed")
+        request_text_str = idea_chat.request_text(session.framed, session.id)
+        request_rel = self._write_request(session.id, request_text_str)
+        confirmed = IdeaSession(
+            id=session.id,
+            idea=session.idea,
+            turns=session.turns,
+            state="confirmed",
+            framed=session.framed,
+            note_rel=session.note_rel,
+            request_rel=request_rel,
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session_id}.json"
+        path.write_text(to_json(confirmed))
+        return confirmed
