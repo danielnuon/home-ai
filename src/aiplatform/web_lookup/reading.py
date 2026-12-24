@@ -12,7 +12,7 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, NoReturn
+from typing import Any
 
 MAX_PAGES = 5
 MAX_PAGE_CHARS = 2_000
@@ -77,18 +77,6 @@ class Reading:
     steering: bool
     settled: bool = False
     open: tuple[int, ...] = ()
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _without_link(run: re.Match[str]) -> str:
@@ -266,8 +254,24 @@ def messages(question: str, pages: Sequence[Page], nonce: str) -> list[dict[str,
     Returns:
         The two messages.
     """
-    _ = (question, pages, nonce)
-    _not_written("wl3")
+    user_parts: list[str] = [f"Question: {question}"]
+    max_text = MAX_OPEN_CHARS if len(pages) == 1 else MAX_PAGE_CHARS
+    for i, page in enumerate(pages[:MAX_PAGES], 1):
+        title = page.title.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+        title = title[:200]
+        title = title.replace(nonce, "")
+        text = page.text.replace(nonce, "")
+        if len(text) > max_text:
+            text = text[:max_text]
+        user_parts.append("")
+        user_parts.append(f"<<RESULT {i} {nonce}>>")
+        user_parts.append(title)
+        user_parts.append(text)
+        user_parts.append(f"<<END RESULT {i} {nonce}>>")
+    return [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": "\n".join(user_parts)},
+    ]
 
 
 def read(
@@ -286,5 +290,16 @@ def read(
     Returns:
         The reading, or None when both replies were refused or there are no pages.
     """
-    _ = (ask, question, pages)
-    _not_written("wl3")
+    if not pages:
+        return None
+    import secrets
+
+    for _ in range(2):
+        nonce = secrets.token_hex(8)
+        msgs = messages(question, pages, nonce)
+        reply = ask(msgs)
+        try:
+            return parse(reply, question, pages[:MAX_PAGES])
+        except ReadingError:
+            continue
+    return None
