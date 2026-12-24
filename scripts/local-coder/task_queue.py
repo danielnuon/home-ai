@@ -1676,6 +1676,9 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
         raise AttemptFailed("the review left no patch", infra=True) from None
     meta = {"model": model, "sha": sha, "time": now(), "minutes": result.get("minutes")}
     record = local_review.read_review(patch, meta)
+    usable = result.get("exit_status") == "Submitted" and record["verdict"] != "none"
+    if not usable and not shim.window_open([name for name, _repo in local_review.REVIEWERS]):
+        raise AttemptFailed("the review window closed", infra=True)  # the Owner took the model
     if record["verdict"] == "none":
         advice = f"Write {review_job.VERDICT_PATH} exactly in the answer format, then submit."
         raise AttemptFailed(f"no usable verdict: {record['error']}", feedback=advice)
