@@ -88,6 +88,7 @@ def test_approve_with_another_valid_digest(client: TestClient) -> None:
     wrong_digest = "0" * 64
     resp = client.post(f"{API}/requests/idea-mock-a/approve", json={"digest": wrong_digest})
     assert resp.status_code == 409
+    assert client.get(f"{API}/requests/idea-mock-a").json()["state"] == "wait_owner"
 
 
 def test_approve_with_63_digits(client: TestClient) -> None:
@@ -174,15 +175,12 @@ def test_live_not_built(live: TestClient) -> None:
 
     Answers 404 with error "not_built".
     """
-    states = live.app.state.page_states  # type: ignore[attr-defined]
     routes = [
         ("GET", "/requests"),
-        ("GET", "/requests/{request_id}"),
-        ("POST", "/requests/{request_id}/approve"),
-        ("POST", "/requests/{request_id}/cancel"),
+        ("GET", "/requests/idea-mock-a"),
+        ("POST", "/requests/idea-mock-a/approve"),
+        ("POST", "/requests/idea-mock-a/cancel"),
     ]
     for method, path in routes:
-        if states.blocked(method, path) is not None:
-            resp = live.request(method, f"{API}{path}")
-            assert resp.status_code == 404, path
-            assert resp.json()["error"] == "not_built", path
+        resp = live.request(method, f"{API}{path}")
+        assert (resp.status_code, resp.json()["error"]) == (404, "not_built"), path
