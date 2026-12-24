@@ -122,8 +122,9 @@ def wants_frame(text: str) -> bool:
         True when ``text``, lowercased with runs of whitespace collapsed to one space and
         leading or trailing spaces, dots and exclamation marks removed, equals ``"frame it"``.
     """
-    _ = text
-    _not_written("ic4-wants-frame")
+    text = text.lower()
+    text = re.sub(r"\s+", " ", text).strip(" .!")
+    return text == "frame it"
 
 
 def rounds_left(turns: Sequence[IdeaTurn]) -> int:
@@ -135,8 +136,8 @@ def rounds_left(turns: Sequence[IdeaTurn]) -> int:
     Returns:
         :data:`MAX_ROUNDS` minus the number of ``"planner"`` turns, never below 0.
     """
-    _ = turns
-    _not_written("ic4-wants-frame")
+    planner_count = sum(1 for t in turns if t.role == "planner")
+    return max(0, MAX_ROUNDS - planner_count)
 
 
 def request_text(framed: str, idea_id: str) -> str:
