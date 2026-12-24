@@ -234,6 +234,12 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   to ag16), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
   with the passkey, and the two-week approval rate.
+- **Atlas sees and directs the build** (decision 269, spec v2 §19): contracts and task specs only,
+  nothing is connected yet. Reading comes first (ad1 to ad3): Atlas answers from the queue's report,
+  the factory requests and the plan. Then the rules (ad9a to ad11, `scripts/local-coder/directed.py`):
+  work sent through Atlas uses one worker at most and merges only with a verdict from Claude or Codex
+  for the exact commit. Then the cards (ad4a to ad7b, `pipeline_engine/build_orders.py`): Atlas
+  proposes, and only the Owner's tap sends. The card in chat has no spec until the Owner has seen it.
 - **Products from one directive** (decision 266, spec v2 §16): designed, not built, and it waits for
   the first working version and factory stage F3. The research service, a repository per product,
   the release service and the Products page are all missing.

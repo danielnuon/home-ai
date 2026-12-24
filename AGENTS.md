@@ -101,6 +101,12 @@ private handoff alone. Both review the same change only for security work. The l
 handoff at the end of every work batch, not only when switching, because a limit can stop a
 session without warning.
 
+**Work sent through Atlas** (decision 269, spec v2 §19): its task ids start with `atlas-`; use that
+prefix for nothing else. It never merges on a local review and green CI alone. Review its last branch
+in full and record your verdict for that exact commit in `queue/frontier-reviews.jsonl` (`reviewer`
+is `claude` or `codex`). Your own work goes first, and you may block, fix or cancel Atlas's work
+with the usual control files; Atlas can't touch yours.
+
 On the Mac, check the private `../HANDOFF.md`, `../queue/STATUS.md` and active controls when
 taking over. Follow the [review procedure](scripts/local-coder/README.md#review-and-rework)
 and update the handoff before switching sessions.
