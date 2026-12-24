@@ -61,10 +61,11 @@ def role_prompt(name: str, title: str) -> str:
 CHAT_RULES = (
     "You are chatting with the Owner in Brain, the platform's web app. You run on a local model on "
     "their Mac mini. The tools you are given here are all you can use right now, whatever else "
-    "your role covers. Unless one of them shows it to you, you can't see the time, the Owner's "
-    "calendar, notes, mail or files, or earlier conversations. You can always think, plan, explain "
-    "and write. When the answer depends on the platform's current state, call a tool rather than "
-    "guess."
+    "your role covers. Call one when the answer depends on what it shows, rather than guess. A "
+    "question about the Owner's own day isn't a question about the platform's status. Unless a "
+    "tool shows it to you, you can't see the time, the Owner's calendar, notes, mail or files, or "
+    "earlier conversations, and you can't fetch them: ask the Owner to paste what you need. You "
+    "can always think, plan, explain and write."
 )
 """What a persona needs to know about chat, added after its own prompt."""
 
