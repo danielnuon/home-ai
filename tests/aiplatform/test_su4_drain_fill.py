@@ -2,6 +2,8 @@
 
 import datetime
 import importlib.util
+import itertools
+import threading
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -142,3 +144,52 @@ def test_supervise_drain_claims_short(tmp_path: Path) -> None:
     assert "b" in runner_calls
     assert "c" not in runner_calls
     assert (q.root / "control" / "supervisor.restart").exists()
+
+
+def test_default_minutes_is_30() -> None:
+    """A task without ``minutes`` counts as 30 minutes, running or ready."""
+    now = datetime.datetime.now(datetime.UTC)
+    assert tq.drain_budget_s([{"id": "x"}], now) == 1800.0
+    kept = tq.drain_fill([{"id": "b"}], [{"id": "x"}], free=1, now=now)
+    assert [t["id"] for t in kept] == ["b"]
+    one_second_used = (now - datetime.timedelta(seconds=1)).isoformat()
+    running = [{"id": "x", "minutes": 30, "started": one_second_used}]
+    assert tq.drain_fill([{"id": "b"}], running, free=1, now=now) == []
+
+
+def test_supervise_drain_respects_free_slots(tmp_path: Path) -> None:
+    """While draining, no more tasks run at once than ``workers``."""
+    q = make(
+        tmp_path,
+        a="priority: 1\nminutes: 40\n",
+        b="priority: 10\nminutes: 1\n",
+        d="priority: 10\nminutes: 1\n",
+        e="priority: 10\nminutes: 1\n",
+    )
+    peak = 0
+    checks = itertools.count()
+    long_done = threading.Event()
+
+    def fake_runner(task: Any, base: str, queue: Any) -> Any:
+        nonlocal peak
+        busy = sum(1 for i in "abde" if queue.load(i)["state"] == "running")
+        peak = max(peak, busy)
+        if task["id"] == "a":
+            long_done.wait(2)
+        elif task["id"] != "b":
+            long_done.set()
+        return {"ok": True, "branch": "local/test"}
+
+    with (
+        patch("time.monotonic", side_effect=itertools.count(1.0)),
+        patch("time.sleep", return_value=None),
+        patch.object(tq, "UPDATE_CHECK_S", 0),
+    ):
+        tq.supervise(
+            q,
+            workers=2,
+            runner=fake_runner,
+            update_check=lambda: "abc123def456" if next(checks) >= 1 else None,
+        )
+
+    assert peak == 2
