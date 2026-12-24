@@ -4,7 +4,7 @@
  */
 import { Link } from "react-router-dom";
 import type { LocalQueueOverview, QueueTask } from "../../api/types";
-import { averageMinutes, roughly, startsByItself } from "./words";
+import { hasFailed, roughly, startsByItself, upNext } from "./words";
 import type { Show } from "./JobLists";
 
 interface Cell {
@@ -35,14 +35,15 @@ function minutesLeft(
   return (rest + (ready.length * average) / share) / workers;
 }
 
-/** The last day's results, and how long the jobs that can run will take at that pace. */
+/** The last day's results, and how long the jobs that start by themselves take at that pace. */
 export function pace(overview: LocalQueueOverview, now = Date.now()) {
-  const sum = (key: "finished" | "failed") =>
+  const sum = (key: "finished" | "failed" | "ran" | "minutes") =>
     overview.activity.reduce((total, hour) => total + hour[key], 0);
   const passed = sum("finished");
   const tries = passed + sum("failed");
   const share = tries ? passed / tries : null;
-  const average = averageMinutes(overview.tasks, Date.parse(overview.activity[0]?.hour ?? ""));
+  const ran = sum("ran");
+  const average = ran ? sum("minutes") / ran : null;
   const left = minutesLeft(overview.tasks, average, share, now, overview.workers);
   return { passed, share, average, left };
 }
@@ -84,7 +85,7 @@ function Tiles({ name, cells }: { name: string; cells: Cell[] }) {
 export function Numbers({ overview }: { overview: LocalQueueOverview }) {
   const count = (state: string) => overview.counts[state] ?? 0;
   const { passed, share, average, left } = pace(overview);
-  const failed = count("blocked");
+  const failed = overview.tasks.filter(hasFailed).length;
   return (
     <nav className="card jobs-numbers" aria-label="At a glance">
       <Tiles
@@ -96,7 +97,7 @@ export function Numbers({ overview }: { overview: LocalQueueOverview }) {
             value: `${count("running")}`,
             tone: "status-in_progress",
           },
-          { to: "next", label: "Waiting", value: `${count("pending")}` },
+          { to: "next", label: "Waiting", value: `${upNext(overview.tasks).length}` },
           { to: "review", label: "In review", value: `${count("review")}` },
           {
             to: "failed",
@@ -109,14 +110,14 @@ export function Numbers({ overview }: { overview: LocalQueueOverview }) {
       <Tiles
         name="Pace, last 24 hours"
         cells={[
-          { to: "day", label: "Finished", value: `${passed}`, tone: "status-healthy" },
+          { to: "day", label: "Passed", value: `${passed}`, tone: "status-healthy" },
           {
             to: "day",
-            label: "Passed",
+            label: "Pass rate",
             value: share === null ? "–" : `${Math.round(share * 100)}%`,
           },
-          { to: "day", label: "Per job", ...lasting(average) },
-          { to: "next", label: "Time left", ...lasting(left, "~") },
+          { to: "day", label: "Per try", ...lasting(average) },
+          { to: "next", label: "Lined up", ...lasting(left, "~") },
         ]}
       />
     </nav>

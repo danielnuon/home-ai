@@ -13,7 +13,7 @@ const total = (activity: QueueHour[], key: "finished" | "failed") =>
 /** The chart's totals in words. */
 function ActivityLegend({ activity }: { activity: QueueHour[] }) {
   const parts = [
-    { key: "finished" as const, words: "Finished", color: "var(--data-1)" },
+    { key: "finished" as const, words: "Passed checks", color: "var(--data-1)" },
     { key: "failed" as const, words: "Failed tries", color: "var(--clay-fill)" },
   ];
   return (
@@ -79,7 +79,7 @@ export function ActivityChart({ activity }: { activity: QueueHour[] }) {
   const top = Math.max(1, ...activity.map((h) => h.finished + h.failed));
   const step = CHART_W / activity.length;
   const hour = picked === null ? undefined : activity[picked];
-  const words = hour ? `${hour.finished} finished, ${hour.failed} failed` : "";
+  const words = hour ? `${hour.finished} passed, ${hour.failed} failed` : "";
   return (
     <div className="card stack">
       <ActivityLegend activity={activity} />

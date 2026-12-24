@@ -9,12 +9,12 @@ import type { LocalQueueOverview } from "../../api/types";
 import { QueryState } from "../../components/QueryState";
 import { JobsDeck } from "./JobsDeck";
 import { NothingRunning, WorkingRow } from "./Working";
-import { ago, crew, FEW, overdueFirst } from "./words";
+import { ago, crew, FEW, overdueFirst, upNext } from "./words";
 
 /** The deck and its rows, or why there is nothing to show. */
 function Body({ overview }: { overview: LocalQueueOverview }) {
   const running = overview.tasks.filter((task) => task.state === "running");
-  const waiting = overview.counts.pending ?? 0;
+  const waiting = upNext(overview.tasks).length;
   const agents = crew(overview.tasks);
   if (!overview.available) return <p className="muted small">{overview.problem}</p>;
   return (
@@ -50,19 +50,22 @@ function Body({ overview }: { overview: LocalQueueOverview }) {
 export function LiveWidget() {
   return (
     <QueryState query={useLocalQueue()}>
-      {(overview) => (
-        <section className="card stack field-card" aria-label="Live">
-          <Link to="/agents" className="section-head section-link">
-            <h2>Live</h2>
-            <span className="section-cue">
-              {overview.counts.running ?? 0} working
-              {(overview.counts.pending ?? 0) > 0 && ` · ${overview.counts.pending} waiting`}
-              <ChevronRight size={16} aria-hidden="true" />
-            </span>
-          </Link>
-          <Body overview={overview} />
-        </section>
-      )}
+      {(overview) => {
+        const waiting = upNext(overview.tasks).length;
+        return (
+          <section className="card stack field-card" aria-label="Live">
+            <Link to="/agents" className="section-head section-link">
+              <h2>Live</h2>
+              <span className="section-cue">
+                {overview.counts.running ?? 0} working
+                {waiting > 0 && ` · ${waiting} waiting`}
+                <ChevronRight size={16} aria-hidden="true" />
+              </span>
+            </Link>
+            <Body overview={overview} />
+          </section>
+        );
+      }}
     </QueryState>
   );
 }

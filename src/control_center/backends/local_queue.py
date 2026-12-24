@@ -42,6 +42,7 @@ REVIEW_CAP = 16_000
 MAX_TASKS = 1_000
 MAX_EVENTS = 40
 MAX_REVIEWS = 8
+FINISHED = ("review", "done")
 DEFAULT_WORKERS = 2
 """What the queue starts with when its export does not say (``task_queue.py --workers``)."""
 MAX_WORKERS = 16
@@ -177,6 +178,7 @@ def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
         id=_text(raw.get("id"), 64),
         title=_text(raw.get("title")),
         state=cast(QueueState, state),
+        held=state == "blocked" and raw.get("held") is True,
         data_class=_data_class(raw.get("data_class", "public")),
         job=_job(raw.get("job")),
         persona=_persona(raw.get("persona")),
@@ -216,8 +218,11 @@ def _activity(raw: list[Any]) -> list[QueueHour]:
     for item in raw[-24:]:
         hour = _when(item.get("hour")) if isinstance(item, dict) else None
         if hour is not None:
-            counts = {k: max(_int(item.get(k)), 0) for k in ("started", "finished", "failed")}
-            out[hour] = QueueHour(hour=hour, **counts)  # one bucket per hour
+            counts = {
+                k: max(_int(item.get(k)), 0) for k in ("started", "finished", "failed", "ran")
+            }
+            minutes = max(_finite(item.get("minutes")), 0.0)
+            out[hour] = QueueHour(hour=hour, minutes=minutes, **counts)  # one bucket per hour
     return list(out.values())
 
 
@@ -253,6 +258,8 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
     counts: dict[str, int] = {}
     for task in shown:  # from the tasks shown, not the export's own counts
         counts[task.state] = counts.get(task.state, 0) + 1
+    own = data.get("counts")
+    reported = [_int(own.get(state)) for state in FINISHED] if isinstance(own, dict) else []
     return LocalQueueOverview(
         available=True,
         problem=None,
@@ -260,6 +267,7 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
         stale=_stale(updated, shown, now),
         counts=counts,
         tasks=shown,
+        finished_total=max(sum(reported), sum(counts.get(state, 0) for state in FINISHED)),
         events=[
             QueueEvent(
                 time=_when(e.get("time")),

@@ -91,6 +91,8 @@ def fixture(now: datetime) -> dict[str, Any]:
             "started": pattern[i % 6][0],
             "finished": pattern[i % 6][1],
             "failed": pattern[i % 6][2],
+            "ran": pattern[i % 6][1] + pattern[i % 6][2],
+            "minutes": 11.5 * (pattern[i % 6][1] + pattern[i % 6][2]),
         }
         for i in range(24)
     ]

@@ -6001,6 +6001,11 @@ export interface components {
       };
       /** Tasks */
       tasks: components["schemas"]["QueueTask"][];
+      /**
+       * Finished Total
+       * @default 0
+       */
+      finished_total: number;
       /** Events */
       events: components["schemas"]["QueueEvent"][];
       /** Workers */
@@ -6988,6 +6993,16 @@ export interface components {
       finished: number;
       /** Failed */
       failed: number;
+      /**
+       * Ran
+       * @default 0
+       */
+      ran: number;
+      /**
+       * Minutes
+       * @default 0
+       */
+      minutes: number;
     };
     /**
      * QueueReviewList
@@ -7112,6 +7127,11 @@ export interface components {
       job: "code" | "draft" | "triage" | "summarize";
       /** Persona */
       persona: string | null;
+      /**
+       * Held
+       * @default false
+       */
+      held: boolean;
       /** Waiting */
       waiting: string | null;
       /** Depends On */

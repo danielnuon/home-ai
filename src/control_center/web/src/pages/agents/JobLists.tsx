@@ -12,6 +12,7 @@ import {
   endedAt,
   endedIn,
   finished,
+  hasFailed,
   jobLink,
   jobLinkFrom,
   newestFirst,
@@ -86,7 +87,7 @@ export function jobsFor(
     next: () => upNext(tasks),
     review: () => inState("review").sort(newestFirst),
     finished: () => finished(tasks),
-    failed: () => inState("blocked").sort(newestFirst),
+    failed: () => tasks.filter(hasFailed).sort(newestFirst),
     day: () =>
       tasks.filter((task) => endedIn(task, from, hour ? from + HOUR : Infinity)).sort(newestFirst),
   };
@@ -96,7 +97,7 @@ export function jobsFor(
 /** A job's row in a full list, by how it stands. */
 function rowFor(task: QueueTask, show: Show, tasks: QueueTask[]): Row {
   if (show === "next") return nextRow(task, tasks);
-  return task.state === "blocked" ? failedRow(task) : finishedRow(task);
+  return hasFailed(task) ? failedRow(task) : finishedRow(task);
 }
 
 /** The filters, each with its count; the one shown is scrolled into view. */
@@ -114,7 +115,10 @@ function Filters({ overview, show }: { overview: LocalQueueOverview; show: Show 
             if (show === key) element?.scrollIntoView?.({ inline: "center", block: "nearest" });
           }}
         >
-          {SHOW_WORDS[key]} <span className="mono">{jobsFor(key, overview).length}</span>
+          {SHOW_WORDS[key]}{" "}
+          <span className="mono">
+            {key === "finished" ? overview.finished_total : jobsFor(key, overview).length}
+          </span>
         </Link>
       ))}
     </nav>
@@ -138,6 +142,8 @@ export function JobList({
   const found = jobsFor(show, overview, hour).filter((task) =>
     titleOf(task).toLowerCase().includes(needle),
   );
+  const listed = finished(overview.tasks).length;
+  const cut = show === "finished" && listed < overview.finished_total;
   const rows = found.slice(0, count).map((task) => ({
     ...rowFor(task, show, overview.tasks),
     href: jobLinkFrom(params, task),
@@ -154,6 +160,11 @@ export function JobList({
         onChange={(event) => setWords(event.target.value)}
       />
       {hour && <p className="muted small">{spanWords(hour)}</p>}
+      {cut && (
+        <p className="muted small">
+          The newest {listed} of {overview.finished_total}. Older ones aren’t kept on this page.
+        </p>
+      )}
       <RowList rows={rows} empty={needle ? "No job matches." : "No jobs here."} />
       {found.length > count && (
         <button type="button" className="btn" onClick={() => setCount(count + FIRST)}>
