@@ -44,6 +44,53 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _read_text(path: Path) -> str:
+    """Read one outbox file safely.
+
+    Opens the file with O_RDONLY | O_NOFOLLOW | O_NONBLOCK, verifies it is a
+    regular file with a single hard link and at most MAX_BYTES bytes, reads at
+    most MAX_BYTES + 1 bytes from the descriptor, and decodes strict UTF-8.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        The file content as a string.
+
+    Raises:
+        ValueError: If the file is not a regular file, has multiple links,
+            is too large, or is not valid UTF-8.
+    """
+    import os
+    import stat
+
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("not a regular file")
+        if st.st_nlink != 1:
+            raise ValueError("has a second name")
+        if st.st_size > MAX_BYTES:
+            raise ValueError("too large")
+
+        data = b""
+        while True:
+            chunk = os.read(fd, MAX_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > MAX_BYTES:
+                raise ValueError("too large")
+
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("not UTF-8") from None
+    finally:
+        os.close(fd)
+
+
 def read_checked(path: Path, kind: str) -> str:
     """One outbox file's content, checked and in the form to store.
 
