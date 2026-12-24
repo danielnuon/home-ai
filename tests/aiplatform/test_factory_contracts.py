@@ -25,7 +25,7 @@ CONTRACTS = {
     "mutate": "05e8a50d949b9fd4",
     "diffcheck": "52601a65536b9f33",
     "verdict": "2f8e2e41a0359304",
-    "review_job": "d28e14ad52220237",
+    "review_job": "3ab6f2d93fe209fe",
     "merge_policy": "edbc3e1a327bbf08",
     "spec_check": "43035767622ca111",
     "github_client": "0e8e337e64138e4c",
