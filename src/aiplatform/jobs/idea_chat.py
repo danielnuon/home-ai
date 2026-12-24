@@ -9,6 +9,7 @@ model's messages and parses its replies. Brain's routes call the model and the v
 """
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NoReturn
@@ -103,9 +104,12 @@ def parse_questions(reply: str) -> list[str]:
 
     Raises:
         ValueError: The reply has no numbered question.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = reply
-    _not_written("ic3-parse-questions")
+    """
+    found = (re.fullmatch(r"\d+[.)]\s+(\S.*)", line.strip()) for line in reply.splitlines())
+    questions = [match.group(1) for match in found if match]
+    if not questions:
+        raise ValueError("the reply has no numbered question")
+    return questions[:MAX_QUESTIONS]
 
 
 def wants_frame(text: str) -> bool:
