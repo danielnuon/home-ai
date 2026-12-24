@@ -65,8 +65,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
-- Nothing repairs `main` when its checks fail. Reading `main`'s history and the failed jobs is done (wp5, wp7); so is the choice of the next step (mh1). `mh1` to `mh6` (`scripts/local-coder/main_heal.py`)
-  run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
+- Nothing repairs `main` when its checks fail. The parts are in: reading `main`'s history and the
+  failed jobs (wp5, wp7), and choosing the next step, the fix item, the case file, one look at
+  `main` and the rerun (`mh1` to `mh5`, `scripts/local-coder/main_heal.py`). `mh6` wires them in:
+  they run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
@@ -82,8 +84,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),
   read from the queue's `work.json` and answered through the outbox (specs `rq1` to `rq6`).
-  `rq1`, which reads one request, is in, with its tests (`rq1t`). The rest stays "not
-  built" until the bodies are in. The page is built (`/idea-chats`): a box under each of Spark's
+  Reading the list and one request is in (`rq1`, `rq2`), and so are the made-up ones (`rq4`).
+  The rest stays "not built" until the bodies are in. The page is built (`/idea-chats`): a box under each of Spark's
   questions, the framed idea with changes, the approval and the way to the install. New
   work and "Your requests" on Jobs show only once it opens. To open it, wire `rfi5` and `rq6`,
   check the page on real answers, then set `cleared` in `build.py`.

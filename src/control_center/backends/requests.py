@@ -11,13 +11,15 @@ Queue tasks rq1-rq3 write the bodies; the docstrings and constants are the contr
 """
 
 import hashlib
+import json
 import re
 from pathlib import Path
 from typing import NoReturn, get_args
 
 from control_center.backends import local_queue, outbox
+from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.outbox import Outbox
-from control_center.contract.requests import RequestList, RequestState, RequestView
+from control_center.contract.requests import RequestList, RequestRow, RequestState, RequestView
 
 EXPORT_NAME = "work.json"
 """In the folder of the queue's export (``config.queue_export``)."""
@@ -151,6 +153,11 @@ def read_request(raw: object) -> RequestView | None:
     )
 
 
+def _latest_first(view: RequestView) -> tuple[float, str]:
+    """Sort key: the latest ``updated`` first, those without one last, then by id."""
+    return (-view.updated.timestamp() if view.updated else float("inf"), view.id)
+
+
 class FileRequests:
     """``Requests`` over the export file and Brain's outbox.
 
@@ -185,13 +192,47 @@ class FileRequests:
         self._export = export
         self._outbox = outbox
 
+    def _read(self) -> tuple[str, list[RequestView]]:
+        """Read the report; the problem ("" when there is none) and the requests in order."""
+        try:
+            data = local_queue.read_export(self._export)
+        except FileNotFoundError:
+            return "The queue has not reported any requests yet.", []
+        except (OSError, ValueError):
+            return "The queue's report could not be read.", []
+        try:
+            report = json.loads(data)
+        except (ValueError, RecursionError):
+            report = None
+        items = report.get("items") if isinstance(report, dict) else None
+        version = report.get("version") if isinstance(report, dict) else None
+        if type(version) is not int or version != EXPORT_VERSION or not isinstance(items, list):
+            return "The queue's report is not in a shape Brain understands.", []
+        views: dict[str, RequestView] = {}
+        for raw in items[:MAX_REQUESTS]:
+            view = read_request(raw)
+            if view is not None:
+                views.setdefault(view.id, view)
+        return "", sorted(views.values(), key=_latest_first)
+
     def overview(self) -> RequestList:
         """Every reported request, without its requirements."""
-        _not_written("rq2-read-export")
+        problem, views = self._read()
+        rows = [
+            RequestRow(id=v.id, title=v.title, state=v.state, note=v.note, updated=v.updated)
+            for v in views
+        ]
+        return RequestList(available=not problem, problem=problem, requests=rows)
 
     def get(self, request_id: str) -> RequestView:
         """One request with its requirements."""
-        _not_written("rq2-read-export")
+        problem, views = self._read()
+        if problem:
+            raise ConflictError(problem)
+        for view in views:
+            if view.id == request_id:
+                return view
+        raise NotFoundError("No such request.")
 
     def approve(self, request_id: str, digest: str) -> None:
         """Hand over the approval of the requirements now shown."""
