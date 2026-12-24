@@ -1778,6 +1778,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
     *,
     update_check: Callable[[], str | None] = lambda: None,
     planner: Callable[[Queue], None] | None = None,
+    window: "Window | None" = None,
 ) -> None:
     """Run eligible tasks, ``workers`` at a time, until none is running or ready."""
     q.recover()
@@ -1793,15 +1794,18 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
             q.apply_controls()
             collect(q, running)
             last_check, draining = _poll_update(q, update_check, last_check, draining)
-            last_plan = _poll_reviews(q, planner, last_plan, draining)
-            ready = q.eligible()
+            phase, last_plan = _step(window, len(running), draining, last_plan)
+            last_plan = _poll_reviews(
+                q, planner, last_plan, draining if phase == "restart" else None
+            )
+            ready = _startable(q.eligible(), window, phase)
             now_mono = time.monotonic()
             if last_sample is None or now_mono - last_sample >= occupancy.SAMPLE_EVERY_S:
                 last_sample = now_mono
                 _log_occupancy(q, len(running), ready)
             for task in (
                 []
-                if draining
+                if phase == "restart"
                 else choose(ready, [q.load(i) for i in running], workers - len(running))
             ):
                 # Drop ids no longer in running
@@ -1812,7 +1816,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
                 base = q.base_for(task)
                 running[task["id"]] = pool.submit(runner, q.claim(task, worker), base, q)
                 slots[task["id"]] = worker
-            if not running:
+            if not running and phase in ("code", "restart"):
                 _finish(q, draining)
                 return
             time.sleep(idle_poll_s)
@@ -2030,6 +2034,25 @@ def plan_reviews(q: "Queue") -> None:
         q.log(f"planning reviews failed: {err}")
 
 
+def _step(
+    window: "Window | None", running: int, draining: str | None, last_plan: float | None
+) -> tuple[str, float | None]:
+    """The phase of this pass, and None as the last planning time when reviews begin."""
+    if window is None:
+        return ("restart" if draining else "code"), last_plan
+    before = window.phase
+    phase = window.step(running, draining is not None)
+    begins = phase == "review" and before != "review"
+    return phase, None if begins else last_plan
+
+
+def _startable(ready: list[Task], window: "Window | None", phase: str) -> list[Task]:
+    """The tasks this phase may start; without a window, all of them."""
+    if window is None:
+        return ready
+    return [t for t in ready if review_window.may_start(phase, t.get("job"))]
+
+
 def _poll_reviews(
     q: "Queue",
     planner: Callable[["Queue"], None] | None,
@@ -2114,6 +2137,7 @@ def main() -> None:
         execute,
         update_check=lambda: update_ready(HERE.parent.parent),
         planner=plan_reviews,
+        window=Window(q),
     )
     q.log("supervisor idle; exiting")
     lock.close()
