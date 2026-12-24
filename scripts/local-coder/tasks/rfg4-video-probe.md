@@ -6,7 +6,7 @@ priority: 63
 steps: 70
 minutes: 45
 data_class: public
-depends_on: [mv1-select-video-probe]
+depends_on: [mv2-video-length]
 allowed_paths:
   - scripts/hardware-acceptance/video_probe.py
   - tests/aiplatform/test_rfg4_video_probe.py
