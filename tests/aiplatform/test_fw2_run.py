@@ -15,6 +15,7 @@ sys.path.insert(0, str(LOCAL_CODER))
 import factory_pass  # noqa: E402
 import github_client  # noqa: E402
 import integrator  # noqa: E402
+import main_heal  # noqa: E402
 import validator  # noqa: E402
 
 INSTALLED, MAIN = "a" * 40, "c" * 40
@@ -174,6 +175,7 @@ def program(bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Be
     monkeypatch.setattr(github_client, "GitHub", FakeGitHub)
     monkeypatch.setattr(github_client, "token_from_keychain", lambda: MARKER)
     monkeypatch.setattr(integrator, "main", bench.fake("integrate"))
+    monkeypatch.setattr(main_heal, "watch", lambda *_arguments: [])
     monkeypatch.setattr(validator, "main", bench.fake("validate"))
     monkeypatch.setattr(factory_pass.subprocess, "run", bench.fake("git"))
     bench.answers["git"] = subprocess.CompletedProcess([], 0, "", "")

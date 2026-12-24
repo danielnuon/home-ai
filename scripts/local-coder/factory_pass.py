@@ -5,8 +5,8 @@ this file every ten minutes as the Owner. It ships **switched off**: without the
 :data:`SWITCH` file it does nothing at all. Turning it on also needs branch protection on ``main``
 and the integrator's token, which are the Owner's steps (P-6 in the v2 spec).
 
-``main_watch.response`` still needs a reader of ``main``'s CI history, so :func:`run` refuses to
-merge while ``main``'s newest commit is not green.
+While ``main``'s newest commit is not green, :func:`run` merges nothing and ``main_heal`` repairs
+it.
 
 Queue tasks fw1-fw2 write the bodies; the docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``). This file is a protected path.
@@ -174,6 +174,7 @@ def _main() -> int:
     import ci_report
     import github_client
     import integrator
+    import main_heal
     import validator
 
     queue, checkout = (Path(argument) for argument in sys.argv[1:3])
@@ -196,6 +197,14 @@ def _main() -> int:
         """The CI jobs that failed on a branch's commit."""
         return github().failed_jobs(sha)
 
+    def history() -> list[tuple[str, str, str]]:
+        """The newest commits of ``main`` with their CI state."""
+        return github()._main_history()
+
+    def rerun(sha: str) -> None:
+        """Run the failed CI jobs of a commit again."""
+        github().rerun_failed(sha)
+
     def git(args: Sequence[str]) -> str:
         """Run git in the checkout; an error never holds what git said."""
         command = ["git", "-C", str(checkout), *args]
@@ -216,6 +225,8 @@ def _main() -> int:
     )
     _say(lines)
     _say(ci_report.report(queue, main_green, check_state, failed_jobs))
+    tools = main_heal.Tools(history=history, failed_jobs=failed_jobs, rerun=rerun)
+    _say(main_heal.watch(queue, tools, datetime.datetime.now(datetime.UTC)))
     return 0
 
 
