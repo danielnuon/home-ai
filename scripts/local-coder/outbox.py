@@ -15,6 +15,10 @@ Queue tasks ob1-ob2 write the bodies; the docstrings and constants are the contr
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import json
+import os
+import re
+import stat
 from pathlib import Path
 from typing import NoReturn
 
@@ -61,9 +65,6 @@ def _read_text(path: Path) -> str:
         ValueError: If the file is not a regular file, has multiple links,
             is too large, or is not valid UTF-8.
     """
-    import os
-    import stat
-
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         st = os.fstat(fd)
@@ -91,6 +92,10 @@ def _read_text(path: Path) -> str:
         os.close(fd)
 
 
+class _RepeatedKeyError(ValueError):
+    """A JSON object names one key twice."""
+
+
 def _no_repeats(pairs: list[tuple[str, object]]) -> dict[str, object]:
     """Convert key-value pairs to a dict, raising on duplicate keys.
 
@@ -101,12 +106,12 @@ def _no_repeats(pairs: list[tuple[str, object]]) -> dict[str, object]:
         A dict built from the pairs.
 
     Raises:
-        ValueError: If a key appears more than once.
+        _RepeatedKeyError: If a key appears more than once.
     """
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("repeated key")
+            raise _RepeatedKeyError("repeated key")
         result[key] = value
     return result
 
@@ -130,12 +135,11 @@ def _checked_json(text: str, keys: frozenset[str]) -> str:
         ValueError: If the JSON is invalid, has wrong fields, wrong version,
             or wrong digest.
     """
-    import json
-    import re as _re
-
     try:
         value = json.loads(text, object_pairs_hook=_no_repeats)
-    except (json.JSONDecodeError, RecursionError):
+    except _RepeatedKeyError:
+        raise ValueError("repeated key") from None
+    except (ValueError, RecursionError):  # Also Python's own limit on the digits of a number.
         raise ValueError("not valid JSON") from None
 
     if not isinstance(value, dict) or set(value.keys()) != keys:
@@ -146,7 +150,7 @@ def _checked_json(text: str, keys: frozenset[str]) -> str:
 
     if "digest" in keys:
         digest = value["digest"]
-        if not isinstance(digest, str) or not _re.fullmatch("[0-9a-f]{64}", digest):
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
             raise ValueError("wrong digest")
 
     return json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n"
@@ -197,9 +201,7 @@ def read_checked(path: Path, kind: str) -> str:
         return text
     if kind == "approved.json":
         return _checked_json(text, frozenset(["version", "digest"]))
-    if kind == "cancelled.json":
-        return _checked_json(text, frozenset(["version"]))
-    raise ValueError("unknown kind")
+    return _checked_json(text, frozenset(["version"]))
 
 
 def collect(outbox: Path, work: Path) -> list[str]:
