@@ -169,16 +169,19 @@ def _refused_busy(sock: socket.socket) -> bool:
     Never waits and never sends.  Returns True only when the exact busy
     message has been read from the socket.
     """
-    sock.setblocking(False)
     reply = b""
-    while not reply.endswith(b"\n") and len(reply) <= len(_BUSY):
-        try:
-            chunk = sock.recv(len(_BUSY) + 1 - len(reply))
-        except OSError:
-            break
-        if not chunk:
-            break
-        reply += chunk
+    try:
+        sock.setblocking(False)
+        while not reply.endswith(b"\n") and len(reply) <= len(_BUSY):
+            try:
+                chunk = sock.recv(len(_BUSY) + 1 - len(reply))
+            except OSError:
+                break
+            if not chunk:
+                break
+            reply += chunk
+    except OSError:
+        pass
     return reply == _BUSY
 
 
@@ -208,6 +211,7 @@ def call(path: Path, request: Json, *, timeout: float = 5.0) -> Json:
         sock.connect(str(path))
         try:
             sock.sendall(json.dumps(request, separators=(",", ":")).encode() + b"\n")
+            # Never send again: the request may already have had an effect.
         except (BrokenPipeError, ConnectionResetError):
             if _refused_busy(sock):
                 return {"ok": False, "error": "busy"}
