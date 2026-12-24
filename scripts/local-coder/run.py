@@ -368,11 +368,16 @@ def make_agent(
     return agent, timeline
 
 
-def run_tidy(env: DockerEnvironment, meta: dict) -> None:
-    """Sort imports and format the spec's Python files in the sandbox, before the patch is made."""
-    command = tidy_command(meta.get("allowed_paths") or [])
+def run_and_tidy(agent: TimelineAgent, spec_text: str, meta: dict, review: bool) -> dict:
+    """Run the agent, then sort imports and format the spec's Python files in the sandbox.
+
+    A review writes no code, so its files stay as they are.
+    """
+    outcome = agent.run(spec_text)
+    command = "" if review else tidy_command(meta.get("allowed_paths") or [])
     if command:
-        env.execute({"command": command})
+        agent.env.execute({"command": command})
+    return outcome
 
 
 def parse_args() -> argparse.Namespace:
@@ -461,9 +466,7 @@ def main() -> None:
     agent, timeline = make_agent(model, env, args, config, task_dir)
     started = time.time()
     try:
-        outcome = agent.run(spec_text)
-        if not args.review_model:
-            run_tidy(env, meta)
+        outcome = run_and_tidy(agent, spec_text, meta, bool(args.review_model))
     finally:
         kills = oom_kills(env.container_id)  # the count goes away with the container
         env.cleanup()
