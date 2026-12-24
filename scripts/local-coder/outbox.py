@@ -91,6 +91,67 @@ def _read_text(path: Path) -> str:
         os.close(fd)
 
 
+def _no_repeats(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Convert key-value pairs to a dict, raising on duplicate keys.
+
+    Args:
+        pairs: A list of (key, value) tuples.
+
+    Returns:
+        A dict built from the pairs.
+
+    Raises:
+        ValueError: If a key appears more than once.
+    """
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("repeated key")
+        result[key] = value
+    return result
+
+
+def _checked_json(text: str, keys: frozenset[str]) -> str:
+    """Parse and validate JSON, returning compact sorted form.
+
+    Parses *text* as JSON using :func:`_no_repeats` as the object pairs hook.
+    Validates that the result is a dict with exactly the given keys, that
+    ``version`` is the integer 1, and that ``digest`` (when present in *keys*)
+    is a lowercase hex string of length 64.
+
+    Args:
+        text: The JSON string to parse.
+        keys: The exact set of allowed keys.
+
+    Returns:
+        Compact, sorted JSON followed by a newline.
+
+    Raises:
+        ValueError: If the JSON is invalid, has wrong fields, wrong version,
+            or wrong digest.
+    """
+    import json
+    import re as _re
+
+    try:
+        value = json.loads(text, object_pairs_hook=_no_repeats)
+    except (json.JSONDecodeError, RecursionError):
+        raise ValueError("not valid JSON") from None
+
+    if not isinstance(value, dict) or set(value.keys()) != keys:
+        raise ValueError("wrong fields")
+
+    if type(value["version"]) is not int or value["version"] != 1:
+        raise ValueError("wrong version")
+
+    if "digest" in keys:
+        digest = value["digest"]
+        if not isinstance(digest, str) or not _re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("wrong digest")
+
+    return json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n"
+
+
 def read_checked(path: Path, kind: str) -> str:
     """One outbox file's content, checked and in the form to store.
 
