@@ -4,7 +4,7 @@ Checks an offline video timing sample against the measured acceptance bar.
 """
 
 # ruff: noqa: PLR0913,PLR0917
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from math import isfinite
 
 
@@ -50,3 +50,40 @@ def qualifies(
     if not pressure or not all(p in ("normal", "warning") for p in pressure):
         return False
     return final_mode == "L"
+
+
+def choose(
+    samples: Iterable[tuple[str, int, int, float, Sequence[str], str, bool]],
+) -> tuple[str, int, int] | None:
+    """Choose the primary video tier before considering any fallback.
+
+    Iterates over samples, filters qualifying entries with non-blank model
+    names, then selects the best candidate: 720p preferred over 480p,
+    then lowest elapsed wall_s, then lexicographically smallest model id.
+
+    Args:
+        samples: Iterable of (model, seconds, height, wall_s, pressure,
+            final_mode, completed) tuples.
+
+    Returns:
+        The chosen (model, seconds, height) tuple, or None if no qualifying
+        candidate exists.
+    """
+    best: tuple[str, int, int, float] | None = None
+    for model, seconds, height, wall_s, pressure, final_mode, completed in samples:
+        if not model:
+            continue
+        if not qualifies(seconds, height, wall_s, pressure, final_mode, completed):
+            continue
+        candidate = (model, seconds, height, wall_s)
+        if best is None:
+            best = candidate
+            continue
+        b_height = best[2]
+        if height > b_height or (
+            height == b_height and (wall_s < best[3] or (wall_s == best[3] and model < best[0]))
+        ):
+            best = candidate
+    if best is None:
+        return None
+    return (best[0], best[1], best[2])
