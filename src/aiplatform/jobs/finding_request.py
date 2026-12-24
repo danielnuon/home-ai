@@ -8,13 +8,11 @@ for the planner.  No I/O, no side-effects, no risk inference.
 from __future__ import annotations
 
 import json
-import re
 
 from aiplatform.maintenance.findings import Finding
 
 _VALID_CATEGORIES: set[str] = {"bug"}
 _VALID_STATUSES: set[str] = {"open"}
-_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def requirement(finding: Finding, failing_test: str) -> str:
@@ -36,7 +34,7 @@ def requirement(finding: Finding, failing_test: str) -> str:
     Raises:
         ValueError: The finding's category or status is not allowed, or
             ``failing_test`` is blank, multi-line, missing ``::``, has empty
-            parts around ``::``, or contains control characters.
+            parts around ``::``, or contains control characters or a backtick.
     """
     if finding.category not in _VALID_CATEGORIES:
         raise ValueError(f"unsupported category {finding.category!r}; expected bug")
@@ -67,14 +65,17 @@ def _validate_failing_test(failing_test: str) -> None:
 
     Raises:
         ValueError: If the string is blank, multi-line, missing ``::``,
-            has empty parts around ``::``, or contains control characters.
+            has empty parts around ``::``, or contains control characters
+            or a backtick.
     """
     if not failing_test:
         raise ValueError("failing_test must not be blank")
     if "\n" in failing_test or "\r" in failing_test:
         raise ValueError("failing_test must be a single line")
-    if _CONTROL_RE.search(failing_test):
+    if not failing_test.isprintable():
         raise ValueError("failing_test must not contain control characters")
+    if "`" in failing_test:
+        raise ValueError("failing_test must not contain a backtick")
     if "::" not in failing_test:
         raise ValueError("failing_test must contain a pytest node separator ::")
     parts = failing_test.split("::")

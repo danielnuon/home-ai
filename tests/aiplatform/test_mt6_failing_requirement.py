@@ -131,6 +131,28 @@ def test_control_chars_in_failing_test_raises() -> None:
         requirement(finding, "tests/test_app.py::test_leak\x01")
 
 
+@pytest.mark.parametrize("char", ["\t", "\x85", "\x9b", "\u2028", "\u202e"])
+def test_hidden_characters_raise(char: str) -> None:
+    """A tab, a C1 control, a line separator and a direction mark are refused."""
+    with pytest.raises(ValueError, match="control characters"):
+        requirement(_make_finding(), f"tests/test_app.py::test_{char}leak")
+
+
+def test_a_backtick_raises() -> None:
+    """A backtick would end the code mark in the Markdown early."""
+    with pytest.raises(ValueError, match="backtick"):
+        requirement(_make_finding(), "tests/test_app.py::test_leak``")
+
+
+def test_the_request_asks_for_a_failing_then_passing_test() -> None:
+    """The requirement is the last line, word for word."""
+    last = requirement(_make_finding(), "tests/test_app.py::test_leak").splitlines()[-1]
+    assert last == (
+        "Make the test ``tests/test_app.py::test_leak`` fail on the base "
+        "and pass unchanged after the fix."
+    )
+
+
 def test_missing_separator_raises() -> None:
     """A failing_test without :: raises ValueError."""
     finding = _make_finding()
