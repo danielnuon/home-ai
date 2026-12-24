@@ -57,7 +57,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - A confirmed idea can't reach the queue, because Brain may not write the queue's folder.
   `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties. The installer
   makes its folder (`ob6`; it needs one more install at the desk). Brain can write a request
-  (`ob3`) and the queue can check one file (`ob1`, `ob1c`); storing it (`ob2a`, `ob2b`, `ob2`), approvals
+  (`ob3`) and the queue can check one file (`ob1`, `ob1c`); storing it (`ob2`), approvals
   (`ob4`) and the switch-on (`ob5`) are still to come, so nothing uses the folder yet.
 - Nothing starts the integrator or the validator. `fw1` to `fw3` add one scheduled pass, installed
   switched off; the part that decides when an install needs checking is written (`fw1`). `fw4` lets it tell a work item that CI failed on its branch.
