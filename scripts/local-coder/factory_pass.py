@@ -65,28 +65,19 @@ def due_validation(queue: Path, installed: str, git: Git) -> str | None:
 
     Raises:
         OSError: The fetch or ``rev-parse`` failed.
-    """
+    """  # noqa: DOC502
     if not re.fullmatch(r"[0-9a-f]{40}", installed):
         return None
 
     try:
         with open(queue / "validation.json") as fh:
             data = json.load(fh)
-        if not isinstance(data, dict):
-            pass  # malformed → due
-        elif "installed" not in data:
-            pass  # missing field → due
-        elif data["installed"] != installed:
-            pass  # differs → due
-        else:
-            return None  # same → not due
-    except (OSError, json.JSONDecodeError, ValueError):
+        if isinstance(data, dict) and data.get("installed") == installed:
+            return None
+    except (OSError, json.JSONDecodeError, ValueError, RecursionError):
         pass  # missing, unreadable, or malformed → due
 
-    try:
-        git(["fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"])
-    except OSError:
-        raise
+    git(["fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"])
 
     try:
         git(["merge-base", "--is-ancestor", installed, "origin/main"])
@@ -133,6 +124,6 @@ def run(  # noqa: PLR0913,PLR0917 each collaborator is injected so tests need no
 
     Returns:
         The log lines.
-    """
+    """  # noqa: DOC502
     _ = queue, checkout, installed, git, main_green, integrate, validate
     _not_written("fw2-run")
