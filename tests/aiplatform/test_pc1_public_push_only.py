@@ -110,7 +110,7 @@ def test_publish_internal_refused() -> None:
     tq.sh = _fake_sh
     try:
         task: dict[str, Any] = {"id": "a", "data_class": "internal"}
-        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test"}
+        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test", "base": "abc"}
         ok, note = tq.publish(task, result, Path("/tmp/log"))
         assert ok is False
         assert note == "refused: only public code jobs are pushed"
@@ -126,7 +126,7 @@ def test_publish_restricted_refused() -> None:
     tq.sh = _fake_sh
     try:
         task: dict[str, Any] = {"id": "a", "data_class": "restricted"}
-        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test"}
+        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test", "base": "abc"}
         ok, note = tq.publish(task, result, Path("/tmp/log"))
         assert ok is False
         assert note == "refused: only public code jobs are pushed"
@@ -142,7 +142,7 @@ def test_publish_unknown_refused() -> None:
     tq.sh = _fake_sh
     try:
         task: dict[str, Any] = {"id": "a", "data_class": "unknown"}
-        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test"}
+        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test", "base": "abc"}
         ok, note = tq.publish(task, result, Path("/tmp/log"))
         assert ok is False
         assert note == "refused: only public code jobs are pushed"
@@ -158,7 +158,7 @@ def test_publish_missing_data_class_refused() -> None:
     tq.sh = _fake_sh
     try:
         task: dict[str, Any] = {"id": "a"}
-        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test"}
+        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test", "base": "abc"}
         ok, note = tq.publish(task, result, Path("/tmp/log"))
         assert ok is False
         assert note == "refused: only public code jobs are pushed"
@@ -174,11 +174,11 @@ def test_publish_public_calls_sh() -> None:
     tq.sh = _fake_sh
     try:
         task: dict[str, Any] = {"id": "a", "data_class": "public", "attempts": 1}
-        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test"}
+        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test", "base": "abc"}
         ok, branch = tq.publish(task, result, Path("/tmp/log"))
         assert ok is True
         assert branch == "local/a"
-        assert len(_fake_sh.calls) == 3
+        assert len(_fake_sh.calls) == 6
     finally:
         tq.sh = orig_sh
 
@@ -193,7 +193,7 @@ def test_publish_or_fail_internal_raises_final() -> None:
     tq.sh = _fake_sh
     try:
         task: dict[str, Any] = {"id": "a", "data_class": "internal"}
-        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test"}
+        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test", "base": "abc"}
         with pytest.raises(tq.AttemptFailed) as exc_info:
             tq._publish_or_fail(task, result, Path("/tmp/log"))
         assert exc_info.value.final is True
@@ -210,7 +210,7 @@ def test_publish_or_fail_public_push_fails_raises_infra() -> None:
     tq.sh = _fake_sh_fail
     try:
         task: dict[str, Any] = {"id": "a", "data_class": "public", "attempts": 1}
-        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test"}
+        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test", "base": "abc"}
         with pytest.raises(tq.AttemptFailed) as exc_info:
             tq._publish_or_fail(task, result, Path("/tmp/log"))
         assert exc_info.value.infra is True
@@ -225,7 +225,7 @@ def test_publish_or_fail_public_success_returns_branch() -> None:
     tq.sh = _fake_sh
     try:
         task: dict[str, Any] = {"id": "a", "data_class": "public", "attempts": 1}
-        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test"}
+        result: dict[str, Any] = {"task_dir": "/tmp/x", "model": "test", "base": "abc"}
         branch = tq._publish_or_fail(task, result, Path("/tmp/log"))
         assert branch == "local/a"
     finally:
