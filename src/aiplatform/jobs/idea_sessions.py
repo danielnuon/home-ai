@@ -391,8 +391,28 @@ class IdeaSessions:
 
         Returns:
             The sessions.
-        """  # noqa: DOC501, DOC503 the queue task writing the body removes the raise
-        raise NotImplementedError("written by queue task is7-recent")
+        """
+        id_re = re.compile(r"^idea-\d{8}-\d{6}-[a-f0-9]{6}\.json$")
+        if not self._store.is_dir():
+            return []
+        results: list[IdeaSession] = []
+        for name in sorted(self._store.iterdir(), key=lambda p: p.name, reverse=True):
+            if len(results) >= limit:
+                break
+            if not id_re.match(name.name):
+                continue
+            try:
+                text = name.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                continue
+            try:
+                session = from_json(text)
+            except (OSError, ValueError):
+                continue
+            if session.id != name.stem:
+                continue
+            results.append(session)
+        return results
 
     def revise(self, session_id: str, text: str) -> IdeaSession:
         """Frame a framed idea again with the Owner's change.
