@@ -8,10 +8,17 @@ Queue task wl6 writes the body of `ProxyFetch.__call__`; the docstrings and cons
 contract (pinned in ``test_factory_contracts.py``).
 """
 
+import base64
+import contextlib
+import http.client
+import json
 import ssl
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
+
+from aiplatform import ipc
 
 PROFILE = "lookup"
 TASK = "web-lookup"
@@ -31,16 +38,117 @@ class FetchError(RuntimeError):
         self.status = status
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _read_response(resp: http.client.HTTPResponse) -> Any:
+    """Read the response body in pieces and decode JSON.
+
+    Raises FetchError for too-long, too-slow, unreadable, or unparseable responses.
+    """
+    total = 0
+    deadline = time.monotonic() + DEADLINE_S
+    pieces: list[bytes] = []
+    while True:
+        if time.monotonic() >= deadline:
+            raise FetchError("the site took too long")
+        chunk = resp.read(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_BYTES:
+            raise FetchError("the answer was too long")
+        pieces.append(chunk)
+
+    raw = b"".join(pieces)
+
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise FetchError("the answer could not be read") from None
+
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, ValueError):
+        raise FetchError("the answer could not be read") from None
+
+
+def _revoke_token(control: Path, token: str) -> None:
+    """Revoke a token, ignoring any errors."""
+    with contextlib.suppress(Exception):
+        ipc.call(control, {"op": "revoke", "token": token})
+
+
+def _issue_token(control: Path) -> str:
+    """Issue a token and return it, or raise FetchError.
 
     Args:
-        task: The queue task id.
+        control: The control socket path.
+
+    Returns:
+        The token string.
 
     Raises:
-        NotImplementedError: Always.
+        FetchError: If the proxy refuses or an OSError occurs.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    try:
+        token_resp = ipc.call(
+            control,
+            {
+                "op": "issue",
+                "profile": PROFILE,
+                "task": TASK,
+                "ttl_seconds": TTL_SECONDS,
+            },
+        )
+    except OSError:
+        raise FetchError("the site can't be reached") from None
+
+    if not token_resp.get("ok"):
+        raise FetchError("the web proxy refused")
+    return str(token_resp["token"])
+
+
+def _build_request(
+    conn: http.client.HTTPSConnection,
+    path: str,
+    body: dict[str, Any] | None,
+    headers: dict[str, str] | None,
+) -> None:
+    """Build and send an HTTP request.
+
+    Args:
+        conn: The HTTPS connection.
+        path: The request path.
+        body: Optional JSON body for POST.
+        headers: Extra headers to include.
+    """
+    req_headers: dict[str, str] = {
+        "Accept": "application/json",
+        "Accept-Encoding": "identity",
+        "User-Agent": USER_AGENT,
+    }
+    if body is not None:
+        req_headers["Content-Type"] = "application/json"
+    if headers:
+        req_headers.update(headers)
+
+    body_bytes = json.dumps(body).encode() if body is not None else None
+
+    if body is not None:
+        conn.request("POST", path, body=body_bytes, headers=req_headers)
+    else:
+        conn.request("GET", path, headers=req_headers)
+
+
+def _check_status(resp: http.client.HTTPResponse) -> None:
+    """Check the HTTP response status.
+
+    Args:
+        resp: The HTTP response.
+
+    Raises:
+        FetchError: If the status is not 200.
+    """
+    if resp.status != 200:
+        raise FetchError("the site answered with an error", resp.status)
 
 
 @dataclass(frozen=True)
@@ -91,6 +199,38 @@ class ProxyFetch:
 
         Raises:
             FetchError: As above.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = (host, path, body, headers)
-        _not_written("wl6")
+        """
+        token = _issue_token(self.control)
+
+        try:
+            conn = http.client.HTTPSConnection(
+                self.proxy_host,
+                self.proxy_port,
+                timeout=TIMEOUT_S,
+                context=self.context,
+            )
+        except OSError:
+            raise FetchError("the site can't be reached") from None
+
+        auth = base64.b64encode(f"{token}:x".encode()).decode()
+        conn.set_tunnel(host, 443, {"Proxy-Authorization": "Basic " + auth})
+
+        try:
+            _build_request(conn, path, body, headers)
+
+            resp = conn.getresponse()
+            _check_status(resp)
+            return _read_response(resp)
+
+        except (OSError, http.client.HTTPException) as exc:
+            if isinstance(exc, http.client.IncompleteRead):
+                raise FetchError("the site can't be reached") from None
+            raise FetchError("the site can't be reached") from None
+        except FetchError:
+            raise
+        except Exception:  # noqa: BLE001
+            raise FetchError("the site can't be reached") from None
+        finally:
+            with contextlib.suppress(Exception):
+                conn.close()
+            _revoke_token(self.control, token)
