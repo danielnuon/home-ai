@@ -38,6 +38,7 @@ from typing import Any, NoReturn
 
 import diffcheck
 import review_job
+import seed_schedule
 
 SEEDS_DIR = "docs/quality/seeded-defects"
 RESULTS_FILE = "seeded-reviews.jsonl"
@@ -261,8 +262,20 @@ def due(
         ``(made-up task id, seed id)`` pairs, at most ``room``; none when ``room`` is below 1
         or there are fewer than :data:`PER_NIGHT` seeds.
     """
-    _ = (seeds, day, known, room)
-    _not_written("se2-seed-results")
+    if room < 1:
+        return []
+    try:
+        selected = seed_schedule.select_seeds(seeds, day)
+    except ValueError:
+        return []
+    result: list[tuple[str, str]] = []
+    for number, seed in enumerate(selected, start=1):
+        if len(result) >= room:
+            break
+        rid = review_job.review_id(task_id(day, number))
+        if rid not in known:
+            result.append((task_id(day, number), seed))
+    return result
 
 
 def caught(record: Mapping[str, Any], path: str, lines: Collection[int]) -> bool:
@@ -277,8 +290,16 @@ def caught(record: Mapping[str, Any], path: str, lines: Collection[int]) -> bool
         True when the record's ``blocks`` is True and one of its findings is ``"blocking"``, is
         about ``path``, and is at most :data:`NEAR` lines from one of ``lines``.
     """
-    _ = (record, path, lines)
-    _not_written("se2-seed-results")
+    if not record.get("blocks"):
+        return False
+    for finding in record.get("findings", []):
+        if (
+            finding.get("severity") == "blocking"
+            and finding.get("file") == path
+            and any(abs(finding.get("line", 0) - line_num) <= NEAR for line_num in lines)
+        ):
+            return True
+    return False
 
 
 def result_line(
@@ -300,8 +321,83 @@ def result_line(
     Returns:
         The line, ending with a newline.
     """
-    _ = (day, seed, record, path, lines)
-    _not_written("se2-seed-results")
+    obj = {
+        "version": RECORD_VERSION,
+        "day": day,
+        "seed": seed,
+        "model": record.get("model"),
+        "verdict": record.get("verdict"),
+        "caught": caught(record, path, lines),
+        "sha": record.get("sha"),
+        "time": record.get("time"),
+    }
+    return json.dumps(obj) + "\n"
+
+
+def _check_keys(data: dict[str, Any], lineno: int) -> str | None:
+    """Check RESULT_KEYS match."""
+    if set(data.keys()) != set(RESULT_KEYS):
+        if not data.keys() <= set(RESULT_KEYS):
+            return f"line {lineno}: unknown key"
+        return f"line {lineno}: missing key"
+    return None
+
+
+def _check_version(data: dict[str, Any], lineno: int) -> str | None:
+    """Check version field."""
+    if not isinstance(data["version"], int) or isinstance(data["version"], bool):
+        return f"line {lineno}: bad version"
+    if data["version"] != RECORD_VERSION:
+        return f"line {lineno}: version {data['version']}"
+    return None
+
+
+def _check_day(data: dict[str, Any], lineno: int) -> str | None:
+    """Check day field."""
+    if not isinstance(data["day"], str) or len(data["day"]) != 10:
+        return f"line {lineno}: bad day"
+    try:
+        datetime.date.fromisoformat(data["day"])
+    except (ValueError, TypeError):
+        return f"line {lineno}: bad day"
+    return None
+
+
+def _check_strings(data: dict[str, Any], lineno: int) -> str | None:
+    """Check seed, model, verdict fields."""
+    if not isinstance(data["seed"], str) or not data["seed"].strip():
+        return f"line {lineno}: blank seed"
+    if not isinstance(data["model"], str) or not data["model"].strip():
+        return f"line {lineno}: blank model"
+    if data["verdict"] not in {"approve", "changes", "none"}:
+        return f"line {lineno}: bad verdict"
+    return None
+
+
+def _check_bool_and_refs(data: dict[str, Any], lineno: int) -> str | None:
+    """Check caught, sha, time fields."""
+    if not isinstance(data["caught"], bool):
+        return f"line {lineno}: bad caught"
+    if data["sha"] is not None and not isinstance(data["sha"], str):
+        return f"line {lineno}: bad sha"
+    if data["time"] is not None and not isinstance(data["time"], str):
+        return f"line {lineno}: bad time"
+    return None
+
+
+def _validate_line(line: str, lineno: int) -> tuple[dict[str, Any] | None, str | None]:
+    """Parse and validate one line. Returns (data, error)."""
+    try:
+        data = json.loads(line)
+    except (ValueError, RecursionError):
+        return None, f"line {lineno}: not JSON"
+    if not isinstance(data, dict):
+        return None, f"line {lineno}: not an object"
+    for check_fn in (_check_keys, _check_version, _check_day, _check_strings, _check_bool_and_refs):
+        err = check_fn(data, lineno)
+        if err:
+            return None, err
+    return data, None
 
 
 def parse_results(text: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -320,8 +416,33 @@ def parse_results(text: str) -> tuple[list[dict[str, Any]], list[str]]:
         winning for a day, seed and model; and one ``"line <n>: <why>"`` per bad line (1-based;
         ``why`` never quotes the line).
     """
-    _ = text
-    _not_written("se2-seed-results")
+    records: dict[tuple[str, str, str], dict[str, Any]] = {}
+    problems: list[str] = []
+    order: list[tuple[str, int]] = []
+
+    for lineno, line in enumerate(text.split("\n"), start=1):
+        if not line.strip():
+            continue
+        data, err = _validate_line(line, lineno)
+        if err:
+            problems.append(err)
+            continue
+        assert data is not None
+        key = (data["day"], data["seed"], data["model"])
+        if key not in records:
+            order.append((data["day"], len(order)))
+        records[key] = data
+
+    seen_days: set[str] = set()
+    result: list[dict[str, Any]] = []
+    for day, _idx in sorted(order, key=lambda x: x[0]):
+        if day not in seen_days:
+            seen_days.add(day)
+        for key, rec in list(records.items()):
+            if rec["day"] == day and key not in [(r["day"], r["seed"], r["model"]) for r in result]:
+                result.append(rec)
+
+    return result, problems
 
 
 def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
@@ -336,8 +457,11 @@ def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
     Returns:
         True per bug caught; empty without results.
     """
-    _ = results
-    _not_written("se2-seed-results")
+    if not results:
+        return []
+    newest_model = results[-1]["model"]
+    filtered = [r for r in results if r["model"] == newest_model]
+    return [r["caught"] for r in filtered]
 
 
 def report(results: Sequence[Mapping[str, Any]], problems: Sequence[str]) -> str:
