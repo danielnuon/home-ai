@@ -17,7 +17,13 @@ from pathlib import Path
 from typing import Any
 
 from aiplatform.audit_logger.chain import Json
-from aiplatform.operations import finance_import_child, finance_ops, prune
+from aiplatform.operations import (
+    finance_closes,
+    finance_import_child,
+    finance_ops,
+    monthly_job,
+    prune,
+)
 from aiplatform.operations.modes import BY_ID, paused_by
 from aiplatform.operations.schedule import TZ
 from aiplatform.operations.scheduler import Conditions, JobRefusedError, Scheduler
@@ -44,6 +50,8 @@ BRAIN_OPS = frozenset(
         "finance.overview",
         "finance.sources",
         "finance.import",
+        "finance.closes",
+        "finance.close",
     }
 )
 
@@ -80,6 +88,7 @@ class OpsService:
     plan: PrunePlan | None = None
     brief_dir: Path = brief_job.BRIEF_DIR
     restricted_path: Path = RESTRICTED_PATH
+    monthly_dir: Path = monthly_job.MONTHLY_DIR
     _last_auto_prune: datetime | None = None
     _gate_cache: dict[str, Any] = field(default_factory=dict)
     redeem_view_proof: Callable[[str], bool] | None = None
@@ -207,15 +216,34 @@ class OpsService:
             return finance_ops.overview(
                 principal, settings, path=self.restricted_path, today=today, stepped_up=stepped_up
             )
-        figure = str(request.get("figure_id", ""))
-        return finance_ops.sources(
-            principal,
-            figure,
-            settings,
-            path=self.restricted_path,
-            today=today,
-            stepped_up=stepped_up,
-        )
+        if op == "finance.closes":
+            return finance_closes.list_closes(
+                principal,
+                settings,
+                path=self.restricted_path,
+                folder=self.monthly_dir,
+                stepped_up=stepped_up,
+            )
+        if op == "finance.close":
+            return finance_closes.read_close(
+                principal,
+                str(request.get("month", "")),
+                settings,
+                path=self.restricted_path,
+                folder=self.monthly_dir,
+                stepped_up=stepped_up,
+            )
+        if op == "finance.sources":
+            figure = str(request.get("figure_id", ""))
+            return finance_ops.sources(
+                principal,
+                figure,
+                settings,
+                path=self.restricted_path,
+                today=today,
+                stepped_up=stepped_up,
+            )
+        raise finance_ops.FinanceRefusedError("Unknown request.")
 
     def _import(self, request: Json) -> Json:
         """Import one statement for Brain, spending a fresh passkey proof (decision 255).
