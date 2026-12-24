@@ -17,6 +17,9 @@ export_privacy = importlib.util.module_from_spec(spec)
 sys.modules["export_privacy"] = export_privacy
 spec.loader.exec_module(export_privacy)
 
+KEY = b"K7" * 16
+"""A made-up key whose text would show if an error held it."""
+
 
 class TestLoadSalt:
     """Tests for load_salt function."""
@@ -48,37 +51,41 @@ class TestLoadSalt:
     def test_wrong_size_31_bytes(self, tmp_path: Path) -> None:
         """A 31-byte file raises OSError."""
         salt_path = tmp_path / ".export-salt"
-        salt_path.write_bytes(b"0" * 31)
+        salt_path.write_bytes(KEY[:31])
         os.chmod(salt_path, 0o600)
-        with pytest.raises(OSError):
+        with pytest.raises(OSError) as exc_info:
             export_privacy.load_salt(tmp_path)
+        assert "K7K7" not in str(exc_info.value)
 
     def test_wrong_size_33_bytes(self, tmp_path: Path) -> None:
         """A 33-byte file raises OSError (too long is not cut and accepted)."""
         salt_path = tmp_path / ".export-salt"
-        salt_path.write_bytes(b"0" * 33)
+        salt_path.write_bytes(KEY + b"K")
         os.chmod(salt_path, 0o600)
         with pytest.raises(OSError) as exc_info:
             export_privacy.load_salt(tmp_path)
-        assert b"0" not in str(exc_info.value).encode()
+        assert "K7K7" not in str(exc_info.value)
 
-    def test_readable_by_others(self, tmp_path: Path) -> None:
-        """Mode 0o644 raises OSError."""
+    @pytest.mark.parametrize("mode", [0o644, 0o640, 0o620, 0o604])
+    def test_readable_by_others(self, tmp_path: Path, mode: int) -> None:
+        """Any group or other permission raises OSError."""
         salt_path = tmp_path / ".export-salt"
-        salt_path.write_bytes(b"0" * 32)
-        os.chmod(salt_path, 0o644)
-        with pytest.raises(OSError):
+        salt_path.write_bytes(KEY)
+        os.chmod(salt_path, mode)
+        with pytest.raises(OSError) as exc_info:
             export_privacy.load_salt(tmp_path)
+        assert "K7K7" not in str(exc_info.value)
 
     def test_symlink(self, tmp_path: Path) -> None:
         """A symlink to a valid 32-byte file raises OSError."""
         target = tmp_path / ".export-salt.target"
-        target.write_bytes(b"0" * 32)
+        target.write_bytes(KEY)
         os.chmod(target, 0o600)
         salt_path = tmp_path / ".export-salt"
         salt_path.symlink_to(target)
-        with pytest.raises(OSError):
+        with pytest.raises(OSError) as exc_info:
             export_privacy.load_salt(tmp_path)
+        assert "K7K7" not in str(exc_info.value)
 
     def test_directory(self, tmp_path: Path) -> None:
         """A directory raises OSError."""
@@ -130,8 +137,7 @@ class TestLoadSalt:
         real_write = os.write
 
         def short_write(fd: int, data: bytes) -> int:
-            n = real_write(fd, data)
-            return min(n, 10)
+            return real_write(fd, data[:10])
 
         monkeypatch.setattr(os, "write", short_write)
         salt = export_privacy.load_salt(tmp_path)
@@ -159,10 +165,11 @@ class TestLoadSalt:
     def test_wrong_owner(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """os.getuid patched to real uid + 1: raises OSError matching 'wrong owner'."""
         salt_path = tmp_path / ".export-salt"
-        salt_path.write_bytes(b"0" * 32)
+        salt_path.write_bytes(KEY)
         os.chmod(salt_path, 0o600)
         real_uid = os.getuid()
 
         monkeypatch.setattr(os, "getuid", lambda: real_uid + 1)
-        with pytest.raises(OSError, match="wrong owner"):
+        with pytest.raises(OSError, match="wrong owner") as exc_info:
             export_privacy.load_salt(tmp_path)
+        assert "K7K7" not in str(exc_info.value)
