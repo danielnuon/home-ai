@@ -153,8 +153,10 @@ def slices(folder: Path) -> list[dict[str, Any]]:
     """
     try:
         found = work_plan.read_object(read_file(folder / PLAN) or "", ("version", "slices"))
-    except ValueError:
-        return []
+        work_plan.slice_specs(folder.name, "-", found["slices"])
+        work_plan.fix_spec(folder.name, 1, "-", found["slices"], [], [])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []  # a plan that gives no specs would stop every item, not only its own
     return list(found["slices"])
 
 
