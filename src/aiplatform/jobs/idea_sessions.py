@@ -414,29 +414,6 @@ class IdeaSessions:
             results.append(session)
         return results
 
-    def revise(self, session_id: str, text: str) -> IdeaSession:
-        """Frame a framed idea again with the Owner's change.
-
-        The new turns are the old ones, a planner turn holding the present ``framed`` text and an
-        owner turn holding ``text``. Asks the model with :func:`frame_messages` of those turns,
-        its system text replaced by :data:`REVISE_PROMPT`, then parses, renders, saves the note
-        and saves the session as :meth:`frame` does, with the new turns. Nothing is saved if the
-        model call or the parse raises.
-
-        Args:
-            session_id: The session.
-            text: What the Owner wants changed.
-
-        Returns:
-            The session, framed again.
-
-        Raises:
-            KeyError: As :meth:`get`.
-            ValueError: Blank text, a session that is not ``"framed"``, or a reply that can't be
-                parsed.
-        """  # noqa: DOC502, DOC503 the queue task writing the body raises these
-        raise NotImplementedError("written by queue task is8-revise")
-
     def get(self, session_id: str) -> IdeaSession:
         """A stored session.
 
@@ -546,6 +523,47 @@ class IdeaSessions:
         path.write_text(to_json(session))
         return session
 
+    def _frame_session(
+        self,
+        session: IdeaSession,
+        session_id: str,
+        messages: list[dict[str, str]],
+        turns: tuple[IdeaTurn, ...] | None = None,
+    ) -> IdeaSession:
+        """Ask the model, parse, render, save note and session as framed.
+
+        Args:
+            session: The session being framed.
+            session_id: The session id.
+            messages: The messages to send to the model.
+            turns: The turns to store; defaults to ``session.turns``.
+
+        Returns:
+            The framed session.
+
+        Raises:
+            ValueError: The reply can't be parsed (the session is left unchanged).
+        """  # noqa: DOC502 parse_frame raises ValueError
+        reply = self._ask(messages)
+        problem, assumptions, recommendation = parse_frame(reply)
+        framed = frame_draft(problem, assumptions, recommendation)
+        note_rel = self._save_note(f"{session_id}.md", note_text(session, framed, self._now()))
+        if turns is None:
+            turns = session.turns
+        framed_session = IdeaSession(
+            id=session.id,
+            idea=session.idea,
+            turns=turns,
+            state="framed",
+            framed=framed,
+            note_rel=note_rel,
+            request_rel="",
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session_id}.json"
+        path.write_text(to_json(framed_session))
+        return framed_session
+
     def frame(self, session_id: str) -> IdeaSession:
         """Frame the idea now and save its note.
 
@@ -569,23 +587,43 @@ class IdeaSessions:
         if session.state == "confirmed":
             raise ValueError("session is confirmed")
         messages = frame_messages(session.idea, session.turns)
-        reply = self._ask(messages)
-        problem, assumptions, recommendation = parse_frame(reply)
-        framed = frame_draft(problem, assumptions, recommendation)
-        note_rel = self._save_note(f"{session_id}.md", note_text(session, framed, self._now()))
-        framed_session = IdeaSession(
-            id=session.id,
-            idea=session.idea,
-            turns=session.turns,
-            state="framed",
-            framed=framed,
-            note_rel=note_rel,
-            request_rel="",
+        return self._frame_session(session, session_id, messages, session.turns)
+
+    def revise(self, session_id: str, text: str) -> IdeaSession:
+        """Frame a framed idea again with the Owner's change.
+
+        The new turns are the old ones, a planner turn holding the present ``framed`` text and an
+        owner turn holding ``text``. Asks the model with :func:`frame_messages` of those turns,
+        its system text replaced by :data:`REVISE_PROMPT`, then parses, renders, saves the note
+        and saves the session as :meth:`frame` does, with the new turns. Nothing is saved if the
+        model call or the parse raises.
+
+        Args:
+            session_id: The session.
+            text: What the Owner wants changed.
+
+        Returns:
+            The session, framed again.
+
+        Raises:
+            KeyError: As :meth:`get`.
+            ValueError: Blank text, a session that is not ``"framed"``, or a reply that can't be
+                parsed.
+        """  # noqa: DOC503 self.get() can raise KeyError
+        session = self.get(session_id)
+        if not text.strip():
+            raise ValueError("text is blank")
+        if session.state != "framed":
+            raise ValueError("session is not framed")
+        new_turns = (
+            *session.turns,
+            IdeaTurn(role="planner", text=session.framed),
+            IdeaTurn(role="owner", text=text),
         )
-        self._store.mkdir(parents=True, exist_ok=True)
-        path = self._store / f"{session_id}.json"
-        path.write_text(to_json(framed_session))
-        return framed_session
+        messages = frame_messages(session.idea, new_turns)
+        # Replace the system message with REVISE_PROMPT
+        messages[0] = {"role": "system", "content": REVISE_PROMPT}
+        return self._frame_session(session, session_id, messages, new_turns)
 
     def confirm(self, session_id: str) -> IdeaSession:
         """Send the framed idea to the factory.
