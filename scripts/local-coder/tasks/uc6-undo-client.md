@@ -6,7 +6,7 @@ priority: 9
 steps: 80
 minutes: 50
 data_class: public
-gates: [done:uc5-undo-ops, done:fc3-file-route]
+gates: [done:uc5-undo-ops, done:fc2-file-op]
 allowed_paths:
   - src/control_center/backends/vault_client.py
   - src/control_center/backends/mock/vault.py
