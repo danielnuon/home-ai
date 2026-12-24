@@ -346,11 +346,20 @@ test("two build jobs never share an agent, and a named worker keeps its job", ()
   });
   expect(names(job("1", { job: "draft" }), job("2"))).toEqual({ 1: "Atlas", 2: "Bedrock" });
   expect(names(task({}))).toEqual({});
-  // Four at once: four agents, whether or not the queue names the workers.
-  const four = ["1", "2", "3", "4"];
-  const team = { 1: "Bedrock", 2: "Mantle", 3: "Basalt", 4: "Magma" };
-  expect(names(...four.map((id) => job(id)))).toEqual(team);
-  expect(names(...four.map((id) => job(id, { worker: Number(id) })))).toEqual(team);
+  // Eight at once: eight agents, whether or not the queue names the workers.
+  const all = ["Bedrock", "Mantle", "Basalt", "Magma", "Core", "Flint", "Geode", "Quartz"];
+  const crowd = (over: (id: number) => Partial<QueueTask>) =>
+    names(...all.map((_, index) => job(String(index + 1), over(index + 1))));
+  const expected = Object.fromEntries(all.map((name, index) => [index + 1, name]));
+  expect(crowd(() => ({}))).toEqual(expected);
+  expect(crowd((worker) => ({ worker }))).toEqual(expected);
+  // Past the named agents each worker still has its own, named by its number.
+  const ten = Array.from({ length: 10 }, (_, index) => job(`${10 + index}`));
+  expect(names(...ten)).toMatchObject({ 17: "Quartz", 18: "Builder 9", 19: "Builder 10" });
+  expect(names(job("1", { worker: 12 }), job("2", { worker: 12 }))).toEqual({
+    1: "Builder 12",
+    2: "Bedrock",
+  });
 });
 
 test("the deck shows each agent once: at work on its job, or asleep", async () => {
@@ -385,6 +394,56 @@ test("the deck shows a builder asleep only when its worker is switched on", asyn
     "Magma, idle",
     "Atlas, idle",
   ]);
+});
+
+test("past four working jobs, Jobs lists them as rows that open the job", async () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      task({
+        id: `m${index + 1}`,
+        title: `Job ${index + 1}`,
+        state: "running",
+        attempts: 1,
+        started: NOW,
+        worker: index + 1,
+      }),
+    );
+  const runs = Object.fromEntries(
+    many(5).map(({ id }) => [`GET /api/v1/local-queue/runs/${id}/1`, () => run({ id })]),
+  );
+  queueAnd(runs, { workers: 5, tasks: many(4) });
+  const { unmount } = renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findAllByRole("article")).toHaveLength(4);
+  unmount();
+  queueAnd(runs, { workers: 5, tasks: many(5) });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("link", { name: /Core · Job 5/ })).toHaveAttribute(
+    "href",
+    "/agents?job=m5",
+  );
+  expect(screen.queryByRole("article")).toBeNull();
+  const deck = screen.getByRole("region", { name: "Everything running now" });
+  const places = [...deck.querySelectorAll<HTMLElement>(".live-node")].map(
+    ({ style }) => `${style.left} ${style.top}`,
+  );
+  expect(new Set(places).size).toBe(6);
+});
+
+test("a deck of twelve builders gives each its own seat, page and face", async () => {
+  const building = task({ id: "z", state: "running", attempts: 1, started: NOW, worker: 11 });
+  queueAnd(
+    { "GET /api/v1/local-queue/runs/z/1": () => run({ id: "z" }) },
+    { workers: 12, tasks: [building] },
+  );
+  renderPage(<LocalAgents />, "/agents");
+  const deck = await screen.findByRole("region", { name: "Everything running now" });
+  const faces = within(deck).getAllByRole("img");
+  expect(faces.map((face) => face.getAttribute("aria-label"))).toContain("Builder 11, writing");
+  const nodes = [...deck.querySelectorAll<HTMLElement>(".live-node")];
+  expect(nodes).toHaveLength(13);
+  expect(new Set(nodes.map(({ style }) => `${style.left} ${style.top}`)).size).toBe(13);
+  const pages = within(deck).getAllByRole("link");
+  expect(new Set(pages.map((page) => page.getAttribute("href"))).size).toBe(13);
 });
 
 test("the time left counts every worker", () => {

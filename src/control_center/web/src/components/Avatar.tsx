@@ -12,12 +12,10 @@
  * apart: closed eyes and one z for idle, raised eyes for waiting, squinting for blocked. The state
  * is always also given as words in the label for screen readers.
  */
-import type { Department, EmployeeState } from "../api/types";
+import type { EmployeeState } from "../api/types";
 import { AgentPeek, HOLD_TIME, usePeek } from "./AgentPeek";
+import { Antenna, type FaceGroup } from "./antennas";
 import { Emblem } from "./emblems";
-
-/** A department, or one of the four builders that were here before them: Bedrock's group and three more. */
-export type FaceGroup = Department | "foundation" | "mantle" | "basalt" | "magma";
 
 interface AvatarProps {
   department: FaceGroup;
@@ -39,56 +37,6 @@ export const STATE_WORDS: Record<EmployeeState, string> = {
   waiting: "waiting on you",
   blocked: "blocked",
 };
-
-/** The antenna for each department, drawn above a head centred at (24, 28). */
-function Antenna({ department }: { department: FaceGroup }) {
-  switch (department) {
-    case "personal":
-      return <circle cx="24" cy="6" r="3" />;
-    case "foundation":
-      // Three flat stones, one on another: what stood here before anyone built on it.
-      return (
-        <>
-          <rect x="13" y="9.6" width="22" height="4.4" rx="2.2" />
-          <rect x="17" y="4.6" width="16" height="4.2" rx="2.1" />
-          <rect x="19" y="0.4" width="9" height="3.6" rx="1.8" />
-        </>
-      );
-    case "mantle":
-      // Heat rising through a layer: two arches, one inside the other.
-      return (
-        <g fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-          <path d="M12.5 13a11.5 11.5 0 0 1 23 0" />
-          <path d="M19 13a5 5 0 0 1 10 0" />
-        </g>
-      );
-    case "basalt":
-      // Rock that cooled into columns, each broken off at its own height.
-      return (
-        <>
-          <rect x="13" y="6.5" width="6.4" height="9" rx="1.6" />
-          <rect x="20.8" y="1" width="6.4" height="14" rx="1.6" />
-          <rect x="28.6" y="4" width="6.4" height="11" rx="1.6" />
-        </>
-      );
-    case "magma":
-      // The melt itself, pushing up: a drop about to break the surface.
-      return <path d="M24 0.6c2.6 4 5.6 6.2 5.6 9.4a5.6 4.6 0 0 1-11.2 0c0-3.2 3-5.4 5.6-9.4z" />;
-    case "engineering":
-      return (
-        <>
-          <rect x="16" y="4" width="2.5" height="9" rx="1.25" />
-          <rect x="29.5" y="4" width="2.5" height="9" rx="1.25" />
-        </>
-      );
-    case "quality":
-      return <circle cx="24" cy="7" r="4" fill="none" strokeWidth="2.5" stroke="currentColor" />;
-    case "ideation":
-      return <rect x="20.5" y="3" width="7" height="7" transform="rotate(45 24 6.5)" />;
-    case "governance":
-      return <rect x="15" y="5" width="18" height="3" rx="1.5" />;
-  }
-}
 
 /** Ripple period in seconds: 2.4s at rest, down to 0.8s at 80 tokens per second and above. */
 function ripplePeriod(rate: number | null | undefined): string {

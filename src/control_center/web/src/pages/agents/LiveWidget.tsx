@@ -4,43 +4,12 @@
  */
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useLocalQueue, useLocalQueueRun } from "../../api/queries";
-import type { LocalQueueOverview, QueueTask } from "../../api/types";
-import { Avatar } from "../../components/Avatar";
+import { useLocalQueue } from "../../api/queries";
+import type { LocalQueueOverview } from "../../api/types";
 import { QueryState } from "../../components/QueryState";
 import { JobsDeck } from "./JobsDeck";
-import { Doing, NothingRunning, Speed } from "./Working";
-import { ago, type Agent, crew, jobLink, SHOWN, titleOf } from "./words";
-
-/** One working job: its agent, what the agent last said, and how fast it writes. */
-function Line({ task, agent }: { task: QueueTask; agent?: Agent }) {
-  const { data: run } = useLocalQueueRun(
-    SHOWN.has(task.data_class) ? task.id : null,
-    task.attempts,
-  );
-  if (!agent) return null;
-  return (
-    <Link to={jobLink(task)} className="list-row">
-      <Avatar
-        department={agent.department}
-        state="generating"
-        name={agent.name}
-        size={32}
-        rate={run?.tokens_per_second}
-        peek={false}
-      />
-      <span className="grow stack" style={{ ["--gap" as string]: "2px" }}>
-        <span className="row-title job-lines job-lines-3">
-          {agent.name} · {titleOf(task)}
-        </span>
-        <span className="muted small job-lines">
-          <Doing task={task} run={run} />
-        </span>
-      </span>
-      <Speed run={run} />
-    </Link>
-  );
-}
+import { NothingRunning, WorkingRow } from "./Working";
+import { ago, crew, FEW, overdueFirst } from "./words";
 
 /** The deck and its rows, or why there is nothing to show. */
 function Body({ overview }: { overview: LocalQueueOverview }) {
@@ -60,9 +29,17 @@ function Body({ overview }: { overview: LocalQueueOverview }) {
         <NothingRunning waiting={waiting} />
       ) : (
         <div className="list">
-          {running.map((task) => (
-            <Line key={task.id} task={task} agent={agents.get(task.id)} />
-          ))}
+          {overdueFirst(running)
+            .slice(0, FEW)
+            .map((task) => (
+              <WorkingRow key={task.id} task={task} agent={agents.get(task.id)} />
+            ))}
+          {running.length > FEW && (
+            <Link to="/agents?show=working" className="list-row">
+              <span className="grow">{running.length - FEW} more working</span>
+              <ChevronRight size={18} className="muted" aria-hidden="true" />
+            </Link>
+          )}
         </div>
       )}
     </>

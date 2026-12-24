@@ -13,7 +13,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { LiveTask } from "../api/types";
-import { Avatar, type FaceGroup } from "./Avatar";
+import type { FaceGroup } from "./antennas";
+import { Avatar } from "./Avatar";
 import { Counter } from "./Counter";
 
 /** The filters under the deck, in the order they are listed. */
@@ -97,33 +98,80 @@ function clear(angle: number, inner: number[]): number {
   return angle;
 }
 
-/** Where each face sits: writers on the inner ring, everyone else spread round the outer one. */
-function orbit(tasks: DeckFace[]): { task: DeckFace; x: number; y: number; inner: boolean }[] {
-  const inner = tasks.filter((task) => task.session_state === "running");
-  const outer = tasks.filter((task) => task.session_state !== "running").slice(0, 9);
-  const spread = (count: number, start: number) =>
-    Array.from({ length: count }, (_, index) => start + (index / Math.max(count, 1)) * Math.PI * 2);
-  const innerAngles = spread(inner.length, Math.PI);
-  const outerAngles = spread(outer.length, -Math.PI / 2).map((angle) => clear(angle, innerAngles));
-  const at = (task: DeckFace, angle: number, radius: number, isInner: boolean) => ({
+/** The most writers the inner ring holds; with more, everyone shares the outer ring. */
+const INNER_SEATS = 4;
+/** The most faces one ring holds; with more, they take turns between two and shrink. */
+const RING_SEATS = 9;
+
+type Crowd = "few" | "full" | "packed";
+
+/** How large a writer's face is drawn. */
+const WRITER_SIZE: Record<Crowd, number> = { few: 40, full: 40, packed: 30 };
+
+/** How crowded the deck is, which decides how its faces are seated. */
+function crowdOf(tasks: DeckFace[]): Crowd {
+  if (tasks.length > RING_SEATS) return "packed";
+  const writers = tasks.filter((task) => task.session_state === "running").length;
+  return writers > INNER_SEATS ? "full" : "few";
+}
+
+/** The angles of `count` faces spread evenly round a ring, from `start`. */
+function spread(count: number, start: number): number[] {
+  return Array.from({ length: count }, (_, index) => start + (index / count) * Math.PI * 2);
+}
+
+interface Seat {
+  task: DeckFace;
+  x: number;
+  y: number;
+  inner: boolean;
+}
+
+function seat(task: DeckFace, angle: number, radius: number): Seat {
+  return {
     task,
     x: 50 + Math.cos(angle) * radius,
     y: 50 + Math.sin(angle) * radius * 0.82,
-    inner: isInner,
-  });
+    inner: task.session_state === "running",
+  };
+}
+
+/**
+ * Where each face sits. With few, writers are on the inner ring and everyone else is spread round the
+ * outer one. More writers than the inner ring holds sit on the outer one with everyone else, and past
+ * one ring's worth every second face moves in, so no two overlap.
+ */
+function orbit(tasks: DeckFace[], crowd: Crowd): Seat[] {
+  const writers = tasks.filter((task) => task.session_state === "running");
+  const others = tasks.filter((task) => task.session_state !== "running");
+  if (crowd !== "few") {
+    const all = [...writers, ...others];
+    // Two rings start at the top, where neighbours are furthest apart, as an odd face out may be.
+    const start = crowd === "packed" ? -Math.PI / 2 : Math.PI;
+    const near = crowd === "packed" ? 27 : 43;
+    return spread(all.length, start).flatMap((angle, index) => {
+      const task = all[index];
+      return task ? [seat(task, angle, index % 2 ? near : 43)] : [];
+    });
+  }
+  const angles = spread(writers.length, Math.PI);
   return [
-    ...inner.map((task, index) => at(task, innerAngles[index] ?? 0, 26, true)),
-    ...outer.map((task, index) => at(task, outerAngles[index] ?? 0, 43, false)),
+    ...writers.map((task, index) => seat(task, angles[index] ?? 0, 26)),
+    ...spread(others.length, -Math.PI / 2).flatMap((angle, index) => {
+      const task = others[index];
+      return task ? [seat(task, clear(angle, angles), 43)] : [];
+    }),
   ];
 }
 
 /** Every session as a face in orbit; writers on the inner ring, with light flowing to the core. */
 function Orbit({ tasks, to }: { tasks: DeckFace[]; to?: (task: DeckFace) => string }) {
-  const faces = orbit(tasks);
+  const crowd = crowdOf(tasks);
+  const faces = orbit(tasks, crowd);
   return (
-    <div className="live-orbit">
+    <div className={`live-orbit${crowd === "few" ? "" : " full"}`}>
       <span className="live-ring live-ring-outer" aria-hidden="true" />
-      <span className="live-ring live-ring-inner" aria-hidden="true" />
+      {crowd !== "full" && <span className="live-ring live-ring-inner" aria-hidden="true" />}
       <span className="live-core" aria-hidden="true" />
       <svg
         className="live-beams"
@@ -156,7 +204,7 @@ function Orbit({ tasks, to }: { tasks: DeckFace[]; to?: (task: DeckFace) => stri
             department={task.department}
             state={task.state}
             name={task.employee_name}
-            size={inner ? 40 : 26}
+            size={inner ? WRITER_SIZE[crowd] : 26}
             rate={task.tokens_per_second}
             peek={!to}
           />
