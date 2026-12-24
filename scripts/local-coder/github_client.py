@@ -379,21 +379,16 @@ class GitHub:
             return "success"
         return "failure"
 
-    def failed_jobs(self, sha: str) -> list[str]:
-        """List the names of the check runs that failed on commit ``sha``.
+    def _runs(self, sha: str) -> list[dict[str, Any]]:
+        """Return the check runs for commit ``sha``.
 
-        ``GET /commits/<sha>/check-runs?filter=latest&per_page=100`` (200). Of the runs
-        whose ``app`` slug is ``"github-actions"``, ``head_sha`` matches ``sha``,
-        ``status`` is ``"completed"`` and ``conclusion`` is not ``"success"``,
-        ``"skipped"`` or ``"neutral"``, return their names sorted and unique,
-        excluding ``"ci"`` and ``"dependency audit"``. A name that is not a string
-        matching ``[A-Za-z0-9 _().-]{1,60}`` becomes ``"other"``.
+        ``GET /commits/<sha>/check-runs?filter=latest&per_page=100`` (200).
 
         Args:
             sha: The commit.
 
         Returns:
-            Sorted list of failed job names.
+            The list of check runs.
         """
         sha = _sha(sha)
         data = self._request(
@@ -412,6 +407,25 @@ class GitHub:
             raise GitHubError(200, "incomplete check runs")
         if total_count != len(check_runs):
             raise GitHubError(200, "incomplete check runs")
+        return check_runs
+
+    def failed_jobs(self, sha: str) -> list[str]:
+        """List the names of the check runs that failed on commit ``sha``.
+
+        ``GET /commits/<sha>/check-runs?filter=latest&per_page=100`` (200). Of the runs
+        whose ``app`` slug is ``"github-actions"``, ``head_sha`` matches ``sha``,
+        ``status`` is ``"completed"`` and ``conclusion`` is not ``"success"``,
+        ``"skipped"`` or ``"neutral"``, return their names sorted and unique,
+        excluding ``"ci"`` and ``"dependency audit"``. A name that is not a string
+        matching ``[A-Za-z0-9 _().-]{1,60}`` becomes ``"other"``.
+
+        Args:
+            sha: The commit.
+
+        Returns:
+            Sorted list of failed job names.
+        """
+        check_runs = self._runs(sha)
         names: set[str] = set()
         for run in check_runs:
             if not _is_failed_run(run, sha):
@@ -420,6 +434,49 @@ class GitHub:
             if name is not None:
                 names.add(name)
         return sorted(names)
+
+    def rerun_failed(self, sha: str) -> None:
+        """Rerun the failed jobs of commit ``sha``.
+
+        ``GET /commits/<sha>/check-runs?filter=latest&per_page=100`` (200). Of the runs
+        whose ``app`` slug is ``"github-actions"``, ``head_sha`` matches ``sha``,
+        ``status`` is ``"completed"`` and ``conclusion`` is not ``"success"``,
+        ``"skipped"`` or ``"neutral"``, collect their run ids from ``details_url``.
+        ``POST /repos/<repo>/actions/runs/<id>/rerun-failed-jobs`` (201) for each
+        unique id in ascending order.
+
+        Args:
+            sha: The commit.
+
+        Raises:
+            GitHubError: If no failed runs are found or a URL is invalid.
+        """
+        sha = _sha(sha)
+        check_runs = self._runs(sha)
+        ids: set[int] = set()
+        for run in check_runs:
+            if not _is_failed_run(run, sha):
+                continue
+            url = run.get("details_url")
+            if not isinstance(url, str):
+                raise GitHubError(200, "invalid check run link")
+            m = re.fullmatch(
+                re.escape(f"https://github.com/{self.repo}/actions/runs/")
+                + r"([0-9]{1,20})/job/[0-9]{1,20}",
+                url,
+            )
+            if m is None:
+                raise GitHubError(200, "invalid check run link")
+            ids.add(int(m.group(1)))
+        if not ids:
+            raise GitHubError(200, "no failed run")
+        for run_id in sorted(ids):
+            self._request(
+                "POST",
+                f"/repos/{self.repo}/actions/runs/{run_id}/rerun-failed-jobs",
+                None,
+                201,
+            )
 
     def merge(self, number: int, sha: str) -> str:
         """Squash-merge PR ``number`` only if its head is still ``sha``.
