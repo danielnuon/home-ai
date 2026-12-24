@@ -39,9 +39,13 @@ def test_usage_handoff_from_runner(tmp_path: Path) -> None:
 
     from unittest import mock
 
+    def mock_preflight(*a):
+        return (True, "")
+
     with (
         mock.patch.object(tq, "run_agent", mock_run_agent),
         mock.patch.object(tq.subprocess, "run", mock_subprocess_run),
+        mock.patch.object(tq, "preflight", mock_preflight),
     ):
         outcome = tq.execute(task, "origin/main", q)
         q.finish(task, outcome)
