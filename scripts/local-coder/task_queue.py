@@ -78,6 +78,7 @@ import diffcheck
 import host_stats
 import local_review
 import occupancy
+import outbox
 import review_fix
 import review_job
 import review_window
@@ -109,6 +110,7 @@ MAX_RETRY_MINUTES = 90
 INFRA_BACKOFF_S = 900
 """Wait after a failure outside the task (model server, Docker, git), before it is tried again."""
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
+OUTBOX_DIR = Path(os.environ.get("AIPLATFORM_OUTBOX", outbox.OUTBOX))
 REVIEW_CHECK_S = 60
 """Seconds between checks for branches to review."""
 LEDGER = "ledger.json"
@@ -271,10 +273,16 @@ def orphan_run(pid: int) -> bool:
 class Queue:
     """The queue's folder and the state transitions on it. One process holds it at a time."""
 
-    def __init__(self, root: Path, export_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        export_dir: Path | None = None,
+        outbox_dir: Path | None = None,
+    ) -> None:
         """Use (and create) the queue folder at ``root``; export Brain's view to ``export_dir``."""
         self.root = root
         self.export_dir = export_dir
+        self.outbox_dir = outbox_dir
         self.workers: int | None = None  # jobs at once; None until a supervisor starts
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
@@ -2183,6 +2191,22 @@ def _live_count(q: Queue, workers: int, count: Callable[[], int] | None) -> int:
     return now
 
 
+def _collect_decisions(q: Queue) -> None:
+    """Collect Brain's decisions from the outbox and log each line.
+
+    Returns immediately when ``q.outbox_dir`` is None.  On OSError or
+    ValueError the error is logged as ``outbox: failed`` with no other
+    text, and the supervisor continues.
+    """
+    if q.outbox_dir is None:
+        return
+    try:
+        for line in outbox.collect(q.outbox_dir, q.root / "work"):
+            q.log(line)
+    except (OSError, ValueError):
+        q.log("outbox: failed")
+
+
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
@@ -2210,6 +2234,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
         last_plan: float | None = None
         last_check = time.monotonic()
         while True:
+            _collect_decisions(q)
             q.ingest()
             q.apply_controls()
             collect(q, running)
@@ -2631,7 +2656,11 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=None, help="default: <root>/workers, else 2")
     args = ap.parse_args()
     # Only the supervisor writes Brain's export: `status` doesn't know the worker count.
-    q = Queue(args.root, None if args.command == "status" else EXPORT_DIR)
+    q = Queue(
+        args.root,
+        None if args.command == "status" else EXPORT_DIR,
+        None if args.command == "status" else OUTBOX_DIR,
+    )
     if args.command == "status":
         q.write_status()
         sys.stdout.write((q.root / "STATUS.md").read_text())
