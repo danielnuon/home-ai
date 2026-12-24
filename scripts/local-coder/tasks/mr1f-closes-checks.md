@@ -215,6 +215,24 @@ def test_each_principal_has_its_own(store: Path, folder: Path) -> None:
     assert other == {"text": None}
 
 
+def test_a_month_never_leads_out_of_the_folder(store: Path, folder: Path) -> None:
+    """A file that really is one folder up stays unread."""
+    (folder.parent / "2026-01-me.md").write_text("elsewhere", encoding="utf-8")
+    answer = finance_closes.read_close("owner", "../2026-01", OFF, path=store, folder=folder)
+    assert answer == {"text": None}
+
+
+def test_an_unsafe_id_has_no_closes(
+    store: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when a file with that very name is there."""
+    (folder / "2026-01-not safe.md").touch()
+    monkeypatch.setattr(finance_ops, "store_principal", lambda *_arguments: "not safe")
+    assert finance_closes.list_closes("owner", OFF, path=store, folder=folder) == {"months": []}
+    answer = finance_closes.read_close("owner", "2026-01", OFF, path=store, folder=folder)
+    assert answer == {"text": None}
+
+
 def test_the_opened_file_is_checked(
     store: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
