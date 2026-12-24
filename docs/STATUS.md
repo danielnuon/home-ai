@@ -130,7 +130,8 @@ Live verification of the new card follows installation.
   Brain reads (1,000), so it exports the open ones and the newest finished ones (jx1). Restricted jobs keep no excerpts and stay out of the export;
   viewing them with a passkey through the root daemon is not built yet.
   The parts that find private jobs and give them neutral ids are written (`export_privacy.py`, xp1c to xp1f),
-  but nothing calls them yet: hiding their words (xp1b) and using it in the export (xp2) come next.
+  and so is the part that hides their words in exported text (xp1b, xp1h). Nothing calls them yet: using
+  them in the export (xp2) comes next.
 
 Every merge is checked in the running Brain after install: the installed version matches `main`,
 the feature shows and works, and unbuilt parts are flagged as not built.
