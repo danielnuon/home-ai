@@ -51,9 +51,49 @@ def recent_notes(
 
     Raises:
         ValueError: Another folder.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = conn, folder, hidden_areas
-    _not_written("nl1-recent-notes")
+    """
+    if folder not in RECENT_FOLDERS:
+        raise ValueError(f"unknown folder {folder!r}")
+
+    folder_prefix = folder + "/"
+    prefix_len = len(folder_prefix)
+
+    # Build the WHERE clause for hidden areas
+    if hidden_areas:
+        area_clause = (
+            " AND (area IS NULL OR area NOT IN (" + ", ".join("?" for _ in hidden_areas) + "))"
+        )
+    else:
+        area_clause = ""
+
+    sql = (
+        "SELECT rel, title, area, mtime FROM notes "
+        "WHERE substr(rel, 1, ?) = ?"
+        f"{area_clause}"
+        " ORDER BY mtime DESC, rel"
+        f" LIMIT {RECENT_MAX}"
+    )
+
+    params: list[object] = [prefix_len, folder_prefix]
+    if hidden_areas:
+        params.extend(hidden_areas)
+
+    rows = conn.execute(sql, params).fetchall()
+
+    from datetime import UTC, datetime
+
+    result: list[dict[str, object]] = []
+    for rel, title, area, mtime in rows:
+        result.append(
+            {
+                "rel": rel,
+                "title": title[:LISTED_TITLE_MAX],
+                "area": area if area is not None else "",
+                "written": datetime.fromtimestamp(mtime, UTC).isoformat(timespec="seconds"),
+            }
+        )
+
+    return result
 
 
 def brief_notes(conn: sqlite3.Connection, hidden_areas: Collection[str]) -> list[dict[str, object]]:
