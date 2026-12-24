@@ -1040,6 +1040,23 @@ dl.list.facts {
   align-self: flex-end;
 }
 
+/*
+ * A lead's reply is plain text on the page, as wide as the conversation: no bubble, no face
+ * beside it (the header has the face), so nothing but the page margin narrows it.
+ */
+.message.theirs {
+  max-width: none;
+}
+
+.message.theirs .message-body {
+  flex: 1;
+}
+
+/* The first control's icon lines up with the text above it. */
+.message.theirs .chat-tools {
+  margin-left: calc(-1 * var(--space-2));
+}
+
 .bubble {
   min-width: 0;
   padding: var(--space-2) var(--space-3);
@@ -1049,9 +1066,6 @@ dl.list.facts {
 
 .mine .bubble {
   border-radius: 18px 18px 6px;
-}
-
-.mine .bubble {
   background: var(--accent-text);
   color: var(--on-accent);
 }
@@ -1210,11 +1224,6 @@ dl.list.facts {
 .md th {
   font-weight: 600;
   border-bottom-color: var(--line-strong);
-}
-
-/* The lead's face stays level with the bottom of its bubble, not with the controls under it. */
-.message.theirs:has(.chat-tools) > :first-child {
-  margin-bottom: 32px;
 }
 
 .mine .message-body {
