@@ -350,3 +350,170 @@ def test_next_action_600_chars() -> None:
     assert len(note.next_action) == 500
     # The body should hold all 600 characters
     assert long_action in text
+
+
+def test_links_json_text_empty_no_line() -> None:
+    """links_json as the text '{}' gives no line."""
+    row = {
+        "id": "c1",
+        "domain": "home",
+        "title": "Fix roof",
+        "status": "open",
+        "due": "2026-12-20T00:00",
+        "next_action": "Call roofer",
+        "updated": "2026-12-17T10:00:00",
+        "links_json": "{}",
+    }
+    _, text = render("cases", row, asset_slugs={})
+    assert "- links_json:" not in text
+
+
+def test_links_json_text_non_empty_has_line() -> None:
+    """links_json as the text '{"a": "b"}' gives one line."""
+    row = {
+        "id": "c1",
+        "domain": "home",
+        "title": "Fix roof",
+        "status": "open",
+        "due": "2026-12-20T00:00",
+        "next_action": "Call roofer",
+        "updated": "2026-12-17T10:00:00",
+        "links_json": '{"a": "b"}',
+    }
+    _, text = render("cases", row, asset_slugs={})
+    assert '- links_json: {"a": "b"}' in text
+
+
+def test_kept_none_values_no_lines_all_tables() -> None:
+    """KEPT columns set to None produce no - column: line for every column of KEPT.
+
+    For all five tables.
+    """
+    for table in KEPT:
+        if table == "cases":
+            row: dict[str, object] = {
+                "id": "c1",
+                "domain": "home",
+                "title": "Fix roof",
+                "status": "open",
+                "due": "2026-12-20T00:00",
+                "next_action": "Call roofer",
+                "updated": "2026-12-17T10:00:00",
+            }
+        elif table == "obligations":
+            row = {
+                "id": "o1",
+                "domain": "home",
+                "title": "Service car",
+                "next_due": "2026-12-25T00:00",
+            }
+        elif table == "assets":
+            row = {
+                "id": "a1",
+                "domain": "home",
+                "name": "Honda CRV",
+            }
+        elif table == "projects":
+            row = {
+                "id": "p1",
+                "domain": "career",
+                "name": "Learn Rust",
+                "status": "active",
+                "due": "2027-06-01T00:00",
+            }
+        else:  # leads
+            row = {
+                "id": "l1",
+                "domain": "career",
+                "name": "Learn Go",
+                "status": "active",
+            }
+        for col in KEPT[table]:
+            row[col] = None
+        _, text = render(table, row, asset_slugs={})
+        for col in KEPT[table]:
+            assert f"- {col}:" not in text, f"table={table} col={col}"
+
+
+def test_kept_empty_string_no_lines_all_tables() -> None:
+    """KEPT columns set to '' produce no - column: line for every column of KEPT.
+
+    For all five tables.
+    """
+    for table in KEPT:
+        if table == "cases":
+            row: dict[str, object] = {
+                "id": "c1",
+                "domain": "home",
+                "title": "Fix roof",
+                "status": "open",
+                "due": "2026-12-20T00:00",
+                "next_action": "Call roofer",
+                "updated": "2026-12-17T10:00:00",
+            }
+        elif table == "obligations":
+            row = {
+                "id": "o1",
+                "domain": "home",
+                "title": "Service car",
+                "next_due": "2026-12-25T00:00",
+            }
+        elif table == "assets":
+            row = {
+                "id": "a1",
+                "domain": "home",
+                "name": "Honda CRV",
+            }
+        elif table == "projects":
+            row = {
+                "id": "p1",
+                "domain": "career",
+                "name": "Learn Rust",
+                "status": "active",
+                "due": "2027-06-01T00:00",
+            }
+        else:  # leads
+            row = {
+                "id": "l1",
+                "domain": "career",
+                "name": "Learn Go",
+                "status": "active",
+            }
+        for col in KEPT[table]:
+            row[col] = ""
+        _, text = render(table, row, asset_slugs={})
+        for col in KEPT[table]:
+            assert f"- {col}:" not in text, f"table={table} col={col}"
+
+
+def test_kept_value_newline_collapsed() -> None:
+    """A kept value with a newline and two spaces gives exactly one line with single spaces."""
+    row = {
+        "id": "c1",
+        "domain": "home",
+        "title": "Fix roof",
+        "status": "open\n  with two spaces",
+        "due": "2026-12-20T00:00",
+        "next_action": "Call roofer",
+        "updated": "2026-12-17T10:00:00",
+    }
+    _, text = render("cases", row, asset_slugs={})
+    lines = text.split("\n")
+    status_lines = [line for line in lines if line.startswith("- status:")]
+    assert len(status_lines) == 1
+    assert status_lines[0] == "- status: open with two spaces"
+
+
+def test_detail_key_newline_collapsed() -> None:
+    """A detail key with a newline gives exactly one line with single spaces."""
+    asset = {
+        "id": "a1",
+        "domain": "home",
+        "name": "Honda CRV",
+        "details_json": {"color\n  key": "red", "year": "2020"},
+    }
+    _, text = render("assets", asset, asset_slugs={})
+    lines = text.split("\n")
+    detail_lines = [line for line in lines if line.startswith("- color")]
+    assert len(detail_lines) == 1
+    assert detail_lines[0] == "- color key: red"

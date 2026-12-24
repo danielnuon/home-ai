@@ -172,7 +172,7 @@ def _kept_lines(table: str, row: Row) -> list[str]:
         val = row[col]
         if val is None or val == "":
             continue
-        if col == "links_json" and isinstance(val, dict) and len(val) == 0:
+        if col == "links_json" and str(val).strip() == "{}":
             continue
         lines.append(f"- {col}: {' '.join(str(val).split())}")
     return lines
@@ -338,5 +338,5 @@ def render(table: str, row: Row, *, asset_slugs: Mapping[str, str]) -> tuple[str
     kept = _kept_lines(table, row)
     if kept:
         text += "\n" + "\n".join(kept)
-    text += "\nMigrated from personal.db " + table + " " + row_id + "."
+    text += "\n\nMigrated from personal.db " + table + " " + row_id + "."
     return rel, text
