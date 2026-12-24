@@ -283,3 +283,28 @@ def test_a_failed_look_says_so(main: Main, fault: Callable[[Main], None]) -> Non
     fault(main)
     assert main.look() == ["main: not checked"]
     assert (main.queue / main_heal.CHECKED).stat().st_mtime == before
+
+
+def test_the_item_keeps_the_first_commit_when_main_moves(main: Main) -> None:
+    """A commit on top of the red ones doesn't rename the item."""
+    main.look((B, "red"), (A, "red"))
+    assert main.look((C, "red"), (B, "red"), (A, "red")) == ["main: fix requested"]
+    assert [p.name for p in (main.queue / "work").iterdir()] == [f"heal-{A[:12]}"]
+
+
+def test_a_waiting_case_does_not_choose_the_first_commit(main: Main) -> None:
+    """Only the red commit counts, not the one that was waited for."""
+    main.look((A, "pending"))
+    assert main.look((B, "red"), (A, "pending")) == ["main: checks run again"]
+    assert main.case()["first"] == B
+
+
+def test_a_linked_mark_is_refused(main: Main) -> None:
+    """The time of another file never changes."""
+    main.look((A, "green"))
+    mark = main.queue / main_heal.CHECKED
+    target = mark.rename(main.queue / "other")
+    mark.symlink_to(target)
+    before = target.stat().st_mtime
+    assert main.look() == ["main: not checked"]
+    assert target.stat().st_mtime == before
