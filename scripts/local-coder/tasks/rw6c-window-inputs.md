@@ -7,7 +7,7 @@ steps: 30
 minutes: 25
 data_class: public
 depends_on: [rw5-window-requests]
-gates: [done:lr7-plan-reviews, done:rw3-window-request, done:rw4-window-phases]
+gates: [done:lr7-plan-reviews, done:rw3-window-request, done:rw4c-day-closing]
 allowed_paths:
   - scripts/local-coder/task_queue.py
   - config/factory/review_window.json

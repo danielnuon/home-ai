@@ -11,8 +11,8 @@ allowed_paths:
   - tests/aiplatform/test_lr2_read_review.py
 checks:
   - python -m pytest -q tests/aiplatform/test_lr2_read_review.py
-  - ruff check tests/aiplatform/test_lr2_read_review.py
-  - ruff format --check tests/aiplatform/test_lr2_read_review.py
+  - sh -c "ruff check tests/aiplatform/test_lr2_read_review.py"
+  - sh -c "ruff format --check tests/aiplatform/test_lr2_read_review.py"
 ---
 # Local reviewer: a nesting test that depends on the Python version
 

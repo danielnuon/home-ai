@@ -26,12 +26,16 @@ from pathlib import Path
 path = Path("scripts/local-coder/task_queue.py")
 text = path.read_text()
 old = """import occupancy
-import run_export
 """
 new = """import local_review
 import occupancy
+"""
+assert text.count(old) == 1, old
+text = text.replace(old, new)
+old = """import review_fix
+"""
+new = """import review_fix
 import review_job
-import run_export
 """
 assert text.count(old) == 1, old
 text = text.replace(old, new)
