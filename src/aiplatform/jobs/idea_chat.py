@@ -12,7 +12,6 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NoReturn
 
 MAX_QUESTIONS = 3
 """Most clarifying questions the planner may ask in one round."""
@@ -28,18 +27,6 @@ QUESTION_PROMPT = (
     "Never promote the idea, start work or say it is approved."
 )
 """The planner's system text for a question round."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 @dataclass(frozen=True)
@@ -154,6 +141,9 @@ def request_text(framed: str, idea_id: str) -> str:
     Raises:
         ValueError: ``framed`` is blank or ``idea_id`` is not of that form. The message does
             not contain either value.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = framed, idea_id
-    _not_written("ic5-request-text")
+    """
+    if not framed.strip():
+        raise ValueError("framed is blank")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", idea_id):
+        raise ValueError("invalid idea_id")
+    return f"# Request from idea {idea_id}\n\n{framed.strip()}\n"
