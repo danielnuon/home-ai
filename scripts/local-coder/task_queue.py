@@ -102,7 +102,7 @@ INFRA_BACKOFF_S = 900
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
 EXPORT_EVENTS = 40
 """How many of the latest events Brain shows."""
-EXPORT_TASKS = 800
+EXPORT_TASKS = 600
 """Brain reads at most 1,000 tasks and 1,000,000 bytes."""
 EXPORT_TEXT_CAP = 300
 """Longest title or note exported; agent output can end up in a note."""

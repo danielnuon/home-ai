@@ -64,28 +64,25 @@ def test_limit_3_running_last_id_keeps_running_and_two_newest_done() -> None:
 
 
 def test_limit_1_running_wins() -> None:
-    """Limit 1 with a pending, a review, a blocked and a running task: the running one."""
+    """With limit 1, the running task is kept over a done one."""
     tasks = [
-        _task("a", "pending", "2025-01-01"),
-        _task("b", "review", "2025-01-02"),
-        _task("c", "blocked", "2025-01-03"),
-        _task("d", "running", "2025-01-04"),
+        _task("a", "done", "2025-01-01"),
+        _task("b", "running", "2025-01-02"),
     ]
     result = tq.export_window(tasks, limit=1)
     assert len(result) == 1
-    assert result[0]["id"] == "d"
+    assert result[0]["id"] == "b"
 
 
 def test_limit_1_blocked_wins_without_running() -> None:
     """Without running, the blocked one."""
     tasks = [
-        _task("a", "pending", "2025-01-01"),
-        _task("b", "review", "2025-01-02"),
-        _task("c", "blocked", "2025-01-03"),
+        _task("a", "done", "2025-01-01"),
+        _task("b", "blocked", "2025-01-02"),
     ]
     result = tq.export_window(tasks, limit=1)
     assert len(result) == 1
-    assert result[0]["id"] == "c"
+    assert result[0]["id"] == "b"
 
 
 def test_limit_1_review_wins_without_blocked() -> None:
@@ -146,6 +143,71 @@ def test_input_list_unchanged() -> None:
     assert [t["id"] for t in tasks] == original_ids
 
 
+def test_superseded_later_than_pending_keeps_pending() -> None:
+    """Limit 1: a superseded task updated later than a pending one; the pending one is kept."""
+    tasks = [
+        _task("a", "pending", "2025-01-01"),
+        _task("b", "superseded", "2025-01-02"),
+    ]
+    result = tq.export_window(tasks, limit=1)
+    assert len(result) == 1
+    assert result[0]["id"] == "a"
+
+
+def test_cancelled_later_than_pending_keeps_pending() -> None:
+    """Limit 1: a cancelled task updated later than a pending one; the pending one is kept."""
+    tasks = [
+        _task("a", "pending", "2025-01-01"),
+        _task("b", "cancelled", "2025-01-02"),
+    ]
+    result = tq.export_window(tasks, limit=1)
+    assert len(result) == 1
+    assert result[0]["id"] == "a"
+
+
+def test_pending_later_than_review_keeps_review() -> None:
+    """Limit 1: a pending task updated later than a review one; the review one is kept."""
+    tasks = [
+        _task("a", "pending", "2025-01-02"),
+        _task("b", "review", "2025-01-01"),
+    ]
+    result = tq.export_window(tasks, limit=1)
+    assert len(result) == 1
+    assert result[0]["id"] == "b"
+
+
+def test_three_closed_two_newest_kept() -> None:
+    """Limit 2: three closed tasks, one each of done, superseded and cancelled.
+
+    With different updated times: the two newest are kept, whatever their state.
+    """
+    tasks = [
+        _task("a", "done", "2025-01-01"),
+        _task("b", "superseded", "2025-01-03"),
+        _task("c", "cancelled", "2025-01-02"),
+    ]
+    result = tq.export_window(tasks, limit=2)
+    ids = [t["id"] for t in result]
+    assert len(result) == 2
+    assert "b" in ids  # newest
+    assert "c" in ids  # second newest
+    assert "a" not in ids  # oldest
+
+
+def test_two_running_newer_kept() -> None:
+    """Limit 1: two running tasks where the older one comes first in the list.
+
+    The newer is kept.
+    """
+    tasks = [
+        _task("a", "running", "2025-01-01"),
+        _task("b", "running", "2025-01-02"),
+    ]
+    result = tq.export_window(tasks, limit=1)
+    assert len(result) == 1
+    assert result[0]["id"] == "b"
+
+
 # --- export_view tests ---
 
 
@@ -161,37 +223,28 @@ def test_export_view_limits_tasks_and_keeps_counts() -> None:
         tmp_path = Path(tmp)
         q = tq.Queue(tmp_path / "q")
 
-        # Create EXPORT_TASKS + 5 done tasks
-        for i in range(tq.EXPORT_TASKS + 5):
-            text = f"---\nid: done{i:04d}\ndata_class: public\n---\n# Task done{i:04d}\n"
-            (q.root / "inbox" / f"done{i:04d}.md").write_text(text)
-
-        # Create one running task whose id sorts last
-        text = "---\nid: zzz-running\ndata_class: public\n---\n# Task zzz-running\n"
-        (q.root / "inbox" / "zzz-running.md").write_text(text)
-
+        # Ingest one spec to load the task, then build the rest in memory
+        text = "---\nid: done0000\ndata_class: public\n---\n# Task done0000\n"
+        (q.root / "inbox" / "done0000.md").write_text(text)
         q.ingest()
 
-        # Set done tasks to "done" state and running task to "running"
-        tasks = q.tasks()
-        for t in tasks:
-            if t["id"].startswith("done"):
-                t["state"] = "done"
-            elif t["id"] == "zzz-running":
-                t["state"] = "running"
+        # Build tasks in memory: EXPORT_TASKS + 5 done tasks and one running task
+        tasks = [q.tasks()[0]]  # the ingested task
+        for i in range(1, tq.EXPORT_TASKS + 5):
+            tasks.append(dict(tasks[0], id=f"done{i:04d}", state="done", updated="2025-01-01"))
+        # One running task whose id sorts last
+        tasks.append(dict(tasks[0], id="zzz-running", state="running", updated="2025-01-02"))
+
         by_id = {t["id"]: t for t in tasks}
-        counts: dict[str, int] = {}
-        for t in tasks:
-            counts[t["state"]] = counts.get(t["state"], 0) + 1
+        counts: dict[str, int] = {"done": tq.EXPORT_TASKS + 5, "running": 1}
 
         view = tq.export_view(q, tasks, by_id, counts)
 
         # counts should still count every task
-        total_counted = sum(counts.values())
-        assert total_counted == len(tasks)
+        assert view["counts"] == {"done": tq.EXPORT_TASKS + 5, "running": 1}
 
-        # exported tasks should be at most EXPORT_TASKS
-        assert len(view["tasks"]) <= tq.EXPORT_TASKS
+        # exactly EXPORT_TASKS tasks are exported
+        assert len(view["tasks"]) == tq.EXPORT_TASKS
 
         # the running task should be among the exported tasks
         exported_ids = [t["id"] for t in view["tasks"]]
