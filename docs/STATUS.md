@@ -123,7 +123,7 @@ Live verification of the new card follows installation.
   opens with the Live deck (speed and each agent in orbit once, asleep when it has no job), eight numbers, the working jobs
   as cards, what failed, what just finished, what is next and the last 24 hours; each number, face,
   card, row and hour opens the jobs behind it. Today's Live widget shows the same deck and replaces
-  the temporary Jobs widget. Build jobs wear eight agents, one for each queue worker: Bedrock, Mantle, Basalt, Magma, Core, Flint, Geode and Quartz. Past four at once, Jobs lists them as rows. The deck
+  the temporary Jobs widget. Build jobs wear eight agents, one for each queue worker: Bedrock, Mantle, Basalt, Magma, Core, Flint, Geode and Quartz. Past four at once, Jobs lists them as rows. A worker past the eighth shows as a plain numbered builder. The deck
   shows those whose worker is on. Brain counts two workers until the queue reports how many it runs (spec wk2). The next stop on a build job is "Cloud reviewer", with a cloud icon: the
   queue does not know which of them reviews it. The deck shows each job's newest writing speed once the Mac's queue runs this version
   of the runner; a job with none says "speed not reported". The queue has more tasks than

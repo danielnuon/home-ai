@@ -273,9 +273,29 @@ export const EMBLEMS: Record<string, ReactNode> = {
   Vitals: <path d="M23 34v4.3a2.2 2.2 0 1 0 2 0v-4.3a1 1 0 0 0-2 0zM24 38.6v-2.4" />,
 };
 
+/** A builder without a name of its own wears its number. */
+const NUMBERED = /^Builder (\d+)$/;
+
+function numberMark(name: string): ReactNode {
+  const number = NUMBERED.exec(name)?.[1];
+  if (!number) return null;
+  return (
+    <text
+      x="24"
+      y="41"
+      textAnchor="middle"
+      fontSize="10"
+      fontWeight="700"
+      className="emblem-number"
+    >
+      {number}
+    </text>
+  );
+}
+
 /** The mark on an employee's face, or nothing for a face without one. */
 export function Emblem({ name }: { name: string }) {
-  const mark = EMBLEMS[name];
+  const mark = EMBLEMS[name] ?? numberMark(name);
   if (!mark) return null;
   return (
     <svg className="avatar-emblem" viewBox="0 0 48 48" aria-hidden="true">

@@ -31,11 +31,11 @@ export function JobsDeck({ tasks, workers }: { tasks: QueueTask[]; workers: numb
       tokens_per_second: runs[index]?.data?.tokens_per_second ?? null,
     };
   });
-  const busy = new Set([...agents.values()].map((agent) => agent.id));
+  const busy = new Set([...agents.values()].map((agent) => agent.name));
   const asleep = team(workers)
-    .filter((agent) => !busy.has(agent.id))
+    .filter((agent) => !busy.has(agent.name))
     .map((agent): DeckFace => ({
-      id: `/personas/${agent.id}`,
+      id: agent.page,
       employee_name: agent.name,
       department: agent.department,
       item: agent.name,

@@ -9,7 +9,7 @@ import type { LocalQueueOverview } from "../../api/types";
 import { QueryState } from "../../components/QueryState";
 import { JobsDeck } from "./JobsDeck";
 import { NothingRunning, WorkingRow } from "./Working";
-import { ago, crew, FEW } from "./words";
+import { ago, crew, FEW, overdueFirst } from "./words";
 
 /** The deck and its rows, or why there is nothing to show. */
 function Body({ overview }: { overview: LocalQueueOverview }) {
@@ -29,9 +29,11 @@ function Body({ overview }: { overview: LocalQueueOverview }) {
         <NothingRunning waiting={waiting} />
       ) : (
         <div className="list">
-          {running.slice(0, FEW).map((task) => (
-            <WorkingRow key={task.id} task={task} agent={agents.get(task.id)} />
-          ))}
+          {overdueFirst(running)
+            .slice(0, FEW)
+            .map((task) => (
+              <WorkingRow key={task.id} task={task} agent={agents.get(task.id)} />
+            ))}
           {running.length > FEW && (
             <Link to="/agents?show=working" className="list-row">
               <span className="grow">{running.length - FEW} more working</span>

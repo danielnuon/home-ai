@@ -1726,6 +1726,13 @@ dl.list.facts {
   }
 }
 
+/* A numbered builder's mark is filled text; the other marks are lines */
+.emblem-number {
+  fill: currentColor;
+  stroke: none;
+  font-family: var(--font-mono);
+}
+
 /* One ring for everyone needs the height for a number under each face. */
 .live-orbit.full,
 .field-card .live-orbit.full {

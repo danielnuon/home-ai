@@ -9,7 +9,16 @@ import { Link } from "react-router-dom";
 import { useLocalQueueRun } from "../../api/queries";
 import type { QueueRun, QueueTask } from "../../api/types";
 import { Avatar } from "../../components/Avatar";
-import { type Agent, crew, FEW, jobLink, latestReason, SHOWN, titleOf } from "./words";
+import {
+  type Agent,
+  crew,
+  FEW,
+  jobLink,
+  latestReason,
+  overdueFirst,
+  SHOWN,
+  titleOf,
+} from "./words";
 
 /** The current time, every ten seconds while mounted: the cards count in minutes. */
 function useNow(): number {
@@ -80,7 +89,7 @@ function Handoff({ from }: { from: Agent }) {
   return (
     <ol className="relay" aria-label="Who works on this job">
       <li className="relay-step">
-        <Link to={`/personas/${from.id}`} className="relay-stop state-running">
+        <Link to={from.page} className="relay-stop state-running">
           <Avatar
             department={from.department}
             state="generating"
@@ -170,7 +179,7 @@ function WorkingCard({ task, agent, now }: { task: QueueTask; agent?: Agent; now
   );
 }
 
-/** One working job: its agent, what the agent last said, and how fast it writes. */
+/** One working job: its agent, what the agent last said, and its speed, or that it is taking long. */
 export function WorkingRow({ task, agent }: { task: QueueTask; agent?: Agent }) {
   const { data: run } = useLocalQueueRun(
     SHOWN.has(task.data_class) ? task.id : null,
@@ -195,7 +204,11 @@ export function WorkingRow({ task, agent }: { task: QueueTask; agent?: Agent }) 
           <Doing task={task} run={run} />
         </span>
       </span>
-      <Speed run={run} />
+      {task.overdue ? (
+        <span className="state-pill state-waiting">taking long</span>
+      ) : (
+        <Speed run={run} />
+      )}
     </Link>
   );
 }
@@ -209,7 +222,7 @@ export function Working({ tasks, waiting }: { tasks: QueueTask[]; waiting: numbe
   if (running.length > FEW) {
     return (
       <div className="list">
-        {running.map((task) => (
+        {overdueFirst(running).map((task) => (
           <WorkingRow key={task.id} task={task} agent={agents.get(task.id)} />
         ))}
       </div>

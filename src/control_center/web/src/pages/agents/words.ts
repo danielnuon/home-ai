@@ -165,58 +165,84 @@ export function roughly(minutes: number): string {
   return minutes < 90 ? `${Math.max(1, Math.round(minutes))} min` : `${Math.round(minutes / 60)} h`;
 }
 
-/** An agent as a job card shows it: its name, its face and its Personas page. */
+/** An agent as a job card shows it: its name, its face and the page it opens. */
 export interface Agent {
   name: string;
   department: FaceGroup;
-  id: string;
+  page: string;
 }
 
 /** Who runs everyday jobs. */
-const ATLAS: Agent = { name: "Atlas", department: "personal", id: "po-1-atlas" };
-const BEDROCK: Agent = { name: "Bedrock", department: "foundation", id: "eng-0-bedrock" };
+const ATLAS: Agent = { name: "Atlas", department: "personal", page: "/personas/po-1-atlas" };
 
 /** The agents that build, one for each worker of the queue, in the workers' order. */
-const BUILDERS: Agent[] = [
-  BEDROCK,
-  { name: "Mantle", department: "mantle", id: "eng-0-mantle" },
-  { name: "Basalt", department: "basalt", id: "eng-0-basalt" },
-  { name: "Magma", department: "magma", id: "eng-0-magma" },
-  { name: "Core", department: "core", id: "eng-0-core" },
-  { name: "Flint", department: "flint", id: "eng-0-flint" },
-  { name: "Geode", department: "geode", id: "eng-0-geode" },
-  { name: "Quartz", department: "quartz", id: "eng-0-quartz" },
-];
+const BUILDERS: Agent[] = (
+  [
+    ["Bedrock", "foundation"],
+    ["Mantle", "mantle"],
+    ["Basalt", "basalt"],
+    ["Magma", "magma"],
+    ["Core", "core"],
+    ["Flint", "flint"],
+    ["Geode", "geode"],
+    ["Quartz", "quartz"],
+  ] as const
+).map(([name, department]) => ({
+  name,
+  department,
+  page: `/personas/eng-0-${name.toLowerCase()}`,
+}));
+
 /** Past this many jobs at once, the working jobs show as rows instead of cards. */
 export const FEW = 4;
+
+/** Jobs that are taking long before the rest, so a long list never hides a stuck one. */
+export function overdueFirst(tasks: QueueTask[]): QueueTask[] {
+  return [...tasks].sort((a, b) => Number(b.overdue) - Number(a.overdue));
+}
+
+/** The agent of a worker, counted from 1. Past the named ones, a plain one wears its number. */
+function builder(worker: number): Agent {
+  return (
+    BUILDERS[worker - 1] ?? {
+      name: `Builder ${worker}`,
+      department: "builder",
+      // It has no page of its own; the number keeps the address of each one different.
+      page: `/personas?builder=${worker}`,
+    }
+  );
+}
 
 /**
  * Everyone who works a queue that runs `workers` jobs at once, as the deck shows them; whoever has
  * no job sleeps. A builder whose worker is not switched on is left out: it is not resting.
  */
 export function team(workers: number): Agent[] {
-  return [...BUILDERS.slice(0, workers), ATLAS];
+  return [...Array.from({ length: workers }, (_, index) => builder(index + 1)), ATLAS];
 }
 
 /**
  * Who has each running job, by job id. A build job belongs to the worker the queue names; from a
  * queue that names none, the job that started first is Bedrock's. Two build jobs never share an
- * agent. Everyday jobs are Atlas's.
+ * agent, however many run. Everyday jobs are Atlas's.
  */
 export function crew(tasks: QueueTask[]): Map<string, Agent> {
   const running = tasks.filter((task) => task.state === "running");
   const agents = new Map(running.map((task) => [task.id, ATLAS]));
-  const free = [...BUILDERS];
-  const take = (task: QueueTask, agent: Agent | undefined) => {
-    if (!agent || !free.includes(agent)) return false;
-    free.splice(free.indexOf(agent), 1);
-    agents.set(task.id, agent);
+  const taken = new Set<number>();
+  const take = (task: QueueTask, worker: number) => {
+    if (worker < 1 || taken.has(worker)) return false;
+    taken.add(worker);
+    agents.set(task.id, builder(worker));
     return true;
   };
   const building = running
     .filter((task) => task.job === "code")
     .sort((a, b) => (a.started ?? "").localeCompare(b.started ?? "") || a.id.localeCompare(b.id));
-  const unnamed = building.filter((task) => !take(task, BUILDERS[(task.worker ?? 0) - 1]));
-  for (const task of unnamed) if (!take(task, free[0])) agents.set(task.id, BEDROCK);
+  const unnamed = building.filter((task) => !take(task, task.worker ?? 0));
+  for (const task of unnamed) {
+    let worker = 1;
+    while (!take(task, worker)) worker += 1;
+  }
   return agents;
 }

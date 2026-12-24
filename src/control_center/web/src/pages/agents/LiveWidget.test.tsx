@@ -42,6 +42,18 @@ test("the widget shows who is doing what, and every row opens its job", async ()
   expect(sent.every((request) => request.method === "GET")).toBe(true);
 });
 
+test("a job that takes long is listed first and says so", async () => {
+  const queue = localQueue();
+  queue.tasks = queue.tasks.map((each) => ({ ...each, overdue: each.id === "garden-7" }));
+  fakeServer({ "GET /api/v1/local-queue": () => queue, ...RUNS });
+  renderPage(<LiveWidget />);
+  const row = await screen.findByRole("link", { name: /Geode · .*taking long/ });
+  expect(row).toHaveAttribute("href", "/agents?job=garden-7");
+  expect(screen.getAllByText("taking long")).toHaveLength(1);
+  const first = screen.getAllByRole("link", { name: / · Garden app/ })[0];
+  expect(first).toBe(row);
+});
+
 test("with nothing running it says how many wait", async () => {
   const quiet = localQueue();
   quiet.tasks = quiet.tasks.filter((task) => task.state !== "running");

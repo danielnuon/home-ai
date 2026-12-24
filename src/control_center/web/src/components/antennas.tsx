@@ -7,7 +7,7 @@ import type { Department } from "../api/types";
 
 /** A builder's own group: the builders were here before the departments, and each has its own look. */
 type BuilderGroup =
-  "foundation" | "mantle" | "basalt" | "magma" | "core" | "flint" | "geode" | "quartz";
+  "foundation" | "mantle" | "basalt" | "magma" | "core" | "flint" | "geode" | "quartz" | "builder";
 /** A department, or one builder's group. */
 export type FaceGroup = Department | BuilderGroup;
 
@@ -70,6 +70,8 @@ const ANTENNAS: Record<FaceGroup, ReactNode> = {
       <path d="M27.5 15l3.8-1.5 4.2-6.8-.6-4.2-3.9 1.7-4.5 7z" />
     </>
   ),
+  /** A builder with no name yet: a plain cap, the same for all of them. */
+  builder: <rect x="17" y="8" width="14" height="6" rx="2" />,
   engineering: (
     <>
       <rect x="16" y="4" width="2.5" height="9" rx="1.25" />
