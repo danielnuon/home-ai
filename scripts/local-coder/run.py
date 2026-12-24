@@ -246,10 +246,15 @@ def git(repo: Path, *args: str) -> str:
     ).stdout
 
 
-def reset_git(repo: Path, config: bytes) -> None:
-    """Put back the task clone's git config and remove any hooks the agent added."""
-    (repo / ".git" / "config").write_bytes(config)
-    shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
+def keep_git(repo: Path, folder: Path) -> None:
+    """Copy ``repo``'s git folder out of the agent's reach, before the agent starts."""
+    shutil.copytree(repo / ".git", folder / ".git", symlinks=True)
+
+
+def stage_all(repo: Path, folder: Path) -> None:
+    """Stage every file of ``repo`` in the kept git folder; the clone's own one is never read."""
+    kept = (folder / ".git").resolve()
+    git(repo, "--git-dir", str(kept), "--work-tree", ".", "add", "-A")
 
 
 def staged_changes(repo: Path, base_sha: str) -> tuple[str, list[str], str]:
@@ -382,7 +387,8 @@ def main() -> None:
     git(repo, "checkout", "-q", "--detach", base_sha)
     git(repo, "remote", "remove", "origin")
     shutil.rmtree(repo / ".git" / "hooks", ignore_errors=True)
-    git_config = (repo / ".git" / "config").read_bytes()
+    host = task_dir / "host"
+    keep_git(repo, host)
     if args.review_model:
         write_change(repo, args.review_base, base_sha)
 
@@ -416,12 +422,11 @@ def main() -> None:
         if server:
             server.terminate()
 
-    # The patch is made on the host, from the task clone, so the agent cannot shape it. The agent
-    # could write the clone's .git too, so its config and hooks are put back first: host git must
-    # not pick up an fsmonitor, hooks path or filter the agent planted.
-    reset_git(repo, git_config)
-    git(repo, "add", "-A")
-    patch, touched, numstat = staged_changes(repo, base_sha)
+    # The patch is made on the host with the git folder kept before the agent started. The agent
+    # could write the clone's own .git, and its container may still be stopping, so no host git
+    # command reads that folder again.
+    stage_all(repo, host)
+    patch, touched, numstat = staged_changes(host, base_sha)
     (task_dir / "patch.diff").write_text(patch)
     timeline.final(
         agent.n_calls,
@@ -454,6 +459,7 @@ def main() -> None:
     with (TASKS / "runs.jsonl").open("a") as ledger:
         ledger.write(json.dumps({k: v for k, v in result.items() if k != "submission"}) + "\n")
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    shutil.rmtree(host, ignore_errors=True)
 
 
 if __name__ == "__main__":
