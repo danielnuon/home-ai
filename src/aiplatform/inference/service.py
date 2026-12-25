@@ -13,6 +13,9 @@ token, which is how the Owner's Stop reaches the GPU; the records still follow, 
 ``GET /v1/status`` reports the pool for the router and Brain. ``POST /v1/mode`` opens the nightly
 review window for some minutes, or closes it. Only the task queue calls it, with the token it
 already holds; the coding sandbox never has that token.
+
+``GET /v1/images``, ``POST /v1/images`` and ``POST /v1/images/cancel`` serve image jobs
+when an ``ImageDesk`` is configured.
 """
 
 import argparse
@@ -21,6 +24,7 @@ import hmac
 import json
 import logging
 import threading
+import time
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,6 +35,8 @@ from aiplatform.inference.arbiter import Arbiter, ArbiterSettings, Mode, SwitchR
 from aiplatform.inference.engine import Engine, Token
 from aiplatform.inference.families import Family
 from aiplatform.inference.first_word import DEFAULT_PATH, FirstWord, append
+from aiplatform.inference.image_jobs import ImageError
+from aiplatform.inference.image_service import ImageDesk
 from aiplatform.inference.ledger import CallRecord
 from aiplatform.inference.mlx_engine import MlxLmEngine
 from aiplatform.inference.worker import (
@@ -121,13 +127,20 @@ def _messages(raw: Any) -> list[dict[str, Any]]:
 class WorkerService:
     """The worker behind the HTTP handler; one per process."""
 
-    def __init__(self, worker: Worker, token: str, timings: Path | None = None) -> None:
+    def __init__(
+        self,
+        worker: Worker,
+        token: str,
+        timings: Path | None = None,
+        images: ImageDesk | None = None,
+    ) -> None:
         """Serve ``worker`` to callers holding ``token``; chat's times go to ``timings``."""
         if len(token) < 32:
             raise ValueError("the worker token must be at least 32 characters")
         self.worker = worker
         self.token = token
         self.timings = timings
+        self.images = images
         self.running: dict[str, Call] = {}
         self.guard = threading.Lock()
         self.window_timer: threading.Timer | None = None
@@ -226,7 +239,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:
-        """``/health`` for anyone on loopback; ``/v1/status`` with the token."""
+        """``/health`` for anyone on loopback; ``/v1/status`` and ``/v1/images`` with the token."""
         service = self.server.service
         if self.path == "/health":
             self._json(200, {"ok": True})
@@ -234,6 +247,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(401, {"error": "unauthorized"})
         elif self.path == "/v1/status":
             self._json(200, service.status())
+        elif self.path == "/v1/images":
+            if service.images is None:
+                self._json(404, {"error": "not_found"})
+            else:
+                try:
+                    self._json(200, service.images.listing())
+                except ImageError as exc:
+                    self._json(400, {"error": "bad_request", "message": str(exc)})
         else:
             self._json(404, {"error": "not_found"})
 
@@ -243,9 +264,58 @@ class _Handler(BaseHTTPRequestHandler):
         if not service.authorized(self.headers.get("Authorization")):
             self._json(401, {"error": "unauthorized"})
             return
+        if self.path == "/v1/images":
+            self._handle_images(service)
+            return
+        if self.path == "/v1/images/cancel":
+            self._handle_images_cancel(service)
+            return
         if self.path not in ("/v1/run", "/v1/cancel", "/v1/mode"):
             self._json(404, {"error": "not_found"})
             return
+        self._handle_run(service)
+
+    def _handle_images(self, service: WorkerService) -> None:
+        """Serve ``POST /v1/images``: submit a new image job."""
+        if service.images is None:
+            self._json(404, {"error": "not_found"})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= MAX_BODY:
+            self._json(413, {"error": "bad_request", "message": "body missing or too large"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, AttributeError) as exc:
+            self._json(400, {"error": "bad_request", "message": str(exc)})
+            return
+        try:
+            self._json(200, service.images.submit(body))
+        except ImageError as exc:
+            self._json(400, {"error": "bad_request", "message": str(exc)})
+
+    def _handle_images_cancel(self, service: WorkerService) -> None:
+        """Serve ``POST /v1/images/cancel``: cancel a queued image job."""
+        if service.images is None:
+            self._json(404, {"error": "not_found"})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= MAX_BODY:
+            self._json(413, {"error": "bad_request", "message": "body missing or too large"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length))
+            job_id = str(body.get("id", ""))
+        except (ValueError, AttributeError) as exc:
+            self._json(400, {"error": "bad_request", "message": str(exc)})
+            return
+        try:
+            self._json(200, service.images.cancel(job_id))
+        except ImageError as exc:
+            self._json(400, {"error": "bad_request", "message": str(exc)})
+
+    def _handle_run(self, service: WorkerService) -> None:
+        """Serve ``/v1/run``, ``/v1/cancel`` and ``/v1/mode``."""
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 < length <= MAX_BODY:
             self._json(413, {"error": "bad_request", "message": "body missing or too large"})
@@ -379,6 +449,12 @@ def main(argv: list[str] | None = None) -> None:
         help="batch streams at once; default: the lock's plan",
         choices=range(1, LOCAL_CONCURRENCY_LIMIT + 1),
     )
+    parser.add_argument(
+        "--images-db",
+        type=Path,
+        default=None,
+        help="path to the image jobs database (enables image endpoints)",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     lock = lockfile.load(args.lock)
@@ -393,7 +469,8 @@ def main(argv: list[str] | None = None) -> None:
         args.batch_decode,
         args.batch_streams,
     )
-    service = WorkerService(worker, args.token_file.read_text().strip(), args.timings)
+    images = ImageDesk(args.images_db, time.time) if args.images_db else None
+    service = WorkerService(worker, args.token_file.read_text().strip(), args.timings, images)
     _Server(("127.0.0.1", args.port), service).serve_forever()
 
 
