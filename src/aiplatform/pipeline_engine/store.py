@@ -345,12 +345,28 @@ class WorkStore:
             cursor = by_id.get(cursor.parent_id or "")
         return out[::-1]
 
+    def steps(self, reply_id: str) -> list[Turn]:
+        """The tool calls made while writing the reply ``reply_id``, in order."""
+        rows = self._rows(
+            "SELECT * FROM turns WHERE parent_id = ? AND author = 'tool' ORDER BY time, rowid",
+            reply_id,
+        )
+        return [Turn(**row) for row in rows]
+
     def leaf(self, thread_id: str, turn_id: str) -> str:
-        """The newest turn on the branch that runs through ``turn_id``."""
-        turns = self.turns(thread_id)
+        """The newest turn on the branch that runs through ``turn_id``, skipping tool turns.
+
+        Tool turns are never the leaf.
+        """
+        by_id = {turn.id: turn for turn in self.turns(thread_id)}
         current = turn_id
         while True:
-            children = [t for t in turns if t.parent_id == current]
+            # If current is a tool turn, walk up to its parent first
+            current_turn = by_id.get(current)
+            if current_turn is not None and current_turn.author == "tool":
+                current = current_turn.parent_id or ""
+                continue
+            children = [t for t in by_id.values() if t.parent_id == current and t.author != "tool"]
             if not children:
                 return current
             current = children[-1].id
