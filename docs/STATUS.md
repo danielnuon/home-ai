@@ -58,8 +58,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties. The installer
   makes its folder (`ob6`; it needs one more install at the desk). Brain can write a request
   (`ob3`), and the queue checks each file (`ob1`, `ob1c`), stores it (`ob2`) and does so on every
-  pass (`ob5`, `ob5b`). Brain can leave an approval or a cancel there too (`ob4`); its routes
-  don't call that yet (`rq3`). The Owner reruns
+  pass (`ob5`, `ob5b`). The installed Brain reads the requests
+  and hands over an approval or a cancel (`ob4`, `rq3`, `rq6`); one test joins both sides from
+  the request to the queued tasks (`test_e2e1_request_to_plan.py`). The page stays closed until
+  the idea chat is in. The Owner reruns
   `install-queue.sh` so that a new file wakes the queue; until then it looks every 15 minutes.
 - Nothing starts the integrator or the validator yet. The pass that runs both is written (`fw1`,
   `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. It tells a work item that CI
