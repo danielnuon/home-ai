@@ -69,10 +69,10 @@ def test_destinations_no_restricted_or_unknown(vault: VaultService) -> None:
         assert dest["cls"] in ("public", "internal")
 
 
-def test_areas_is_empty(vault: VaultService) -> None:
-    """The areas list is still empty after refresh."""
+def test_only_locked_areas_show_without_notes(vault: VaultService) -> None:
+    """No open area has a card after refresh; the restricted ones are there, locked."""
     answer = vault.handle(BRAIN, {"op": "brain.areas"})
-    assert answer.get("areas", []) == []
+    assert {(a["cls"], a["locked"]) for a in answer["areas"]} == {("restricted", True)}
 
 
 def test_capture_succeeds_for_each_destination(vault: VaultService) -> None:

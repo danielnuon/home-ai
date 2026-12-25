@@ -28,6 +28,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from aiplatform.aivault import listings
 from aiplatform.ipc import Json
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.index import Index
@@ -59,6 +60,10 @@ AREAS: dict[str, tuple[str, DataClass]] = {
 """The default areas (spec v2 7.1) and each one's class. An area's class decides who sees it."""
 BRAIN_CLASSES = (DataClass.PUBLIC, DataClass.INTERNAL)
 """What Brain may see without a step-up."""
+_HIDDEN_AREAS = tuple(sorted(area for area, (_, cls) in AREAS.items() if cls not in BRAIN_CLASSES))
+"""Areas whose notes stay out of Brain's lists, whatever folder they are in."""
+_NO_AREA = "no-area"
+"""The slug Brain gets for notes without an area, so their card has an address of its own."""
 CLASS_NAMES = {c.name.lower(): c for c in DataClass}
 LISTS = ("open_projects", "overdue", "due_soon", "waiting", "obligations")
 TODAY_LISTS = ("overdue", "due_soon", "waiting")
@@ -341,6 +346,7 @@ class VaultService:
                 "brain.area": self.brain_area,
                 "brain.note": self.brain_note,
                 "brain.today": self.brain_today,
+                "brain.recent": self.brain_recent,
                 "brain.capture": self.brain_capture,
                 "brain.idea": self.brain_idea,
             },
@@ -410,7 +416,7 @@ class VaultService:
             last = max((t["t"] for t in lists["_last"]), default=None)
             cards.append(
                 {
-                    "slug": area,
+                    "slug": area or _NO_AREA,
                     "name": AREAS.get(area, (area or "No area",))[0],
                     "cls": self._card_class(area),
                     **{name: len(lists[name]) for name in LISTS},
@@ -431,6 +437,43 @@ class VaultService:
                     }
                 )
         destinations.sort(key=lambda d: d["name"])
+        # Add restricted area cards
+        granted = self.stepped_up(None)
+        if granted:
+            areas, _ = self._rollup(DataClass.RESTRICTED)
+        else:
+            areas = {}
+        for area in AREAS:
+            if AREAS[area][1] != DataClass.RESTRICTED:
+                continue
+            if granted:
+                area_lists = areas.get(area)
+                if isinstance(area_lists, dict):
+                    populated: dict[str, list[dict[str, Any]]] = {
+                        name: [] for name in (*LISTS, "_last")
+                    }
+                    _add(populated, areas[area], DataClass.RESTRICTED, area)
+                    counts = {name: len(populated[name]) for name in LISTS}
+                    last = max((t["t"] for t in populated["_last"]), default=None)
+                    last_activity = (
+                        datetime.fromtimestamp(last, UTC).isoformat() if last is not None else None
+                    )
+                else:
+                    counts = {name: 0 for name in LISTS}
+                    last_activity = None
+            else:
+                counts = {name: 0 for name in LISTS}
+                last_activity = None
+            cards.append(
+                {
+                    "slug": area,
+                    "name": AREAS[area][0],
+                    "cls": "restricted",
+                    **counts,
+                    "last_activity": last_activity,
+                    "locked": not granted,
+                }
+            )
         problems = sum(self._problems(cls) for cls in BRAIN_CLASSES)
         updated = newest.isoformat() if newest else None
         return {
@@ -444,13 +487,27 @@ class VaultService:
         """One area's lists; a restricted area needs the step-up."""
         area = _text(request, "slug", 64)
         if area in AREAS and AREAS[area][1] not in BRAIN_CLASSES:
-            raise Refusal("step_up_required", "This area is restricted.")
+            if not self.stepped_up(request.get("proof")):
+                raise Refusal("step_up_required", "This area is restricted.")
+            areas, _ = self._rollup(DataClass.RESTRICTED)
+            if area not in areas or not isinstance(areas[area], dict):
+                raise Refusal("not_found", "No such area.")
+            lists: dict[str, list[dict[str, Any]]] = {name: [] for name in (*LISTS, "_last")}
+            _add(lists, areas[area], DataClass.RESTRICTED, area)
+            return {
+                "slug": area,
+                "name": AREAS.get(area, (area or "No area",))[0],
+                "cls": "restricted",
+                **{name: lists[name] for name in LISTS},
+            }
         merged, _ = self._merged()
+        if area == _NO_AREA and area not in merged:
+            area = ""
         if area not in merged:
             raise Refusal("not_found", "No such area.")
         lists = merged[area]
         return {
-            "slug": area,
+            "slug": area or _NO_AREA,
             "name": AREAS.get(area, (area or "No area",))[0],
             "cls": self._card_class(area),
             **{name: lists[name] for name in LISTS},
@@ -458,7 +515,12 @@ class VaultService:
 
     def brain_note(self, request: Json) -> Json:
         """One public or internal note, front matter and body."""
-        cls = _cls(request, BRAIN_CLASSES)
+        if request.get("cls") == "restricted":
+            if not self.stepped_up(request.get("proof")):
+                raise Refusal("step_up_required", "Restricted notes need your passkey.")
+            cls = _cls(request, (*BRAIN_CLASSES, DataClass.RESTRICTED))
+        else:
+            cls = _cls(request, BRAIN_CLASSES)
         rel = _text(request, "rel", 1024).split("#", 1)[0]
         text = _read(self.root, cls, rel)
         try:
@@ -486,6 +548,21 @@ class VaultService:
             out[name].sort(key=lambda item: (item.get("due") or "9999", str(item.get("rel"))))
             del out[name][TODAY_LIMIT:]
         return out
+
+    def brain_recent(self, request: Json) -> Json:
+        """The newest captures or drafts across Brain's classes, without the restricted areas."""
+        folder = _text(request, "folder", 32)
+        if folder not in listings.RECENT_FOLDERS:
+            raise Refusal("bad_request", "folder must be captures or drafts")
+        found: list[dict[str, Any]] = []
+        for cls in BRAIN_CLASSES:
+            index = self.index(cls)
+            with self._locks[cls]:
+                rows = listings.recent_notes(index.conn, folder, _HIDDEN_AREAS)
+            found.extend(row | {"cls": cls.name.lower()} for row in rows)
+        found.sort(key=lambda row: (row["cls"], row["rel"]))
+        found.sort(key=lambda row: row["written"], reverse=True)
+        return {"notes": found[: listings.RECENT_MAX]}
 
     def brain_capture(self, request: Json) -> Json:
         """A new note in ``<class>/captures/``, for a known area of that class."""

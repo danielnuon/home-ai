@@ -68,7 +68,8 @@ def area_items(index: Index, area: str, today: date) -> AreaRollup:
     """
     conn = index.conn
     rows = conn.execute(
-        "SELECT rel, type, title, status, due, next_action, lead_days FROM notes WHERE area = ?",
+        "SELECT rel, type, title, status, due, next_action, lead_days "
+        "FROM notes WHERE COALESCE(area, '') = ?",
         (area,),
     ).fetchall()
     open_projects: list[Item] = []
@@ -99,7 +100,9 @@ def area_items(index: Index, area: str, today: date) -> AreaRollup:
             "SELECT line, text FROM tasks WHERE rel = ? AND done = 0 ORDER BY line", (rel,)
         ):
             bucket.append(Item(f"{rel}#L{line}", text, due, title))
-    (last,) = conn.execute("SELECT MAX(mtime) FROM notes WHERE area = ?", (area,)).fetchone()
+    (last,) = conn.execute(
+        "SELECT MAX(mtime) FROM notes WHERE COALESCE(area, '') = ?", (area,)
+    ).fetchone()
     return AreaRollup(
         area=area,
         open_projects=_sorted(open_projects),
@@ -177,7 +180,9 @@ def rollup(index: Index, today: date) -> dict[str, AreaRollup]:
     Returns:
         Rollups by area.
     """
-    areas = {row[0] for row in index.conn.execute("SELECT DISTINCT area FROM notes").fetchall()}
+    # The index stores a missing area as NULL, which neither sorts with text nor equals it.
+    rows = index.conn.execute("SELECT DISTINCT COALESCE(area, '') FROM notes").fetchall()
+    areas = {row[0] for row in rows}
     return {area: area_items(index, area, today) for area in sorted(areas)}
 
 

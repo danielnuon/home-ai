@@ -284,10 +284,10 @@ class TestVaultBackup:
         assert any(vault_str in arg for arg in backup_call), (
             f"Vault path {vault_str} not found in backup call: {backup_call}"
         )
-        exclude_system = f"{vault_dir}/_system"
-        assert _has_exclude_pair(backup_call, exclude_system), (
-            f"--exclude {exclude_system} not found in backup call: {backup_call}"
-        )
+        for pattern in (f"{vault_dir}/_system/*", f"!{vault_dir}/_system/changes"):
+            assert _has_exclude_pair(backup_call, pattern), (
+                f"--exclude {pattern} not found in backup call: {backup_call}"
+            )
 
     def test_vault_missing_warns(self, tmp_path: Path) -> None:
         """Vault missing: no vault path in call and WARN line is printed."""

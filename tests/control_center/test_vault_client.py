@@ -38,9 +38,14 @@ def client(vault: VaultService, tmp_path: Path) -> Iterator[AivaultVault]:  # no
 
 
 def test_reads_validate_as_the_contract_models(client: AivaultVault) -> None:
-    """Areas, one area, a note and today come back as contract models, restricted left out."""
+    """Areas, one area, a note and today come back as contract models, restricted areas locked."""
     overview = client.areas()
-    assert {a.slug for a in overview.areas} == {"home-yard", "side-projects"}
+    locked = {a.slug: a for a in overview.areas if a.locked}
+    assert set(locked) == {"finances", "rental", "health"}
+    assert {a.slug for a in overview.areas} - set(locked) == {"home-yard", "side-projects"}
+    for card in locked.values():
+        counts = (card.open_projects, card.overdue, card.due_soon, card.waiting, card.obligations)
+        assert (card.cls, counts, card.last_activity) == ("restricted", (0,) * 5, None)
     roof = client.area("home-yard")
     assert [i.title for i in roof.overdue] == ["Roof"]
     assert roof.overdue[0].cls == "internal"

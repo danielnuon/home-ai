@@ -11,16 +11,21 @@ The vault service decides who may ask and for which classes. Queue tasks fc1a an
 bodies; the docstrings and constants are the contract (pinned in ``test_pivot_contracts.py``).
 """
 
+import re
+from datetime import date
 from pathlib import Path
 from typing import NoReturn
 
 from aiplatform.aivault.changes import Edit
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import notes
 
 FILE_FOLDERS = {"note": "notes", "task": "notes", "project": "projects"}
 """What a capture can become, and the folder it goes to."""
 FILE_KEYS = ("type", "area", "status", "due")
 """The front matter keys filing sets; every other line of the note stays as it is."""
+
+_UNREADABLE = "The note's front matter can't be read. Fix it in your editor first."
 
 
 class FilingError(ValueError):
@@ -37,6 +42,41 @@ def _not_written(task: str) -> NoReturn:
         NotImplementedError: Always.
     """
     raise NotImplementedError(f"written by queue task {task}")
+
+
+def _check_request(kind: str, due: str) -> None:
+    """Refuse a kind or a due date that filing doesn't allow.
+
+    Args:
+        kind: What the capture should become.
+        due: ``YYYY-MM-DD``, or ``""``.
+
+    Raises:
+        FilingError: The first three sentences in :func:`filed_text`.
+    """
+    if kind not in FILE_FOLDERS:
+        raise FilingError("Pick note, task or project.")
+    if not due:
+        return
+    if kind == "note":
+        raise FilingError("A note has no due date; make it a task.")
+    try:
+        real = re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", due) and date.fromisoformat(due)
+    except ValueError:
+        real = None
+    if not real:
+        raise FilingError("The due date must be a real date.")
+
+
+def _split(text: str) -> tuple[list[str], str]:
+    """The front matter lines to keep, and the text that follows the new closing line."""
+    lines = text.split("\n")
+    if lines[0].rstrip(" ") != "---":
+        return [], "\n" + text
+    end = lines.index("---", 1)
+    removed = tuple(f"{key}:" for key in FILE_KEYS)
+    kept = [line for line in lines[1:end] if not line.startswith(removed)]
+    return kept, "\n".join(lines[end + 1 :])
 
 
 def filed_text(text: str, kind: str, area: str, due: str) -> str:
@@ -68,9 +108,26 @@ def filed_text(text: str, kind: str, area: str, due: str) -> str:
             it a task." for a ``due`` with kind ``note``; "The due date must be a real date." for
             a ``due`` that isn't one; "The note's front matter can't be read. Fix it in your
             editor first." for everything else.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text, kind, area, due
-    _not_written("fc1a-filed-text")
+    """
+    _check_request(kind, due)
+    text = text.replace("\r\n", "\n")
+    status = None if kind == "note" else "active"
+    head = ["---", f"type: {kind}", f"area: {area}"]
+    head += ["status: active"] if status else []
+    head += [f"due: {due}"] if due else []
+    try:
+        # Before anything is taken out: this refuses a list under a key that filing removes.
+        notes.split_front_matter(text)
+        old, rest = _split(text)
+        result = "\n".join([*head, *old, "---", rest])
+        note = notes.parse_note(result, rel="notes/x.md", cls=DataClass.INTERNAL)
+        size = len(result.encode("utf-8"))
+    except (notes.NoteError, UnicodeEncodeError):
+        raise FilingError(_UNREADABLE) from None
+    got = (note.type, note.area, note.status, note.due.isoformat() if note.due else "")
+    if got != (kind, area, status, due) or size > notes.MAX_NOTE_BYTES:
+        raise FilingError(_UNREADABLE)
+    return result
 
 
 def filing_edits(  # noqa: PLR0913, PLR0917 -- one move, all of it checked
