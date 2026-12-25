@@ -31,25 +31,25 @@ def _queue(tmp_path: Path) -> Path:
     return q
 
 
-def test_times_0600_0601_0700_give_atlas_2026_12_23_0600_a(tmp_path: Path) -> None:
-    """06:00 gives atlas-2026-12-23-0600."""
+def test_times_0600_0601_0700_give_suggest_2026_12_23_0600_a(tmp_path: Path) -> None:
+    """06:00 gives suggest-2026-12-23-0600."""
     root = _queue(tmp_path)
     now = datetime(2026, 12, 23, 6, 0, 0)
-    assert ss.due(root, now) == "atlas-2026-12-23-0600"
+    assert ss.due(root, now) == "suggest-2026-12-23-0600"
 
 
-def test_times_0601_gives_atlas_2026_12_23_0600(tmp_path: Path) -> None:
-    """06:01 gives atlas-2026-12-23-0600."""
+def test_times_0601_gives_suggest_2026_12_23_0600(tmp_path: Path) -> None:
+    """06:01 gives suggest-2026-12-23-0600."""
     root = _queue(tmp_path)
     now = datetime(2026, 12, 23, 6, 1, 0)
-    assert ss.due(root, now) == "atlas-2026-12-23-0600"
+    assert ss.due(root, now) == "suggest-2026-12-23-0600"
 
 
-def test_times_0700_gives_atlas_2026_12_23_0600(tmp_path: Path) -> None:
-    """07:00 gives atlas-2026-12-23-0600."""
+def test_times_0700_gives_suggest_2026_12_23_0600(tmp_path: Path) -> None:
+    """07:00 gives suggest-2026-12-23-0600."""
     root = _queue(tmp_path)
     now = datetime(2026, 12, 23, 7, 0, 0)
-    assert ss.due(root, now) == "atlas-2026-12-23-0600"
+    assert ss.due(root, now) == "suggest-2026-12-23-0600"
 
 
 def test_times_0559_gives_empty(tmp_path: Path) -> None:
@@ -70,14 +70,14 @@ def test_times_1230_has_own_id(tmp_path: Path) -> None:
     """12:30 has its own id."""
     root = _queue(tmp_path)
     now = datetime(2026, 12, 23, 12, 30, 0)
-    assert ss.due(root, now) == "atlas-2026-12-23-1230"
+    assert ss.due(root, now) == "suggest-2026-12-23-1230"
 
 
 def test_times_1730_has_own_id(tmp_path: Path) -> None:
     """17:30 has its own id."""
     root = _queue(tmp_path)
     now = datetime(2026, 12, 23, 17, 30, 0)
-    assert ss.due(root, now) == "atlas-2026-12-23-1730"
+    assert ss.due(root, now) == "suggest-2026-12-23-1730"
 
 
 def test_same_time_again_gives_empty(tmp_path: Path) -> None:
@@ -85,7 +85,7 @@ def test_same_time_again_gives_empty(tmp_path: Path) -> None:
     root = _queue(tmp_path)
     now = datetime(2026, 12, 23, 6, 0, 0)
     first = ss.due(root, now)
-    assert first == "atlas-2026-12-23-0600"
+    assert first == "suggest-2026-12-23-0600"
     # Same time again
     second = ss.due(root, now)
     assert second == ""
@@ -100,11 +100,11 @@ def test_next_day_gives_new_one(tmp_path: Path) -> None:
     root = _queue(tmp_path)
     now1 = datetime(2026, 12, 23, 6, 0, 0)
     first = ss.due(root, now1)
-    assert first == "atlas-2026-12-23-0600"
+    assert first == "suggest-2026-12-23-0600"
 
     now2 = datetime(2026, 12, 24, 6, 0, 0)
     second = ss.due(root, now2)
-    assert second == "atlas-2026-12-24-0600"
+    assert second == "suggest-2026-12-24-0600"
 
     inbox = root / "inbox"
     files = list(inbox.glob("*.md"))
@@ -156,7 +156,7 @@ def test_broken_json_state_counts_as_empty(tmp_path: Path) -> None:
 
     now = datetime(2026, 12, 23, 6, 0, 0)
     result = ss.due(root, now)
-    assert result == "atlas-2026-12-23-0600"
+    assert result == "suggest-2026-12-23-0600"
 
     # Should still work since broken JSON is treated as empty
     result2 = ss.due(root, now)
@@ -170,7 +170,7 @@ def test_list_as_state_counts_as_empty(tmp_path: Path) -> None:
 
     now = datetime(2026, 12, 23, 6, 0, 0)
     result = ss.due(root, now)
-    assert result == "atlas-2026-12-23-0600"
+    assert result == "suggest-2026-12-23-0600"
 
 
 def test_number_as_last_counts_as_empty(tmp_path: Path) -> None:
@@ -180,7 +180,7 @@ def test_number_as_last_counts_as_empty(tmp_path: Path) -> None:
 
     now = datetime(2026, 12, 23, 6, 0, 0)
     result = ss.due(root, now)
-    assert result == "atlas-2026-12-23-0600"
+    assert result == "suggest-2026-12-23-0600"
 
 
 def test_os_replace_failing_for_spec(tmp_path: Path) -> None:
@@ -190,7 +190,7 @@ def test_os_replace_failing_for_spec(tmp_path: Path) -> None:
 
     # First call succeeds
     first = ss.due(root, now)
-    assert first == "atlas-2026-12-23-0600"
+    assert first == "suggest-2026-12-23-0600"
 
     # Reset: remove the inbox but keep state
     inbox = root / "inbox"
@@ -248,3 +248,17 @@ def test_inbox_no_non_md_files(tmp_path: Path) -> None:
     files = list(inbox.iterdir())
     for f in files:
         assert f.name.endswith(".md")
+
+
+def test_a_look_is_not_work_sent_through_atlas(tmp_path: Path) -> None:
+    """No id starts with the prefix that marks work the Owner sent through Atlas."""
+    path = _DIR / "scripts" / "local-coder" / "directed.py"
+    spec = importlib.util.spec_from_file_location("directed", path)
+    assert spec is not None and spec.loader is not None
+    directed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(directed)
+    root = _queue(tmp_path)
+    ids = [ss.due(root, datetime(2026, 12, 23, hour, minute)) for hour, minute in ss.TIMES]
+    assert ids == ["suggest-2026-12-23-0600", "suggest-2026-12-23-1230", "suggest-2026-12-23-1730"]
+    assert not any(i.startswith(directed.PREFIX) for i in ids)
+    assert sorted(p.stem for p in (root / "inbox").iterdir()) == ids
