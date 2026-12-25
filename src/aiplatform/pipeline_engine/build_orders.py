@@ -224,20 +224,54 @@ class BuildOrders:
             digest=digest_of(kind, item, text),
         )
 
-    def _open_order(self, reply_id: str) -> tuple[Any, ...] | None:
-        """Read an open order for a reply or return None.
+    def _add(self, order: BuildOrder) -> BuildOrder:
+        """Store a new open order and give it back."""
+        self.conn.execute(
+            "INSERT INTO build_orders (id, kind, title, text, item, thread_id, reply_id, "
+            "outside, state, created, decided) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+            (
+                order.id,
+                order.kind,
+                order.title,
+                order.text,
+                order.item,
+                order.thread_id,
+                order.reply_id,
+                int(order.outside),
+                order.state,
+                order.created,
+            ),
+        )
+        return order
+
+    def _sent_title(self, item: str) -> str:
+        """The title of the sent work a stop names.
 
         Args:
-            reply_id: The reply to look up.
+            item: The id of the work.
 
         Returns:
-            The row or None if no open order exists.
+            Its title.
+
+        Raises:
+            OrderError: It wasn't sent from a card, or a stop for it already waits.
         """
-        result = self.conn.execute(
-            "SELECT * FROM build_orders WHERE reply_id = ? AND state = 'open'",
-            (reply_id,),
+        sent = self.conn.execute(
+            "SELECT title FROM build_orders WHERE id = ? AND kind = 'new' AND state = 'sent'",
+            (item,),
         ).fetchone()
-        return cast(tuple[Any, ...] | None, result)
+        if sent is None:
+            raise OrderError(
+                "Only work sent from this chat with Atlas can be stopped here. "
+                "Claude and Codex decide about theirs."
+            )
+        waiting = self.conn.execute(
+            "SELECT 1 FROM build_orders WHERE item = ? AND kind = 'stop' AND state = 'open'",
+            (item,),
+        ).fetchone()
+        if waiting is not None:
+            raise OrderError("A card to stop that is already waiting.")
+        return str(sent[0])
 
     def _count_open(self) -> int:
         """Count open orders.
@@ -288,90 +322,40 @@ class BuildOrders:
             self._lapse_old()
             if kind not in KINDS:
                 raise OrderError("Say new or stop.")
-            # Check no order already exists for this reply
-            row = self._open_order(reply_id)
-            if row is not None:
+            # Any state counts: a card the Owner answered must not come back in the same reply.
+            taken = self.conn.execute(
+                "SELECT 1 FROM build_orders WHERE reply_id = ?", (reply_id,)
+            ).fetchone()
+            if taken is not None:
                 raise OrderError("One card per answer.")
-            # Check open count
-            open_count = self._count_open()
-            if open_count >= MAX_OPEN:
+            if self._count_open() >= MAX_OPEN:
                 raise OrderError("Three cards already wait for the Owner.")
-            now = self.clock().isoformat()
+            now = self.clock()
+            order_id = new_id(kind, now)
             if kind == "new":
-                processed_title = title.strip()
-                processed_text = request_text(title, text)
-                order_id = new_id(kind, self.clock())
-                self.conn.execute(
-                    "INSERT INTO build_orders "
-                    "(id, kind, title, text, item, thread_id, "
-                    "reply_id, outside, state, created, decided) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        order_id,
-                        kind,
-                        processed_title,
-                        processed_text,
-                        order_id,
-                        thread_id,
-                        reply_id,
-                        int(outside),
-                        "open",
-                        now,
-                        None,
-                    ),
-                )
-                return self._row_to_order(
-                    self.conn.execute(
-                        "SELECT * FROM build_orders WHERE id = ?", (order_id,)
-                    ).fetchone()
-                )
+                words = request_text(title, text)
+                title, item = title.strip(), order_id
             else:
-                # stop kind
-                # item must be the id of a new order in state sent
-                sent_row = self.conn.execute(
-                    "SELECT * FROM build_orders WHERE id = ? AND kind = 'new' AND state = 'sent'",
-                    (item,),
-                ).fetchone()
-                if sent_row is None:
-                    raise OrderError(
-                        "Only work sent from this chat with Atlas can be stopped here. "
-                        "Claude and Codex decide about theirs."
-                    )
-                # No open stop may name it
-                existing_stop = self.conn.execute(
-                    "SELECT * FROM build_orders "
-                    "WHERE item = ? AND kind = 'stop' AND state = 'open'",
-                    (item,),
-                ).fetchone()
-                if existing_stop is not None:
-                    raise OrderError("A card to stop that is already waiting.")
-                processed_title = sent_row[2]  # title of the sent order
-                processed_text = request_text(title, text)
-                order_id = new_id(kind, self.clock())
-                self.conn.execute(
-                    "INSERT INTO build_orders "
-                    "(id, kind, title, text, item, thread_id, "
-                    "reply_id, outside, state, created, decided) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        order_id,
-                        kind,
-                        processed_title,
-                        processed_text,
-                        item,
-                        thread_id,
-                        reply_id,
-                        int(outside),
-                        "open",
-                        now,
-                        None,
-                    ),
+                title = self._sent_title(item)
+                # Checked under a stand-in heading: a stop has no title of its own to refuse.
+                request_text("Stop", text)
+                words = text.strip()
+            return self._add(
+                BuildOrder(
+                    id=order_id,
+                    kind=kind,
+                    title=title,
+                    text=words,
+                    item=item,
+                    thread_id=thread_id,
+                    reply_id=reply_id,
+                    outside=outside,
+                    state="open",
+                    created=now.isoformat(),
+                    decided=None,
+                    digest=digest_of(kind, item, words),
                 )
-                return self._row_to_order(
-                    self.conn.execute(
-                        "SELECT * FROM build_orders WHERE id = ?", (order_id,)
-                    ).fetchone()
-                )
+            )
 
     def in_thread(self, thread_id: str) -> list[BuildOrder]:
         """The orders of one chat, oldest first.
@@ -385,7 +369,7 @@ class BuildOrders:
         with self.lock:
             self._lapse_old()
             rows = self.conn.execute(
-                "SELECT * FROM build_orders WHERE thread_id = ? ORDER BY created",
+                "SELECT * FROM build_orders WHERE thread_id = ? ORDER BY created, rowid",
                 (thread_id,),
             ).fetchall()
             return [self._row_to_order(r) for r in rows]

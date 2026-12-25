@@ -223,7 +223,7 @@ class TestProposeRefusals:
                 text="X",
                 item=order.id,
                 thread_id="t1",
-                reply_id="r1",
+                reply_id="r2",
                 outside=False,
             )
 
