@@ -54,7 +54,7 @@ def due(root: Path, now: datetime) -> str:
 
     The time is the latest of :data:`TIMES` today that is not after ``now``, and at most
     :data:`GRACE_MINUTES` minutes ago; without one nothing happens. Its id is
-    ``atlas-<YYYY-MM-DD>-<HHMM>``. When :data:`STATE` already names that id nothing happens; a
+    ``suggest-<YYYY-MM-DD>-<HHMM>``. When :data:`STATE` already names that id nothing happens; a
     missing, unreadable or odd state counts as empty.
 
     The state is written first and the spec second, both through a temporary file in ``root`` and

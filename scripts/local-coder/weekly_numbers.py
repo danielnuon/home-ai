@@ -99,12 +99,14 @@ def page(figures: Mapping[str, Any]) -> str:
     """The figures as Markdown.
 
     ``# The week to <YYYY-MM-DD>``, then short ``##`` sections with one ``- `` line per figure:
-    ``Attempts`` (total, built, failed, infrastructure, and the share built in whole percent, each
-    with last week's figure as ``(before: <n>)``), ``Time`` (median and 95th percentile minutes),
-    ``Workers`` (how much of the time both were busy, and whether the week was measured in full),
-    ``Personas`` (per persona: attempts, share built, tokens, each with the week before) and
-    ``Repairs of main``. A section without data says ``- No data yet``. An unnamed persona is
-    ``no persona``. A share with no attempts is ``-``.
+    ``Attempts`` (total, built, failed, infrastructure, and the share built, each with the week
+    before as ``(before: <n>)``), ``Time`` (median and 95th percentile minutes), ``Workers`` (the
+    share of the active time in which work waited for more workers, as ``occupancy.gate_report``
+    counts it, and whether the week was measured in full), ``Personas`` (per persona: attempts,
+    share built, tokens, each with the week before) and ``Repairs of main``. The share built is
+    of the built and failed attempts, in whole percent, as ``tuning`` counts it. A section
+    without data says ``- No data yet``. An unnamed persona is ``no persona``. A share of nothing
+    and tokens that were not all measured are ``-``.
 
     Args:
         figures: From :func:`numbers`.

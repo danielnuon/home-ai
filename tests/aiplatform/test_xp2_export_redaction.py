@@ -206,3 +206,16 @@ def test_without_its_key_the_old_file_goes(q: Any, monkeypatch: pytest.MonkeyPat
     assert not (q.export_dir / "queue.json").exists()
     assert (q.export_dir / "work.json").exists()
     assert [line for line in logged if "wrong size" in line] == logged != []
+
+
+def test_a_stuck_request_names_no_private_job(q: Any) -> None:
+    """The alert for Brain says why it is stuck, without the job's id or title, and stays short."""
+    folder = q.root / "work" / "idea-1"
+    folder.mkdir(parents=True)
+    note = "ZQ-private-7 failed: Zebra quartz ledger review. " + "x" * 500
+    state = {"version": 1, "state": "parked", "note": note, "updated": tq.now()}
+    (folder / "state.json").write_text(json.dumps(state))
+    [row] = exported(q)["attention"]
+    shown = f"idea-1: {neutral(q, 'zq-private-7')} failed: {export_privacy.PRIVATE_TITLE}. xxx"
+    assert row["detail"].startswith(shown)
+    assert len(row["detail"]) == tq.EXPORT_TEXT_CAP
