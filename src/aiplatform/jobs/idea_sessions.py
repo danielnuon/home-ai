@@ -16,9 +16,16 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import NoReturn
 
-from aiplatform.jobs.idea_chat import IdeaTurn
+from aiplatform.jobs import idea_chat
+from aiplatform.jobs.idea_chat import (
+    IdeaTurn,
+    parse_questions,
+    question_messages,
+    rounds_left,
+    wants_frame,
+)
+from aiplatform.jobs.idea_frame import frame_draft
 
 SESSION_VERSION = 1
 """Format version of a stored session file."""
@@ -48,18 +55,6 @@ SaveNote = Callable[[str, str], str]
 """``(file name, note text)`` -> the note's path relative to the internal class folder."""
 WriteRequest = Callable[[str, str], str]
 """``(session id, request text)`` -> where the request was written, for display."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 @dataclass(frozen=True)
@@ -383,8 +378,189 @@ class IdeaSessions:
 
         Returns:
             The sessions.
-        """  # noqa: DOC501, DOC503 the queue task writing the body removes the raise
-        raise NotImplementedError("written by queue task is7-recent")
+        """
+        id_re = re.compile(r"idea-[0-9]{8}-[0-9]{6}-[a-f0-9]{6}[.]json")
+        if not self._store.is_dir():
+            return []
+        results: list[IdeaSession] = []
+        for name in sorted(self._store.iterdir(), key=lambda p: p.name, reverse=True):
+            if len(results) >= limit:
+                break
+            if not id_re.fullmatch(name.name):
+                continue
+            try:
+                text = name.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                continue
+            try:
+                session = from_json(text)
+            except (OSError, ValueError):
+                continue
+            if session.id != name.stem:
+                continue
+            results.append(session)
+        return results
+
+    def get(self, session_id: str) -> IdeaSession:
+        """A stored session.
+
+        Args:
+            session_id: The id.
+
+        Returns:
+            The session read from ``store / f"{session_id}.json"``.
+
+        Raises:
+            KeyError: The id fails ``idea_chat``'s id rule or has no file.
+        """
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", session_id):
+            raise KeyError(session_id)
+        path = self._store / f"{session_id}.json"
+        if not path.exists():
+            raise KeyError(session_id)
+        return from_json(path.read_text(encoding="utf-8"))
+
+    def start(self, idea: str) -> IdeaSession:
+        r"""Open a session and ask the first question round.
+
+        Builds ``IdeaSession(new_id(idea, now()), idea)``, asks the model with
+        ``idea_chat.question_messages(idea, [])``, appends one planner turn holding the
+        questions from ``idea_chat.parse_questions`` joined as ``"1. ...\n2. ..."``, saves and
+        returns it. Nothing is saved if the model call or the parse raises.
+
+        Args:
+            idea: The Owner's loose idea.
+
+        Returns:
+            The new session in state ``"asking"``.
+
+        Raises:
+            ValueError: A blank idea, or a reply with no numbered question.
+        """  # noqa: DOC502 question_messages and parse_questions raise it
+        questions = parse_questions(self._ask(question_messages(idea, [])))
+        joined = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(questions))
+        session_id = new_id(idea, self._now())
+        session = IdeaSession(
+            id=session_id,
+            idea=idea,
+            turns=(IdeaTurn(role="planner", text=joined),),
+            state="asking",
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session_id}.json"
+        path.write_text(to_json(session), encoding="utf-8")
+        return session
+
+    def answer(self, session_id: str, text: str) -> IdeaSession:
+        """Add the Owner's answer, then ask again or frame.
+
+        Appends an owner turn. If ``idea_chat.wants_frame(text)`` or
+        ``idea_chat.rounds_left`` of the new turns is 0, returns :meth:`frame` of the saved
+        session. Otherwise asks the next round as :meth:`start` does, appends the planner turn,
+        saves and returns. Nothing is saved if the model call or the parse raises.
+
+        Args:
+            session_id: The session.
+            text: The Owner's answer.
+
+        Returns:
+            The updated session.
+
+        Raises:
+            KeyError: As :meth:`get`.
+            ValueError: Blank text, or the session is not ``"asking"``.
+        """  # noqa: DOC503 the queue task writing the body raises it
+        if not text.strip():
+            raise ValueError("text is blank")
+        session = self.get(session_id)
+        if session.state != "asking":
+            raise ValueError("session is not asking")
+        turn = IdeaTurn(role="owner", text=text)
+        new_turns = (*session.turns, turn)
+        if wants_frame(text) or rounds_left(new_turns) == 0:
+            # Not ``frame``: it reads the stored turns, which lack this answer.
+            messages = frame_messages(session.idea, new_turns)
+            return self._frame_session(session, session_id, messages, new_turns)
+        questions = parse_questions(self._ask(question_messages(session.idea, new_turns)))
+        joined = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(questions))
+        planner_turn = IdeaTurn(role="planner", text=joined)
+        new_turns = (*new_turns, planner_turn)
+        session = IdeaSession(
+            id=session.id,
+            idea=session.idea,
+            turns=new_turns,
+            state="asking",
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session.id}.json"
+        path.write_text(to_json(session), encoding="utf-8")
+        return session
+
+    def _frame_session(
+        self,
+        session: IdeaSession,
+        session_id: str,
+        messages: list[dict[str, str]],
+        turns: tuple[IdeaTurn, ...] | None = None,
+    ) -> IdeaSession:
+        """Ask the model, parse, render, save note and session as framed.
+
+        Args:
+            session: The session being framed.
+            session_id: The session id.
+            messages: The messages to send to the model.
+            turns: The turns to store; defaults to ``session.turns``.
+
+        Returns:
+            The framed session.
+
+        Raises:
+            ValueError: The reply can't be parsed (the session is left unchanged).
+        """  # noqa: DOC502 parse_frame raises ValueError
+        reply = self._ask(messages)
+        problem, assumptions, recommendation = parse_frame(reply)
+        framed = frame_draft(problem, assumptions, recommendation)
+        note_rel = self._save_note(f"{session_id}.md", note_text(session, framed, self._now()))
+        if turns is None:
+            turns = session.turns
+        framed_session = IdeaSession(
+            id=session.id,
+            idea=session.idea,
+            turns=turns,
+            state="framed",
+            framed=framed,
+            note_rel=note_rel,
+            request_rel="",
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session_id}.json"
+        path.write_text(to_json(framed_session), encoding="utf-8")
+        return framed_session
+
+    def frame(self, session_id: str) -> IdeaSession:
+        """Frame the idea now and save its note.
+
+        Asks the model with :func:`frame_messages`, reads it with :func:`parse_frame`, renders
+        ``framed`` with ``idea_frame.frame_draft``, calls ``save_note(f"{id}.md",
+        note_text(...))`` and saves the session as ``"framed"`` with ``framed`` and
+        ``note_rel``. A session already ``"framed"`` is framed again (the Owner kept editing).
+
+        Args:
+            session_id: The session.
+
+        Returns:
+            The framed session.
+
+        Raises:
+            KeyError: As :meth:`get`.
+            ValueError: The session is ``"confirmed"``, or the reply can't be parsed (the
+                session is left unchanged).
+        """  # noqa: DOC503 self.get() can raise KeyError
+        session = self.get(session_id)
+        if session.state == "confirmed":
+            raise ValueError("session is confirmed")
+        messages = frame_messages(session.idea, session.turns)
+        return self._frame_session(session, session_id, messages, session.turns)
 
     def revise(self, session_id: str, text: str) -> IdeaSession:
         """Frame a framed idea again with the Owner's change.
@@ -406,87 +582,21 @@ class IdeaSessions:
             KeyError: As :meth:`get`.
             ValueError: Blank text, a session that is not ``"framed"``, or a reply that can't be
                 parsed.
-        """  # noqa: DOC502, DOC503 the queue task writing the body raises these
-        raise NotImplementedError("written by queue task is8-revise")
-
-    def get(self, session_id: str) -> IdeaSession:
-        """A stored session.
-
-        Args:
-            session_id: The id.
-
-        Returns:
-            The session read from ``store / f"{session_id}.json"``.
-
-        Raises:
-            KeyError: The id fails ``idea_chat``'s id rule or has no file.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = session_id
-        _not_written("is3-start-get")
-
-    def start(self, idea: str) -> IdeaSession:
-        r"""Open a session and ask the first question round.
-
-        Builds ``IdeaSession(new_id(idea, now()), idea)``, asks the model with
-        ``idea_chat.question_messages(idea, [])``, appends one planner turn holding the
-        questions from ``idea_chat.parse_questions`` joined as ``"1. ...\n2. ..."``, saves and
-        returns it. Nothing is saved if the model call or the parse raises.
-
-        Args:
-            idea: The Owner's loose idea.
-
-        Returns:
-            The new session in state ``"asking"``.
-
-        Raises:
-            ValueError: A blank idea, or a reply with no numbered question.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = idea
-        _not_written("is3-start-get")
-
-    def answer(self, session_id: str, text: str) -> IdeaSession:
-        """Add the Owner's answer, then ask again or frame.
-
-        Appends an owner turn. If ``idea_chat.wants_frame(text)`` or
-        ``idea_chat.rounds_left`` of the new turns is 0, returns :meth:`frame` of the saved
-        session. Otherwise asks the next round as :meth:`start` does, appends the planner turn,
-        saves and returns. Nothing is saved if the model call or the parse raises.
-
-        Args:
-            session_id: The session.
-            text: The Owner's answer.
-
-        Returns:
-            The updated session.
-
-        Raises:
-            KeyError: As :meth:`get`.
-            ValueError: Blank text, or the session is not ``"asking"``.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = session_id, text
-        _not_written("is4-answer")
-
-    def frame(self, session_id: str) -> IdeaSession:
-        """Frame the idea now and save its note.
-
-        Asks the model with :func:`frame_messages`, reads it with :func:`parse_frame`, renders
-        ``framed`` with ``idea_frame.frame_draft``, calls ``save_note(f"{id}.md",
-        note_text(...))`` and saves the session as ``"framed"`` with ``framed`` and
-        ``note_rel``. A session already ``"framed"`` is framed again (the Owner kept editing).
-
-        Args:
-            session_id: The session.
-
-        Returns:
-            The framed session.
-
-        Raises:
-            KeyError: As :meth:`get`.
-            ValueError: The session is ``"confirmed"``, or the reply can't be parsed (the
-                session is left unchanged).
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = session_id
-        _not_written("is5-frame")
+        """  # noqa: DOC503 self.get() can raise KeyError
+        session = self.get(session_id)
+        if not text.strip():
+            raise ValueError("text is blank")
+        if session.state != "framed":
+            raise ValueError("session is not framed")
+        new_turns = (
+            *session.turns,
+            IdeaTurn(role="planner", text=session.framed),
+            IdeaTurn(role="owner", text=text),
+        )
+        messages = frame_messages(session.idea, new_turns)
+        # Replace the system message with REVISE_PROMPT
+        messages[0] = {"role": "system", "content": REVISE_PROMPT}
+        return self._frame_session(session, session_id, messages, new_turns)
 
     def confirm(self, session_id: str) -> IdeaSession:
         """Send the framed idea to the factory.
@@ -504,6 +614,22 @@ class IdeaSessions:
         Raises:
             KeyError: As :meth:`get`.
             ValueError: The session is not ``"framed"``.
-        """  # noqa: DOC502 the queue task writing the body raises it
-        _ = session_id
-        _not_written("is6-confirm")
+        """  # noqa: DOC503 self.get() can raise KeyError
+        session = self.get(session_id)
+        if session.state != "framed":
+            raise ValueError("session is not framed")
+        request_text_str = idea_chat.request_text(session.framed, session.id)
+        request_rel = self._write_request(session.id, request_text_str)
+        confirmed = IdeaSession(
+            id=session.id,
+            idea=session.idea,
+            turns=session.turns,
+            state="confirmed",
+            framed=session.framed,
+            note_rel=session.note_rel,
+            request_rel=request_rel,
+        )
+        self._store.mkdir(parents=True, exist_ok=True)
+        path = self._store / f"{session_id}.json"
+        path.write_text(to_json(confirmed), encoding="utf-8")
+        return confirmed
