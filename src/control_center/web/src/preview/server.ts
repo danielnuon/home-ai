@@ -244,6 +244,12 @@ const POST: Record<string, Handler> = {
   "/memory/:id/restore": (w, c) => memory.memoryRestore(w, p(c, "id")),
   "/memory/:id/confirm": (w, c) => memory.memoryConfirm(w, p(c, "id")),
   "/memory/:id/dismiss": (w, c) => memory.memoryDismiss(w, p(c, "id")),
+  "/chat/:id/:thread/messages/:message/later": (w, c) =>
+    chat.chatSaveForAfter(w, convo(c), p(c, "message")),
+  "/chat/:id/:thread/later/:later/send": (w, c) =>
+    chat.chatTakeLater(w, convo(c), p(c, "later"), true),
+  "/chat/:id/:thread/later/:later/remove": (w, c) =>
+    chat.chatTakeLater(w, convo(c), p(c, "later"), false),
   "/chat/:id/:thread/stop": (w, c) => chat.chatStop(w, convo(c)),
   "/chat/:id/:thread/messages/:message/edit": (w, c) =>
     chat.chatEdit(w, convo(c), p(c, "message"), str(c.body.text)),

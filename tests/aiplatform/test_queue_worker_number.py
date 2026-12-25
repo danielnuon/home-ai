@@ -105,7 +105,7 @@ def test_export_gives_number_while_running(tmp_path: Path) -> None:
     task = q.load("a")
     claimed = q.claim(task, 1)
     by_id = {claimed["id"]: claimed}
-    exported = tq.export_task(claimed, by_id, q)
+    exported = tq.export_task(claimed, by_id, q, tq.hiding(q.root, [claimed]))
     assert exported["worker"] == 1
 
 
@@ -116,7 +116,7 @@ def test_export_gives_none_in_review(tmp_path: Path) -> None:
     claimed = q.claim(task, 1)
     claimed["state"] = "review"
     by_id = {claimed["id"]: claimed}
-    exported = tq.export_task(claimed, by_id, q)
+    exported = tq.export_task(claimed, by_id, q, tq.hiding(q.root, [claimed]))
     assert exported["worker"] is None
 
 
@@ -126,7 +126,7 @@ def test_export_gives_none_no_worker_key(tmp_path: Path) -> None:
     task = q.load("a")
     claimed = q.claim(task)  # no worker passed
     by_id = {claimed["id"]: claimed}
-    exported = tq.export_task(claimed, by_id, q)
+    exported = tq.export_task(claimed, by_id, q, tq.hiding(q.root, [claimed]))
     assert exported["worker"] is None
 
 
@@ -137,7 +137,7 @@ def test_export_gives_none_worker_true(tmp_path: Path) -> None:
     claimed = q.claim(task, 1)
     claimed["worker"] = True
     by_id = {claimed["id"]: claimed}
-    exported = tq.export_task(claimed, by_id, q)
+    exported = tq.export_task(claimed, by_id, q, tq.hiding(q.root, [claimed]))
     assert exported["worker"] is None
 
 
@@ -148,7 +148,7 @@ def test_export_gives_none_worker_zero(tmp_path: Path) -> None:
     claimed = q.claim(task, 1)
     claimed["worker"] = 0
     by_id = {claimed["id"]: claimed}
-    exported = tq.export_task(claimed, by_id, q)
+    exported = tq.export_task(claimed, by_id, q, tq.hiding(q.root, [claimed]))
     assert exported["worker"] is None
 
 
@@ -159,5 +159,5 @@ def test_export_gives_none_worker_string(tmp_path: Path) -> None:
     claimed = q.claim(task, 1)
     claimed["worker"] = "2"
     by_id = {claimed["id"]: claimed}
-    exported = tq.export_task(claimed, by_id, q)
+    exported = tq.export_task(claimed, by_id, q, tq.hiding(q.root, [claimed]))
     assert exported["worker"] is None

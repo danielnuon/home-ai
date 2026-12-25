@@ -11,9 +11,11 @@ Queue task fw4 writes the body; the docstrings and constants are the contract (p
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import json
+import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import Any
 
 SWITCH = "factory.enabled"
 """The same switch file as ``factory_pass.SWITCH``."""
@@ -21,18 +23,6 @@ CI = "ci.json"
 """``{"version": 1, "sha": "<reviewed head>", "jobs": ["<name>", ...]}`` in ``work/<item>/``."""
 OTHER = "other"
 """The job name used when CI failed but no single job is to blame; it parks the item."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def report(
@@ -76,5 +66,74 @@ def report(
     Returns:
         The log lines, in order of ``work_item``.
     """
-    _ = queue, main_green, check_state, failed_jobs
-    _not_written("fw4-ci-report")
+    switch = queue / SWITCH
+    if switch.is_symlink() or not switch.is_file():
+        return []
+    try:
+        found = _candidates(queue) if main_green() else {}
+    except Exception:  # noqa: BLE001 (its text may name a token or a private path)
+        return ["ci: not recorded"]
+    lines = []
+    for item, sha in sorted(found.items()):
+        try:
+            outcome = _record(queue / "work" / item, sha, check_state, failed_jobs)
+        except Exception:  # noqa: BLE001 (the other items go on)
+            outcome = "not recorded"
+        if outcome:
+            lines.append(f"ci: {item} {outcome}")
+    return lines
+
+
+def _candidates(queue: Path) -> dict[str, str]:
+    """The reviewed head of each work item's newest open pull request, by item."""
+    import integrator
+
+    ledger = integrator.load_ledger(str(queue / "ledger.json"))
+    merged = [merge.get("item") for merge in ledger["merges"]]
+    newest: dict[str, tuple[int, str]] = {}
+    for task in json.loads((queue / "status.json").read_text(encoding="utf-8"))["tasks"]:
+        number = ledger["prs"].get(task["id"])
+        if number is None or task["id"] in merged or not _approved(task):
+            continue
+        item = task["work_item"]
+        newest[item] = max(newest.get(item, (0, "")), (number, task["sha"]))
+    return {item: sha for item, (_number, sha) in newest.items()}
+
+
+def _approved(task: dict[str, Any]) -> bool:
+    """Whether a task is the approved branch of a work item, with a commit and a safe name."""
+    if task.get("state") != "review" or task.get("review") != "approve":
+        return False
+    wanted = {"sha": "[0-9a-f]{40}", "work_item": "[a-z0-9][a-z0-9-]{0,39}"}
+    return all(re.fullmatch(form, str(task.get(key))) for key, form in wanted.items())
+
+
+def _record(
+    folder: Path,
+    sha: str,
+    check_state: Callable[[str], str],
+    failed_jobs: Callable[[str], list[str]],
+) -> str:
+    """Bring one item's :data:`CI` up to date; the end of its line, or nothing."""
+    import work_items
+    import work_plan
+
+    if any(path.is_symlink() or not path.is_dir() for path in (folder.parent, folder)):
+        return ""
+    try:
+        text = work_items.read_file(folder / CI) or ""
+        known = work_plan.read_object(text, ("version", "sha", "jobs"))
+    except ValueError:
+        known = {}
+    state = check_state(sha)
+    if state == "failure":
+        jobs = failed_jobs(sha) or [OTHER]
+    elif state == "success" and known.get("sha") == sha:
+        jobs = []
+    else:
+        return ""
+    wanted = {"version": 1, "sha": sha, "jobs": jobs}
+    if known == wanted:
+        return ""
+    work_items.write_file(folder / CI, json.dumps(wanted) + "\n")
+    return "failed" if jobs else "passed"
