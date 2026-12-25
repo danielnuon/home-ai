@@ -117,7 +117,9 @@ def test_the_service_writes_chat_calls_only(tmp_path: Path) -> None:
     try:
         ask("hi", Priority.BATCH)
         ask("hi", Priority.INTERACTIVE)
-        (chat,) = lines_of(path, 1)  # Written after the reply, so wait or the next call can overtake.
+        (chat,) = lines_of(
+            path, 1
+        )  # Written after the reply, so wait or the next call can overtake.
         with pytest.raises(EngineFailed):
             ask("boom", Priority.INTERACTIVE)
         _, failed = lines_of(path, 2)
