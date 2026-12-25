@@ -11,11 +11,12 @@ It prints one line per check and never prints a note's text. Queue tasks pa1 and
 bodies.
 """
 
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn, Protocol
+from typing import NoReturn, Protocol, cast
 
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.layout import VAULT_ROOT
@@ -57,6 +58,95 @@ def _not_written(task: str) -> NoReturn:
         NotImplementedError: Always.
     """
     raise NotImplementedError(f"written by queue task {task}")
+
+
+def _probe(path: Path, word: str) -> None:
+    """Create a single acceptance note at the given path.
+
+    Opens the file with ``O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW`` and mode
+    ``0o660``, writes the acceptance text, and calls ``fsync``. If writing
+    fails after the file was created the file is removed and the error is
+    re-raised. A file that already existed raises ``FileExistsError`` and is
+    left untouched.
+
+    Args:
+        path: The file system path to create.
+        word: The token word to embed in the note body.
+
+    Raises:
+        FileExistsError: The file already exists.
+        OSError: Writing or syncing failed (the file is removed on write failure).
+    """
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660)
+    except FileExistsError as exc:
+        raise FileExistsError from exc
+    try:
+        text = f"---\ntype: note\n---\n\n# Acceptance check\n\n{word}\n"
+        os.write(fd, text.encode())
+        os.fsync(fd)
+    except OSError:
+        os.close(fd)
+        os.unlink(path)
+        raise
+    else:
+        os.close(fd)
+
+
+def _wait(
+    ask: Callable[[], bool],
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> float | None:
+    """Wait until ``ask()`` returns True, up to :data:`SEEN_WITHIN_S` seconds.
+
+    Checks ``ask()`` immediately, then after each :data:`POLL_S` interval,
+    returning the elapsed time when ``ask()`` first returns True. Returns
+    ``None`` if ``ask()`` never returns True within :data:`SEEN_WITHIN_S`
+    seconds. An answer at exactly :data:`SEEN_WITHIN_S` seconds counts.
+
+    Args:
+        ask: A callable returning True when the condition is met.
+        clock: A callable returning the current time in seconds.
+        sleep: A callable that sleeps for the given number of seconds.
+
+    Returns:
+        The elapsed seconds when the condition was met, or ``None``.
+    """
+    start = clock()
+    if ask():
+        return 0.0
+    while True:
+        sleep(POLL_S)
+        now = clock()
+        elapsed = now - start
+        if elapsed > SEEN_WITHIN_S:
+            return None
+        if ask():
+            return elapsed
+
+
+def _found(vault: Vault, cls: DataClass, word: str, rel: str) -> bool:
+    """Check whether a search hit matches the expected relative path.
+
+    Searches ``vault`` for ``cls`` with ``word`` (limit 10) and returns
+    ``True`` when a hit exists whose ``rel`` equals ``rel``. Returns
+    ``False`` when there are no hits or the result lacks a ``hits`` list.
+
+    Args:
+        vault: The vault client.
+        cls: The data class to search.
+        word: The search word.
+        rel: The expected relative path of the hit.
+
+    Returns:
+        True if a matching hit is found, False otherwise.
+    """
+    result = vault.search(cls, word, 10)
+    hits = result.get("hits")
+    if not isinstance(hits, list):
+        return False
+    return any(cast(dict[str, object], hit).get("rel") == rel for hit in hits)
 
 
 def run(
