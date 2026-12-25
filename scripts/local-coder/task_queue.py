@@ -1468,16 +1468,6 @@ def _base_file(base: str, path: str) -> str | None:
     return None
 
 
-def _trusted_file(base: str, path: str) -> str | None:
-    """The gate file ``path`` from the task's base, or from main when the base is older than it.
-
-    A branch started before the file existed used to fail every attempt, however good the work.
-    Both places are out of the patch's reach.
-    """
-    found = _base_file(base, path)
-    return found if found is not None else _base_file("origin/main", path)
-
-
 def _write_new(path: Path, text: str) -> None:
     """Write *text* to *path* using O_EXCL; raise OSError if it exists or is a symlink."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
@@ -1541,17 +1531,16 @@ def _run_gates(
     """Run the factory's gates on the patch in clones of their own; (passed, note).
 
     The checks' tests ran in the check clone and may have changed it, so it is not used here.
-    The protected list and the mutation script come from the task's base (or main, when the base
-    has none yet), never from the patch.
+    The protected list and the mutation script come from the task's base, never from the patch.
     Each gate command's minutes go into ``result["gate_minutes"]``, also when it fails.
     """
     task_dir, base = Path(result["task_dir"]), result["base"]
     patch_file = task_dir / "patch.diff"
     patch = patch_file.read_text(encoding="utf-8", errors="replace")
-    protected = _trusted_file(base, "config/factory/protected_paths.txt")
+    protected = _base_file(base, "config/factory/protected_paths.txt")
     if protected is None:
         return False, "protected list missing on the base"
-    script = _trusted_file(base, "scripts/local-coder/mutate.py")
+    script = _base_file(base, "scripts/local-coder/mutate.py")
     if script is None:
         return False, "mutate.py missing on the base"
     folder = task_dir.parent / f"{task_dir.name}-gates"

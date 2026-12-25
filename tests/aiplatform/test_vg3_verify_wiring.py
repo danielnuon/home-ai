@@ -46,9 +46,9 @@ class Bench:
         monkeypatch.setattr(tq, "_gate_run", self.gate_run)
 
     def base_file(self, base: str, path: str) -> str | None:
-        """A file of the base commit; main has none here, so nothing can stand in for it."""
-        assert base in {"abc", "origin/main"}
-        return self.base_files.get(path) if base == "abc" else None
+        """A file of the base commit, and of no other commit."""
+        assert base == "abc"
+        return self.base_files.get(path)
 
     def clone(self, folder: Path, base: str, patch: Path, log: Path, *, include: str = "") -> bool:
         """Make the clone's folder with one file that says which version it holds."""

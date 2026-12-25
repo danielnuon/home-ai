@@ -297,11 +297,3 @@ def test_the_metrics_say_who_had_help(tmp_path: Path, value: Any, kept: bool | N
     q.finish(task, {"ok": False, "note": "x", "helped": value})
     line = json.loads((q.root / "metrics.jsonl").read_text())
     assert (line["helped"], line["led"]) == (kept, None)
-
-
-def test_an_old_base_uses_mains_gate_files(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The base's own file still comes first."""
-    files = {("old", "a"): None, ("origin/main", "a"): "main", ("new", "a"): "own"}
-    monkeypatch.setattr(tq, "_base_file", lambda base, path: files[base, path])
-    assert tq._trusted_file("old", "a") == "main"
-    assert tq._trusted_file("new", "a") == "own"
