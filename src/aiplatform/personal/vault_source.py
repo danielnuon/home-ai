@@ -14,11 +14,10 @@ import dataclasses
 import datetime as dt
 import sqlite3
 from pathlib import Path
-from typing import NoReturn
 
 from aiplatform import ipc
 from aiplatform.aivault.client import DEFAULT_SOCKET
-from aiplatform.personal import vault_brief
+from aiplatform.personal import vault_brief, weekly
 from aiplatform.personal.brief import Brief, Item
 from aiplatform.personal.store import Records, migrate
 from aiplatform.personal.weekly import WeeklyReview
@@ -27,18 +26,6 @@ from aiplatform.vault.notes import Note
 
 VAULT_DOWN = Item("The vault did not answer, so its due items are missing", None, "vault")
 """Shown under approvals, like the gate's own line, so a gap is never silent."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _text(entry: dict[str, object], key: str) -> str | None:
@@ -234,5 +221,34 @@ def review_from_notes(
     Returns:
         A new review.
     """
-    _ = review, notes, today
-    _not_written("bv4-weekly-from-notes")
+    if notes is None:
+        return dataclasses.replace(
+            review,
+            stale_cases=(VAULT_DOWN,),
+            leads=(),
+        )
+
+    stale_cutoff = today - dt.timedelta(days=weekly.STALE_DAYS)
+    stale_cases = []
+    leads = []
+
+    for note in notes:
+        if note.type == "task" and note.updated is not None and note.updated.date() <= stale_cutoff:
+            when_text: str = note.updated.date().isoformat()
+            stale_cases.append(Item(note.title, when_text, note.rel, note.area or ""))
+
+        if note.rel.startswith("notes/leads/"):
+            lead_when: str | None = note.updated.date().isoformat() if note.updated else None
+            leads.append(Item(note.title, lead_when, note.rel, note.area or ""))
+
+    # Sort stale_cases by when (None first) then title
+    stale_cases.sort(key=lambda i: (i.when or "", i.title))
+
+    # Sort leads by when (None first) then title
+    leads.sort(key=lambda i: (i.when or "", i.title))
+
+    return dataclasses.replace(
+        review,
+        stale_cases=tuple(stale_cases),
+        leads=tuple(leads),
+    )
