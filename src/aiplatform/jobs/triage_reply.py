@@ -6,7 +6,14 @@ import json
 import re
 from dataclasses import dataclass
 
+from aiplatform.jobs.maintenance_triage import triage_messages
 from aiplatform.maintenance.findings import Finding
+
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+"""One Markdown code fence around the whole reply."""
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")
+"""Control characters other than a newline, and marks that reorder or break text."""
+
 
 FORMAT: str = (
     "Reply with exactly one JSON object and nothing else:\n"
@@ -30,7 +37,7 @@ def verdict_messages(finding: Finding) -> list[dict[str, str]]:
     Returns:
         A list of two dicts with keys ``role`` and ``content``.
     """
-    messages = _triage_messages(finding)
+    messages = triage_messages(finding)
     messages[0]["content"] = messages[0]["content"] + "\n\n" + FORMAT
     return messages
 
@@ -45,43 +52,10 @@ def _extract_json(reply: str) -> str:
 
     Returns:
         The JSON object string.
-
-    Raises:
-        ValueError: If extraction fails.
     """
     stripped = reply.strip()
-
-    fence_match = re.search(r"```(?:json)?\s*(.*?)\s*```", stripped, re.DOTALL)
-    if fence_match:
-        candidate = fence_match.group(1).strip()
-        before = stripped[: fence_match.start()].strip()
-        after = stripped[fence_match.end() :].strip()
-        if before or after:
-            raise ValueError("text found outside code fence")
-        return candidate
-
-    if not stripped.startswith("{"):
-        raise ValueError("reply does not start with a JSON object")
-
-    brace_depth = 0
-    end_idx = -1
-    for i, ch in enumerate(stripped):
-        if ch == "{":
-            brace_depth += 1
-        elif ch == "}":
-            brace_depth -= 1
-            if brace_depth == 0:
-                end_idx = i
-                break
-
-    if end_idx == -1:
-        raise ValueError("no matching closing brace")
-
-    candidate = stripped[: end_idx + 1]
-    after = stripped[end_idx + 1 :].strip()
-    if after:
-        raise ValueError("text found after JSON object")
-    return candidate
+    fence = _FENCE.fullmatch(stripped)
+    return fence.group(1) if fence else stripped
 
 
 def _check_keys(obj: dict[str, object]) -> None:
@@ -120,11 +94,8 @@ def _check_recommendation(obj: dict[str, object]) -> str:
         raise ValueError("'recommendation' is blank")
     if len(recommendation) > 1_000:
         raise ValueError("'recommendation' exceeds 1,000 characters")
-    for ch in recommendation:
-        if ch == "\n":
-            continue
-        if ord(ch) < 32 or ord(ch) == 127:
-            raise ValueError("'recommendation' contains control characters")
+    if _CONTROL.search(recommendation):
+        raise ValueError("'recommendation' contains control characters")
     return recommendation
 
 
@@ -207,11 +178,3 @@ def proven_test(finding: Finding, verdict: Verdict) -> str:
     if failing_test not in finding.evidence:
         return ""
     return failing_test
-
-
-# Import triage_messages locally to avoid circular imports
-def _triage_messages(finding: Finding) -> list[dict[str, str]]:
-    """Import and call triage_messages from maintenance_triage."""
-    from aiplatform.jobs import maintenance_triage
-
-    return maintenance_triage.triage_messages(finding)
