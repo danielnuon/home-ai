@@ -39,13 +39,19 @@ def _make_sessions(
 
 
 class _FrameMarker(IdeaSession):
-    """Marker returned by an overridden frame."""
+    """Marker returned by an overridden framing step."""
 
 
 class _FrameOverridingSessions(IdeaSessions):
-    """Subclass that overrides frame to return a marker session."""
+    """Subclass that overrides the framing step to return a marker session."""
 
-    def frame(self, session_id: str) -> IdeaSession:
+    def _frame_session(
+        self,
+        session: IdeaSession,
+        session_id: str,
+        messages: list[dict[str, str]],
+        turns: tuple[IdeaTurn, ...] | None = None,
+    ) -> IdeaSession:
         return _FrameMarker(
             id=session_id,
             idea="",
