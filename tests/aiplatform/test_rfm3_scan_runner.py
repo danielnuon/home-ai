@@ -6,6 +6,7 @@ import os
 import signal
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from unittest.mock import patch
@@ -29,6 +30,55 @@ def _read_proc_state(pid: int) -> str | None:
             return parts[0] if parts else None
     except (FileNotFoundError, ProcessLookupError, IndexError):
         return None
+
+
+def _wait_for_pids(pid_file: Path, sleep_fn: Callable) -> None:
+    """Wait until both parent and child PID lines are written to the file."""
+    while True:
+        try:
+            content = pid_file.read_text().strip()
+            if content.count("parent") >= 1 and content.count("child") >= 1:
+                return
+        except FileNotFoundError:
+            pass
+        sleep_fn(0.05)
+
+
+def _read_pids_from_file(pid_file: Path) -> list[int]:
+    """Read parent and child PIDs from the pid file."""
+    content = pid_file.read_text().strip()
+    pids: list[int] = []
+    for line in content.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] in ("parent", "child"):
+            pids.append(int(parts[1]))
+    return pids
+
+
+def _wait_for_process_gone(pid: int) -> None:
+    """Wait for process to be gone, accepting zombies as gone.
+
+    Polls ``os.kill(pid, 0)`` for up to 5 seconds. A zombie
+    child counts as gone: also accepts "Z" as the state in
+    ``/proc/<pid>/stat``.
+    """
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        state = _read_proc_state(pid)
+        if state == "Z":
+            return
+        time.sleep(0.1)
+    # Final check
+    try:
+        os.kill(pid, 0)
+        state = _read_proc_state(pid)
+        assert state != "Z", f"Process {pid} is still running"
+    except ProcessLookupError:
+        pass
 
 
 class TestCheckRunner:
@@ -257,13 +307,18 @@ class TestCheckRunner:
 
     def test_keyboard_interrupt_kills_child(self, tmp_path: Path) -> None:
         """A KeyboardInterrupt during wait kills the child process group."""
-        # Use a script that sleeps long enough to be killed
+        pid_file = tmp_path / "pids.txt"
         script = (
             "import os, time, sys\n"
+            "pid_file = sys.argv[1]\n"
             "pid = os.fork()\n"
             "if pid == 0:\n"
+            "    with open(pid_file, 'a') as f:\n"
+            "        f.write(f'child {os.getpid()}\\n')\n"
             "    time.sleep(3600)\n"
             "    sys.exit(0)\n"
+            "with open(pid_file, 'a') as f:\n"
+            "    f.write(f'parent {os.getpid()}\\n')\n"
             "time.sleep(3600)\n"
             "sys.exit(0)\n"
         )
@@ -271,16 +326,17 @@ class TestCheckRunner:
 
         check = scan_batch.Check(
             name="ruff",
-            argv=(sys.executable, "-c", script),
+            argv=(sys.executable, "-c", script, str(pid_file)),
             timeout_s=30,
         )
 
-        # Patch time.sleep to raise KeyboardInterrupt
+        # Patch time.sleep to raise KeyboardInterrupt after both PIDs are written
         original_sleep = time.sleep
         interrupt_raised = [False]
 
         def fake_sleep(duration):
             if not interrupt_raised[0]:
+                _wait_for_pids(pid_file, original_sleep)
                 interrupt_raised[0] = True
                 raise KeyboardInterrupt()
             original_sleep(duration)
@@ -288,13 +344,13 @@ class TestCheckRunner:
         with patch("time.sleep", fake_sleep), pytest.raises(KeyboardInterrupt):
             runner(check)
 
-        # Verify the child process is gone (killed)
-        time.sleep(0.5)
-        # The child should have been killed by the process group kill in finally
-        # We can't easily check child pid here since we didn't write it,
-        # but the important thing is no exception propagates and the
-        # process group was killed. The test passes if KeyboardInterrupt
-        # is raised and no zombie children remain from the runner's perspective.
+        # Read the PIDs from the file
+        pids = _read_pids_from_file(pid_file)
+
+        # Verify both processes are gone: poll os.kill(pid, 0) for up to 5 seconds
+        # A zombie child counts as gone: also accept "Z" as the state in /proc/<pid>/stat
+        for pid in pids:
+            _wait_for_process_gone(pid)
 
     def test_normal_exit_not_reported_as_timeout(self, tmp_path: Path) -> None:
         """A command that finishes before the deadline does not raise TimeoutError."""
