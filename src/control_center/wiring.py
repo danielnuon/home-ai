@@ -61,13 +61,14 @@ def _build_state(jobs: LocalQueue, requests: Requests) -> Callable[[], BuildRepo
     return lambda: build_report(jobs, requests, load_build_progress())
 
 
-def build_mock_backends(
+def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
     gate_socket: Path | None = None,
     engine: str = "mock",
     *,
     live: bool = False,
     engine_dir: Path | None = None,
     ops_socket: Path | None = None,
+    queue_export: Path = EXPORT_PATH,
 ) -> tuple[Backends, MockWorld]:
     """Build the backends over one fresh world. The world is returned for the activity loop.
 
@@ -80,6 +81,8 @@ def build_mock_backends(
         engine_dir: The "local" engine's data folder (``tasks.db``, ``ledger.db``, the token).
         ops_socket: The scheduler daemon's socket (`BRAIN_OPS=socket`, Phase 8); None keeps
             Schedule, Services, System and Backups on the mocks.
+        queue_export: The queue's report, read on live data by the pages and by Atlas alike; the
+            requests' report is beside it.
 
     Returns:
         The backends and their world.
@@ -99,9 +102,9 @@ def build_mock_backends(
     chat: LeadChat = MockLeadChat(world)
     status: StatusAggregator = MockStatusAggregator(world)
     endpoints = None
-    jobs: LocalQueue = FileJobs() if live else MockLocalQueue()
+    jobs: LocalQueue = FileJobs(queue_export) if live else MockLocalQueue()
     requests: Requests = (
-        FileRequests(EXPORT_PATH.with_name(EXPORT_NAME), Outbox()) if live else MockRequests()
+        FileRequests(queue_export.with_name(EXPORT_NAME), Outbox()) if live else MockRequests()
     )
     build = _build_state(jobs, requests)
     if engine == "standin":
