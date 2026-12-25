@@ -20,6 +20,7 @@ sys.path.insert(0, str(_HERE))
 coach = importlib.import_module("coach")
 lead = importlib.import_module("lead")
 tq = importlib.import_module("task_queue")
+trim = importlib.import_module("trim")
 
 
 SPEC = '---\nid: t1\nallowed_paths: [tests/a.py]\nchecks: ["true"]\n---\nCreate tests/a.py.\n'
@@ -297,3 +298,70 @@ def test_the_metrics_say_who_had_help(tmp_path: Path, value: Any, kept: bool | N
     q.finish(task, {"ok": False, "note": "x", "helped": value})
     line = json.loads((q.root / "metrics.jsonl").read_text())
     assert (line["helped"], line["led"]) == (kept, None)
+
+
+def talk(steps: int, command: str = "c" * 3000, output: str = "o" * 3000) -> list[dict[str, Any]]:
+    """A conversation of this many steps, about 6,000 characters each."""
+    messages = [{"role": "system", "content": "S" * 900}, {"role": "user", "content": "T" * 900}]
+    for number in range(steps):
+        call = {"id": f"{number}", "type": "function"}
+        call["function"] = {"name": "bash", "arguments": json.dumps({"command": command})}
+        messages.append({"role": "assistant", "content": f"step {number}", "tool_calls": [call]})
+        messages.append({"role": "tool", "tool_call_id": f"{number}", "content": output})
+    return messages
+
+
+def test_a_prompt_that_fits_is_sent_whole() -> None:
+    """Most runs never notice."""
+    messages = talk(19)
+    assert trim.size(messages) < trim.HIGH_CHARS
+    assert trim.Trimmer().fit(messages) == messages
+
+
+def test_a_long_prompt_loses_its_oldest_steps_text() -> None:
+    """The task, the newest steps and what each step was about stay."""
+    messages = talk(25)
+    before = json.dumps(messages)
+    sent = trim.Trimmer().fit(messages)
+    assert trim.LOW_CHARS * 0.9 < trim.size(sent) <= trim.LOW_CHARS
+    assert len(sent) == len(messages)
+    assert (sent[:2], sent[-10:]) == (messages[:2], messages[-10:])
+    assert sent[3] == messages[3] | {"content": trim.GONE_OUTPUT}
+    assert sent[2]["content"] == "step 0"
+    command = json.loads(sent[2]["tool_calls"][0]["function"]["arguments"])["command"]
+    assert command == "c" * 200 + trim.GONE_COMMAND
+    assert sent[2]["tool_calls"][0]["id"] == "0"
+    assert json.dumps(messages) == before
+
+
+def test_the_border_stays_put_between_calls() -> None:
+    """The start of the prompt must not change at every step, or the cache is useless."""
+    trimmer = trim.Trimmer()
+    first = trimmer.fit(talk(25))
+    later = trimmer.fit(talk(28))
+    assert later[: len(first)] == first
+
+
+def test_huge_newest_steps_still_fit() -> None:
+    """When five steps alone are too long, all but the last one may be shortened."""
+    sent = trim.Trimmer().fit(talk(6, command="c" * 26_000))
+    assert trim.size(sent) <= trim.HIGH_CHARS
+    assert sent[-2:] == talk(6, command="c" * 26_000)[-2:]
+
+
+def test_short_and_odd_messages_stay() -> None:
+    """Nothing is gained by cutting short text, and an unreadable call is not ours to change."""
+    odd = {"function": {"name": "bash", "arguments": "{broken" + "x" * 900}}
+    for message in (
+        {"role": "tool", "content": "o" * trim.SHORT},
+        {"role": "assistant", "tool_calls": [odd]},
+        {"role": "user", "content": "f" * 900},
+    ):
+        assert trim._shorter(message) == message
+
+
+def test_the_run_sends_a_trimmed_conversation() -> None:
+    """``run.py`` uses the trimming model, and trims what is sent, not what is saved."""
+    text = (_HERE / "run.py").read_text()
+    assert text.count("model = TrimmedModel(") == 1
+    assert "return self._trimmer.fit(super()._prepare_messages_for_api(messages))" in text

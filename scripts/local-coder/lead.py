@@ -1,6 +1,6 @@
 """Hand a failed attempt's files to the next attempt, as something to look at and not to trust.
 
-A retry used to start from nothing, without a word about what went wrong, and passed 44% of the
+A retry used to start from nothing, without a word about what went wrong, and passed 45% of the
 time. Published tests of coding agents found that a fresh start which may look at the interrupted
 work does better than one that can't (arXiv 2608.03222, 71.8% against 66.8%). So the files are
 put beside the clone, never in it, and the agent decides.

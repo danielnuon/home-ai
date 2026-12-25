@@ -51,6 +51,7 @@ from sandbox_kills import killed, oom_kills
 from shim import PLATFORM_PY, start_shim, worker_up
 from tidy import tidy_command
 from timeline import Timeline, stated_reason
+from trim import Trimmer
 
 litellm.suppress_debug_info = True  # its cost-lookup notices for an unpriced local model
 
@@ -313,6 +314,19 @@ def staged_changes(repo: Path, base_sha: str) -> tuple[str, list[str], str]:
     return patch, touched, numstat
 
 
+class TrimmedModel(LitellmModel):
+    """The model behind the shim, sent a conversation that fits its context target."""
+
+    def __init__(self, **kwargs: object) -> None:
+        """Set the model up as LitellmModel does, with nothing shortened yet."""
+        super().__init__(**kwargs)
+        self._trimmer = Trimmer()
+
+    def _prepare_messages_for_api(self, messages: list[dict]) -> list[dict]:
+        """What is sent; the agent's own messages, and so the trajectory, stay whole."""
+        return self._trimmer.fit(super()._prepare_messages_for_api(messages))
+
+
 class TimelineAgent(DefaultAgent):
     """The default agent, appending one timeline line per step for Brain (decision 257)."""
 
@@ -485,7 +499,7 @@ def main() -> None:
 
     server, api_key, port = start_server(task_dir / "model-server.log", args.review_model)
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
-    model = LitellmModel(
+    model = TrimmedModel(
         model_name=f"openai/{args.review_model or MODEL}",
         model_kwargs={
             "api_base": f"http://127.0.0.1:{port}/v1",
