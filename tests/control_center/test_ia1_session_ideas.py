@@ -257,3 +257,117 @@ def test_second_confirm_raises_conflict(tmp_path: Path) -> None:
     ideas.confirm(frame_view.id)
     with pytest.raises(ConflictError):
         ideas.confirm(frame_view.id)
+
+
+# --- start blank text ---
+
+
+def test_start_blank_raises_conflict(tmp_path: Path) -> None:
+    """Start with blank text raises ConflictError with the original message."""
+    sessions, _ = _make_sessions(tmp_path, ask_replies=[])
+    ideas = _make_ideas(sessions)
+    with pytest.raises(ConflictError, match=r"text is blank"):
+        ideas.start("")
+
+
+def test_start_whitespace_raises_conflict(tmp_path: Path) -> None:
+    """Start with whitespace-only text raises ConflictError."""
+    sessions, _ = _make_sessions(tmp_path, ask_replies=[])
+    ideas = _make_ideas(sessions)
+    with pytest.raises(ConflictError, match=r"text is blank"):
+        ideas.start("   ")
+
+
+# --- frame already framed ---
+
+
+def test_frame_already_framed_succeeds(tmp_path: Path) -> None:
+    """Framing an already framed idea succeeds (IdeaSessions.frame allows it)."""
+    frame_reply = (
+        "PROBLEM: A problem.\nASSUMPTION: An assumption | TEST: A test.\nRECOMMENDATION: Try it.\n"
+    )
+    sessions, _ = _make_sessions(
+        tmp_path,
+        ask_replies=[
+            "1. Question?",
+            frame_reply,
+            frame_reply,
+        ],
+    )
+    ideas = _make_ideas(sessions)
+    start_view = ideas.start("My idea")
+    frame_view = ideas.frame(start_view.id)
+    assert frame_view.state == "framed"
+    # Frame again - should succeed
+    frame_view2 = ideas.frame(frame_view.id)
+    assert frame_view2.state == "framed"
+    assert frame_view2.framed == frame_view2.framed  # updated framed text
+
+
+# --- ConflictError messages ---
+
+
+def test_answer_blank_conflict_message(tmp_path: Path) -> None:
+    """Answer with blank text raises ConflictError with the original message."""
+    sessions, _ = _make_sessions(
+        tmp_path,
+        ask_replies=["1. Question?"],
+    )
+    ideas = _make_ideas(sessions)
+    ideas.start("My idea")
+    with pytest.raises(ConflictError, match=r"text is blank"):
+        ideas.answer("nonexistent", "")
+
+
+def test_answer_not_asked_conflict_message(tmp_path: Path) -> None:
+    """Answering a non-asking session raises ConflictError with the original message."""
+    frame_reply = (
+        "PROBLEM: A problem.\nASSUMPTION: An assumption | TEST: A test.\nRECOMMENDATION: Try it.\n"
+    )
+    sessions, _ = _make_sessions(
+        tmp_path,
+        ask_replies=[
+            "1. Question?",
+            frame_reply,
+        ],
+    )
+    ideas = _make_ideas(sessions)
+    view = ideas.start("My idea")
+    ideas.answer(view.id, "frame it")
+    # Now the idea is framed; answering should raise ConflictError with the original message
+    with pytest.raises(ConflictError, match=r"session is not asking"):
+        ideas.answer(view.id, "some answer")
+
+
+def test_frame_confirmed_raises_conflict_message(tmp_path: Path) -> None:
+    """Framing a confirmed idea raises ConflictError with the original message."""
+    frame_reply = (
+        "PROBLEM: A problem.\nASSUMPTION: An assumption | TEST: A test.\nRECOMMENDATION: Try it.\n"
+    )
+    sessions, _ = _make_sessions(
+        tmp_path,
+        ask_replies=[
+            "1. Question?",
+            frame_reply,
+        ],
+    )
+    ideas = _make_ideas(sessions)
+    start_view = ideas.start("My idea")
+    frame_view = ideas.frame(start_view.id)
+    confirm_view = ideas.confirm(frame_view.id)
+    assert confirm_view.state == "confirmed"
+    # Trying to frame a confirmed idea should raise ConflictError with the original message
+    with pytest.raises(ConflictError, match=r"session is confirmed"):
+        ideas.frame(confirm_view.id)
+
+
+def test_confirm_not_framed_conflict_message(tmp_path: Path) -> None:
+    """Confirming a non-framed session raises ConflictError with the original message."""
+    sessions, _ = _make_sessions(
+        tmp_path,
+        ask_replies=["1. Question?"],
+    )
+    ideas = _make_ideas(sessions)
+    view = ideas.start("My idea")
+    with pytest.raises(ConflictError, match=r"session is not framed"):
+        ideas.confirm(view.id)

@@ -75,6 +75,8 @@ class SessionIdeas:
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation."""
+        if not text.strip():
+            raise ConflictError("text is blank")
         try:
             session = self._sessions.start(text)
         except KeyError:
@@ -113,8 +115,8 @@ class SessionIdeas:
             session = self._sessions.get(idea_id)
         except KeyError:
             raise NotFoundError("No such idea.") from None
-        if session.state != "asking":
-            raise ConflictError("session is not asking")
+        if session.state == "confirmed":
+            raise ConflictError("session is confirmed")
         try:
             session = self._sessions.frame(idea_id)
         except ValueError:
