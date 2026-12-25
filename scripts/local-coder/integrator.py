@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 import diffcheck
+import directed
+import local_review
 import merge_policy
 from github_client import GitHub
 from merge_policy import Decision
@@ -339,6 +341,22 @@ def _record_merge(ledger: dict[str, Any], task: Task, sha: str, today: date) -> 
     )
 
 
+def _checked(tasks: list[Task], rows: list[dict[str, Any]], path: Path) -> list[Task]:
+    """Refuse Atlas tasks that have no verdict yet.
+
+    Read the frontier verdicts file beside ``path`` and drop every task whose
+    id is directed-atlas work without an approved verdict matching the task's sha.
+    """
+    verdict_path = path.with_name(local_review.FRONTIER_FILE)
+    try:
+        text = verdict_path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        text = ""
+    verdicts, _ = local_review.frontier_records(text)
+    by_id = {row["id"]: row for row in rows if isinstance(row.get("id"), str)}
+    return [t for t in tasks if directed.missing_check(by_id[t.id], by_id, verdicts) == ""]
+
+
 def _review_snapshot(path: Path) -> list[Task]:
     """Check the whole snapshot before a single approved row can cause a remote action."""
     status = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
@@ -355,6 +373,7 @@ def _review_snapshot(path: Path) -> list[Task]:
         _check_review(task)
         if counts[task.id] != 1:
             raise ValueError(f"ambiguous reviews for {task.id}")
+    tasks = _checked(tasks, rows, path)
     return tasks
 
 
