@@ -130,6 +130,30 @@ def test_the_parts_of_a_split_keep_its_origin() -> None:
     assert not directed.directed("o1", by_id)
 
 
+@pytest.mark.parametrize("dependency", ["done", "superseded"])
+def test_a_branch_built_on_atlas_work_stays_directed(dependency: str) -> None:
+    """It still holds the first version's commits when another version was merged."""
+    parts = ["p1"] if dependency == "superseded" else []
+    by_id = tasks(
+        atlas=(dependency, [], parts),
+        p1=("done", [], []),
+        fx=("review", [ATLAS], []),
+        far=("pending", ["fx"], []),
+    )
+    assert not directed.directed("fx", by_id)
+    by_id["fx"]["from_atlas"] = True
+    assert directed.directed("fx", by_id)
+    assert directed.directed("far", by_id)
+    by_id["fx"]["state"] = "done"
+    assert not directed.directed("far", by_id)
+
+
+@pytest.mark.parametrize("note", [False, None])
+def test_the_queues_note_can_say_no(note: bool | None) -> None:
+    """A branch built on main only is ordinary work."""
+    assert not directed.directed("fx", {"fx": {"id": "fx", "from_atlas": note}})
+
+
 def test_cycles_end() -> None:
     """Cycles end."""
     by_id = tasks(

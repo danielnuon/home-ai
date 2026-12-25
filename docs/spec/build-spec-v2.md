@@ -879,7 +879,7 @@ Which agent takes a task stays the queue's choice.
 
 ### 19.4 Claude and Codex come first
 
-- The id of the work starts with `atlas-` for good. Splits, fixes and tasks built on such a branch count as the same work.
+- The id of the work starts with `atlas-` for good. Splits, fixes and tasks built on such a branch count as the same work. The queue notes this on a task each time it starts it, so a branch built on a version that was later replaced still counts.
 - One worker at most, behind all other ready work. With one or two workers it waits until nothing else is ready.
 - It merges only when `queue/frontier-reviews.jsonl` holds an `as_is` verdict from `claude` or `codex` for that exact commit. The queue checks this before it marks a branch as approved, and the integrator checks it again. A new commit needs a new verdict.
 - When both are at their limits, the work is built and then waits. Nothing else waits for it.

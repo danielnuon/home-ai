@@ -49,7 +49,7 @@ CONTRACTS = {
     "main_heal": "da04efb10c070174",
     "attention": "643ced45f7cffde4",
     "weekly_numbers": "f262b100ebaa7861",
-    "directed": "e758472803e71217",
+    "directed": "d2835568cee373e7",
 }
 SRC_CONTRACTS = {
     "aiplatform.pipeline_engine.lead_web": "bc5d2a2d190d9b5f",
