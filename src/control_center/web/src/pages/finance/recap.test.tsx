@@ -165,9 +165,7 @@ test("the words around a number fit it", () => {
 /** Opens September from its cover. */
 async function play() {
   renderPage(<Recaps principal="owner" />);
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Play the September 2026 recap" }),
-  );
+  await userEvent.click(await screen.findByRole("button", { name: /^September\s*2026 recap/ }));
   const story = await screen.findByRole("dialog", { name: "September 2026 recap" });
   await within(story).findByRole("region", { name: "September, your month in money" });
   return story;
@@ -209,7 +207,7 @@ test("a card's payments open in a sheet, and Escape closes one thing at a time",
   expect(story).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(story).not.toBeInTheDocument());
-  expect(screen.getByRole("button", { name: "Play the September 2026 recap" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: /^September\s*2026 recap/ })).toHaveFocus();
 });
 
 test("the last card has the report, which never says close, and plays again", async () => {

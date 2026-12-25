@@ -101,8 +101,11 @@ function useKeys(at: number, go: (next: number) => void, onClose: () => void) {
   return (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape") onClose();
     if ((event.target as HTMLElement).matches("input")) return;
-    if (event.key === "ArrowRight") go(at + 1);
-    if (event.key === "ArrowLeft") go(at - 1);
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step === undefined) return;
+    // The browser would scroll the focused cards by one more itself.
+    event.preventDefault();
+    go(at + step);
   };
 }
 
@@ -190,7 +193,15 @@ export function Story({ recap, covered, onRows, onReport, onClose }: StoryProps)
           onPlay={() => setPaused(!paused)}
           onClose={onClose}
         />
-        <div ref={track} className="recap-track" tabIndex={-1} onScroll={onScroll} onClick={onTap}>
+        <div
+          ref={track}
+          className="recap-track"
+          role="group"
+          aria-label="Cards"
+          tabIndex={0}
+          onScroll={onScroll}
+          onClick={onTap}
+        >
           {cards.map((each, n) => (
             <StoryCard key={each.id} card={each} shown={n === at} act={act} />
           ))}

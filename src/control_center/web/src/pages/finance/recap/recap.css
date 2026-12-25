@@ -81,9 +81,14 @@
 .recap-stage {
   position: relative;
   container-type: size;
+  background: var(--ground);
   width: 100%;
   height: 100%;
   overflow: hidden;
+}
+
+.recap-track:focus-visible {
+  outline-offset: -3px;
 }
 
 .recap-track {
@@ -91,7 +96,6 @@
   height: 100%;
   overflow-x: auto;
   overscroll-behavior: contain;
-  outline: none;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
 }
@@ -293,7 +297,7 @@
 }
 
 /* The app's green ring is lost on most of these grounds */
-.recap-story :is(button, input):focus-visible {
+.recap-story :is(button, input, .recap-track):focus-visible {
   outline-color: currentColor;
 }
 
