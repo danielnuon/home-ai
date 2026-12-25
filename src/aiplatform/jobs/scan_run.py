@@ -57,7 +57,7 @@ def check_runner(root: Path, repo: str) -> Callable[[Check], tuple[int, tuple[Fi
             _wait_and_check(proc, pgid, check, out_file)
 
             exit_code = proc.returncode
-            text = _read_output(out_file)
+            text = _read_output(out_file, check.name)
 
             findings = parser(text, repo)
             return (exit_code, findings)
@@ -84,27 +84,33 @@ def _wait_and_check(
 ) -> None:
     """Wait for *proc* with polling, checking output size and timeout."""
     poll_interval = 0.2
-    elapsed = 0.0
+    deadline = time.monotonic() + check.timeout_s
+    timed_out = False
 
-    while True:
-        ret = proc.poll()
-        if ret is not None:
-            break
-        if elapsed >= check.timeout_s:
-            break
-        try:
-            out_file.seek(0, 2)
-            size = os.fstat(out_file.fileno()).st_size
-        except OSError:
-            size = 0
-        if size > MAX_OUTPUT:
-            break
-        time.sleep(poll_interval)
-        elapsed += poll_interval
+    try:
+        while True:
+            ret = proc.poll()
+            if ret is not None:
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            try:
+                out_file.seek(0, 2)
+                size = os.fstat(out_file.fileno()).st_size
+            except OSError:
+                size = 0
+            if size > MAX_OUTPUT:
+                break
+            time.sleep(min(poll_interval, remaining))
 
-    _kill_process_group(pgid, proc)
+        _kill_process_group(pgid, proc)
+    except BaseException:
+        _kill_process_group(pgid, proc)
+        raise
 
-    if elapsed >= check.timeout_s:
+    if timed_out:
         raise TimeoutError(check.name)
 
     try:
@@ -128,7 +134,15 @@ def _kill_process_group(pgid: int, proc: subprocess.Popen[bytes]) -> None:
         proc.wait()
 
 
-def _read_output(out_file: io.BufferedIOBase) -> str:
-    """Read the output file and decode it."""
+def _read_output(out_file: io.BufferedIOBase, check_name: str) -> str:
+    """Read the output file and decode it.
+
+    Reads at most ``MAX_OUTPUT + 1`` bytes. If the file is larger, raises
+    ``TimeoutError`` because a child that left the process group is still
+    writing.
+    """
     out_file.seek(0)
-    return out_file.read().decode(errors="replace")
+    data = out_file.read(MAX_OUTPUT + 1)
+    if len(data) > MAX_OUTPUT:
+        raise TimeoutError(f"{check_name}: output over {MAX_OUTPUT} bytes")
+    return data.decode(errors="replace")
