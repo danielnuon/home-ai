@@ -91,7 +91,7 @@ class Place:
         name: `place_name` of its payees.
         visits: Days with a payment there.
         cents: Spent there in the month.
-        weekday: The weekday (0 is Monday) most of the visits fell on, or None when several share it.
+        weekday: The weekday (0 is Monday) most visits fell on, or None when several share it.
     """
 
     name: str

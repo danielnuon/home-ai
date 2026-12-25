@@ -131,6 +131,8 @@ SOURCE_LABELS: dict[str, str] = {
     "engine.finance": "finance figures",
     "engine.finance_close": "one monthly close",
     "engine.finance_closes": "the monthly closes",
+    "engine.finance_recap": "one monthly recap",
+    "engine.finance_recaps": "the monthly recaps",
     "engine.guide_ask": "asking the guide",
     "engine.import_statement": "importing statements",
     "engine.intervene": "intervening",

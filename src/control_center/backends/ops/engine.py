@@ -16,6 +16,7 @@ from control_center.backends.ops import finance
 from control_center.backends.ops.client import OpsClient, OpsUnavailableError
 from control_center.contract.common import Principal, StatusLabel
 from control_center.contract.personal import FinanceOverview, PersonalOverview
+from control_center.contract.recap import FinanceRecap, FinanceRecaps
 from control_center.contract.records import (
     Brief,
     FigureSources,
@@ -281,6 +282,41 @@ class OpsEngine(MockPipelineEngine):
         if not isinstance(text, str):
             raise NotFoundError("No close is filed for that month.")
         return FinanceClose(month=month, text=text)
+
+    def finance_recaps(self, principal: Principal, step_up: str | None = None) -> FinanceRecaps:
+        """The months with a recap, from the scheduler daemon.
+
+        Args:
+            principal: Whose finances.
+            step_up: The Owner's passkey proof, when the page asked for one.
+
+        Returns:
+            The covers, newest first.
+        """
+        found = self._client.call("finance.recaps", principal=principal, proof=step_up)
+        return finance.recap_answer(FinanceRecaps, found)
+
+    def finance_recap(
+        self, principal: Principal, month: str, step_up: str | None = None
+    ) -> FinanceRecap:
+        """One month's recap, from the scheduler daemon.
+
+        Args:
+            principal: Whose finances.
+            month: ``YYYY-MM``; the daemon checks it.
+            step_up: The Owner's passkey proof, when the page asked for one.
+
+        Returns:
+            The month's figures.
+
+        Raises:
+            NotFoundError: That month has no recap.
+        """
+        found = self._client.call("finance.recap", principal=principal, month=month, proof=step_up)
+        recap = found.get("recap") if isinstance(found, dict) else None
+        if recap is None:
+            raise NotFoundError("That month has no recap.")
+        return finance.recap_answer(FinanceRecap, recap)
 
     def run_restore_drill(self) -> None:
         """Start the restore drill now (13.5)."""
