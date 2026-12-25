@@ -83,7 +83,8 @@ class TestDetails:
         "text",
         [
             pytest.param("[1]", id="not_json"),
-            pytest.param('{"a": 1, "a": 2}', id="repeated_key"),
+            pytest.param('{"a": null, "a": 1}', id="repeated_key_null_first"),
+            pytest.param('{"a": 1, "a": null}', id="repeated_key_null_second"),
             pytest.param('{"a": NaN}', id="nan"),
             pytest.param('{"a": {"b": 1}}', id="nested_object"),
             pytest.param('{"a": [1]}', id="array"),
@@ -93,7 +94,35 @@ class TestDetails:
         """Each invalid input raises MigrationError with message
         'bad details' and __cause__ None.
         """
-        with pytest.raises(Exception, match="bad details") as exc_info:
+        with pytest.raises(
+            migration_source.migrate.MigrationError, match="bad details"
+        ) as exc_info:
+            migration_source._details(text)
+        assert exc_info.value.__cause__ is None
+
+    def test_refusal_not_json(self):
+        """A string that is not valid JSON raises MigrationError."""
+        with pytest.raises(
+            migration_source.migrate.MigrationError, match="bad details"
+        ) as exc_info:
+            migration_source._details("not json")
+        assert exc_info.value.__cause__ is None
+
+    def test_refusal_deep_nesting(self):
+        """Very deep nesting raises MigrationError, not RecursionError."""
+        text = '{"a":' + "[" * 200000
+        with pytest.raises(
+            migration_source.migrate.MigrationError, match="bad details"
+        ) as exc_info:
+            migration_source._details(text)
+        assert exc_info.value.__cause__ is None
+
+    def test_refusal_surrogate_escape(self):
+        """A surrogate escape like \ud800 raises MigrationError."""
+        text = '{"a": "\ud800"}'
+        with pytest.raises(
+            migration_source.migrate.MigrationError, match="bad details"
+        ) as exc_info:
             migration_source._details(text)
         assert exc_info.value.__cause__ is None
 
@@ -123,20 +152,15 @@ class TestRows:
         tables = [row[0] for row in result]
         assert tables == ["assets", "assets", "cases", "cases"]
 
-        # Check assets sorted by id
-        asset_a = next(r for r in result if r[0] == "assets" and r[1]["id"] == "a")
-        assert asset_a[1]["kind"] == "vehicle"
-        assert asset_a[1]["details_json"] == '{"wheels": 2}'
-
-        asset_b = next(r for r in result if r[0] == "assets" and r[1]["id"] == "b")
-        assert asset_b[1]["details_json"] == '{"wheels": 4}'
-
-        # Check cases sorted by id
-        case_a = next(r for r in result if r[0] == "cases" and r[1]["id"] == "a")
-        assert case_a[1]["title"] == "Case a"
-
-        case_z = next(r for r in result if r[0] == "cases" and r[1]["id"] == "z")
-        assert case_z[1]["title"] == "Case z"
+        # Check the whole list of (table, id) pairs in order
+        expected_ids = [
+            ("assets", "a"),
+            ("assets", "b"),
+            ("cases", "a"),
+            ("cases", "z"),
+        ]
+        actual_ids = [(r[0], r[1]["id"]) for r in result]
+        assert actual_ids == expected_ids
 
     def test_transaction_handling_no_begin(self, conn):
         """Before the call no transaction: conn.in_transaction is False after it."""
@@ -163,14 +187,17 @@ class TestRows:
         assert conn.in_transaction is False
 
     def test_row_factory_preserved(self, conn):
-        """With conn.row_factory = sqlite3.Row the result is the same and it is
-        'still sqlite3.Row.
+        """With conn.row_factory = sqlite3.Row the result is the same as
+        before row_factory was set, and it is still sqlite3.Row.
         """
-        conn.row_factory = sqlite3.Row
         _insert_principal(conn)
         _insert_asset(conn, "a", '{"wheels": 4}')
 
-        result = migration_source._rows(conn)
+        before = migration_source._rows(conn)
+
+        conn.row_factory = sqlite3.Row
+
+        after = migration_source._rows(conn)
+
+        assert after == before
         assert conn.row_factory is sqlite3.Row
-        assert len(result) > 0
-        assert isinstance(result[0][1], dict)

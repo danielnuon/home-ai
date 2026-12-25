@@ -42,30 +42,14 @@ def _details(text: str) -> dict[str, object]:
         migrate.MigrationError: If the JSON is invalid, contains repeated keys,
             NaN/Infinity, or unsupported value types.
     """
-
-    def _check_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
-        result: dict[str, object] = {}
-        for key, value in pairs:
-            if key in result:
-                raise migrate.MigrationError("bad details") from None
-            if value is None:
-                continue
-            if isinstance(value, (str, int, float, bool)):
-                if isinstance(value, float) and (
-                    math.isnan(value) or value == float("inf") or value == float("-inf")
-                ):
-                    raise migrate.MigrationError("bad details") from None
-                result[key] = value
-            else:
-                raise migrate.MigrationError("bad details") from None
-        return result
-
     try:
         parsed = json.loads(
             text,
             object_pairs_hook=_check_pairs,
             parse_constant=lambda x: (_ for _ in ()).throw(migrate.MigrationError("bad details")),
         )
+    except RecursionError:
+        raise migrate.MigrationError("bad details") from None
     except migrate.MigrationError:
         raise
     except (json.JSONDecodeError, ValueError, TypeError):
@@ -75,6 +59,35 @@ def _details(text: str) -> dict[str, object]:
         raise migrate.MigrationError("bad details") from None
 
     return parsed
+
+
+def _check_value(value: object) -> None:
+    """Raise MigrationError for a value that is not allowed."""
+    if isinstance(value, float) and (
+        math.isnan(value) or value == float("inf") or value == float("-inf")
+    ):
+        raise migrate.MigrationError("bad details") from None
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise migrate.MigrationError("bad details") from None
+
+
+def _check_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    seen: set[str] = set()
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in seen:
+            raise migrate.MigrationError("bad details") from None
+        seen.add(key)
+        if value is None:
+            continue
+        if not isinstance(value, (str, int, float, bool)):
+            raise migrate.MigrationError("bad details") from None
+        _check_value(value)
+        result[key] = value
+    return result
 
 
 def _rows(conn: sqlite3.Connection) -> list[tuple[str, dict[str, object]]]:
