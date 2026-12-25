@@ -28,6 +28,17 @@ text = path.read_text()
 pairs = [
     ("import diffcheck\n", "import diffcheck\nimport directed\n"),
     (
+        """        task["worker"] = worker
+        self.save(task, "claimed", f"attempt {task['attempts']}")
+""",
+        """        task["worker"] = worker
+        by_id = {t["id"]: t for t in self.tasks()}
+        by_id[task["id"]] = {**task, "from_atlas": False}  # a new branch is judged anew
+        task["from_atlas"] = directed.directed(task["id"], by_id)
+        self.save(task, "claimed", f"attempt {task['attempts']}")
+""",
+    ),
+    (
         """                to_claim = drain_fill(
                     ready,
 """,
@@ -80,10 +91,12 @@ Create tests/aiplatform/test_ad10_queue_rules.py:
 Load task_queue as tests/aiplatform/test_wp2_step_items.py does and copy its fixture for a queue with one item whose id is ITEM; use the item id "atlas-1".
 - With the switch file `reviews.enabled` and a local review that approves the last branch, `step_items` does not set `review`. After a line with verdict as_is, reviewer "claude" and the branch's sha in `frontier-reviews.jsonl`, it sets "approve". With reviewer "codex" too; with another sha not.
 - The same item under the id "idea-1" is approved without any frontier line, as before.
+- `Queue.claim` notes `from_atlas`: True for a task whose dependency "atlas-1-1c" is in review, False once that one is done, also when the task was noted True on an earlier attempt. A task noted True stays directed in review after "atlas-1-1c" is done.
 - `supervise` with 4 workers and a runner that records what it starts: with six other ready tasks and two directed ones, never more than one directed task runs at once, and one starts before the others are finished.
 - `render_status` names the reason on the line of a directed branch in review and not on another one.
 
 ## Read only these
+- `sed -n '/    def claim/,/        return task/p' scripts/local-coder/task_queue.py`
 - `sed -n '/^def step_items/,/^def _step/p;/^def supervise/,/^def queue_code_update/p;/^def render_status/,/## All tasks/p' scripts/local-coder/task_queue.py`
 - `sed -n '/^def directed/,$p' scripts/local-coder/directed.py`
 - `sed -n 1,75p tests/aiplatform/test_wp2_step_items.py`

@@ -27,6 +27,7 @@ Import integrator as tests/aiplatform/test_factory_contracts.py does. Write a st
 - A task "ob2" comes through without a verdict file.
 - "atlas-1-note" is dropped without the file, with verdict "fix", with another sha, and with reviewer "local"; it comes through with as_is by "claude" for its sha.
 - A task "p2" listed in the `replaced_by` of the row "atlas-1-1c" is dropped in the same way.
+- So is a task "fx" with `from_atlas` true.
 - A broken line in the verdict file doesn't let anything through and doesn't stop "ob2".
 - A malformed approved row still raises ValueError.
 
