@@ -119,7 +119,7 @@ def test_feedback_reaches_the_retry_spec_only(tmp_path: Path) -> None:
     q = _queue(tmp_path)
     _drop(q, "f", GOOD.format(id="f"))
     task = _finish(q, "f", note="edited files outside allowed_paths: x.py", feedback="Only src.")
-    retry = tq.attempt_spec(task, q)
+    retry = tq.attempt_spec(q.claim(task), q)
     assert retry.name == "f.retry.md"
     original = (q.root / "tasks" / "f.md").read_text()
     text = retry.read_text()

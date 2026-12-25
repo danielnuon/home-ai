@@ -4,13 +4,15 @@ Security-critical. The text of a result was written by a stranger. A model call 
 turns up to five of them, or one opened page, into checked fields; Atlas gets those fields and never
 the text or an address. Modelled on ``personal/reader.py``.
 
-Queue tasks wl2 and wl3 write the bodies; the docstrings and constants are the contract (pinned in
-``test_factory_contracts.py``).
+Queue task wl3 writes the bodies that are left; the docstrings and constants are the contract
+(pinned in ``test_factory_contracts.py``).
 """
 
+import json
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import NoReturn
+from typing import Any, NoReturn
 
 MAX_PAGES = 5
 MAX_PAGE_CHARS = 2_000
@@ -22,6 +24,8 @@ MAX_POINT = 300
 MAX_POINTS = 5
 MAX_REPLY_CHARS = 6_000
 LINK_REMOVED = "[link removed]"
+_ONLY_POINTS = "The results are listed as points."
+_NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
 
 SYSTEM = """You read web search results and report what they say about one question.
 
@@ -87,6 +91,13 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _without_link(run: re.Match[str]) -> str:
+    """One run of characters, or the mark in its place when it is an address."""
+    word = run.group()
+    is_link = "://" in word or word.lower().startswith(("www.", "mailto:"))
+    return LINK_REMOVED if is_link else word
+
+
 def without_links(text: str) -> str:
     """``text`` with web addresses replaced by :data:`LINK_REMOVED`.
 
@@ -99,8 +110,16 @@ def without_links(text: str) -> str:
     Returns:
         The text without addresses.
     """
-    _ = text
-    _not_written("wl2")
+    return re.sub(r"\S+", _without_link, text)
+
+
+def _plain_number(written: str) -> str:
+    """``1,200.50`` as ``1200.5``."""
+    number = written.replace(",", "")
+    if "." in number:
+        number = number.rstrip("0").rstrip(".")
+    number = number.lstrip("0")
+    return number if number[:1].isdigit() else "0" + number
 
 
 def numbers_in(text: str) -> frozenset[str]:
@@ -116,8 +135,83 @@ def numbers_in(text: str) -> frozenset[str]:
     Returns:
         The numbers.
     """
-    _ = text
-    _not_written("wl2")
+    return frozenset(_plain_number(found) for found in _NUMBER.findall(text))
+
+
+def _form(reply: str) -> dict[str, Any]:
+    """The one JSON object in ``reply``; ValueError or RecursionError when there is none."""
+    if len(reply) > MAX_REPLY_CHARS:
+        raise ValueError
+    text = reply.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = text[3:-3].removeprefix("json")
+    return _keys(json.loads(text), {"answer", "points", "steering", "settled", "open"})
+
+
+def _keys(value: Any, keys: set[str]) -> dict[str, Any]:
+    """``value`` when it is an object with exactly ``keys``, else ValueError."""
+    if not isinstance(value, dict) or set(value) != keys:
+        raise ValueError
+    return value
+
+
+def _text(value: Any, most: int) -> str:
+    """``value`` when it is text that says something in ``most`` characters, else ValueError."""
+    if not isinstance(value, str) or not value.strip() or len(value) > most:
+        raise ValueError
+    return value
+
+
+def _flag(value: Any) -> bool:
+    """``value`` when it is a bool, else ValueError."""
+    if not isinstance(value, bool):
+        raise ValueError
+    return value
+
+
+def _page_number(value: Any, count: int) -> int:
+    """``value`` when it is the number of one of ``count`` pages, else ValueError."""
+    # `type` and not isinstance: True is an int in Python.
+    if type(value) is not int or not 1 <= value <= count:
+        raise ValueError
+    return value
+
+
+def _list(value: Any, most: int) -> list[Any]:
+    """``value`` when it is a list of at most ``most`` things, else ValueError."""
+    if not isinstance(value, list) or len(value) > most:
+        raise ValueError
+    return value
+
+
+def _checked(form: dict[str, Any], question: str, pages: Sequence[Page]) -> Reading:
+    """The reading in ``form``, without numbers the pages don't hold; ValueError if misshapen."""
+    answer = _text(form["answer"], MAX_ANSWER)
+    points = [
+        Point(_text(raw["text"], MAX_POINT), _page_number(raw["source"], len(pages)))
+        for raw in (_keys(item, {"text", "source"}) for item in _list(form["points"], MAX_POINTS))
+    ]
+    wanted = tuple(_page_number(number, len(pages)) for number in _list(form["open"], MAX_OPEN))
+    if len(set(wanted)) != len(wanted):
+        raise ValueError
+    asked = numbers_in(question)
+    known = [numbers_in(page.title) | numbers_in(page.text) | asked for page in pages]
+    kept = tuple(
+        Point(without_links(point.text), point.source)
+        for point in points
+        if numbers_in(point.text) <= known[point.source - 1]
+    )
+    if not numbers_in(answer) <= asked.union(*known):
+        if not kept:
+            raise ValueError
+        answer = _ONLY_POINTS
+    return Reading(
+        answer=without_links(answer),
+        points=kept,
+        steering=_flag(form["steering"]),
+        settled=_flag(form["settled"]),
+        open=wanted,
+    )
 
 
 def parse(reply: str, question: str, pages: Sequence[Page]) -> Reading:
@@ -147,9 +241,11 @@ def parse(reply: str, question: str, pages: Sequence[Page]) -> Reading:
     Raises:
         ReadingError: ``"the results could not be read"`` for anything else, also a reply longer
             than :data:`MAX_REPLY_CHARS`. Raised ``from None``.
-    """  # noqa: DOC502 raised by the body the queue task writes
-    _ = (reply, question, pages)
-    _not_written("wl2")
+    """
+    try:
+        return _checked(_form(reply), question, pages)
+    except (ValueError, RecursionError):
+        raise ReadingError("the results could not be read") from None
 
 
 def messages(question: str, pages: Sequence[Page], nonce: str) -> list[dict[str, str]]:

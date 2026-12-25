@@ -23,7 +23,7 @@ Write the bodies this file marks with `_not_written("ag15-suggest-times")`, exac
 
 ## Tests
 Create tests/aiplatform/test_ag15_suggest_times.py. Load the module as tests/aiplatform/test_local_queue.py loads the queue. `tmp_path` has an `inbox` folder.
-- 06:00, 06:01 and 07:00 give `atlas-2026-12-23-0600`; 05:59 and 07:01 give `""`. 12:30 and 17:30 have their own ids.
+- 06:00, 06:01 and 07:00 give `suggest-2026-12-23-0600`; 05:59 and 07:01 give `""`. 12:30 and 17:30 have their own ids.
 - The same time again gives `""` and no second file. The next day gives a new one.
 - The spec: `spec_check.problems` finds nothing, and `aiplatform.jobs.__main__.parse_spec` reads kind `suggest`, persona `po-1-atlas` and class `internal`.
 - A state file with broken JSON, a list, a number as `last`: counts as empty.
