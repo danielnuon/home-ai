@@ -263,7 +263,7 @@ class TestSuiteBenchNoSuite:
 
     def test_no_suite(self) -> None:
         """No suite for family returns None."""
-        items: list[Item] = []
+        items = [item_with_word("hello")]
 
         def clock() -> float:
             return 0.0
@@ -293,14 +293,14 @@ class TestSuiteBenchConstructor:
     """Each bad constructor argument is refused."""
 
     def test_empty_suites(self) -> None:
-        """Empty suites dict raises ValueError."""
-        with pytest.raises(ValueError, match="suites must not be empty"):
-            SuiteBench(
-                suites={},
-                solver=lambda c, f: lambda i, n: "",
-                speed=lambda c, f: Speed(50.0, 100.0, 0, 16384),
-                clock=lambda: 0.0,
-            )
+        """Empty suites dict is allowed."""
+        bench = SuiteBench(
+            suites={},
+            solver=lambda c, f: lambda i, n: "",
+            speed=lambda c, f: Speed(50.0, 100.0, 0, 16384),
+            clock=lambda: 0.0,
+        )
+        assert bench is not None
 
     def test_duplicate_item_ids(self) -> None:
         """Duplicate item ids across suites raises ValueError."""
@@ -386,3 +386,185 @@ class TestSuiteBenchSelect:
         plan = select(cards, catalog, settings)
         assert plan is not None
         assert plan.lock is not None
+
+
+class TestSuiteBenchValidation:
+    """Tests for constructor validation (findings from review)."""
+
+    def test_empty_mapping_is_allowed(self) -> None:
+        """An empty mapping {} should be accepted by the constructor."""
+        time_values = [0.0, 1.0]
+        idx = [0]
+
+        def clock() -> float:
+            val = time_values[idx[0]]
+            idx[0] += 1
+            return val
+
+        def solve_fn(candidate: Candidate, family: Family) -> Callable[[Item, int], str]:
+            def solver(item: Item, n: int) -> str:
+                return "hello world"
+
+            return solver
+
+        def speed_fn(candidate: Candidate, family: Family) -> Speed:
+            return Speed(decode_tps=50.0, prefill_tps=100.0, errors=0, effective_context=16384)
+
+        # Empty mapping should be allowed
+        bench = SuiteBench(
+            suites={},
+            solver=solve_fn,
+            speed=speed_fn,
+            clock=clock,
+            attempts=(1,),
+        )
+        candidate = make_candidate()
+        card = bench.measure(candidate, Family.CONVERSE)
+        assert card is None
+
+    def test_empty_suite_list_is_refused(self) -> None:
+        """A family with an empty list [] should raise ValueError."""
+        time_values = [0.0, 1.0]
+        idx = [0]
+
+        def clock() -> float:
+            val = time_values[idx[0]]
+            idx[0] += 1
+            return val
+
+        def solve_fn(candidate: Candidate, family: Family) -> Callable[[Item, int], str]:
+            def solver(item: Item, n: int) -> str:
+                return "hello world"
+
+            return solver
+
+        def speed_fn(candidate: Candidate, family: Family) -> Speed:
+            return Speed(decode_tps=50.0, prefill_tps=100.0, errors=0, effective_context=16384)
+
+        with pytest.raises(ValueError, match="empty"):
+            SuiteBench(
+                suites={Family.CONVERSE: []},
+                solver=solve_fn,
+                speed=speed_fn,
+                clock=clock,
+                attempts=(1,),
+            )
+
+    def test_same_list_used_for_two_families(self) -> None:
+        """The same list object used for two families should be allowed."""
+        items = [item_with_word("hello")]
+
+        def solve_fn(candidate: Candidate, family: Family) -> Callable[[Item, int], str]:
+            def solver(item: Item, n: int) -> str:
+                return "hello world"
+
+            return solver
+
+        def speed_fn(candidate: Candidate, family: Family) -> Speed:
+            return Speed(decode_tps=50.0, prefill_tps=100.0, errors=0, effective_context=16384)
+
+        # Same list object for two families should be allowed
+        bench = SuiteBench(
+            suites={
+                Family.CONVERSE: items,
+                Family.REASON: items,
+            },
+            solver=solve_fn,
+            speed=speed_fn,
+            clock=lambda: 0.0,
+            attempts=(1,),
+        )
+        assert bench is not None
+
+    def test_duplicate_ids_across_families_is_allowed(self) -> None:
+        """The same item id used in two different families should be allowed."""
+        item1 = item_with_word("hello")
+        item2 = item_with_word("world")
+
+        time_values = [0.0, 1.0]
+        idx = [0]
+
+        def clock() -> float:
+            val = time_values[idx[0]]
+            idx[0] += 1
+            return val
+
+        def solve_fn(candidate: Candidate, family: Family) -> Callable[[Item, int], str]:
+            def solver(item: Item, n: int) -> str:
+                return "hello world"
+
+            return solver
+
+        def speed_fn(candidate: Candidate, family: Family) -> Speed:
+            return Speed(decode_tps=50.0, prefill_tps=100.0, errors=0, effective_context=16384)
+
+        # Same id in two families should be allowed
+        bench = SuiteBench(
+            suites={
+                Family.CONVERSE: [item1],
+                Family.REASON: [item2],
+            },
+            solver=solve_fn,
+            speed=speed_fn,
+            clock=clock,
+            attempts=(1,),
+        )
+        assert bench is not None
+
+    def test_duplicate_ids_within_same_list_is_refused(self) -> None:
+        """The same item id appearing twice in one family's list should raise ValueError."""
+        item1 = item_with_word("hello")
+
+        time_values = [0.0, 1.0]
+        idx = [0]
+
+        def clock() -> float:
+            val = time_values[idx[0]]
+            idx[0] += 1
+            return val
+
+        def solve_fn(candidate: Candidate, family: Family) -> Callable[[Item, int], str]:
+            def solver(item: Item, n: int) -> str:
+                return "hello world"
+
+            return solver
+
+        def speed_fn(candidate: Candidate, family: Family) -> Speed:
+            return Speed(decode_tps=50.0, prefill_tps=100.0, errors=0, effective_context=16384)
+
+        with pytest.raises(ValueError, match="duplicate"):
+            SuiteBench(
+                suites={Family.CONVERSE: [item1, item1]},
+                solver=solve_fn,
+                speed=speed_fn,
+                clock=clock,
+                attempts=(1,),
+            )
+
+    def test_empty_attempts_tuple_is_refused(self) -> None:
+        """An empty attempts tuple () should raise ValueError."""
+        time_values = [0.0, 1.0]
+        idx = [0]
+
+        def clock() -> float:
+            val = time_values[idx[0]]
+            idx[0] += 1
+            return val
+
+        def solve_fn(candidate: Candidate, family: Family) -> Callable[[Item, int], str]:
+            def solver(item: Item, n: int) -> str:
+                return "hello world"
+
+            return solver
+
+        def speed_fn(candidate: Candidate, family: Family) -> Speed:
+            return Speed(decode_tps=50.0, prefill_tps=100.0, errors=0, effective_context=16384)
+
+        with pytest.raises(ValueError, match="attempts"):
+            SuiteBench(
+                suites={Family.CONVERSE: [item_with_word("hello")]},
+                solver=solve_fn,
+                speed=speed_fn,
+                clock=clock,
+                attempts=(),
+            )

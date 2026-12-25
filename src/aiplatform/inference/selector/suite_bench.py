@@ -42,17 +42,20 @@ class SuiteBench:
         attempts: tuple[int, ...] = (1, 3),
     ) -> None:
         """Create a SuiteBench with the given suites and callables."""
-        if not suites:
-            raise ValueError("suites must not be empty")
-        seen_ids: set[str] = set()
+        for family, items in suites.items():
+            if not items:
+                raise ValueError(f"empty suite for {family}")
+        for a in attempts:
+            if a < 1:
+                raise ValueError("attempts must be at least 1")
+        if not attempts:
+            raise ValueError("attempts must not be empty")
         for items in suites.values():
+            seen_ids: set[str] = set()
             for item in items:
                 if item.id in seen_ids:
                     raise ValueError(f"duplicate item id: {item.id}")
                 seen_ids.add(item.id)
-        for a in attempts:
-            if a < 1:
-                raise ValueError("attempts must be at least 1")
         self.suites = dict(suites)
         self.solver = solver
         self.speed = speed
