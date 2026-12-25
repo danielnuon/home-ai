@@ -4,7 +4,8 @@ One handler for the socket. The caller is the peer user ID the kernel reports, n
 the request. Brain (``aiportal``) gets public and internal rollups, notes and Capture; restricted
 data answers ``step_up_required`` until the step-up slice. The tool server (``aitools``) gets
 reads, lists, search and drafts in the one class its request names; the tool server has already
-checked the job's class and grant. Everyone else, root included, is ``forbidden``.
+checked the job's class and grant. Root gets one list, the open notes for the daily brief,
+and nothing else. Everyone else is ``forbidden``.
 
 Every path goes through :func:`aiplatform.vault.layout.open_note`; the only writes are new
 ``.md`` files in ``captures/`` (Brain) and ``drafts/`` (jobs). Rollups and indexes are per class
@@ -211,6 +212,8 @@ class VaultService:
     """The local queue's non-code job runner (the Owner's account); None turns it off. It gets
     the tool server's job ops, but only for :data:`JOBS_CLASSES`, and never if it shares a user
     ID with Brain or the tool server."""
+    brief_uid: int | None = None
+    """The scheduler that writes the daily brief (root); None turns it off. It gets one op."""
     today: Callable[[], date] = field(default=lambda: datetime.now(UTC).date())
     audit: Callable[[Json], object] = field(default=lambda _event: None)
     redeem_view_proof: Callable[[str], bool] | None = None
@@ -359,6 +362,8 @@ class VaultService:
         }
         if self.jobs_uid is not None and self.jobs_uid not in table:
             table[self.jobs_uid] = {op: self._jobs_op for op in JOB_OPS}
+        if self.brief_uid is not None and self.brief_uid not in table:
+            table[self.brief_uid] = {"brief.notes": self.brief_notes}
         ops = table.get(uid, {})
         if not isinstance(op, str) or op not in ops:
             return {"ok": False, "error": "forbidden", "message": "Not an operation for you."}
@@ -563,6 +568,17 @@ class VaultService:
         found.sort(key=lambda row: (row["cls"], row["rel"]))
         found.sort(key=lambda row: row["written"], reverse=True)
         return {"notes": found[: listings.RECENT_MAX]}
+
+    def brief_notes(self, _request: Json) -> Json:
+        """Open notes for the daily brief, with restricted areas hidden."""
+        found: list[dict[str, Any]] = []
+        for cls in BRAIN_CLASSES:
+            index = self.index(cls)
+            with self._locks[cls]:
+                rows = listings.brief_notes(index.conn, _HIDDEN_AREAS)
+            found.extend(row | {"cls": cls.name.lower()} for row in rows)
+        found.sort(key=lambda row: row["rel"])
+        return {"notes": found}
 
     def brain_capture(self, request: Json) -> Json:
         """A new note in ``<class>/captures/``, for a known area of that class."""
