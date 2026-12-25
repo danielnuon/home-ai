@@ -93,6 +93,8 @@ class HistoryIndex:
         """Use ``conn`` (autocommit) and create the tables if needed."""
         conn.row_factory = sqlite3.Row
         migrate(conn)
+        conn.execute("PRAGMA secure_delete = ON")
+        conn.execute("INSERT INTO entries(entries, rank) VALUES('secure-delete', 1)")
         self.conn = conn
 
     def index_thread(self, thread: dict[str, Any], turns: list[dict[str, Any]]) -> int:
