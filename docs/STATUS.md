@@ -71,12 +71,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   restricted notes stay out.
 - Nothing repairs `main` when its checks fail. The parts are in: reading `main`'s history and the
   failed jobs (wp5, wp7), and choosing the next step, the fix item, the case file, one look at
-  `main` and the rerun (`mh1` to `mh5`, `scripts/local-coder/main_heal.py`). `mh6` wires them in:
+  `main` and the rerun (`mh1` to `mh5`, `scripts/local-coder/main_heal.py`). `mh6` wired them in:
   they run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
-- Two gaps in the work items, both for `wp8`: one damaged plan holds up every item, and a local
-  approval stays after the Owner removes `reviews.enabled`.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The rows are written
   (`at1`); nothing exports or shows them yet.
