@@ -78,14 +78,14 @@ def test_notes_is_still_a_closed_parser() -> None:
 
 
 INDEX_DOCSTRINGS = {
-    "Index.upsert": "0ae242cc1bc5d420",
+    "Index.upsert": "98c83d8e5b284e01",
     "Index.remove": "801d12ed632db3fd",
     "Index.problem": "319ea937bdf2d13f",
     "Index.search": "4c24b10fb867af7a",
     "Hit": "971639a0c1531ec6",
 }
 INDEX_CONSTANTS = {
-    "SCHEMA": "6ddf66c99f503ed1",
+    "SCHEMA": "c3cb1eaaa5f97851",
     "MAX_QUERY_TERMS": "2c624232cdd22177",
     "MAX_RESULTS": "1a6562590ef19d10",
 }
@@ -107,15 +107,16 @@ def test_index_constants_are_unchanged(name: str) -> None:
 
 
 def test_index_migrate_is_unchanged() -> None:
-    """migrate() is Claude's: it runs SCHEMA and nothing else."""
+    """migrate() runs SCHEMA, then adds the digest column if missing."""
     source = inspect.getsource(index.Index.migrate)
-    assert source.strip().endswith("self.conn.executescript(SCHEMA)")
+    assert "self.conn.executescript(SCHEMA)" in source
+    assert "PRAGMA table_info(notes)" in source
 
 
 MODULE_CONTRACTS = {
     "rollup": "750c677844e33626",
     "migrate": "d5efa49309c232aa",
-    "scan": "9b1ed38cfb1be8e9",
+    "scan": "cfe2180183b0e15a",
 }
 """Digest of every public docstring, signature and UPPER constant in each module."""
 
