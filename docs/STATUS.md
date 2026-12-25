@@ -261,12 +261,13 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   to `sa3` are in (`later.py`). Attaching files is still to come. Not yet looked at in the
   installed Brain.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
-  `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search words,
-  the reader's checks, the cleaning of pages and the link rules are written (`wl1`, `wl2`, `wl8`,
-  `wl14`). Queue tasks up to `wl17` write the rest; nothing runs yet, and chat still has no web tool. It will search up to
-  three times and open up to three pages per question, through Tavily without an account (the Owner's
-  choice). After `wl13` it needs a desk step: the policy's `lookup` hosts, the home town and the
-  planted-instruction check (`wl17`) on the real model.
+  `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
+  words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the
+  request through the proxy are written (`wl1` to `wl4`, `wl6`, `wl8`, `wl14`). Queue tasks up to
+  `wl17` write the rest; nothing runs yet, and chat still has no web tool. It will search up to
+  three times and open up to three pages per question, through Tavily without an account (the
+  Owner's choice). After `wl13` it needs a desk step: the policy's `lookup` hosts, the home town and
+  the planted-instruction check (`wl17`) on the real model.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): contracts and task specs only,
   nothing is connected yet. Reading comes first (ad1 to ad3): Atlas answers from the queue's report,
   the factory requests and the plan. Then the rules (ad9a to ad11, `scripts/local-coder/directed.py`; ad9a, which decides what counts
