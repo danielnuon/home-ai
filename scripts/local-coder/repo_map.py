@@ -132,7 +132,8 @@ def _first_docstring_line(
     assert isinstance(first.value, ast.Constant)
     doc = first.value.value
     assert isinstance(doc, str)
-    first_line = doc.splitlines()[0].strip()
+    lines = doc.splitlines()
+    first_line = lines[0].strip() if lines else ""
     if not first_line:
         return ""
     return first_line

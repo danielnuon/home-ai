@@ -139,16 +139,24 @@ class TestRepoMapTruncation:
         for i in range(20):
             _write_file(pkg / f"file{i}.py", f"def func{i}():\n    pass\n")
 
-        cap = 10
+        cap = 40
         result = repo_map.repo_map(tmp_path, ["pkg"], cap_tokens=cap)
         assert result.endswith("\n")
+
+        # The cut map fits the cap
+        assert len(result.rstrip("\n")) <= cap * repo_map.CHARS_PER_TOKEN
 
         lines = result.splitlines()
         assert lines[-1] == repo_map.TRUNCATED
 
+        # With cap=40 some lines are kept, not zero
+        assert lines[:-1]
+
         # The lines before TRUNCATED must be whole lines from the uncut map in order
         uncapped = repo_map.repo_map(tmp_path, ["pkg"])
         uncapped_lines = uncapped.splitlines()
+
+        assert lines[:-1] == uncapped_lines[: len(lines[:-1])]
 
         for line in lines[:-1]:
             assert line in uncapped_lines
@@ -190,6 +198,12 @@ class TestRepoMapSignatureFixes:
     def test_empty_docstring(self) -> None:
         """An empty docstring produces no comment after the signature."""
         source = 'def f(a):\n    """\n    """\n    pass\n'
+        result = repo_map.signatures(source)
+        assert result == ["def f(a)"]
+
+    def test_empty_docstring_two_quotes(self) -> None:
+        """A docstring of two quotes with nothing between does not crash."""
+        source = 'def f(a):\n    ""\n    pass\n'
         result = repo_map.signatures(source)
         assert result == ["def f(a)"]
 
