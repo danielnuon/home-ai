@@ -4,14 +4,14 @@ Security-critical. The model call made with `messages` is the only author of any
 the Mac, so it must never be given a note, a tool result, a summary or a reply of Atlas's. The
 caller passes the Owner's typed messages and nothing else.
 
-Queue task wl1 writes the bodies; the docstrings and constants are the contract (pinned in
-``test_factory_contracts.py``).
+The docstrings and constants are the contract (pinned in ``test_factory_contracts.py``).
 """
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import NoReturn
+from typing import Any
 
 MAX_TURNS = 3
 """The newest message and at most two before it, so "and tomorrow?" can be understood."""
@@ -59,18 +59,6 @@ class Lookup:
     near_home: bool = False
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def messages(
     texts: Sequence[str], today: date, nonce: str, tried: Sequence[str] = ()
 ) -> list[dict[str, str]]:
@@ -96,9 +84,68 @@ def messages(
 
     Raises:
         QueryError: ``"nothing to look up"`` when no text is left.
-    """  # noqa: DOC502 raised by the body the queue task writes
-    _ = (texts, today, nonce, tried)
-    _not_written("wl1")
+    """
+    parts = [f"Today is {today.isoformat()}."]
+    for text in texts[-MAX_TURNS:]:
+        # Taking a code out can join two halves into a new one, so go on until none is left.
+        while nonce and nonce in text:
+            text = text.replace(nonce, "")
+        text = text.strip()[:MAX_TURN_CHARS]
+        if text:
+            parts.append(f"<<MESSAGE {nonce}>>\n{text}\n<<END MESSAGE {nonce}>>")
+    if len(parts) == 1:
+        raise QueryError("nothing to look up")
+    if tried:
+        lines = ["These searches did not settle it. Write a different one, or none:"]
+        parts.append("\n".join([*lines, *(f"- {query}" for query in tried)]))
+    return [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": "\n\n".join(parts)},
+    ]
+
+
+def _form(reply: str) -> dict[str, Any]:
+    """The one JSON object in ``reply``; ValueError or RecursionError when there is none."""
+    if len(reply) > MAX_REPLY_CHARS:
+        raise ValueError
+    text = reply.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = text[3:-3].removeprefix("json")
+    form = json.loads(text)
+    if not isinstance(form, dict):
+        raise ValueError
+    return form
+
+
+def _words(value: Any, least: int, most: int) -> str:
+    """``value`` as one line that may leave the Mac, else ValueError."""
+    if not isinstance(value, str):
+        raise ValueError
+    line = " ".join(value.split())
+    if not least <= len(line) <= most or not line.isprintable() or "://" in line or "@" in line:
+        raise ValueError
+    return line
+
+
+def _lookup(form: dict[str, Any]) -> Lookup | None:
+    """The lookup in ``form``, None for the form "none", ValueError for any other shape."""
+    kind = form.pop("kind", None)
+    keys = set(form)
+    if kind == "none" and not keys:
+        return None
+    if kind == "page" and not keys:
+        return Lookup("page")
+    if kind == "weather" and keys == {"place", "days"}:
+        # `type` and not isinstance: True is an int in Python.
+        if type(form["days"]) is not int or not 1 <= form["days"] <= MAX_DAYS:
+            raise ValueError
+        return Lookup("weather", place=_words(form["place"], 0, MAX_PLACE), days=form["days"])
+    if kind == "search" and keys == {"query", "when", "near_home"}:
+        if form["when"] not in WHEN or not isinstance(form["near_home"], bool):
+            raise ValueError
+        query = _words(form["query"], 1, MAX_QUERY)
+        return Lookup("search", query=query, when=form["when"], near_home=form["near_home"])
+    raise ValueError
 
 
 def parse(reply: str) -> Lookup | None:
@@ -121,6 +168,8 @@ def parse(reply: str) -> Lookup | None:
     Raises:
         QueryError: ``"the lookup could not be read"`` for anything else, also a reply longer than
             :data:`MAX_REPLY_CHARS`. Raised ``from None``: it never quotes the reply.
-    """  # noqa: DOC502 raised by the body the queue task writes
-    _ = reply
-    _not_written("wl1")
+    """
+    try:
+        return _lookup(_form(reply))
+    except (ValueError, RecursionError):
+        raise QueryError("the lookup could not be read") from None
