@@ -232,6 +232,8 @@ def test_export_carries_the_link(tmp_path: Path) -> None:
     q = tq.Queue(tmp_path / "q")
     drop(q, "a")
     drop(q, "b", "replaces: [a]\n")
-    task = tq.export_task(q.load("a"), {t["id"]: t for t in q.tasks()}, q)
+    task = tq.export_task(
+        q.load("a"), {t["id"]: t for t in q.tasks()}, q, tq.hiding(q.root, q.tasks())
+    )
     assert task["state"] == "superseded"
     assert task["replaced_by"] == ["b"]
