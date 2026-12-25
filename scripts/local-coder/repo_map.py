@@ -66,7 +66,8 @@ def _visit_function(
     line = f"{indent}{prefix} {node.name}({params})"
     if _has_docstring(node):
         first_line = _first_docstring_line(node)
-        line += f"  # {first_line}"
+        if first_line:
+            line += f"  # {first_line}"
     result.append(line)
 
 
@@ -77,7 +78,8 @@ def _visit_class(node: ast.ClassDef, result: list[str]) -> None:
     line = f"class {node.name}"
     if _has_docstring(node):
         first_line = _first_docstring_line(node)
-        line += f"  # {first_line}"
+        if first_line:
+            line += f"  # {first_line}"
     result.append(line)
     for item in node.body:
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -89,19 +91,22 @@ def _visit_method(node: ast.FunctionDef | ast.AsyncFunctionDef, result: list[str
     if node.name.startswith("_"):
         return
     is_async = isinstance(node, ast.AsyncFunctionDef)
-    drop_self = True
+    drop_self = not _is_staticmethod(node)
     params = _format_params(node.args, drop_self=drop_self)
     prefix = "async def" if is_async else "def"
     line = f"    {prefix} {node.name}({params})"
     if _has_docstring(node):
         first_line = _first_docstring_line(node)
-        line += f"  # {first_line}"
+        if first_line:
+            line += f"  # {first_line}"
     result.append(line)
 
 
-def _is_classmethod(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Check if a function has a @classmethod decorator."""
-    return any(isinstance(dec, ast.Name) and dec.id == "classmethod" for dec in node.decorator_list)
+def _is_staticmethod(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Check if a function has a @staticmethod decorator."""
+    return any(
+        isinstance(dec, ast.Name) and dec.id == "staticmethod" for dec in node.decorator_list
+    )
 
 
 def _has_docstring(
@@ -127,14 +132,18 @@ def _first_docstring_line(
     assert isinstance(first.value, ast.Constant)
     doc = first.value.value
     assert isinstance(doc, str)
-    return doc.splitlines()[0].strip()
+    first_line = doc.splitlines()[0].strip()
+    if not first_line:
+        return ""
+    return first_line
 
 
 def _format_params(args: ast.arguments, drop_self: bool = False) -> str:
     """Format parameter names from an ast.arguments node."""
     parts: list[str] = []
+    all_positional = [*args.posonlyargs, *args.args]
 
-    for i, arg in enumerate(args.args):
+    for i, arg in enumerate(all_positional):
         if drop_self and i == 0:
             continue
         parts.append(arg.arg)
@@ -239,9 +248,9 @@ def _make_block(rel: str, fpath: Path) -> str | None:
     """Create a block for a single file, or None if it should be skipped."""
     header = f"## {rel}"
     try:
-        source = fpath.read_text()
+        source = fpath.read_text(encoding="utf-8")
         lines = signatures(source)
-    except SyntaxError:
+    except (SyntaxError, UnicodeDecodeError):
         lines = ["(does not parse)"]
     if not lines:
         return None
@@ -261,4 +270,6 @@ def _apply_cap(result: str, cap_tokens: int) -> str:
             kept_lines.append(line)
         else:
             break
-    return "\n".join(kept_lines) + "\n" + TRUNCATED
+    if not kept_lines:
+        return TRUNCATED + "\n"
+    return "\n".join(kept_lines) + "\n" + TRUNCATED + "\n"

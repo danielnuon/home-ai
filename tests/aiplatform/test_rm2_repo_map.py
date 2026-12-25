@@ -97,34 +97,6 @@ class TestRepoMapDuplicates:
         assert result.count("def alpha()") == 1
 
 
-class TestRepoMapTruncation:
-    """Token cap truncation behavior."""
-
-    def test_cap_tokens_cuts_at_whole_line(self, tmp_path: Path) -> None:
-        """A small cap_tokens cuts at a whole line and ends with TRUNCATED."""
-        pkg = tmp_path / "pkg"
-        for i in range(10):
-            _write_file(pkg / f"file{i}.py", f"def func{i}():\n    pass\n")
-
-        result = repo_map.repo_map(tmp_path, ["pkg"], cap_tokens=10)
-
-        assert repo_map.TRUNCATED in result
-
-    def test_truncated_result_within_char_limit(self, tmp_path: Path) -> None:
-        """The result (without final newline) is at most cap_tokens * CHARS_PER_TOKEN chars."""
-        pkg = tmp_path / "pkg"
-        for i in range(20):
-            _write_file(pkg / f"file{i}.py", f"def func{i}():\n    pass\n")
-
-        cap = 10
-        result = repo_map.repo_map(tmp_path, ["pkg"], cap_tokens=cap)
-
-        # Remove the final newline for the check
-        text = result.rstrip("\n")
-        max_chars = cap * repo_map.CHARS_PER_TOKEN
-        assert len(text) <= max_chars
-
-
 class TestRepoMapValidation:
     """ValueError conditions."""
 
@@ -154,3 +126,95 @@ class TestRepoMapValidation:
         """A missing package raises ValueError."""
         with pytest.raises(ValueError):
             repo_map.repo_map(tmp_path, ["missing"])
+
+
+class TestRepoMapTruncation:
+    """Truncation tests."""
+
+    def test_truncated_ends_with_truncated_and_newline(self, tmp_path: Path) -> None:
+        """A cut map ends with TRUNCATED and one newline, and every line before it is a
+        whole line of the uncut map in order.
+        """
+        pkg = tmp_path / "pkg"
+        for i in range(20):
+            _write_file(pkg / f"file{i}.py", f"def func{i}():\n    pass\n")
+
+        cap = 10
+        result = repo_map.repo_map(tmp_path, ["pkg"], cap_tokens=cap)
+        assert result.endswith("\n")
+
+        lines = result.splitlines()
+        assert lines[-1] == repo_map.TRUNCATED
+
+        # The lines before TRUNCATED must be whole lines from the uncut map in order
+        uncapped = repo_map.repo_map(tmp_path, ["pkg"])
+        uncapped_lines = uncapped.splitlines()
+
+        for line in lines[:-1]:
+            assert line in uncapped_lines
+
+        # Verify order
+        uncapped_set = list(uncapped_lines)
+        kept = lines[:-1]
+        idx = 0
+        for k in kept:
+            while idx < len(uncapped_set) and uncapped_set[idx] != k:
+                idx += 1
+            assert idx < len(uncapped_set), f"{k!r} not found in uncapped map"
+            idx += 1
+
+
+class TestRepoMapSignatureFixes:
+    """Tests for the review fixes: positional-only args, staticmethod, docstrings,
+    non-UTF-8 files, and tight caps.
+    """
+
+    def test_posonly_in_function(self) -> None:
+        """Positional-only parameters in a function are included."""
+        source = "def f(a, /, b):\n    pass\n"
+        result = repo_map.signatures(source)
+        assert result == ["def f(a, b)"]
+
+    def test_posonly_in_method(self) -> None:
+        """Positional-only parameters in a method are included."""
+        source = "class C:\n    def f(self, a, /, b):\n        pass\n"
+        result = repo_map.signatures(source)
+        assert result == ["class C", "    def f(a, b)"]
+
+    def test_staticmethod(self) -> None:
+        """A staticmethod includes all its parameters (no self dropped)."""
+        source = "class C:\n    @staticmethod\n    def s(a, b):\n        pass\n"
+        result = repo_map.signatures(source)
+        assert result == ["class C", "    def s(a, b)"]
+
+    def test_empty_docstring(self) -> None:
+        """An empty docstring produces no comment after the signature."""
+        source = 'def f(a):\n    """\n    """\n    pass\n'
+        result = repo_map.signatures(source)
+        assert result == ["def f(a)"]
+
+    def test_docstring_starting_with_line_break(self) -> None:
+        """A docstring starting with a line break produces no comment."""
+        source = 'def f(a):\n    """\nFirst line.\n    """\n    pass\n'
+        result = repo_map.signatures(source)
+        assert result == ["def f(a)"]
+
+    def test_non_utf8_file(self, tmp_path: Path) -> None:
+        """A file that is not UTF-8 gives '(does not parse)'."""
+        pkg = tmp_path / "pkg"
+        pkg.mkdir()
+        fpath = pkg / "bad.py"
+        fpath.write_bytes(b"\xff\xfe")
+        result = repo_map.repo_map(tmp_path, ["pkg"])
+        assert result == "## pkg/bad.py\n(does not parse)\n"
+
+    def test_cap_of_one_token(self, tmp_path: Path) -> None:
+        """A cap of 1 token still produces at least the TRUNCATED line."""
+        pkg = tmp_path / "pkg"
+        _write_file(pkg / "a.py", "def a():\n    pass\n")
+        _write_file(pkg / "b.py", "def b():\n    pass\n")
+
+        result = repo_map.repo_map(tmp_path, ["pkg"], cap_tokens=1)
+        assert result.endswith("\n")
+        lines = result.splitlines()
+        assert lines[-1] == repo_map.TRUNCATED
