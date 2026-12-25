@@ -45,7 +45,7 @@ CONTRACTS = {
     "ci_report": "01e0d083590621e1",
     "factory_pass": "fadefdabdb967c27",
     "seeded_review": "5aa84409984b2db1",
-    "suggest_schedule": "2856098548074e27",
+    "suggest_schedule": "d14527898965fa0c",
     "main_heal": "da04efb10c070174",
     "attention": "643ced45f7cffde4",
     "weekly_numbers": "f262b100ebaa7861",

@@ -248,7 +248,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   first (uc1 to uc9). The Owner approved the pictures, and the rest is specified for the queue behind
   the first-version work: the suggestion store and exact edits (ag1 to ag4), candidate rules (ag5,
   ag6), the gate's `vault.apply` (ag7), approve and apply (ag8 to ag12), the job and its times (ag13
-  to ag16), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
+  to ag16; ag15b gives a look ids starting with `suggest-`, since `atlas-` marks work the Owner sent
+  through Atlas), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
   with the passkey, and the two-week approval rate.
 - **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
