@@ -51,7 +51,7 @@ def owner_hint(text: str) -> bool:
     ]
 
     # Negation words (including curly apostrophe)
-    negation_words = r"(?:don[''']t|do\s+not|no\s+need\s+to|never)"
+    negation_words = r"\b(?:don['\u2019]t|do\s+not|no\s+need\s+to|never)"
 
     for pattern in positive_patterns:
         # Find all matches of the positive pattern
