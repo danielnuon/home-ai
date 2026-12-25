@@ -14,10 +14,17 @@ NOV = "2026-11"
 
 @pytest.fixture
 def store() -> Records:
-    """The Owner's account ``acct``; the tests add what they need."""
+    """The Owner's account ``acct``, whose statements cover all of 2026 up to December."""
     records = world()
     account(records, "me", "acct")
+    covered(records, "acct")
     return records
+
+
+def covered(records: Records, account_id: str, first: str = "2026-01-01") -> None:
+    """Statements from ``first`` to December: a refund before and after the months under test."""
+    for date in (first, "2026-12-31"):
+        txn(records, account_id, date, 1, "Interest", "Income")
 
 
 def spend(records: Records, category: str | None, cents: int, *dates: str, payee: str = "") -> None:
@@ -40,7 +47,15 @@ def spend(records: Records, category: str | None, cents: int, *dates: str, payee
         ("365 Pantry", "365 Pantry"),
         ("SQUARE DEAL", "Square Deal"),
         ("*1234", "*1234"),
-        ("SQ *", "Sq *"),
+        ("SQ *", "SQ *"),
+        ("SQ **", "SQ **"),
+        ("", "Unnamed"),
+        ("\u202e\x00 ", "Unnamed"),
+        ("a\u202eb\x00", "a b"),
+        ("CVS/PHARMACY #0123", "CVS/PHARMACY"),
+        ("CVS 0123", "CVS"),
+        ("AT&T", "AT&T"),
+        ("THE ÉTÉ BAR", "The Été Bar"),
         ("Joe's DINER", "Joe's DINER"),
         ("JOE'S DINER", "Joe's Diner"),
     ],
@@ -99,41 +114,140 @@ def test_a_first_month_compares_nothing(store: Records) -> None:
 
 
 def test_a_missing_statement_leaves_guesses_out(store: Records) -> None:
-    """An account in use without a statement: no comparison, place, quiet days or title."""
+    """While an account may miss part of the month, no total or claim about it is given."""
     card = account(store, "me", "card", "credit")
     store.update("accounts", card, {"last4": "0002", "institution": "Example\n Card"}, actor="me")
+    budget = {"principal": "me", "category": "Food", "cents": 900, "start_month": "2026-01"}
+    store.insert("budgets", budget, actor="owner")
     spend(store, "Food", 100, "10-05", "11-05", "11-06", "11-07", payee="Corner")
-    balance(store, "acct", "2026-10-31", 500)
-    balance(store, "acct", "2026-11-30", 900)
     whole = recap.collect(store.conn, "me", NOV)
     assert whole.waiting == () and whole.compared and whole.place and whole.quiet and whole.title
-    assert whole.net_worth_change_cents == 400
+    assert (whole.money_out_cents, len(whole.budgets)) == (300, 1)
     txn(store, card, "2026-10-01", -10, "Corner", "Food")
+    txn(store, card, "2026-11-12", -10, "Corner", "Food")
     found = recap.collect(store.conn, "me", NOV)
     assert found.waiting == ("Example Card ••0002",)
-    assert (found.place, found.quiet, found.title) == (None, None, None)
-    assert (found.compared, found.net_worth_change_cents) == (False, None)
-    assert found.money_out_cents == 300
+    assert (found.place, found.quiet, found.title, found.budgets) == (None, None, None, ())
+    assert (found.compared, found.money_in_cents, found.money_out_cents) == (False, None, None)
+    assert sum(row.cents for row in found.payments) == 310
+    assert {row.previous_cents for row in found.categories} == {None}
 
 
-def test_an_account_out_of_use_is_not_waited_for(store: Records) -> None:
-    """Three months without a payment: the account no longer holds anything back."""
-    account(store, "me", "old")
-    txn(store, "old", "2026-08-31", -10, "Corner", "Food")
-    txn(store, "old", "2026-12-01", -10, "Corner", "Food")
-    spend(store, "Food", 100, "11-05")
+@pytest.mark.parametrize(
+    ("dates", "waits"),
+    [
+        (("01-01", "11-29"), True),  # its statement closed before the month did
+        (("01-01", "11-30"), False),
+        (("01-01", "10-30", "12-01"), True),  # November's statement was skipped
+        (("01-01", "08-31", "12-01"), False),  # quiet since August, with later statements
+        (("01-01", "09-01", "12-01"), True),
+        (("01-01",), True),  # a long gap is no proof that it is unused
+        (("11-07", "12-01"), False),
+        (("11-08", "12-01"), True),  # the start of the month isn't covered
+        (("12-01",), False),
+    ],
+)
+def test_when_an_account_is_waited_for(store: Records, dates: tuple[str, ...], waits: bool) -> None:
+    """By the dates of its rows alone."""
+    account(store, "me", "card", "credit")
+    for date in dates:
+        txn(store, "card", f"2026-{date}", -10, "Corner", "Food")
+    assert bool(recap.collect(store.conn, "me", NOV).waiting) is waits
+
+
+def test_accounts_out_of_use_are_not_waited_for(store: Records) -> None:
+    """One paid down to 0 and unused, or one with nothing for a year."""
+    account(store, "me", "old", "credit")
+    txn(store, "old", "2025-10-31", -10, "Corner", "Food")
+    assert recap.collect(store.conn, "me", NOV).waiting == ()
+    txn(store, "old", "2025-11-01", -10, "Corner", "Food")
+    assert recap.collect(store.conn, "me", NOV).waiting == ("Bank",)
+    balance(store, "old", "2026-05-01", 0)
+    assert recap.collect(store.conn, "me", NOV).waiting == ()
+    txn(store, "old", "2026-09-01", -10, "Corner", "Food")
+    assert recap.collect(store.conn, "me", NOV).waiting == ("Bank",)
+
+
+def test_a_balance_covers_a_month_too(store: Records) -> None:
+    """A quiet account's statement holds only a balance."""
+    account(store, "me", "savings", "savings")
+    txn(store, "savings", "2026-10-01", 10, "Interest", "Income")
+    balance(store, "savings", "2026-11-30", 500)
     assert recap.collect(store.conn, "me", NOV).waiting == ()
 
 
-def test_a_gap_in_the_month_before_stops_the_comparison(store: Records) -> None:
-    """The month itself is whole, so only the comparison goes."""
-    card = account(store, "me", "card", "credit")
-    txn(store, card, "2026-09-09", -10, "Corner", "Food")
-    txn(store, card, "2026-11-09", -10, "Corner", "Food")
+@pytest.mark.parametrize(
+    ("first", "skipped", "compared"),
+    [("2026-10-07", False, True), ("2026-10-08", False, False), ("2026-11-01", False, False),
+     ("2026-09-01", True, False), ("2026-12-05", False, True)],
+)  # fmt: skip
+def test_the_same_accounts_must_cover_both_months(
+    store: Records, first: str, skipped: bool, compared: bool
+) -> None:
+    """A new account, or one without a statement for the month before, stops the comparison."""
     spend(store, "Food", 100, "10-05", "11-05")
+    account(store, "me", "card", "credit")
+    covered(store, "card", first)
+    if first < "2026-11" and not skipped:
+        txn(store, "card", "2026-10-31", -10, "Corner", "Food")
+    if first < "2026-12":
+        txn(store, "card", "2026-11-05", -10, "Corner", "Food")
     found = recap.collect(store.conn, "me", NOV)
-    assert (found.waiting, found.compared) == ((), False)
-    assert found.quiet is not None
+    assert (found.waiting, found.compared) == ((), compared)
+
+
+def test_paying_off_a_card_is_no_spending(store: Records) -> None:
+    """The purchases are; the payment is listed as a move, on neither side of the totals."""
+    account(store, "me", "card", "credit")
+    covered(store, "card")
+    for day in range(1, 31):
+        txn(store, "card", f"2026-11-{day:02d}", -1000, f"Shop {day}", None)
+    paid = txn(store, "acct", "2026-11-28", -30_000, "CARD AUTOPAY", None)
+    txn(store, "card", "2026-12-01", 30_000, "PAYMENT THANK YOU", None)
+    txn(store, "card", "2026-11-02", 777, "Payment from elsewhere", None)
+    found = recap.collect(store.conn, "me", NOV)
+    assert (found.money_in_cents, found.money_out_cents) == (0, 30_000)
+    assert [move.id for move in found.moves] == [paid]
+    assert paid not in {payment.id for payment in found.payments}
+    assert found.title == "full"
+
+
+def test_no_title_for_an_unsorted_or_refunded_payment(store: Records) -> None:
+    """Neither says that the month had one big purchase."""
+    spend(store, "Food", 1, *(f"11-{day:02d}" for day in range(1, 29)))
+    spend(store, None, 900, "11-05", payee="Broker")
+    assert recap.collect(store.conn, "me", NOV).title == "full"
+    spend(store, "Home goods", 5000, "11-10", payee="SQ *SOFA SHOP")
+    assert recap.collect(store.conn, "me", NOV).title == "big"
+    txn(store, "acct", "2026-11-09", 5000, "Sofa Shop", None)
+    txn(store, "acct", "2026-11-12", 5000, "Other Shop", None)
+    assert recap.collect(store.conn, "me", NOV).title == "big"
+    txn(store, "acct", "2026-12-02", 5000, "Sofa Shop", None)
+    assert recap.collect(store.conn, "me", NOV).title == "full"
+
+
+def test_unsorted_payments_hide_what_needs_categories(store: Records) -> None:
+    """A budget can't be held, nor a category compared, while a payment has none."""
+    budget = {"principal": "me", "category": "Food", "cents": 900, "start_month": "2026-01"}
+    store.insert("budgets", budget, actor="owner")
+    spend(store, "Food", 100, "10-05", "11-05")
+    spend(store, None, 100, "11-06")
+    found = recap.collect(store.conn, "me", NOV)
+    assert (found.compared, found.budgets) == (True, ())
+    assert {row.previous_cents for row in found.categories} == {None}
+    december = recap.collect(store.conn, "me", "2026-12")
+    assert (december.compared, december.quiet) == (False, None)
+    spend(store, "Food", 100, "12-05")
+    december = recap.collect(store.conn, "me", "2026-12")
+    assert (december.compared, len(december.budgets)) == (True, 1)
+    assert december.categories[0].previous_cents is None
+
+
+def test_checks_cash_and_people_are_no_places(store: Records) -> None:
+    """Payments that only share a way of paying aren't visits."""
+    for payee in ("CHECK 1023", "VENMO *JANE DOE", "ATM WITHDRAWAL 004512", "ZELLE TO JOHN", ""):
+        spend(store, "Other", 10, *(f"11-{day:02d}" for day in range(1, 11)), payee=payee or " ")
+    assert recap.collect(store.conn, "me", NOV).place is None
 
 
 def test_the_most_visited_place(store: Records) -> None:
@@ -184,26 +298,33 @@ def test_budgets_largest_first(store: Records) -> None:
 
 
 def test_net_worth_over_six_months(store: Records) -> None:
-    """Month-ends before the first balance are left out; a new account is not a gain."""
-    balance(store, "acct", "2026-09-10", 100)
-    balance(store, "acct", "2026-11-30", 150)
+    """Back to the first month that lacks a balance or has other accounts."""
+    for month, cents in ((3, 1), (5, 40), (6, 50), (7, 60), (8, 70), (9, 80), (10, 90), (11, 150)):
+        balance(store, "acct", f"2026-{month:02d}-10", cents)
     found = recap.collect(store.conn, "me", NOV)
-    assert found.net_worth == (
-        MonthEnd("2026-09", 100),
-        MonthEnd("2026-10", 100),
-        MonthEnd("2026-11", 150),
-    )
-    assert found.net_worth_change_cents == 50
+    assert [end.cents for end in found.net_worth] == [50, 60, 70, 80, 90, 150]
+    assert (found.net_worth[-1], found.net_worth_change_cents) == (MonthEnd(NOV, 150), 60)
+    account(store, "me", "savings")
+    balance(store, "savings", "2026-10-15", 9000)
+    found = recap.collect(store.conn, "me", NOV)
+    assert (found.net_worth, found.net_worth_change_cents) == ((), None)
+    balance(store, "savings", "2026-11-15", 9100)
+    found = recap.collect(store.conn, "me", NOV)
+    assert [end.cents for end in found.net_worth] == [9090, 9250]
+    assert found.net_worth_change_cents == 160
+    assert len(recap.collect(store.conn, "me", "2026-06").net_worth) == 2
+
+
+def test_net_worth_after_an_account_is_emptied(store: Records) -> None:
+    """At 0 it needs no newer balance; a new account makes no change."""
+    balance(store, "acct", "2026-10-31", 100)
+    balance(store, "acct", "2026-11-01", 0)
     account(store, "me", "savings")
     balance(store, "savings", "2026-11-15", 9000)
     found = recap.collect(store.conn, "me", NOV)
-    assert found.net_worth[-1] == MonthEnd("2026-11", 9150)
-    assert found.net_worth_change_cents is None
-    for month in range(1, 6):
-        balance(store, "acct", f"2026-{month:02d}-01", 1)
-    assert [end.month for end in recap.collect(store.conn, "me", NOV).net_worth] == [
-        f"2026-{month:02d}" for month in range(6, 12)
-    ]
+    assert (found.net_worth, found.net_worth_change_cents) == ((MonthEnd(NOV, 9000),), None)
+    balance(store, "savings", "2026-12-15", 9500)
+    assert recap.collect(store.conn, "me", "2026-12").net_worth_change_cents == 500
 
 
 def payment(day: int, cents: int, category: str = "Food") -> Payment:
@@ -244,7 +365,8 @@ def test_the_title_rules(  # noqa: PLR0913, PLR0917 -- one row of the table
     if housing:
         month = (payment(31, housing, "RENT"), *month)
     earlier = None if before is None else (payment(1, before),)
-    assert recap._title(month, place, quiet, earlier) == title
+    flow = recap._Flow(0, month, (), frozenset())
+    assert recap._title(flow, place, quiet, earlier) == title
 
 
 def test_an_empty_month(store: Records) -> None:
@@ -252,4 +374,5 @@ def test_an_empty_month(store: Records) -> None:
     found = recap.collect(store.conn, "me", NOV)
     assert (found.payments, found.categories, found.place, found.title) == ((), (), None, None)
     assert (found.money_in_cents, found.money_out_cents, found.net_worth) == (0, 0, ())
+    assert (found.quiet, found.compared) == (None, False)
     assert found.net_worth_change_cents is None

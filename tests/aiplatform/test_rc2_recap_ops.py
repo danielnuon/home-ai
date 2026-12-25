@@ -12,7 +12,7 @@ from aiplatform.operations import finance_closes, finance_ops, finance_recaps
 from aiplatform.operations.service import OpsService
 from aiplatform.personal.restricted import RESTRICTED_TRACKED, Caller, open_restricted
 from aiplatform.personal.store import Records
-from tests.aiplatform.restricted_world import account, txn
+from tests.aiplatform.restricted_world import account, balance, txn
 
 OFF = {"stepup.restricted_views": "off"}
 ON = {"stepup.restricted_views": "on"}
@@ -35,6 +35,8 @@ def store(tmp_path: Path) -> Path:
     for day in range(1, 11):
         txn(records, "mine", f"2026-01-{day:02d}", -100, "Corner", "Food")
     txn(records, "hers", "2026-01-05", -777, "Market", "Food")
+    for acct in ("mine", "hers"):
+        balance(records, acct, "2026-02-01", 0)
     conn.close()
     return path
 

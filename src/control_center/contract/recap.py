@@ -13,7 +13,7 @@ RecapTitle = Literal["big", "regular", "quiet", "steady", "full"]
 
 
 class RecapCover(ContractModel):
-    """A month that has a recap; `title` is null while a statement is missing."""
+    """A month that has a recap; `title` is null while part of it is missing."""
 
     month: str
     title: RecapTitle | None
@@ -81,16 +81,18 @@ class RecapMonthEnd(ContractModel):
 class FinanceRecap(ContractModel):
     """One month. A part that the statements can't back is null or empty, and its card is left out.
 
-    `waiting` names the accounts whose statement is missing.
+    `waiting` names the accounts whose statements may leave out part of the month; the totals are
+    null while there are any. `moves` are payments between own accounts, which don't count.
     """
 
     month: str
     days_in_month: int
     compared: bool
     waiting: list[str]
-    money_in_cents: int
-    money_out_cents: int
+    money_in_cents: int | None
+    money_out_cents: int | None
     payments: list[RecapPayment]
+    moves: list[RecapPayment]
     categories: list[RecapCategory]
     place: RecapPlace | None
     quiet: RecapQuietDays | None

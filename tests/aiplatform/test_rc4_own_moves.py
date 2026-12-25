@@ -1,0 +1,78 @@
+"""Money between one person's own accounts (rc4). Every value is made up."""
+
+import pytest
+
+from aiplatform.personal.store import Records
+from aiplatform.personal.transfers import own_moves
+from tests.aiplatform.restricted_world import account, txn, world
+
+NOV = ("2026-11-01", "2026-11-30")
+
+
+@pytest.fixture
+def store() -> Records:
+    """The Owner's four accounts, and one of mom's."""
+    records = world()
+    for name, kind in (
+        ("chk", "checking"),
+        ("sav", "savings"),
+        ("card", "credit"),
+        ("car", "loan"),
+    ):
+        account(records, "me", name, kind)
+    account(records, "mom", "hers", "credit")
+    return records
+
+
+@pytest.mark.parametrize(
+    ("into", "date", "payee", "category", "pairs"),
+    [
+        ("card", "2026-11-10", "Thanks", None, True),
+        ("card", "2026-11-15", "Thanks", None, True),
+        ("card", "2026-11-05", "Thanks", None, True),
+        ("card", "2026-11-16", "Thanks", None, False),
+        ("card", "2026-11-31", "Thanks", None, False),
+        ("sav", "2026-11-10", "Online TRANSFER from chk", None, True),
+        ("sav", "2026-11-10", "Transfer", "transfer", True),
+        ("sav", "2026-11-10", "Refund from a shop", None, False),
+        ("card", "2026-11-10", "Thanks", "Fun", False),
+        ("car", "2026-11-10", "Payment", None, False),
+        ("chk", "2026-11-10", "Payment", None, False),
+        ("hers", "2026-11-10", "Payment", None, False),
+    ],
+)
+def test_what_makes_a_pair(  # noqa: PLR0913, PLR0917 -- one row of the table
+    store: Records, into: str, date: str, payee: str, category: str | None, pairs: bool
+) -> None:
+    """Equal amounts aren't enough: the account or the wording has to show a move."""
+    out = txn(store, "chk", "2026-11-10", -500, "Example", None)
+    back = txn(store, into, date, 500, payee, category)
+    assert own_moves(store.conn, "me", *NOV) == (frozenset({out, back}) if pairs else frozenset())
+
+
+def test_a_refund_is_no_move(store: Records) -> None:
+    """Money back for a purchase on the card doesn't hide a payment of the same amount."""
+    txn(store, "card", "2026-11-01", -500, "Shop", None)
+    txn(store, "chk", "2026-11-10", -500, "Dentist", None)
+    txn(store, "card", "2026-11-10", 500, "Shop", None)
+    assert own_moves(store.conn, "me", *NOV) == frozenset()
+
+
+def test_each_side_is_used_once(store: Records) -> None:
+    """The nearest day wins; a category other than transfer on the way out keeps it spending."""
+    first = txn(store, "chk", "2026-11-10", -500, "Card", None)
+    second = txn(store, "chk", "2026-11-11", -500, "Card", None)
+    txn(store, "card", "2026-11-14", 500, "Thanks", None)
+    near = txn(store, "card", "2026-11-11", 500, "Thanks", None)
+    assert near in own_moves(store.conn, "me", *NOV)
+    assert len(own_moves(store.conn, "me", *NOV)) == 4
+    store.update("transactions", second, {"category": "Fun"}, actor="me")
+    assert own_moves(store.conn, "me", *NOV) == {first, near}
+
+
+def test_the_other_side_may_fall_in_the_next_month(store: Records) -> None:
+    """Both months then see the same pair."""
+    out = txn(store, "chk", "2026-11-29", -500, "Card", None)
+    into = txn(store, "card", "2026-12-02", 500, "Thanks", None)
+    assert own_moves(store.conn, "me", *NOV) == {out, into}
+    assert own_moves(store.conn, "me", "2026-12-01", "2026-12-31") == {out, into}

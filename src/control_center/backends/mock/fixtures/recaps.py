@@ -66,8 +66,9 @@ BALANCES = {
     "2026-07": 46_880,
     "2026-08": 50_610,
     "2026-09": 54_398,
+    "2026-10": 55_120,
 }
-"""Net worth in dollars near the end of each month."""
+"""Net worth in dollars near the end of each month; October's shows that September is whole."""
 
 
 def _store() -> sqlite3.Connection:
