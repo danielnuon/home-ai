@@ -143,7 +143,7 @@ def due(root: Path, now: datetime) -> str:
 
     date_str = candidate_time.strftime("%Y-%m-%d")
     time_str = candidate_time.strftime("%H%M")
-    id_ = f"atlas-{date_str}-{time_str}"
+    id_ = f"suggest-{date_str}-{time_str}"
 
     # Check if already queued
     last_id = _read_state(root)
