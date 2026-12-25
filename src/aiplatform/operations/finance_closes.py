@@ -33,11 +33,7 @@ def _resolve_principal(
     path: Path,
     stepped_up: bool,
 ) -> str | None:
-    """Open the store, get the principal id, and validate it with SAFE_ID.
-
-    Returns the principal id or None when the principal is unknown, the store
-    is missing, the principal is not in the store, or the id does not match
-    SAFE_ID.
+    """The store's id of one of Brain's principals, once the store may be read.
 
     Args:
         principal: ``owner``, ``mom`` or ``dad``.
@@ -46,10 +42,10 @@ def _resolve_principal(
         stepped_up: A view grant is live.
 
     Returns:
-        The principal id or None.
+        The id; None without a store, without this principal in it, or for an unsafe id.
 
     Raises:
-        finance_ops.FinanceRefusedError: When the principal is not in BRAIN_PRINCIPALS.
+        finance_ops.FinanceRefusedError: Not one of Brain's principals, or no passkey.
     """
     if principal not in finance_ops.BRAIN_PRINCIPALS:
         raise finance_ops.FinanceRefusedError("Unknown principal.")
@@ -58,11 +54,7 @@ def _resolve_principal(
         return None
     with contextlib.closing(conn):
         pid = finance_ops.store_principal(conn, principal)
-        if pid is None:
-            return None
-        if not monthly_job.SAFE_ID.fullmatch(pid):
-            return None
-        return pid
+    return pid if pid is not None and monthly_job.SAFE_ID.fullmatch(pid) else None
 
 
 def list_closes(
@@ -98,35 +90,25 @@ def list_closes(
     if pid is None:
         return {"months": []}
 
-    pattern = re.compile(rf"^{CLOSE_MONTH}-{re.escape(pid)}\.md$")
-    months: list[str] = []
-
-    if not folder.exists():
-        return {"months": []}
-
     try:
         entries = os.listdir(folder)
     except OSError:
         return {"months": []}
-
-    for entry in entries:
-        m = pattern.fullmatch(entry)
-        if m is None:
-            continue
-        filepath = folder / entry
-        try:
-            st = os.lstat(filepath)
-        except OSError:
-            continue
-        if not stat.S_ISREG(st.st_mode):
-            continue
-        months.append(m.group(0)[:7])
-
-    months.sort(reverse=True)
-    return {"months": months[:MAX_CLOSES]}
+    form = re.compile(rf"({CLOSE_MONTH})-{re.escape(pid)}\.md")
+    found = [match[1] for match in map(form.fullmatch, entries) if match]
+    months = [month for month in found if _is_file(folder / f"{month}-{pid}.md")]
+    return {"months": sorted(months, reverse=True)[:MAX_CLOSES]}
 
 
-def read_close(  # noqa: PLR0911,PLR0913,C901 -- the read, its month and its step-up
+def _is_file(path: Path) -> bool:
+    """Whether ``path`` itself is a regular file; a link is not."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def read_close(  # noqa: PLR0913 -- the read, its month and its step-up
     principal: str,
     month: str,
     settings: dict[str, str],
@@ -156,51 +138,23 @@ def read_close(  # noqa: PLR0911,PLR0913,C901 -- the read, its month and its ste
         FinanceRefusedError: As `list_closes`.
     """  # noqa: DOC502 the queue task writing the body raises it
     pid = _resolve_principal(principal, settings, path=path, stepped_up=stepped_up)
-    if pid is None:
+    if pid is None or re.fullmatch(CLOSE_MONTH, month) is None:
         return {"text": None}
-
-    if re.fullmatch(CLOSE_MONTH, month) is None:
-        return {"text": None}
-
-    filename = f"{month}-{pid}.md"
-    filepath = folder / filename
-
-    if not folder.exists():
-        return {"text": None}
-
     try:
-        st = os.lstat(filepath)
-    except OSError:
+        return {"text": _read_text(folder / f"{month}-{pid}.md")}
+    except (OSError, ValueError):
         return {"text": None}
 
-    if not stat.S_ISREG(st.st_mode):
-        return {"text": None}
 
-    if st.st_nlink > 1:
-        return {"text": None}
-
-    if st.st_size > MAX_CLOSE_BYTES:
-        return {"text": None}
-
+def _read_text(path: Path) -> str | None:
+    """The text of a close; None when the opened file isn't one that ``monthly_job`` files."""
+    handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
-        fd = os.open(
-            str(filepath),
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-        )
-    except OSError:
-        return {"text": None}
-
-    try:
-        data = os.read(fd, MAX_CLOSE_BYTES + 1)
+        # The opened file is checked, not its name, which could be another file by now.
+        facts = os.fstat(handle)
+        if not stat.S_ISREG(facts.st_mode) or facts.st_nlink != 1:
+            return None
+        data = os.read(handle, MAX_CLOSE_BYTES + 1)
     finally:
-        os.close(fd)
-
-    if len(data) > MAX_CLOSE_BYTES:
-        return {"text": None}
-
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        return {"text": None}
-
-    return {"text": text}
+        os.close(handle)
+    return data.decode("utf-8") if len(data) <= MAX_CLOSE_BYTES else None
