@@ -61,10 +61,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   pass (`ob5`, `ob5b`). Brain's approvals (`ob4`) are still to come. The Owner reruns
   `install-queue.sh` so that a new file wakes the queue; until then it looks every 15 minutes.
 - Nothing starts the integrator or the validator yet. The pass that runs both is written (`fw1`,
-  `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. `fw3` schedules it, installed
-  switched off. `fw4` lets it tell a work item that CI failed on its branch, and puts the time on
-  every line it logs. A change to
-  `config/factory/` now restarts the queue too, so its checkout has the newest protected paths.
+  `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. It tells a work item that CI
+  failed on its branch (`fw4`) and logs the time on every line. The Owner schedules it with
+  `install-factory.sh` (`fw3`), which leaves it switched off. A change to `config/factory/` now
+  restarts the queue too, so its checkout has the newest protected paths.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
@@ -76,13 +76,14 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
-  (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The rows are written
-  (`at1`); nothing exports or shows them yet.
+  (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The queue
+  exports the rows (`at1`, `at2`, `at2t`); nothing shows them yet.
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
 - The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
-  passkey rule as the Finance page (`finance_closes.py`); the page itself waits for a picture.
+  passkey rule as the Finance page (`finance_closes.py`). The scheduler daemon reads them (`mr1`,
+  `mr2`, `mr1f`); Brain's routes (`mr3`) come next, and the page itself waits for a picture.
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
   real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
@@ -293,7 +294,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
    - The post-install validator compares full commit ids and checks the supplied Brain page states. It publishes one timestamp per pass and replaces each evidence file atomically. Producing a live build export, checking rendered pages and connecting the installer still need integration.
    - Voice (transcribe and speak through an injected runner) and Wayfinder (docs index and keyword search) are implemented and tested on fakes (v1–v4, w1–w4t). The local speech turn and Guide chunks and citations (vt3, wg1–wg2) are queued. Wayfinder's persona has platform grants only. Media and models plans were sent back for rework.
 
-   The idea chat's pure contract is in `src/aiplatform/jobs/idea_chat.py`: question prompt, question parsing, "frame it", rounds left and the request text, all written (ic2 to ic5). `src/aiplatform/jobs/maintenance_triage.py` picks the findings for the weekly triage, builds the reviewer's messages and records a scan's findings once each (mt1–mt4); nothing calls it yet. `src/aiplatform/jobs/idea_sessions.py` holds the session state machine (start, answer, frame, confirm; versioned JSON per session; model, vault note and request writer injected), bodies queued as is1–is6; `idea_frame.py` (framing prompt and note body, ii1–ii2) is reviewed. Brain's idea routes (`POST /idea-chats`, `GET /idea-chats/{id}`, `/answer`, `/frame`, `/confirm`) are in place on `MockIdeas` (bodies im1, route tests ir1); `SessionIdeas` adapts the session machine (ia1). Live wiring (local planner model, `aivault` note write, request folder) and the Brain page are frontier work after ia1. The review job formatter and verdict handling are implemented in `scripts/local-coder/review_job.py`. A failed probe or blocking finding sends work back for at most two rounds. The queue still needs to run the independent review and its probes. Planner tasks draft interfaces and specs into `scripts/local-coder/tasks/drafts/` for independent review before submission.
+   The idea chat's pure contract is in `src/aiplatform/jobs/idea_chat.py`: question prompt, question parsing, "frame it", rounds left and the request text, all written (ic2 to ic5). `src/aiplatform/jobs/maintenance_triage.py` picks the findings for the weekly triage, builds the reviewer's messages and records a scan's findings once each (mt1–mt4); nothing calls it yet. `src/aiplatform/jobs/idea_sessions.py` holds the session state machine (start, answer, frame, confirm; versioned JSON per session; model, vault note and request writer injected), bodies queued as is1–is6; `idea_frame.py` (framing prompt and note body, ii1–ii2) is reviewed. Brain's idea routes (`POST /idea-chats`, `GET /idea-chats/{id}`, `/answer`, `/frame`, `/confirm`) are in place on `MockIdeas` (all written but `revise`, which is im2; route tests ir1); `SessionIdeas` adapts the session machine (ia1). Live wiring (local planner model, `aivault` note write, request folder) and the Brain page are frontier work after ia1. The review job formatter and verdict handling are implemented in `scripts/local-coder/review_job.py`. A failed probe or blocking finding sends work back for at most two rounds. The queue still needs to run the independent review and its probes. Planner tasks draft interfaces and specs into `scripts/local-coder/tasks/drafts/` for independent review before submission.
 
 ## Brain gaps no phase builds yet
 

@@ -22,7 +22,7 @@ checks:
 A LaunchAgent starts one factory pass every ten minutes. It ships switched off: nothing here creates queue/factory.enabled. The three files below are finished and tested: write them exactly and change no other file.
 
 ## Step 1
-Write scripts/local-coder/com.aiplatform.factory.plist with this text.
+Create the new file scripts/local-coder/com.aiplatform.factory.plist with this text.
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -99,14 +99,18 @@ LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 LABEL = "com.aiplatform.factory"
 INSTALLER = LOCAL_CODER / "install-factory.sh"
 
-LAUNCHCTL = """#!/bin/bash
-echo "$1" >> "$HOME/calls"
-case "$1" in
-  bootout) rm -f "$HOME/loaded" ;;
-  bootstrap) touch "$HOME/loaded" ;;
-  print) [[ -f "$HOME/loaded" ]] ;;
-esac
+MAC_TOOLS = """
+launchctl() {
+  echo "$1" >> "$HOME/calls"
+  case "$1" in
+    bootout) rm -f "$HOME/loaded" ;;
+    bootstrap) touch "$HOME/loaded" ;;
+    print) [[ -f "$HOME/loaded" ]] ;;
+  esac
+}
+plutil() { test -s "$2"; }
 """
+"""Stand-ins for the Mac's own tools, as functions: the sandbox's /tmp runs no programs."""
 
 
 def agent(home: str) -> dict[str, object]:
@@ -136,17 +140,13 @@ def agent(home: str) -> dict[str, object]:
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
     """A home folder with stand-ins for the Mac's own tools."""
-    tools = tmp_path / "bin"
-    tools.mkdir()
-    for name, text in {"launchctl": LAUNCHCTL, "plutil": '#!/bin/bash\ntest -s "$2"\n'}.items():
-        (tools / name).write_text(text)
-        (tools / name).chmod(0o755)
+    (tmp_path / "mac-tools").write_text(MAC_TOOLS)
     return tmp_path
 
 
 def install(home: Path) -> str:
     """Run the installer in that home folder; its output."""
-    env = {"HOME": str(home), "PATH": f"{home / 'bin'}:{os.environ['PATH']}"}
+    env = {"HOME": str(home), "BASH_ENV": str(home / "mac-tools"), "PATH": os.environ["PATH"]}
     done = subprocess.run(
         ["bash", str(INSTALLER)], env=env, capture_output=True, text=True, check=True, timeout=60
     )
