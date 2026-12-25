@@ -4,12 +4,13 @@ Security-critical. The text of a result was written by a stranger. A model call 
 turns up to five of them, or one opened page, into checked fields; Atlas gets those fields and never
 the text or an address. Modelled on ``personal/reader.py``.
 
-Queue task wl3 writes the bodies that are left; the docstrings and constants are the contract
+The docstrings and constants are the contract
 (pinned in ``test_factory_contracts.py``).
 """
 
 import json
 import re
+import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -84,6 +85,13 @@ def _without_link(run: re.Match[str]) -> str:
     word = run.group()
     is_link = "://" in word or word.lower().startswith(("www.", "mailto:"))
     return LINK_REMOVED if is_link else word
+
+
+def _without(text: str, nonce: str) -> str:
+    """Remove every occurrence of nonce from text."""
+    while nonce and nonce in text:
+        text = text.replace(nonce, "")
+    return text
 
 
 def without_links(text: str) -> str:
@@ -257,10 +265,9 @@ def messages(question: str, pages: Sequence[Page], nonce: str) -> list[dict[str,
     user_parts: list[str] = [f"Question: {question}"]
     max_text = MAX_OPEN_CHARS if len(pages) == 1 else MAX_PAGE_CHARS
     for i, page in enumerate(pages[:MAX_PAGES], 1):
-        title = page.title.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+        title = " ".join(_without(page.title, nonce).split())
         title = title[:200]
-        title = title.replace(nonce, "")
-        text = page.text.replace(nonce, "")
+        text = _without(page.text, nonce)
         if len(text) > max_text:
             text = text[:max_text]
         user_parts.append("")
@@ -292,7 +299,6 @@ def read(
     """
     if not pages:
         return None
-    import secrets
 
     for _ in range(2):
         nonce = secrets.token_hex(8)

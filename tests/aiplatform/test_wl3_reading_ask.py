@@ -40,12 +40,42 @@ def test_seven_pages_give_five() -> None:
     """Seven pages give five, numbered 1 to 5."""
     pages = [Page(f"https://example.com/{i}", f"Title {i}", f"Text {i}") for i in range(7)]
     result = messages("query", pages, "nonce123")
-    user = result[1]["content"]
     # Should have RESULT markers for 1-5 only
     for i in range(1, 6):
-        assert f"<<RESULT {i} nonce123>>" in user
+        assert f"<<RESULT {i} nonce123>>" in result[1]["content"]
     for i in range(6, 8):
-        assert f"<<RESULT {i} nonce123>>" not in user
+        assert f"<<RESULT {i} nonce123>>" not in result[1]["content"]
+
+
+def test_two_pages_exact_structure() -> None:
+    """Two pages give a list with system and user messages, roles, question, markers."""
+    from aiplatform.web_lookup.reading import SYSTEM
+
+    pages = [
+        Page("https://example.com/a", "Title A", "Text A"),
+        Page("https://example.com/b", "Title B", "Text B"),
+    ]
+    result = messages("query", pages, "nonce123")
+    expected = [
+        {"role": "system", "content": SYSTEM},
+        {
+            "role": "user",
+            "content": (
+                "Question: query\n"
+                "\n"
+                "<<RESULT 1 nonce123>>\n"
+                "Title A\n"
+                "Text A\n"
+                "<<END RESULT 1 nonce123>>\n"
+                "\n"
+                "<<RESULT 2 nonce123>>\n"
+                "Title B\n"
+                "Text B\n"
+                "<<END RESULT 2 nonce123>>"
+            ),
+        },
+    ]
+    assert result == expected
 
 
 def test_no_url_or_host_in_messages() -> None:
@@ -80,7 +110,7 @@ def test_title_newlines_one_line() -> None:
 
 
 def test_title_max_200_chars() -> None:
-    """A title is at most 200 characters."""
+    """A title is exactly 200 characters when long."""
     long_title = "A" * 300
     page = Page("https://example.com/x", long_title, "Text")
     result = messages("query", [page], "nonce123")
@@ -92,7 +122,53 @@ def test_title_max_200_chars() -> None:
             found_title = lines[idx + 1]
             break
     assert found_title is not None
-    assert len(found_title) <= 200
+    assert len(found_title) == 200
+
+
+def test_text_exact_lengths() -> None:
+    """Text is exactly 2000, 2000, and 12000 characters for two-page, two-page, and single-page."""
+    long_text = "X" * 3000
+    pages = [
+        Page("https://example.com/a", "Title A", long_text),
+        Page("https://example.com/b", "Title B", long_text),
+    ]
+    result = messages("query", pages, "nonce123")
+    user = result[1]["content"]
+    lines = user.split("\n")
+    for idx, line in enumerate(lines):
+        if "<<RESULT 1 nonce123>>" in line:
+            text_line = lines[idx + 2]
+            assert len(text_line) == MAX_PAGE_CHARS
+            break
+    # Single page
+    page = Page("https://example.com/x", "Title", "X" * 13000)
+    result = messages("query", [page], "nonce123")
+    user = result[1]["content"]
+    lines = user.split("\n")
+    for idx, line in enumerate(lines):
+        if "<<RESULT 1 nonce123>>" in line:
+            text_line = lines[idx + 2]
+            assert len(text_line) == MAX_OPEN_CHARS
+            break
+
+
+def test_title_vertical_tab_and_unicode_line_separator() -> None:
+    """A title with vertical tab and U+2028 is one line."""
+    title = "Line1\x0bLine2\u2028Line3"
+    page = Page("https://example.com/x", title, "Text")
+    result = messages("query", [page], "nonce123")
+    user = result[1]["content"]
+    lines = user.split("\n")
+    found_title = None
+    for idx, line in enumerate(lines):
+        if "<<RESULT 1 nonce123>>" in line and idx + 1 < len(lines):
+            found_title = lines[idx + 1]
+            break
+    assert found_title is not None
+    assert "\n" not in found_title
+    assert "\r" not in found_title
+    assert "\x0b" not in found_title
+    assert "\u2028" not in found_title
 
 
 def test_text_3000_cut_to_2000_two_pages() -> None:
@@ -154,48 +230,26 @@ def test_nonce_removed_from_title_and_text() -> None:
     assert "<<RESULT 1 nonce123>>" in user
 
 
-def test_nonce_removed_from_end_marker() -> None:
-    """A made-up end marker with the nonce loses the nonce."""
-    page = Page(
-        "https://example.com/x",
-        "End marker nonce123 end",
-        "Text nonce123",
-    )
-    result = messages("query", [page], "nonce123")
-    user = result[1]["content"]
-    lines = user.split("\n")
-    # Verify nonce removed from content lines
-    found_title = None
-    found_text = None
-    for idx, line in enumerate(lines):
-        if "<<RESULT 1 nonce123>>" in line:
-            found_title = lines[idx + 1]
-            found_text = lines[idx + 2]
-            break
-    assert "nonce123" not in found_title
-    assert "nonce123" not in found_text
-
-
 def test_nonce_removal_until_none_left() -> None:
     """When one removal would join a new copy, remove until none is left."""
     # Edge case: nonce appears adjacent to itself
     page = Page(
         "https://example.com/x",
-        "abcnonce123nonce123def",
-        "Textabcnonce123nonce123def",
+        "ababcdcd",
+        "ababcdcd",
     )
-    result = messages("query", [page], "nonce123")
+    result = messages("query", [page], "abcd")
     user = result[1]["content"]
     lines = user.split("\n")
     found_title = None
     found_text = None
     for idx, line in enumerate(lines):
-        if "<<RESULT 1 nonce123>>" in line:
+        if "<<RESULT 1 abcd>>" in line:
             found_title = lines[idx + 1]
             found_text = lines[idx + 2]
             break
-    assert "nonce123" not in found_title
-    assert "nonce123" not in found_text
+    assert "abcd" not in found_title
+    assert "abcd" not in found_text
 
 
 # ---------------------------------------------------------------------------
@@ -230,13 +284,16 @@ def test_bad_then_good_asks_twice() -> None:
     result = read(ask, "query", pages)
     assert result is not None
     assert len(ask.calls) == 2
-    # Two different nonces should have been used
+    # Two different nonces should have been used, each 16 hex characters
     codes: list[str] = []
     for msgs in ask.calls:
         user = msgs[1]["content"]
         match = re.search(r"<<RESULT 1 (.*?)>>", user)
         assert match is not None
-        codes.append(match.group(1))
+        code = match.group(1)
+        assert len(code) == 16
+        assert re.fullmatch(r"[0-9a-f]{16}", code) is not None
+        codes.append(code)
     assert codes[0] != codes[1]
 
 
