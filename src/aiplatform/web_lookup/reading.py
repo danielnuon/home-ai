@@ -4,15 +4,16 @@ Security-critical. The text of a result was written by a stranger. A model call 
 turns up to five of them, or one opened page, into checked fields; Atlas gets those fields and never
 the text or an address. Modelled on ``personal/reader.py``.
 
-Queue task wl3 writes the bodies that are left; the docstrings and constants are the contract
+The docstrings and constants are the contract
 (pinned in ``test_factory_contracts.py``).
 """
 
 import json
 import re
+import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, NoReturn
+from typing import Any
 
 MAX_PAGES = 5
 MAX_PAGE_CHARS = 2_000
@@ -79,23 +80,18 @@ class Reading:
     open: tuple[int, ...] = ()
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def _without_link(run: re.Match[str]) -> str:
     """One run of characters, or the mark in its place when it is an address."""
     word = run.group()
     is_link = "://" in word or word.lower().startswith(("www.", "mailto:"))
     return LINK_REMOVED if is_link else word
+
+
+def _without(text: str, nonce: str) -> str:
+    """Remove every occurrence of nonce from text."""
+    while nonce and nonce in text:
+        text = text.replace(nonce, "")
+    return text
 
 
 def without_links(text: str) -> str:
@@ -266,8 +262,23 @@ def messages(question: str, pages: Sequence[Page], nonce: str) -> list[dict[str,
     Returns:
         The two messages.
     """
-    _ = (question, pages, nonce)
-    _not_written("wl3")
+    user_parts: list[str] = [f"Question: {question}"]
+    max_text = MAX_OPEN_CHARS if len(pages) == 1 else MAX_PAGE_CHARS
+    for i, page in enumerate(pages[:MAX_PAGES], 1):
+        title = " ".join(_without(page.title, nonce).split())
+        title = title[:200]
+        text = _without(page.text, nonce)
+        if len(text) > max_text:
+            text = text[:max_text]
+        user_parts.append("")
+        user_parts.append(f"<<RESULT {i} {nonce}>>")
+        user_parts.append(title)
+        user_parts.append(text)
+        user_parts.append(f"<<END RESULT {i} {nonce}>>")
+    return [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": "\n".join(user_parts)},
+    ]
 
 
 def read(
@@ -286,5 +297,15 @@ def read(
     Returns:
         The reading, or None when both replies were refused or there are no pages.
     """
-    _ = (ask, question, pages)
-    _not_written("wl3")
+    if not pages:
+        return None
+
+    for _ in range(2):
+        nonce = secrets.token_hex(8)
+        msgs = messages(question, pages, nonce)
+        reply = ask(msgs)
+        try:
+            return parse(reply, question, pages[:MAX_PAGES])
+        except ReadingError:
+            continue
+    return None

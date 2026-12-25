@@ -117,9 +117,12 @@ def test_the_service_writes_chat_calls_only(tmp_path: Path) -> None:
     try:
         ask("hi", Priority.BATCH)
         ask("hi", Priority.INTERACTIVE)
+        (chat,) = lines_of(
+            path, 1
+        )  # Written after the reply, so wait or the next call can overtake.
         with pytest.raises(EngineFailed):
             ask("boom", Priority.INTERACTIVE)
-        chat, failed = lines_of(path, 2)
+        _, failed = lines_of(path, 2)
     finally:
         server.shutdown()
     assert (chat["role"], chat["stop_reason"], chat["prompt_tokens"]) == ("Atlas", "finished", 7)

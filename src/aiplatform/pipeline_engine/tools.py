@@ -103,11 +103,15 @@ LEADS: dict[str, Lead] = {
 PLATFORM_FACTS = {
     "pool": "The model pool holds the conversation model and embeddings; 42GB at most (8.3).",
     "cloud": "Every call runs locally; cloud providers are off and spend is $0 (3.6, 9.3).",
-    "discord": "Discord is kept, and its setup is deferred; Brain is the front end for now.",
-    "phase": "Phases 1 to 5 are installed on the Mac mini; chat runs on the local model. Next "
-    "come Discord (deferred) and the later phases of the build plan (24.1).",
+    "front_end": "Brain is the only front end, on the phone and at the desk.",
+    "approvals": "Writes and outside actions wait for the Owner's approval in Brain; "
+    "irreversible ones need a passkey.",
+    "jobs": "Coding jobs run a few at a time on the local model in a container "
+    "without a network, and show on the Jobs page.",
+    "updates": "The Owner installs new versions from the Updates page with a passkey.",
+    "status": "What is built and what comes next is on the System build page.",
 }
-"""Test data for ``platform.describe`` until the local index of the spec is built (Phase 9)."""
+"""Fixed facts for ``platform.describe``; live values come from ``platform.status``."""
 
 
 def identity_for(lead: Lead, session: dict[str, Any], thread: dict[str, Any]) -> Identity:
@@ -167,7 +171,11 @@ class PlatformTools:
 
     def _describe(self, _who: Identity, args: dict[str, Any]) -> dict[str, Any]:
         topic = str(args.get("topic", "")).lower()
-        hits = {k: v for k, v in PLATFORM_FACTS.items() if not topic or k in topic}
+        hits = {
+            k: v
+            for k, v in PLATFORM_FACTS.items()
+            if not topic or k.replace("_", " ") in topic or (len(topic) >= 3 and topic in k)
+        }
         return {"facts": list(hits.values()) or list(PLATFORM_FACTS.values())}
 
     def _status(self, _who: Identity, _args: dict[str, Any]) -> dict[str, Any]:

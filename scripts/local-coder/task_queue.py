@@ -433,6 +433,7 @@ class Queue:
                 task.pop("review", None)  # an approval was for the branch before this try
             else:
                 task["state"] = {"done": "done", "block": "blocked", "cancel": "cancelled"}[verb]
+            task["held"] = verb == "block"  # Brain shows it as on hold, not as failed
             self.save(task, verb, "control file")
 
     def _handle_fix(self, task_id: str, task: Task, path: Path) -> None:
@@ -1075,6 +1076,7 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue, hide: Hiding) -> d
         if private
         else clean(hide.text(task.get("title") or task["id"])),
         "state": clean(task["state"], 16),
+        "held": task["state"] == "blocked" and task.get("held") is True,
         "job": known(task.get("job", "code"), JOBS),
         "persona": None if private else clean(task.get("persona"), 64) or None,
         # Also for a job that is private by its links, or Brain would ask for its timeline.
@@ -1218,6 +1220,36 @@ def hourly_activity(
     return list(buckets.values())
 
 
+def add_minutes(path: Path, hours: list[dict[str, Any]], hidden: Collection[str] = ()) -> None:
+    """Add to each hour the tries that ended in it after some work, and their minutes together.
+
+    ``path`` is ``metrics.jsonl``. A try that never started has no minutes and is left out, and so
+    is one the queue's own trouble ended. Tries of ``hidden`` tasks are not counted.
+    """
+    buckets = {hour["hour"]: hour for hour in hours}
+    for hour in hours:
+        hour |= {"ran": 0, "minutes": 0.0}
+    try:
+        with path.open("rb") as src:
+            src.seek(max(0, src.seek(0, os.SEEK_END) - 1_000_000))
+            lines = src.read().decode(errors="replace").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        try:
+            entry = json.loads(line)
+            when = datetime.datetime.fromisoformat(entry["time"])
+            minutes = finite(entry["minutes"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        bucket = buckets.get(when.replace(minute=0, second=0, microsecond=0).isoformat())
+        if bucket is None or minutes <= 0:
+            continue
+        if entry.get("id") not in hidden and entry.get("result") != "infra":
+            bucket["ran"] += 1
+            bucket["minutes"] = round(bucket["minutes"] + minutes, 1)
+
+
 def review_lists(root: Path, words: dict[str, str]) -> list[dict[str, str]]:
     """The hand-written ``REVIEW-*.md`` lists in the queue folder, as plain text.
 
@@ -1283,13 +1315,15 @@ def export_view(
     shown = {k: int(v) - states.count(k) for k, v in counts.items()}
     window = export_window([t for t in tasks if t["id"] not in hidden])
     events, at = q.root / "events.jsonl", datetime.datetime.now(datetime.UTC)
+    activity = hourly_activity(events, at, hidden=hidden)
+    add_minutes(q.root / "metrics.jsonl", activity, hidden=hidden)
     view: dict[str, Any] = {
         "version": 1,
         "updated": now(),
         "counts": {clean(k, 16): v for k, v in shown.items() if v},
         "tasks": [export_task(t, by_id, q, hide) for t in window],
         "events": recent_events(events, hide, hidden=hidden),
-        "activity": hourly_activity(events, at, hidden=hidden),
+        "activity": activity,
         "reviews": review_lists(q.root, hide.words),
         "attention": [
             row | {"detail": clean_note(hide.text(row["detail"]))}
