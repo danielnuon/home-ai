@@ -9,6 +9,9 @@ Queue tasks wn1 to wn3 write the bodies; the docstrings and constants are the co
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import json
+import os
+import stat
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -45,8 +48,28 @@ def tail_rows(path: Path) -> list[dict[str, Any]]:
         dropped, since it may be half a line. Lines that are not JSON objects are skipped. A
         missing, unreadable or linked file gives an empty list.
     """
-    _ = path
-    _not_written("wn1-week-rows")
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(handle, "rb") as file:
+            facts = os.fstat(handle)
+            if not stat.S_ISREG(facts.st_mode):
+                return []
+            cut = facts.st_size > MAX_BYTES
+            file.seek(max(0, facts.st_size - MAX_BYTES))
+            lines = file.read(MAX_BYTES).split(b"\n")
+    except OSError:
+        return []
+    found = (_object(line) for line in (lines[1:] if cut else lines))
+    return [row for row in found if row is not None]
+
+
+def _object(line: bytes) -> dict[str, Any] | None:
+    """The JSON object on one line, or None."""
+    try:
+        value = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def week_rows(
@@ -64,8 +87,17 @@ def week_rows(
     Returns:
         The rows of that window.
     """
-    _ = rows, key, start, end
-    _not_written("wn1-week-rows")
+    timed = ((row, _moment(row.get(key))) for row in rows)
+    return [row for row, time in timed if time is not None and start <= time < end]
+
+
+def _moment(value: object) -> datetime | None:
+    """An ISO 8601 time with its zone, or None."""
+    try:
+        time = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return time if time is not None and time.utcoffset() is not None else None
 
 
 def numbers(
