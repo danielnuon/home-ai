@@ -10,10 +10,12 @@ Queue tasks wn1 to wn3 write the bodies; the docstrings and constants are the co
 """
 
 import json
+import math
 import os
 import stat
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -123,8 +125,44 @@ def numbers(
         ``ValueError``); ``personas`` (``tuning.compare_windows`` of the two weeks); and ``heals``,
         the number of the week's closed cases per ``state``, sorted by state.
     """
-    _ = attempts, samples, closed, end
-    _not_written("wn2-numbers")
+    import metrics_report
+    import tuning
+
+    start = end - timedelta(days=7)
+    week = week_rows(attempts, "time", start, end)
+    before = week_rows(attempts, "time", start - timedelta(days=7), start)
+    wall = [row["wall_s"] for row in week if _seconds(row.get("wall_s"))]
+    ends = [row.get("state") for row in week_rows(closed, "closed", start, end)]
+    return {
+        "version": 1,
+        "end": end.isoformat(),
+        "totals": metrics_report.attempt_totals(week),
+        "totals_before": metrics_report.attempt_totals(before),
+        "wall": metrics_report.wall_summary(wall) if wall else None,
+        "occupancy": _occupancy(samples, end),
+        "personas": tuning.compare_windows(before, week),
+        "heals": dict(sorted(Counter(state for state in ends if isinstance(state, str)).items())),
+    }
+
+
+def _seconds(value: object) -> bool:
+    """Whether a value is a length of time."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return math.isfinite(value) and value >= 0
+
+
+def _occupancy(samples: Sequence[Mapping[str, Any]], end: datetime) -> dict[str, object] | None:
+    """How busy the queue was in the week before ``end``, or None when that isn't known."""
+    import metrics_report
+
+    times = [time for time in (_moment(row.get("time")) for row in samples) if time is not None]
+    if not times:
+        return None
+    try:
+        return metrics_report.week_report(samples, started=min(times), now=end)
+    except ValueError:
+        return None
 
 
 def page(figures: Mapping[str, Any]) -> str:
@@ -146,8 +184,66 @@ def page(figures: Mapping[str, Any]) -> str:
     Returns:
         The Markdown, ending with one newline.
     """
-    _ = figures
-    _not_written("wn2-numbers")
+    sections = {
+        "Attempts": _attempts(figures["totals"], figures["totals_before"]),
+        "Time": _time(figures["wall"]),
+        "Workers": _workers(figures["occupancy"]),
+        "Personas": [_persona(row) for row in figures["personas"]],
+        "Repairs of main": [f"{state}: {count}" for state, count in figures["heals"].items()],
+    }
+    parts = [f"# The week to {figures['end'][:10]}\n"]
+    for name, lines in sections.items():
+        parts.append(f"## {name}\n\n" + "".join(f"- {line}\n" for line in lines or ["No data yet"]))
+    return "\n".join(parts)
+
+
+def _percent(part: float, whole: float) -> str:
+    """A share in whole percent, or a dash when there is nothing to share."""
+    return f"{round(100 * part / whole)}%" if whole else "-"
+
+
+def _beside(now: object, before: object) -> str:
+    """A figure with the week before."""
+    return f"{now} (before: {before})"
+
+
+def _attempts(now: Mapping[str, Any], before: Mapping[str, Any]) -> list[str]:
+    """The lines about all attempts."""
+    if not now["attempts"] and not before["attempts"]:
+        return []
+    names = {"attempts": "Total", "review": "Built", "failed": "Failed", "infra": "Infrastructure"}
+    lines = [f"{name}: {_beside(now[key], before[key])}" for key, name in names.items()]
+    built = [_percent(week["review"], week["review"] + week["failed"]) for week in (now, before)]
+    return [*lines, f"Share built: {_beside(*built)}"]
+
+
+def _time(wall: Mapping[str, Any] | None) -> list[str]:
+    """The lines about how long an attempt took."""
+    if wall is None:
+        return []
+    names = {"median_s": "Median", "p95_s": "95th percentile"}
+    return [f"{name}: {wall[key] / 60:.1f} minutes" for key, name in names.items()]
+
+
+def _workers(occupancy: Mapping[str, Any] | None) -> list[str]:
+    """The lines about how much work waited."""
+    if occupancy is None or not occupancy["active"]:
+        return []
+    waited = _percent(occupancy["busy"], occupancy["active"])
+    measured = "yes" if occupancy["complete"] else "no"
+    return [f"Work waited for more workers: {waited} of the time", f"Whole week: {measured}"]
+
+
+def _persona(row: Mapping[str, Any]) -> str:
+    """The line about one persona."""
+    name = "no persona" if row["persona"] == "unspecified" else row["persona"]
+    attempts, share, tokens = (
+        [row[f"{week}_{key}"] for week in ("after", "before")]
+        for key in ("attempts", "pass_pct", "tokens")
+    )
+    built = _beside(*("-" if value is None else f"{round(value)}%" for value in share))
+    used = _beside(*("-" if value is None else value for value in tokens))
+    return f"{name}: {_beside(*attempts)} attempts, {built} built, {used} tokens"
 
 
 def write(root: Path, now: datetime) -> bool:
