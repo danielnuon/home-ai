@@ -6,8 +6,10 @@ passed through ``parse_record``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 from aiplatform.maintenance.findings import LIMITS, FindingRecord, parse_record
@@ -197,3 +199,198 @@ def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
             pass
 
     return tuple(results)
+
+
+_VULTURE_LINE = re.compile(
+    r"^(?P<path>[^:]+):(?P<line>\d+): (?P<message>.+?) \((?P<conf>\d+)% confidence\)$"
+)
+
+
+def _truncate_sha(text: str, limit_key: str, full_text: str) -> str:
+    """Cut *text* to *limit_key* and append SHA-256 fingerprint if over limit.
+
+    Args:
+        text: The text to possibly truncate.
+        limit_key: The LIMITS key for the max length.
+        full_text: The full original text used to compute the SHA-256.
+
+    Returns:
+        The truncated text, suffixed with ``#`` and 12 hex chars of the hash
+        when *text* exceeds the limit.
+    """
+    max_len = LIMITS.get(limit_key, len(text))
+    if len(text) <= max_len:
+        return text
+    h = hashlib.sha256(full_text.encode()).hexdigest()[:12]
+    suffix = "#" + h
+    return text[: max_len - len(suffix)] + suffix
+
+
+def vulture_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
+    """Parse vulture scan output into FindingRecord tuples.
+
+    Each line has the form ``path:line: message (NN% confidence)``.
+    Duplicate messages at the same path are deduplicated.
+
+    Args:
+        text: The full stdout of a vulture run.
+        repo: The repository name.
+
+    Returns:
+        A tuple of distinct FindingRecord objects in first-seen order.
+    """
+    seen: dict[tuple[str, str], None] = {}
+    results: list[FindingRecord] = []
+
+    for raw_line in text.splitlines():
+        line = _scrub(raw_line)
+        m = _VULTURE_LINE.match(line)
+        if m is None:
+            continue
+        path = m.group("path")
+        message = m.group("message").strip()
+        conf_str = m.group("conf")
+        try:
+            conf = int(conf_str)
+        except ValueError:
+            continue
+
+        key = (path, message)
+        if key in seen:
+            continue
+
+        is_100 = conf == 100
+        severity = 2 if is_100 else 3
+        confidence = 5 if is_100 else 1
+
+        rule_text = f"vulture:{message}"
+        rule = _truncate_sha(rule_text, "rule", text)
+        title = _truncate_sha(message, "title", text)
+
+        # evidence: line without its line number
+        evidence_line = _scrub(line)
+        # Remove "path:line: " prefix to get the part without line number
+        path_colon = path + ":"
+        idx = evidence_line.index(path_colon) if evidence_line.startswith(path_colon) else -1
+        if idx >= 0:
+            rest = evidence_line[idx + len(path_colon) :]
+            # Skip the line number and following ": "
+            colon_idx = rest.find(":")
+            evidence_val = rest[colon_idx + 2 :] if colon_idx >= 0 else rest
+        else:
+            evidence_val = evidence_line
+
+        record: dict[str, Any] = {
+            "rule": rule,
+            "category": "dead-code",
+            "title": title,
+            "detail": "",
+            "location": path,
+            "severity": severity,
+            "confidence": confidence,
+            "blast_radius": 1,
+            "effort": 1,
+            "evidence": [evidence_val],
+        }
+
+        try:
+            parsed = parse_record(json.dumps(record, ensure_ascii=False), repo)
+            results.append(parsed)
+        except ValueError:
+            pass
+
+    return tuple(results)
+
+
+_PYTEST_FAILED = re.compile(r"^FAILED (?P<node>.+?)(?: - (?P<message>.+))?$")
+_PYTEST_ERROR = re.compile(r"^ERROR (?P<node>.+?)(?: - (?P<message>.+))?$")
+
+
+def pytest_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
+    """Parse pytest short-summary output into FindingRecord tuples.
+
+    Only lines starting with ``FAILED `` or ``ERROR `` are considered.
+    Failed nodes must contain ``::``.  Duplicate node ids produce one record.
+
+    Args:
+        text: The short-summary portion of pytest output.
+        repo: The repository name.
+
+    Returns:
+        A tuple of distinct FindingRecord objects in first-seen order.
+    """
+    seen_nodes: dict[str, dict[str, Any]] = {}
+
+    for raw_line in text.splitlines():
+        line = _scrub(raw_line)
+
+        m = _PYTEST_FAILED.match(line)
+        if m is not None:
+            node = m.group("node")
+            message = m.group("message") or ""
+            if "::" not in node:
+                continue
+            path = node.split("::")[0]
+            rule_part = node[node.index("::") + 2 :]
+            rule = f"pytest:{rule_part}"
+            title = f"{node} fails"
+            detail = message
+            evidence = node
+            cat = "bug"
+            severity, confidence, br, eff = 4, 5, 3, 2
+
+        else:
+            m = _PYTEST_ERROR.match(line)
+            if m is None:
+                continue
+            node = m.group("node")
+            message = m.group("message") or ""
+            if "::" in node:
+                path = node.split("::")[0]
+                rule_part = node[node.index("::") + 2 :]
+            else:
+                path = node
+                rule_part = "collection"
+            rule = f"pytest:{rule_part}"
+            title = f"{node} fails"
+            detail = message
+            evidence = node
+            cat = "bug"
+            severity, confidence, br, eff = 4, 5, 3, 2
+
+        if node in seen_nodes:
+            continue
+
+        rule = _truncate_sha(rule, "rule", text)
+        title = _truncate_sha(title, "title", text)
+
+        seen_nodes[node] = {
+            "rule": rule,
+            "category": cat,
+            "title": title,
+            "detail": detail,
+            "location": path,
+            "severity": severity,
+            "confidence": confidence,
+            "blast_radius": br,
+            "effort": eff,
+            "evidence": [evidence],
+        }
+
+    results: list[FindingRecord] = []
+    for info in seen_nodes.values():
+        try:
+            parsed = parse_record(json.dumps(info, ensure_ascii=False), repo)
+            results.append(parsed)
+        except ValueError:
+            pass
+
+    return tuple(results)
+
+
+PARSERS: dict[str, Callable[[str, str], tuple[FindingRecord, ...]]] = {
+    "ruff": ruff_records,
+    "mypy": mypy_records,
+    "vulture": vulture_records,
+    "pytest": pytest_records,
+}
