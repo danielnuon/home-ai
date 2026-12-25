@@ -19,7 +19,7 @@ def qualifies(
     """Return True when a video render meets the Phase M0 acceptance bar.
 
     A successful render within the 3-hour default window requires:
-    - exact int duration (seconds)
+    - an int duration: exactly 5 seconds at 720, 3 to 5 seconds at 480
     - height of 720 or 480
     - completed is True
     - positive finite elapsed wall_s up to 10800 inclusive (reject bool)
@@ -27,7 +27,7 @@ def qualifies(
     - final mode exactly 'L'
 
     Args:
-        seconds: Render duration in seconds; must be an int.
+        seconds: Clip length in seconds; an int, 5 at height 720 or 3 to 5 at height 480.
         height: Render height; must be 720 or 480.
         wall_s: Elapsed wall-clock time in seconds; must be positive, finite,
             not a bool, and <= 10800.
@@ -41,7 +41,8 @@ def qualifies(
     """
     if not isinstance(seconds, int) or isinstance(seconds, bool):
         return False
-    if height not in (720, 480):
+    shortest = {720: 5, 480: 3}.get(height)
+    if shortest is None or not shortest <= seconds <= 5:
         return False
     if completed is not True:
         return False
@@ -71,7 +72,7 @@ def choose(
     """
     best: tuple[str, int, int, float] | None = None
     for model, seconds, height, wall_s, pressure, final_mode, completed in samples:
-        if not model:
+        if not model.strip():
             continue
         if not qualifies(seconds, height, wall_s, pressure, final_mode, completed):
             continue
