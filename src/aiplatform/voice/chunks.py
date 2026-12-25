@@ -19,7 +19,7 @@ def _fit(sentence: str) -> list[str]:
     parts: list[str] = []
     rest = sentence
     while len(rest) > MAX_CHUNK:
-        comma_pos = rest.rfind(",", 0, MAX_CHUNK)
+        comma_pos = rest.rfind(",", 0, MAX_CHUNK) + 1
         space_pos = rest.rfind(" ", 0, MAX_CHUNK + 1)
         cut = max(comma_pos, space_pos)
         if cut <= 0:
