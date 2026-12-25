@@ -84,12 +84,15 @@ from control_center.contract.personal import (
     SetupStep,
 )
 from control_center.contract.personas import PersonaDetail, PersonasOverview
+from control_center.contract.recap import FinanceRecap, FinanceRecaps
 from control_center.contract.records import (
     CaseCreate,
     ChecklistItem,
     DocumentUpload,
     DomainRecord,
     FigureSources,
+    FinanceClose,
+    FinanceCloses,
     Obligation,
     ObligationCreate,
     RecordCreate,
@@ -571,6 +574,26 @@ class PipelineEngine(Protocol):
         self, principal: Principal, figure_id: str, step_up: str | None = None
     ) -> FigureSources:
         """The rows behind one Finance figure."""
+        ...
+
+    def finance_closes(self, principal: Principal, step_up: str | None = None) -> FinanceCloses:
+        """The months with a filed close, newest first."""
+        ...
+
+    def finance_close(
+        self, principal: Principal, month: str, step_up: str | None = None
+    ) -> FinanceClose:
+        """One filed close; `NotFoundError` when that month has none."""
+        ...
+
+    def finance_recaps(self, principal: Principal, step_up: str | None = None) -> FinanceRecaps:
+        """The months with a recap, newest first."""
+        ...
+
+    def finance_recap(
+        self, principal: Principal, month: str, step_up: str | None = None
+    ) -> FinanceRecap:
+        """One month's recap; `NotFoundError` when that month has none."""
         ...
 
     def import_statement(

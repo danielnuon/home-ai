@@ -14,7 +14,7 @@ from typing import Any
 
 from control_center.backends.errors import ConflictError, NotFoundError, StepUpRequiredError
 from control_center.backends.mock.engine_shell import RESTORERS, send_to_trash
-from control_center.backends.mock.fixtures import personal, records
+from control_center.backends.mock.fixtures import personal, recaps, records
 from control_center.backends.mock.world import MockWorld
 from control_center.contract.common import Metric, Principal, StatusLabel
 from control_center.contract.personal import (
@@ -26,6 +26,7 @@ from control_center.contract.personal import (
     SetupStep,
     StatementImport,
 )
+from control_center.contract.recap import FinanceRecap, FinanceRecaps, RecapCover
 from control_center.contract.records import (
     CaseCreate,
     CaseNote,
@@ -34,6 +35,8 @@ from control_center.contract.records import (
     DocumentUpload,
     DomainRecord,
     FigureSources,
+    FinanceClose,
+    FinanceCloses,
     Interview,
     InterviewTurn,
     Obligation,
@@ -47,6 +50,9 @@ from control_center.contract.records import (
     StatementImportRequest,
 )
 from control_center.contract.shell import TrashItem
+
+CLOSES = recaps.closes()
+"""The Owner's made-up monthly closes, newest first; the parents have none."""
 
 
 def _put_record(world: MockWorld, payload: Any) -> None:
@@ -497,6 +503,72 @@ class RecordsDesk:
             rows=rows,
             categories=[*records.CATEGORIES, records.INCOME],
         )
+
+    def finance_closes(self, principal: Principal, step_up: str | None = None) -> FinanceCloses:
+        """The months with a filed close, newest first.
+
+        Args:
+            principal: Whose finances.
+            step_up: Ignored, as in `finance`.
+
+        Returns:
+            The months.
+        """
+        return FinanceCloses(months=list(CLOSES) if principal == "owner" else [])
+
+    def finance_close(
+        self, principal: Principal, month: str, step_up: str | None = None
+    ) -> FinanceClose:
+        """One filed close.
+
+        Args:
+            principal: Whose finances.
+            month: ``YYYY-MM``.
+            step_up: Ignored, as in `finance`.
+
+        Returns:
+            The close as Markdown.
+
+        Raises:
+            NotFoundError: Nothing is filed for that month.
+        """
+        if principal != "owner" or month not in CLOSES:
+            raise NotFoundError("No close is filed for that month.")
+        return FinanceClose(month=month, text=CLOSES[month])
+
+    def finance_recaps(self, principal: Principal, step_up: str | None = None) -> FinanceRecaps:
+        """The months with a recap, newest first.
+
+        Args:
+            principal: Whose finances.
+            step_up: Ignored, as in `finance`.
+
+        Returns:
+            The covers.
+        """
+        found = recaps.recaps().values() if principal == "owner" else ()
+        return FinanceRecaps(recaps=[RecapCover(month=r.month, title=r.title) for r in found])
+
+    def finance_recap(
+        self, principal: Principal, month: str, step_up: str | None = None
+    ) -> FinanceRecap:
+        """One month's recap.
+
+        Args:
+            principal: Whose finances.
+            month: ``YYYY-MM``.
+            step_up: Ignored, as in `finance`.
+
+        Returns:
+            The month's figures.
+
+        Raises:
+            NotFoundError: That month has no recap.
+        """
+        found = recaps.recaps().get(month) if principal == "owner" else None
+        if found is None:
+            raise NotFoundError("That month has no recap.")
+        return found
 
     @staticmethod
     def _sources(

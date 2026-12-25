@@ -29,6 +29,7 @@ from control_center.backends.mock import (
     status,
 )
 from control_center.backends.mock.engine_ops import PAGE_AREAS
+from control_center.backends.mock.engine_records import CLOSES
 from control_center.backends.mock.engine_work import INSTRUMENT_COUNT
 from control_center.backends.mock.fixtures import (
     accounts,
@@ -37,6 +38,7 @@ from control_center.backends.mock.fixtures import (
     people,
     personal,
     platform,
+    recaps,
     records,
     reference,
     shell,
@@ -186,6 +188,8 @@ def fixtures() -> dict[str, Any]:
         },
         "net_worth_spark": records.NET_WORTH_SPARK,
         "bills": {p: dump(records.bills(p)) for p in records.PRINCIPALS},
+        "closes": [list(filed) for filed in CLOSES.items()],
+        "recaps": dump(list(recaps.recaps().values())),
         "principal_names": records.PRINCIPAL_NAMES,
         "secret_proofs": records.SECRET_PROOFS,
         "interview_questions": [list(q) for q in records.INTERVIEW_QUESTIONS],

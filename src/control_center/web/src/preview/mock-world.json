@@ -6772,6 +6772,607 @@
     }
    ]
   },
+  "closes": [
+   [
+    "2026-09",
+    "# Monthly close, 2026-09, Owner\n## Statements\nAll statements are in.\n## Categorize\nEverything is categorized.\n## Budget\n| Category | Budget | Actual | Left |\n| --- | --- | --- | --- |\n| Dining | $260.00 | $172.10 | $87.90 |\n| Fun | $0.00 | $24.50 | -$24.50 |\n| Groceries | $560.00 | $377.20 | $182.80 |\n| Home | $1,500.00 | $1,450.00 | $50.00 |\n| Shopping | $300.00 | $194.55 | $105.45 |\n| Transport | $180.00 | $80.00 | $100.00 |\n| Utilities | $0.00 | $109.00 | -$109.00 |\n## Net worth\n$54,398.00 on 2026-09-30, from 1 account.\n## Rent\nNo leases.\n"
+   ],
+   [
+    "2026-08",
+    "# Monthly close, 2026-08, Owner\n## Statements\nAll statements are in.\n## Categorize\nEverything is categorized.\n## Budget\n| Category | Budget | Actual | Left |\n| --- | --- | --- | --- |\n| Dining | $260.00 | $133.40 | $126.60 |\n| Groceries | $560.00 | $313.85 | $246.15 |\n| Home | $1,500.00 | $1,450.00 | $50.00 |\n| Shopping | $300.00 | $612.00 | -$312.00 |\n| Transport | $180.00 | $80.00 | $100.00 |\n| Utilities | $0.00 | $118.00 | -$118.00 |\n## Net worth\n$50,610.00 on 2026-08-31, from 1 account.\n## Rent\nNo leases.\n"
+   ]
+  ],
+  "recaps": [
+   {
+    "month": "2026-09",
+    "days_in_month": 30,
+    "compared": true,
+    "waiting": [],
+    "money_in_cents": 640000,
+    "money_out_cents": 240735,
+    "payments": [
+     {
+      "id": "R-030",
+      "day": 1,
+      "payee": "Hearth Rentals",
+      "place": "Hearth Rentals",
+      "category": "Home",
+      "cents": 145000
+     },
+     {
+      "id": "R-036",
+      "day": 2,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-052",
+      "day": 3,
+      "payee": "Metro card",
+      "place": "Metro card",
+      "category": "Transport",
+      "cents": 4000
+     },
+     {
+      "id": "R-031",
+      "day": 5,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 9640
+     },
+     {
+      "id": "R-037",
+      "day": 5,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-038",
+      "day": 8,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-051",
+      "day": 10,
+      "payee": "Brightside Power",
+      "place": "Brightside Power",
+      "category": "Utilities",
+      "cents": 10900
+     },
+     {
+      "id": "R-047",
+      "day": 11,
+      "payee": "Nine Lanterns",
+      "place": "Nine Lanterns",
+      "category": "Dining",
+      "cents": 5270
+     },
+     {
+      "id": "R-032",
+      "day": 12,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 7185
+     },
+     {
+      "id": "R-039",
+      "day": 12,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-049",
+      "day": 14,
+      "payee": "Pine & Paper",
+      "place": "Pine & Paper",
+      "category": "Shopping",
+      "cents": 11845
+     },
+     {
+      "id": "R-040",
+      "day": 15,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-053",
+      "day": 17,
+      "payee": "Metro card",
+      "place": "Metro card",
+      "category": "Transport",
+      "cents": 4000
+     },
+     {
+      "id": "R-041",
+      "day": 18,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-054",
+      "day": 18,
+      "payee": "Little Owl Cinema",
+      "place": "Little Owl Cinema",
+      "category": "Fun",
+      "cents": 2450
+     },
+     {
+      "id": "R-033",
+      "day": 19,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 8820
+     },
+     {
+      "id": "R-042",
+      "day": 19,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-043",
+      "day": 22,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-050",
+      "day": 24,
+      "payee": "Pine & Paper",
+      "place": "Pine & Paper",
+      "category": "Shopping",
+      "cents": 7610
+     },
+     {
+      "id": "R-044",
+      "day": 25,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-048",
+      "day": 25,
+      "payee": "Nine Lanterns",
+      "place": "Nine Lanterns",
+      "category": "Dining",
+      "cents": 4790
+     },
+     {
+      "id": "R-034",
+      "day": 26,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 7960
+     },
+     {
+      "id": "R-045",
+      "day": 26,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-035",
+      "day": 29,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 4115
+     },
+     {
+      "id": "R-046",
+      "day": 29,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     }
+    ],
+    "moves": [],
+    "categories": [
+     {
+      "category": "Home",
+      "cents": 145000,
+      "previous_cents": 145000,
+      "previous_rank": null,
+      "housing": true
+     },
+     {
+      "category": "Groceries",
+      "cents": 37720,
+      "previous_cents": 31385,
+      "previous_rank": 2,
+      "housing": false
+     },
+     {
+      "category": "Shopping",
+      "cents": 19455,
+      "previous_cents": 61200,
+      "previous_rank": 1,
+      "housing": false
+     },
+     {
+      "category": "Dining",
+      "cents": 17210,
+      "previous_cents": 13340,
+      "previous_rank": 3,
+      "housing": false
+     },
+     {
+      "category": "Utilities",
+      "cents": 10900,
+      "previous_cents": 11800,
+      "previous_rank": 4,
+      "housing": false
+     },
+     {
+      "category": "Transport",
+      "cents": 8000,
+      "previous_cents": 8000,
+      "previous_rank": 5,
+      "housing": false
+     },
+     {
+      "category": "Fun",
+      "cents": 2450,
+      "previous_cents": 0,
+      "previous_rank": null,
+      "housing": false
+     }
+    ],
+    "place": {
+     "name": "Blue Door Coffee",
+     "visits": 11,
+     "cents": 7150,
+     "weekday": null
+    },
+    "quiet": {
+     "days": [
+      4,
+      6,
+      7,
+      9,
+      13,
+      16,
+      20,
+      21,
+      23,
+      27,
+      28,
+      30
+     ],
+     "longest": 2,
+     "longest_ends": 7
+    },
+    "budgets": [
+     {
+      "category": "Home",
+      "budget_cents": 150000,
+      "cents": 145000
+     },
+     {
+      "category": "Groceries",
+      "budget_cents": 56000,
+      "cents": 37720
+     },
+     {
+      "category": "Shopping",
+      "budget_cents": 30000,
+      "cents": 19455
+     },
+     {
+      "category": "Dining",
+      "budget_cents": 26000,
+      "cents": 17210
+     },
+     {
+      "category": "Transport",
+      "budget_cents": 18000,
+      "cents": 8000
+     }
+    ],
+    "net_worth": [
+     {
+      "month": "2026-05",
+      "cents": 4012000
+     },
+     {
+      "month": "2026-06",
+      "cents": 4290500
+     },
+     {
+      "month": "2026-07",
+      "cents": 4688000
+     },
+     {
+      "month": "2026-08",
+      "cents": 5061000
+     },
+     {
+      "month": "2026-09",
+      "cents": 5439800
+     }
+    ],
+    "net_worth_change_cents": 378800,
+    "title": "regular",
+    "biggest": null
+   },
+   {
+    "month": "2026-08",
+    "days_in_month": 31,
+    "compared": true,
+    "waiting": [],
+    "money_in_cents": 640000,
+    "money_out_cents": 270725,
+    "payments": [
+     {
+      "id": "R-014",
+      "day": 1,
+      "payee": "Hearth Rentals",
+      "place": "Hearth Rentals",
+      "category": "Home",
+      "cents": 145000
+     },
+     {
+      "id": "R-015",
+      "day": 2,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 8210
+     },
+     {
+      "id": "R-027",
+      "day": 3,
+      "payee": "Metro card",
+      "place": "Metro card",
+      "category": "Transport",
+      "cents": 4000
+     },
+     {
+      "id": "R-019",
+      "day": 4,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-023",
+      "day": 8,
+      "payee": "Nine Lanterns",
+      "place": "Nine Lanterns",
+      "category": "Dining",
+      "cents": 4460
+     },
+     {
+      "id": "R-016",
+      "day": 9,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 7435
+     },
+     {
+      "id": "R-020",
+      "day": 11,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 725
+     },
+     {
+      "id": "R-026",
+      "day": 12,
+      "payee": "Brightside Power",
+      "place": "Brightside Power",
+      "category": "Utilities",
+      "cents": 11800
+     },
+     {
+      "id": "R-025",
+      "day": 15,
+      "payee": "Harbor Cycles",
+      "place": "Harbor Cycles",
+      "category": "Shopping",
+      "cents": 61200
+     },
+     {
+      "id": "R-017",
+      "day": 16,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 9560
+     },
+     {
+      "id": "R-028",
+      "day": 17,
+      "payee": "Metro card",
+      "place": "Metro card",
+      "category": "Transport",
+      "cents": 4000
+     },
+     {
+      "id": "R-021",
+      "day": 18,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 650
+     },
+     {
+      "id": "R-024",
+      "day": 22,
+      "payee": "Nine Lanterns",
+      "place": "Nine Lanterns",
+      "category": "Dining",
+      "cents": 6130
+     },
+     {
+      "id": "R-022",
+      "day": 28,
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee",
+      "category": "Dining",
+      "cents": 725
+     },
+     {
+      "id": "R-018",
+      "day": 30,
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market",
+      "category": "Groceries",
+      "cents": 6180
+     }
+    ],
+    "moves": [],
+    "categories": [
+     {
+      "category": "Home",
+      "cents": 145000,
+      "previous_cents": 145000,
+      "previous_rank": null,
+      "housing": true
+     },
+     {
+      "category": "Shopping",
+      "cents": 61200,
+      "previous_cents": 0,
+      "previous_rank": null,
+      "housing": false
+     },
+     {
+      "category": "Groceries",
+      "cents": 31385,
+      "previous_cents": 31465,
+      "previous_rank": 1,
+      "housing": false
+     },
+     {
+      "category": "Dining",
+      "cents": 13340,
+      "previous_cents": 7865,
+      "previous_rank": 3,
+      "housing": false
+     },
+     {
+      "category": "Utilities",
+      "cents": 11800,
+      "previous_cents": 12100,
+      "previous_rank": 2,
+      "housing": false
+     },
+     {
+      "category": "Transport",
+      "cents": 8000,
+      "previous_cents": 4000,
+      "previous_rank": 4,
+      "housing": false
+     }
+    ],
+    "place": {
+     "name": "Fernhill Market",
+     "visits": 4,
+     "cents": 31385,
+     "weekday": 6
+    },
+    "quiet": {
+     "days": [
+      5,
+      6,
+      7,
+      10,
+      13,
+      14,
+      19,
+      20,
+      21,
+      23,
+      24,
+      25,
+      26,
+      27,
+      29,
+      31
+     ],
+     "longest": 5,
+     "longest_ends": 27
+    },
+    "budgets": [
+     {
+      "category": "Home",
+      "budget_cents": 150000,
+      "cents": 145000
+     },
+     {
+      "category": "Groceries",
+      "budget_cents": 56000,
+      "cents": 31385
+     },
+     {
+      "category": "Shopping",
+      "budget_cents": 30000,
+      "cents": 61200
+     },
+     {
+      "category": "Dining",
+      "budget_cents": 26000,
+      "cents": 13340
+     },
+     {
+      "category": "Transport",
+      "budget_cents": 18000,
+      "cents": 8000
+     }
+    ],
+    "net_worth": [
+     {
+      "month": "2026-05",
+      "cents": 4012000
+     },
+     {
+      "month": "2026-06",
+      "cents": 4290500
+     },
+     {
+      "month": "2026-07",
+      "cents": 4688000
+     },
+     {
+      "month": "2026-08",
+      "cents": 5061000
+     }
+    ],
+    "net_worth_change_cents": 373000,
+    "title": "big",
+    "biggest": "R-025"
+   }
+  ],
   "principal_names": {
    "owner": "You",
    "mom": "Mom",

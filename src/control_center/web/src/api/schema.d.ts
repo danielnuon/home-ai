@@ -1807,6 +1807,86 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/{principal}/closes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Finance Closes
+     * @description The months with a filed monthly close.
+     */
+    get: operations["finance_closes_api_v1_finance__principal__closes_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/{principal}/closes/{month}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Finance Close
+     * @description One filed monthly close.
+     */
+    get: operations["finance_close_api_v1_finance__principal__closes__month__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/{principal}/recaps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Finance Recaps
+     * @description The months with a recap.
+     */
+    get: operations["finance_recaps_api_v1_finance__principal__recaps_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/{principal}/recaps/{month}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Finance Recap
+     * @description One month's recap.
+     */
+    get: operations["finance_recap_api_v1_finance__principal__recaps__month__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/{principal}/imports": {
     parameters: {
       query?: never;
@@ -5481,6 +5561,24 @@ export interface components {
       change: string;
     };
     /**
+     * FinanceClose
+     * @description One month's filed close, shown as the Markdown it was filed as.
+     */
+    FinanceClose: {
+      /** Month */
+      month: string;
+      /** Text */
+      text: string;
+    };
+    /**
+     * FinanceCloses
+     * @description The months with a filed monthly close, newest first (spec 20.9).
+     */
+    FinanceCloses: {
+      /** Months */
+      months: string[];
+    };
+    /**
      * FinanceOverview
      * @description The Finance page for one principal. Every figure is computed in code, never by a model.
      */
@@ -5503,6 +5601,54 @@ export interface components {
       bills: components["schemas"]["Bill"][];
       /** Imports */
       imports: components["schemas"]["StatementImport"][];
+    };
+    /**
+     * FinanceRecap
+     * @description One month. A part that the statements can't back is null or empty, and its card is left out.
+     *
+     *     `waiting` names the accounts whose statements may leave out part of the month; the totals are
+     *     null while there are any. `moves` are payments between own accounts, which don't count.
+     *     `biggest` is the id of the payment that the title "big" is about.
+     */
+    FinanceRecap: {
+      /** Month */
+      month: string;
+      /** Days In Month */
+      days_in_month: number;
+      /** Compared */
+      compared: boolean;
+      /** Waiting */
+      waiting: string[];
+      /** Money In Cents */
+      money_in_cents: number | null;
+      /** Money Out Cents */
+      money_out_cents: number | null;
+      /** Payments */
+      payments: components["schemas"]["RecapPayment"][];
+      /** Moves */
+      moves: components["schemas"]["RecapPayment"][];
+      /** Categories */
+      categories: components["schemas"]["RecapCategory"][];
+      place: components["schemas"]["RecapPlace"] | null;
+      quiet: components["schemas"]["RecapQuietDays"] | null;
+      /** Budgets */
+      budgets: components["schemas"]["RecapBudget"][];
+      /** Net Worth */
+      net_worth: components["schemas"]["RecapMonthEnd"][];
+      /** Net Worth Change Cents */
+      net_worth_change_cents: number | null;
+      /** Title */
+      title: ("big" | "regular" | "quiet" | "steady" | "full") | null;
+      /** Biggest */
+      biggest: string | null;
+    };
+    /**
+     * FinanceRecaps
+     * @description The months with a recap, newest first.
+     */
+    FinanceRecaps: {
+      /** Recaps */
+      recaps: components["schemas"]["RecapCover"][];
     };
     /**
      * Finding
@@ -7453,6 +7599,98 @@ export interface components {
       steps: string[];
       /** Source */
       source: string;
+    };
+    /**
+     * RecapBudget
+     * @description What was planned for a category and what was spent.
+     */
+    RecapBudget: {
+      /** Category */
+      category: string;
+      /** Budget Cents */
+      budget_cents: number;
+      /** Cents */
+      cents: number;
+    };
+    /**
+     * RecapCategory
+     * @description One category; `previous_*` are null when it can't be compared with the month before.
+     */
+    RecapCategory: {
+      /** Category */
+      category: string;
+      /** Cents */
+      cents: number;
+      /** Previous Cents */
+      previous_cents: number | null;
+      /** Previous Rank */
+      previous_rank: number | null;
+      /** Housing */
+      housing: boolean;
+    };
+    /**
+     * RecapCover
+     * @description A month that has a recap; `title` is null while part of it is missing.
+     */
+    RecapCover: {
+      /** Month */
+      month: string;
+      /** Title */
+      title: ("big" | "regular" | "quiet" | "steady" | "full") | null;
+    };
+    /**
+     * RecapMonthEnd
+     * @description Net worth at the end of one month.
+     */
+    RecapMonthEnd: {
+      /** Month */
+      month: string;
+      /** Cents */
+      cents: number;
+    };
+    /**
+     * RecapPayment
+     * @description One payment out. `place` is the payee without a statement's prefixes and numbers.
+     */
+    RecapPayment: {
+      /** Id */
+      id: string;
+      /** Day */
+      day: number;
+      /** Payee */
+      payee: string;
+      /** Place */
+      place: string;
+      /** Category */
+      category: string;
+      /** Cents */
+      cents: number;
+    };
+    /**
+     * RecapPlace
+     * @description The most visited place. `weekday` counts from Monday (0); null without a favorite.
+     */
+    RecapPlace: {
+      /** Name */
+      name: string;
+      /** Visits */
+      visits: number;
+      /** Cents */
+      cents: number;
+      /** Weekday */
+      weekday: number | null;
+    };
+    /**
+     * RecapQuietDays
+     * @description The days without a payment, and the longest run of them.
+     */
+    RecapQuietDays: {
+      /** Days */
+      days: number[];
+      /** Longest */
+      longest: number;
+      /** Longest Ends */
+      longest_ends: number | null;
     };
     /**
      * RecentNote
@@ -12636,6 +12874,156 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FigureSources"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  finance_closes_api_v1_finance__principal__closes_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Step-Up"?: string | null;
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        principal: "owner" | "mom" | "dad";
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceCloses"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  finance_close_api_v1_finance__principal__closes__month__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Step-Up"?: string | null;
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        principal: "owner" | "mom" | "dad";
+        month: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceClose"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  finance_recaps_api_v1_finance__principal__recaps_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Step-Up"?: string | null;
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        principal: "owner" | "mom" | "dad";
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceRecaps"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  finance_recap_api_v1_finance__principal__recaps__month__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Step-Up"?: string | null;
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        principal: "owner" | "mom" | "dad";
+        month: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceRecap"];
         };
       };
       /** @description Validation Error */
