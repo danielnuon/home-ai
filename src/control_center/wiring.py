@@ -15,6 +15,7 @@ from control_center.backends.engine.work import EngineWork
 from control_center.backends.gate.bridge import GateBridge
 from control_center.backends.gate.releases import FileReleases
 from control_center.backends.job_outbox import JobOutbox
+from control_center.backends.local_queue import EXPORT_PATH
 from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.chat import MockLeadChat
 from control_center.backends.mock.engine import MockPipelineEngine
@@ -31,6 +32,7 @@ from control_center.backends.mock.world import MockWorld, build_world
 from control_center.backends.ops.client import OpsClient
 from control_center.backends.ops.engine import OpsEngine
 from control_center.backends.ops.status import OpsStatus
+from control_center.backends.outbox import Outbox
 from control_center.backends.personas import FilePersonas
 from control_center.backends.protocols import (
     Backends,
@@ -40,6 +42,7 @@ from control_center.backends.protocols import (
     Releases,
     StatusAggregator,
 )
+from control_center.backends.requests import EXPORT_NAME, FileRequests
 from control_center.backends.vault_client import AivaultVault
 from control_center.events import EventBus
 
@@ -120,7 +123,9 @@ def build_mock_backends(
         memory=memory,
         releases=releases,
         bus=bus,
-        requests=MockRequests(),  # FileRequests on live data after rq6
+        requests=FileRequests(EXPORT_PATH.with_name(EXPORT_NAME), Outbox())
+        if live
+        else MockRequests(),
         local_queue=FileJobs() if live else MockLocalQueue(),
         personas=FilePersonas(),
         vault=AivaultVault() if live else MockVault(),  # spec v2 7.1
