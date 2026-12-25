@@ -344,12 +344,16 @@ class Gate:
 
     # Approvals ----------------------------------------------------------------------------
 
-    def request_approval(self, action: dict[str, Any], requester: str) -> dict[str, Any]:
+    def request_approval(
+        self, action: dict[str, Any], requester: str, *, hold: bool = True
+    ) -> dict[str, Any]:
         """Record a requester's action and return its card.
 
         Args:
             action: The structured action.
             requester: The requesting account.
+            hold: False for a card the Owner's own tap raised, which quiet hours must not delay
+                (spec v2 15.3).
 
         Returns:
             The card: id, action hash, text and expiry.
@@ -364,7 +368,8 @@ class Gate:
             if action.get("tool") in outbound.OUTBOUND_TOOLS:
                 self._check_send(action)
             try:
-                card = self.approvals.request(action, held_until=self._held_until())
+                held = self._held_until() if hold else None
+                card = self.approvals.request(action, held_until=held)
             except ApprovalError as error:
                 self.audit("approval_request", None, str(action.get("tool")), error.code)
                 if error.code == "task_cancelled":
