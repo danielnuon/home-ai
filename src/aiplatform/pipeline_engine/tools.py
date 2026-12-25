@@ -99,7 +99,7 @@ PLATFORM_FACTS = {
     "front_end": "Brain is the only front end, on the phone and at the desk.",
     "approvals": "Writes and outside actions wait for the Owner's approval in Brain; "
     "irreversible ones need a passkey.",
-    "jobs": "Coding jobs run one or two at a time on the local model in a container "
+    "jobs": "Coding jobs run a few at a time on the local model in a container "
     "without a network, and show on the Jobs page.",
     "updates": "The Owner installs new versions from the Updates page with a passkey.",
     "status": "What is built and what comes next is on the System build page.",

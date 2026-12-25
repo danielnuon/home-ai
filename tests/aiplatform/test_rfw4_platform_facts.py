@@ -93,3 +93,10 @@ def test_result_format():
     assert isinstance(result["facts"], list)
     for fact in result["facts"]:
         assert isinstance(fact, str)
+
+
+def test_jobs_few_not_one_or_two():
+    """The jobs fact says 'a few' not 'one or two'."""
+    jobs_fact = PLATFORM_FACTS["jobs"]
+    assert "one or two" not in jobs_fact, f"jobs fact should not say 'one or two': {jobs_fact}"
+    assert "a few" in jobs_fact, f"jobs fact should say 'a few': {jobs_fact}"
