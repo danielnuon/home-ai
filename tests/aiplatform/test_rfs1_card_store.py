@@ -392,9 +392,9 @@ class TestRefusals:
             cards_from_json(text)
 
     def test_deeply_nested_json_raises_value_error(self) -> None:
-        """Deeply nested text raises ValueError; which one differs between Python versions."""
+        """Deeply nested text raises ValueError; the parser decides which one."""
         text = "[" * 100_000
-        with pytest.raises(ValueError, match="too deeply nested|Invalid JSON"):
+        with pytest.raises(ValueError, match=r"too deeply nested|Invalid JSON"):
             cards_from_json(text)
 
 
