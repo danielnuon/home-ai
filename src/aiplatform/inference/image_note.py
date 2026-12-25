@@ -31,11 +31,11 @@ def image_note(
             or *seed* is not an int or out of range [0, 2**32-1].
     """
     # Validate created is timezone-aware
-    if created.tzinfo is None:
+    if created.utcoffset() is None:
         raise ValueError("created must be timezone-aware")
 
     # Validate model: not blank, not multiline
-    if not model or "\n" in model:
+    if model.strip() == "" or not model.isprintable():
         raise ValueError("model must be a single non-empty line")
 
     # Validate seed: must be int and in range
