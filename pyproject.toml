@@ -5,8 +5,8 @@ description = "Home AI Platform: the Control Center (Brain) back end, with mocke
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi==0.165.2",
-    "uvicorn==0.56.0",
+    "fastapi==0.168.3",
+    "uvicorn==0.58.0",
     "pydantic==2.14.4",
     "cryptography==51.0.1",
     # The MLX worker's engine (R-28, CDR-0002): mlx-lm as measured in Phase 0a. Apple silicon only;
@@ -18,14 +18,14 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx==0.29.0",
-    "hypothesis==6.170.32",
-    "import-linter==2.17",
-    "mypy==2.4.1",
+    "hypothesis==6.177.1",
+    "import-linter==2.18",
+    "mypy==2.5.0",
     "pydoclint==0.12.0",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
-    "ruff==0.17.6",
-    "shellcheck-py==0.11.0.1",
+    "ruff==0.17.8",
+    "shellcheck-py==0.12.0.1",
     "vulture==2.16",
 ]
 
