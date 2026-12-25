@@ -113,3 +113,10 @@ def test_no_words_lost() -> None:
     pieces = speech_chunks(words)
     joined = " ".join(pieces)
     assert joined == words.rstrip()
+
+
+def test_comma_at_boundary() -> None:
+    """'a' * 200 + ',' + 'b' * 300 gives ('a'*200 + ',', 'b'*300)."""
+    text = "a" * 200 + "," + "b" * 300
+    pieces = speech_chunks(text)
+    assert pieces == ("a" * 200 + ",", "b" * 300)
