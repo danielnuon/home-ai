@@ -345,6 +345,58 @@ class TestRefusals:
         with pytest.raises(ValueError, match="must be positive"):
             cards_from_json(text)
 
+    def test_unknown_extra_card_field(self) -> None:
+        """A card with an unknown extra field raises ValueError."""
+        text = (
+            '{"version": 1, "measured": "2024-01-15T10:30:00+00:00", "cards": '
+            '[{"candidate": "x", "family": "CODE", "score": 0.5, '
+            '"decode_tps": 10.0, "prefill_tps": 0, "errors": 0, "engine": "x", '
+            '"effective_context": 0, "aggregate_tps": {}, "speculative_tps": {}, '
+            '"speculative_score": {}, "reasoning_score": {}, "pass_at": {}, '
+            '"gpu_seconds_per_item": 1.0, "unknown_field": "bad"}]}'
+        )
+        with pytest.raises(ValueError, match="Unknown card fields"):
+            cards_from_json(text)
+
+    def test_card_not_object(self) -> None:
+        """A card that is not an object raises ValueError."""
+        text = '{"version": 1, "measured": "2024-01-15T10:30:00+00:00", "cards": [5]}'
+        with pytest.raises(ValueError, match="Card must be a JSON object"):
+            cards_from_json(text)
+
+    def test_huge_int_raises_value_error_decode_tps(self) -> None:
+        """A huge integer such as 10**400 raises ValueError, not OverflowError."""
+        text = (
+            '{"version": 1, "measured": "2024-01-15T10:30:00+00:00", "cards": '
+            '[{"candidate": "x", "family": "CODE", "score": 0.5, '
+            '"decode_tps": ' + str(10**400) + ', "prefill_tps": 0, "errors": 0, '
+            '"engine": "x", "effective_context": 0, "aggregate_tps": {}, '
+            '"speculative_tps": {}, "speculative_score": {}, "reasoning_score": {}, '
+            '"pass_at": {}, "gpu_seconds_per_item": 1.0}]}'
+        )
+        with pytest.raises(ValueError, match="value too large"):
+            cards_from_json(text)
+
+    def test_non_canonical_key_pass_at(self) -> None:
+        """Duplicate keys like '1' and '01' in pass_at raise ValueError."""
+        text = (
+            '{"version": 1, "measured": "2024-01-15T10:30:00+00:00", "cards": '
+            '[{"candidate": "x", "family": "CODE", "score": 0.5, '
+            '"decode_tps": 10.0, "prefill_tps": 0, "errors": 0, "engine": "x", '
+            '"effective_context": 0, "aggregate_tps": {}, "speculative_tps": {}, '
+            '"speculative_score": {}, "reasoning_score": {}, '
+            '"pass_at": {"1": 0.1, "01": 0.9}, '
+            '"gpu_seconds_per_item": 1.0}]}'
+        )
+        with pytest.raises(ValueError, match="not canonical"):
+            cards_from_json(text)
+
+    def test_deeply_nested_json_raises_value_error(self) -> None:
+        """Deeply nested text raises ValueError, not RecursionError."""
+        text = "[" * 100_000
+        with pytest.raises(ValueError, match="too deeply nested"):
+            cards_from_json(text)
+
 
 # ── save_cards tests ─────────────────────────────────────────────────
 
