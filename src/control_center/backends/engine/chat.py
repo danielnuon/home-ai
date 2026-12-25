@@ -16,7 +16,7 @@ from aiplatform.pipeline_engine.store import Turn
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.mock.fixtures import chat as chat_fixtures
 from control_center.backends.mock.fixtures import threads as thread_fixtures
-from control_center.contract.today import ChatLater, ChatLead, ChatMessage, ChatThread
+from control_center.contract.today import ChatLater, ChatLead, ChatMessage, ChatStep, ChatThread
 from control_center.contract.work import Thread
 from control_center.events import EventBus
 
@@ -116,6 +116,7 @@ class EngineLeadChat:
             stopped=turn["stopped"],
             branch=turn["branch"],
             sibling_ids=turn["siblings"],
+            steps=[ChatStep(**step) for step in turn["steps"]],
         )
 
     # LeadChat
