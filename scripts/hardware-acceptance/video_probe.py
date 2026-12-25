@@ -4,8 +4,11 @@ Checks an offline video timing sample against the measured acceptance bar.
 """
 
 # ruff: noqa: PLR0913,PLR0917
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from math import isfinite
+from threading import Thread
+
+SAMPLE_EVERY_S = 5.0
 
 
 def qualifies(
@@ -27,7 +30,8 @@ def qualifies(
     - final mode exactly 'L'
 
     Args:
-        seconds: Clip length in seconds; an int, 5 at height 720 or 3 to 5 at height 480.
+        seconds: Clip length in seconds; an int, 5 at height 720 or
+            3 to 5 at height 480.
         height: Render height; must be 720 or 480.
         wall_s: Elapsed wall-clock time in seconds; must be positive, finite,
             not a bool, and <= 10800.
@@ -88,3 +92,166 @@ def choose(
     if best is None:
         return None
     return (best[0], best[1], best[2])
+
+
+def measure(
+    model: str,
+    seconds: int,
+    height: int,
+    render: Callable[[], bool],
+    pressure: Callable[[], str],
+    mode: Callable[[], str],
+    clock: Callable[[], float],
+    every_s: float = SAMPLE_EVERY_S,
+) -> tuple[str, int, int, float, list[str], str, bool]:
+    """Measure one offline test clip.
+
+    Takes one pressure reading before the start, one every `every_s` in a
+    thread while `render` runs, and one after it.  `completed` is True only
+    when `render` returned True.  An exception from `render` gives False, but
+    KeyboardInterrupt propagates.  A `pressure` reading that raises is kept
+    as "unknown", which `qualifies` refuses.  The final mode is read after
+    `render` ended.  The thread has always ended when `measure` returns.
+
+    Args:
+        model: Model identifier string.
+        seconds: Clip length in seconds.
+        height: Render height.
+        render: Callable that returns True on success; may raise.
+        pressure: Callable that returns a pressure reading string.
+        mode: Callable that returns the current pool mode string.
+        clock: Callable that returns the current wall-clock time.
+        every_s: Sampling interval in seconds.
+
+    Returns:
+        A tuple of (model, seconds, height, wall_s, pressure_readings,
+        final_mode, completed).
+
+    Raises:
+        KeyboardInterrupt: When the render callable raises KeyboardInterrupt.
+    """
+    readings: list[str] = []
+
+    # Pressure reading before start
+    try:
+        readings.append(pressure())
+    except Exception:  # noqa: BLE001
+        readings.append("unknown")
+
+    start_time = clock()
+    completed = False
+    got_ki = False
+
+    def _run() -> None:
+        nonlocal completed, got_ki
+        try:
+            completed = render()
+        except KeyboardInterrupt:
+            got_ki = True
+        except Exception:  # noqa: BLE001
+            completed = False
+
+    t = Thread(target=_run)
+    t.start()
+
+    while t.is_alive():
+        elapsed = clock() - start_time
+        if elapsed >= every_s:
+            try:
+                readings.append(pressure())
+            except Exception:  # noqa: BLE001
+                readings.append("unknown")
+        t.join(timeout=0.001)
+
+    # Wait for thread to finish (belt and suspenders)
+    t.join()
+
+    # Pressure reading after render
+    try:
+        readings.append(pressure())
+    except Exception:  # noqa: BLE001
+        readings.append("unknown")
+
+    wall_s = clock() - start_time
+    final_mode = mode()
+
+    if got_ki:
+        raise KeyboardInterrupt
+
+    return model, seconds, height, wall_s, readings, final_mode, completed
+
+
+def _worst_pressure(pressure: Sequence[str]) -> str:
+    """Return the worst pressure reading from a sequence.
+
+    Ranks normal, then warning, then any other reading
+    (keeps the first non-normal reading).
+
+    Args:
+        pressure: Sequence of pressure reading strings.
+
+    Returns:
+        The worst pressure reading string.
+    """
+    for p in pressure:
+        if p != "normal":
+            return p
+    return "normal"
+
+
+def report(
+    samples: Sequence[tuple[str, int, int, float, Sequence[str], str, bool]],
+) -> str:
+    """Produce a sorted JSON report string with a final newline.
+
+    Each sample is annotated with `qualifies` and `worst_pressure`.
+    `worst_pressure` ranks normal, then warning, then any other reading
+    (keep the first such reading).
+
+    Args:
+        samples: Sequence of (model, seconds, height, wall_s, pressure,
+            final_mode, completed) tuples.
+
+    Returns:
+        A JSON string with version, samples list, and chosen entry.
+    """
+    import json
+
+    sample_list: list[dict[str, object]] = []
+    qualifying: list[tuple[str, int, int, float, Sequence[str], str, bool]] = []
+
+    for sample in samples:
+        model, seconds, height, wall_s, pressure, final_mode, completed = sample
+        qual = qualifies(seconds, height, wall_s, pressure, final_mode, completed)
+        if qual:
+            qualifying.append(sample)
+
+        sample_obj: dict[str, object] = {
+            "model": model,
+            "seconds": seconds,
+            "height": height,
+            "wall_s": wall_s,
+            "worst_pressure": _worst_pressure(pressure),
+            "final_mode": final_mode,
+            "completed": completed,
+            "qualifies": qual,
+        }
+        sample_list.append(sample_obj)
+
+    chosen = choose(qualifying) if qualifying else None
+    if chosen is not None:
+        chosen_obj: dict[str, object] | None = {
+            "model": chosen[0],
+            "seconds": chosen[1],
+            "height": chosen[2],
+        }
+    else:
+        chosen_obj = None
+
+    result = {
+        "version": 1,
+        "samples": sample_list,
+        "chosen": chosen_obj,
+    }
+
+    return json.dumps(result, sort_keys=True) + "\n"
