@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from aiplatform.pipeline_engine.build_view import BuildReport, answer
 from aiplatform.pipeline_engine.detail import render_threads, thread_label
 from aiplatform.pipeline_engine.store import WorkStore
 from aiplatform.tool_server.identity import DataClass, Identity
@@ -57,7 +58,13 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     ),
     "directory.profile": _schema("One team member's profile.", id="Their id, such as atlas."),
     "work.status": _schema("Open conversation threads and how many are in each state."),
-    "pipeline.status": _schema("The same as work.status until the pipeline is built."),
+    "pipeline.status": _schema(
+        "The build of this platform: what the coding agents are doing, what waits, "
+        "what is stuck, what needs the Owner, and the plan. Read it before you say "
+        "anything about the build.",
+        view="overview, running, waiting, review, problems, requests, plan or item.",
+        item="The id, for the view item.",
+    ),
     "cost.status": _schema("This month's cloud spend and its cap."),
     "work.propose_resolution": _schema(
         "Propose closing this conversation thread once the Owner's question is answered.",
@@ -128,10 +135,16 @@ class PlatformTools:
     session whose replies go to Discord never receives content above its level (15.8.8).
     """
 
-    def __init__(self, store: WorkStore, status: Callable[[], dict[str, Any]]) -> None:
-        """Answer from ``store`` and from ``status``, which reads the pool and services now."""
+    def __init__(
+        self,
+        store: WorkStore,
+        status: Callable[[], dict[str, Any]],
+        build: Callable[[], BuildReport] | None = None,
+    ) -> None:
+        """Answer from ``store``, from ``status``, and from ``build``."""
         self.store = store
         self.status = status
+        self.build = build
 
     def register(self, server: ToolServer) -> None:
         """Add the handlers to ``server``; it still decides and audits every call."""
@@ -142,7 +155,7 @@ class PlatformTools:
                 "directory.search": self._directory,
                 "directory.profile": self._profile,
                 "work.status": self._work_status,
-                "pipeline.status": self._work_status,
+                "pipeline.status": self._build_status,
                 "cost.status": self._cost,
                 "work.propose_resolution": self._propose,
             }
@@ -159,6 +172,18 @@ class PlatformTools:
 
     def _status(self, _who: Identity, _args: dict[str, Any]) -> dict[str, Any]:
         return self.status()
+
+    def _build_status(self, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
+        if self.build is None:
+            raise ValueError("there is no build report here")
+        result = answer(
+            self.build(),
+            str(args.get("view") or "overview"),
+            str(args.get("item") or ""),
+        )
+        if self._level(who) != "full":
+            return {"counts": result.get("counts", {})}
+        return result
 
     def _directory(self, _who: Identity, args: dict[str, Any]) -> dict[str, Any]:
         query = str(args.get("query", "")).lower()
