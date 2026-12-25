@@ -36,21 +36,29 @@ def _validate_iso_time(text: str) -> None:
 
 def _validate_non_negative(value: float, name: str) -> None:
     """Raise ValueError if *value* is negative, NaN, or infinity."""
-    if math.isnan(value):
+    try:
+        fval = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} value too large: {value!r}") from exc
+    if math.isnan(fval):
         raise ValueError(f"{name} must not be NaN")
-    if math.isinf(value):
+    if math.isinf(fval):
         raise ValueError(f"{name} must not be infinite")
-    if value < 0:
+    if fval < 0:
         raise ValueError(f"{name} must not be negative")
 
 
 def _validate_rate(value: float, name: str) -> None:
     """Raise ValueError if *value* is not in [0, 1]."""
-    if math.isnan(value):
+    try:
+        fval = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} value too large: {value!r}") from exc
+    if math.isnan(fval):
         raise ValueError(f"{name} must not be NaN")
-    if math.isinf(value):
+    if math.isinf(fval):
         raise ValueError(f"{name} must not be infinite")
-    if value < 0 or value > 1:
+    if fval < 0 or fval > 1:
         raise ValueError(f"{name} must be between 0 and 1, got {value}")
 
 
@@ -65,14 +73,23 @@ def _validate_int(value: object, name: str) -> int:
     return value
 
 
+def _safe_float(value: object, name: str) -> float:
+    """Convert *value* to float, raising ValueError on OverflowError."""
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except OverflowError as exc:
+        raise ValueError(f"{name} value too large: {value!r}") from exc
+
+
 def _validate_float_non_neg(value: object, name: str) -> float:
     """Validate that *value* is a float (not bool), non-negative, finite."""
     if isinstance(value, bool):
         raise ValueError(f"{name} must be a number, not bool")
     if not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a number")
-    _validate_non_negative(float(value), name)
-    return float(value)
+    fval = _safe_float(value, name)
+    _validate_non_negative(fval, name)
+    return fval
 
 
 def _validate_dict_int_keys(obj: dict[str, Any], name: str) -> dict[int, float]:
@@ -83,6 +100,8 @@ def _validate_dict_int_keys(obj: dict[str, Any], name: str) -> dict[int, float]:
     for k, v in obj.items():
         if not isinstance(k, str):
             raise ValueError(f"{name} keys must be strings")
+        if not str(int(k)) == k:
+            raise ValueError(f"{name} key not canonical: {k!r}")
         try:
             int_k = int(k)
         except (ValueError, TypeError) as exc:
@@ -94,7 +113,7 @@ def _validate_dict_int_keys(obj: dict[str, Any], name: str) -> dict[int, float]:
         if int_k <= 0:
             raise ValueError(f"{name} key must be positive: {int_k}")
         _validate_non_negative(v, f"{name}[{int_k}]")
-        result[int_k] = float(v)
+        result[int_k] = _safe_float(v, f"{name}[{int_k}]")
     return result
 
 
@@ -111,7 +130,7 @@ def _validate_dict_str_keys(obj: dict[str, Any], name: str) -> dict[str, float]:
         if not isinstance(v, (int, float)):
             raise ValueError(f"{name} must have numeric values")
         _validate_non_negative(v, f"{name}[{k}]")
-        result[k] = float(v)
+        result[k] = _safe_float(v, f"{name}[{k}]")
     return result
 
 
@@ -153,9 +172,15 @@ def _validate_card_fields(d: dict[str, Any]) -> dict[str, object]:
         "pass_at",
         "gpu_seconds_per_item",
     }
-    missing = required_fields - set(d.keys())
+    if not isinstance(d, dict):
+        raise ValueError("Card must be a JSON object")
+    d_keys = set(d.keys())
+    missing = required_fields - d_keys
     if missing:
         raise ValueError(f"Missing card fields: {sorted(missing)}")
+    extra = d_keys - required_fields
+    if extra:
+        raise ValueError(f"Unknown card fields: {sorted(extra)}")
 
     if not isinstance(d["candidate"], str):
         raise ValueError("candidate must be a string")
@@ -204,24 +229,9 @@ def _validate_numeric_fields(d: dict[str, Any]) -> dict[str, float]:
 
 def _validate_pass_at(d: dict[str, Any]) -> dict[int, float]:
     """Validate pass_at field."""
-    if not isinstance(d["pass_at"], dict):
-        raise ValueError("pass_at must be a dict")
-    result: dict[int, float] = {}
-    for k, v in d["pass_at"].items():
-        if not isinstance(k, str):
-            raise ValueError("pass_at keys must be strings")
-        try:
-            int_k = int(k)
-        except (ValueError, TypeError) as exc:
-            raise ValueError(f"pass_at has non-integer key: {k!r}") from exc
-        if isinstance(v, bool):
-            raise ValueError("pass_at values must be numbers, got bool")
-        if not isinstance(v, (int, float)):
-            raise ValueError("pass_at must have numeric values")
-        _validate_rate(v, f"pass_at[{int_k}]")
-        if int_k <= 0:
-            raise ValueError(f"pass_at attempt count must be positive: {int_k}")
-        result[int_k] = float(v)
+    result = _validate_dict_int_keys(d["pass_at"], "pass_at")
+    for k, v in result.items():
+        _validate_rate(v, f"pass_at[{k}]")
     return result
 
 
@@ -303,6 +313,8 @@ def cards_from_json(text: str) -> tuple[list[Card], str]:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid JSON: {exc}") from exc
+    except RecursionError as exc:
+        raise ValueError("JSON too deeply nested") from exc
 
     if not isinstance(data, dict):
         raise ValueError("Top-level must be a JSON object")
