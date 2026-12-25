@@ -2586,7 +2586,8 @@ def step_items(q: "Queue") -> None:
 
     Tasks whose branch was merged are done, those of a cancelled item are cancelled, and each item
     gets the tasks it needs next. A branch whose review passed is marked for the integrator, unless
-    its risk is above R1 or :data:`DECIDE` is missing. A fault is logged by its type alone, since
+    its risk is above R1 or :data:`DECIDE` is missing. Without that file a mark that was given is
+    taken back, so the integrator merges no work item. A fault is logged by its type alone, since
     its message could hold the request's words.
 
     Args:
@@ -2601,6 +2602,9 @@ def step_items(q: "Queue") -> None:
             q.save(task, "cancelled")
         switch = q.root / DECIDE
         act = switch.is_file() and not switch.is_symlink()
+        for task in [] if act else q.tasks():
+            if task.get("work_item") and task["state"] == "review" and task.pop("review", None):
+                q.save(task, "approval withdrawn")
         for task_id in work_items.advance(q.root, _by_id(q), act, now(), q.add_work):
             task = q.load(task_id)
             if task.get("risk") in ("R0", "R1") and task.get("review") != "approve":

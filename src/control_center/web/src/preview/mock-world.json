@@ -2570,7 +2570,8 @@
      "branch": 1,
      "sibling_ids": [],
      "memory_used": [],
-     "memory_notes": []
+     "memory_notes": [],
+     "steps": []
     },
     {
      "id": "M-2",
@@ -2587,7 +2588,25 @@
      "branch": 1,
      "sibling_ids": [],
      "memory_used": [],
-     "memory_notes": []
+     "memory_notes": [],
+     "steps": [
+      {
+       "id": "ST-1",
+       "doing": "Looking in your documents",
+       "done": "Looked in your documents",
+       "result": "",
+       "state": "done",
+       "look": true
+      },
+      {
+       "id": "ST-2",
+       "doing": "Checking your reminders",
+       "done": "Checked your reminders",
+       "result": "None yet",
+       "state": "done",
+       "look": true
+      }
+     ]
     }
    ]
   },

@@ -18,12 +18,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAction } from "../../api/actions";
 import { send } from "../../api/client";
-import type { ChatMessage, ChatThread } from "../../api/types";
+import type { ChatLead, ChatMessage, ChatThread } from "../../api/types";
 import { ApprovalPeek } from "../../components/ApprovalPeek";
 import { Markdown } from "../../components/Markdown";
 import { ARRIVE, m } from "../../design/motion";
 import { clockTime } from "../../design/time";
+import { UsingNow } from "./Later";
 import { MemoryNotes, UsedMemory } from "./MemoryNotes";
+import { Steps } from "./Steps";
 
 /** Runs one reply control and puts the conversation it answers with on screen. */
 export function useChatControl(chat: ChatThread) {
@@ -163,6 +165,8 @@ interface MessageProps {
   chat: ChatThread;
   control: Control;
   latest: boolean;
+  /** Whether this message cut a reply short and is being answered now (Later.tsx). */
+  steering: boolean;
 }
 
 /** The bubble itself: the text as it streams, then its notes, approval and time. */
@@ -190,19 +194,35 @@ function Bubble({ message }: { message: ChatMessage }) {
   );
 }
 
-/** Under a finished message: the memory it used or saved, then its controls. */
-function Settled(props: ToolsProps) {
+/** What was said: the Owner's words, or the lead's steps and then its words once there are any. */
+function Said({ message, lead }: { message: ChatMessage; lead: ChatLead }) {
+  if (message.author === "owner") return <Bubble message={message} />;
   return (
     <>
-      <UsedMemory message={props.message} />
-      <MemoryNotes message={props.message} />
-      <Tools {...props} />
+      <Steps message={message} lead={lead} />
+      {(message.text || !message.streaming) && <Bubble message={message} />}
+    </>
+  );
+}
+
+/**
+ * Under a finished message: the memory it used or saved, then its controls. While a message is
+ * steering the reply being written, only the way to save it for after.
+ */
+function Settled({ steering, ...tools }: ToolsProps & { steering: string | null }) {
+  const { message, control } = tools;
+  if (steering) return <UsingNow id={message.id} leadName={steering} control={control} />;
+  return (
+    <>
+      <UsedMemory message={message} />
+      <MemoryNotes message={message} />
+      <Tools {...tools} />
     </>
   );
 }
 
 /** One message bubble, with its controls once it has finished. */
-export function Message({ message, chat, control, latest }: MessageProps) {
+export function Message({ message, chat, control, latest, steering }: MessageProps) {
   const mine = message.author === "owner";
   const [editing, setEditing] = useState(false);
   const settled = !message.streaming && !editing && chat.thread !== null;
@@ -213,13 +233,14 @@ export function Message({ message, chat, control, latest }: MessageProps) {
         {editing ? (
           <EditField message={message} control={control} onDone={() => setEditing(false)} />
         ) : (
-          <Bubble message={message} />
+          <Said message={message} lead={chat.lead} />
         )}
         {settled && (
           <Settled
             message={message}
             control={control}
             latest={latest}
+            steering={steering ? chat.lead.name : null}
             rememberable={!chat.thread?.temporary_until && message.memory_notes.length === 0}
             onEdit={() => setEditing(true)}
           />

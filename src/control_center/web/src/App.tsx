@@ -13,6 +13,7 @@ import { LazyMotion, MotionConfig, motionFeatures } from "./design/motion";
 import NotFound from "./pages/NotFound";
 import { ROUTES } from "./routes";
 import { AppShell } from "./shell/AppShell";
+import { PageError } from "./shell/PageError";
 
 /**
  * Data is pushed, not polled (spec 7.13), so cached data stays fresh until an event says
@@ -26,10 +27,15 @@ function makeQueryClient(): QueryClient {
   });
 }
 
-/** Every page inside the shell. The preview mounts the same tree on a memory router. */
+/**
+ * Every page inside the shell. The preview mounts the same tree on a memory router. Each page has
+ * its own error element, so the navigation and Back stay when one fails; the shell's own is the
+ * last resort.
+ */
 export const ROUTE_TREE: RouteObject[] = [
   {
     element: <AppShell />,
+    errorElement: <PageError />,
     children: [
       ...ROUTES.map(({ path, page: Page }) => ({
         path,
@@ -38,6 +44,7 @@ export const ROUTE_TREE: RouteObject[] = [
             <Page />
           </BuildGate>
         ),
+        errorElement: <PageError />,
       })),
       { path: "*", element: <NotFound /> },
     ],

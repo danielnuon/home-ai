@@ -40,7 +40,7 @@ const chosenInNav = (location: Location) =>
   Boolean((location.state as { fromNav?: boolean } | null)?.fromNav);
 
 /** Addresses whose query opens a page of its own rather than a filter: path to parameter. */
-const VIEW_PARAMS: Record<string, string> = { "/agents": "show" };
+const VIEW_PARAMS: Record<string, string> = { "/agents": "show", "/chat": "thread" };
 
 type Place = Pick<Location, "pathname" | "search">;
 

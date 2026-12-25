@@ -16,7 +16,7 @@ from aiplatform.pipeline_engine.store import Turn
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.mock.fixtures import chat as chat_fixtures
 from control_center.backends.mock.fixtures import threads as thread_fixtures
-from control_center.contract.today import ChatLead, ChatMessage, ChatThread
+from control_center.contract.today import ChatLater, ChatLead, ChatMessage, ChatThread
 from control_center.contract.work import Thread
 from control_center.events import EventBus
 
@@ -125,17 +125,21 @@ class EngineLeadChat:
         lead = self._lead(lead_id)
         views = self._call("chat.threads", lead=lead_id)["threads"]
         threads = [self._thread_contract(v) for v in views]
-        picked, messages = None, []
+        picked, messages, later = None, [], None
         if thread_id is not None:
             answer = self._call("chat.thread", lead=lead_id, thread=thread_id)
             picked = self._thread_contract(answer["thread"])
             messages = [self._message(lead_id, thread_id, t) for t in answer["turns"]]
+            # Absent until the engine can save messages for after (specs sa1 to sa3).
+            if "later" in answer:
+                later = [ChatLater(id=item["id"], text=item["text"]) for item in answer["later"]]
         return ChatThread(
             lead=lead,
             leads=list(chat_fixtures.LEADS),
             threads=threads,
             thread=picked,
             messages=messages,
+            later=later,
         )
 
     def send(
@@ -192,6 +196,23 @@ class EngineLeadChat:
         """Save one of the Owner's messages to memory: the engine checks it is theirs (15.9.3)."""
         self._call("memory.save", lead=lead_id, thread=thread_id, message=message_id)
         self._bus.changed("memory")
+        return self.thread(lead_id, thread_id)
+
+    def save_for_after(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
+        """Hold the message being answered; the lead goes back to the one before it."""
+        self._remember_loop()
+        self._call("chat.later", lead=lead_id, thread=thread_id, turn=message_id)
+        return self.thread(lead_id, thread_id)
+
+    def send_later(self, lead_id: str, thread_id: str, later_id: str) -> ChatThread:
+        """Send a message that was saved for after now."""
+        self._remember_loop()
+        self._call("chat.later_send", lead=lead_id, thread=thread_id, later=later_id)
+        return self.thread(lead_id, thread_id)
+
+    def drop_later(self, lead_id: str, thread_id: str, later_id: str) -> ChatThread:
+        """Remove a message that was saved for after, unsent."""
+        self._call("chat.later_remove", lead=lead_id, thread=thread_id, later=later_id)
         return self.thread(lead_id, thread_id)
 
     # Streaming

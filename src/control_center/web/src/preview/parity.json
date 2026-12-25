@@ -3729,6 +3729,7 @@
    "method": "GET",
    "path": "/chat/atlas",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -3888,6 +3889,7 @@
    "method": "GET",
    "path": "/chat/spark",
    "response": {
+    "later": [],
     "lead": {
      "department": "ideation",
      "id": "spark",
@@ -13259,6 +13261,7 @@
    "method": "GET",
    "path": "/chat/atlas?thread=TH-0216",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -13322,6 +13325,7 @@
       "note": null,
       "parent_id": null,
       "sibling_ids": [],
+      "steps": [],
       "stopped": false,
       "streaming": false,
       "text": "Remind me to renew my passport, and check what Dad's insurance needs for the new pharmacy.",
@@ -13339,6 +13343,24 @@
       "note": "Local model · nothing sent to the cloud",
       "parent_id": "M-1",
       "sibling_ids": [],
+      "steps": [
+       {
+        "doing": "Looking in your documents",
+        "done": "Looked in your documents",
+        "id": "ST-1",
+        "look": true,
+        "result": "",
+        "state": "done"
+       },
+       {
+        "doing": "Checking your reminders",
+        "done": "Checked your reminders",
+        "id": "ST-2",
+        "look": true,
+        "result": "None yet",
+        "state": "done"
+       }
+      ],
       "stopped": false,
       "streaming": false,
       "text": "Two things, done and drafted:\n1. Passport renewal is now a case, due March 1, with reminders 60 and 14 days before. I mirrored it to your Reminders.\n2. Health is a restricted domain, so Pulse checked it locally. The plan needs the pharmacy to be in network. I drafted an email to the insurer asking them to confirm.",
@@ -13523,6 +13545,7 @@
    "method": "POST",
    "path": "/chat/atlas/TH-0216/messages/M-2/switch",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -13586,6 +13609,7 @@
       "note": null,
       "parent_id": null,
       "sibling_ids": [],
+      "steps": [],
       "stopped": false,
       "streaming": false,
       "text": "Remind me to renew my passport, and check what Dad's insurance needs for the new pharmacy.",
@@ -13603,6 +13627,24 @@
       "note": "Local model · nothing sent to the cloud",
       "parent_id": "M-1",
       "sibling_ids": [],
+      "steps": [
+       {
+        "doing": "Looking in your documents",
+        "done": "Looked in your documents",
+        "id": "ST-1",
+        "look": true,
+        "result": "",
+        "state": "done"
+       },
+       {
+        "doing": "Checking your reminders",
+        "done": "Checked your reminders",
+        "id": "ST-2",
+        "look": true,
+        "result": "None yet",
+        "state": "done"
+       }
+      ],
       "stopped": false,
       "streaming": false,
       "text": "Two things, done and drafted:\n1. Passport renewal is now a case, due March 1, with reminders 60 and 14 days before. I mirrored it to your Reminders.\n2. Health is a restricted domain, so Pulse checked it locally. The plan needs the pharmacy to be in network. I drafted an email to the insurer asking them to confirm.",
@@ -13773,6 +13815,7 @@
    "method": "POST",
    "path": "/chat/atlas/TH-0216/messages/M-1/branch",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -13836,6 +13879,7 @@
       "note": null,
       "parent_id": null,
       "sibling_ids": [],
+      "steps": [],
       "stopped": false,
       "streaming": false,
       "text": "Remind me to renew my passport, and check what Dad's insurance needs for the new pharmacy.",
@@ -13985,6 +14029,42 @@
    "body": null,
    "events": [],
    "method": "POST",
+   "path": "/chat/atlas/TH-0216/messages/M-1/later",
+   "response": {
+    "error": "conflict",
+    "reason": "That message is no longer being answered."
+   },
+   "status": 409,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
+   "path": "/chat/atlas/TH-0216/later/nope/send",
+   "response": {
+    "error": "not_found",
+    "reason": "That message has already been sent or removed."
+   },
+   "status": 404,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
+   "path": "/chat/atlas/TH-0216/later/nope/remove",
+   "response": {
+    "error": "not_found",
+    "reason": "That message has already been sent or removed."
+   },
+   "status": 404,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "POST",
    "path": "/chat/atlas/TH-0216/keep",
    "response": {
     "error": "conflict",
@@ -14015,6 +14095,7 @@
    "method": "PUT",
    "path": "/chat/atlas/TH-0216/learning",
    "response": {
+    "later": [],
     "lead": {
      "department": "personal",
      "id": "atlas",
@@ -14078,6 +14159,7 @@
       "note": null,
       "parent_id": null,
       "sibling_ids": [],
+      "steps": [],
       "stopped": false,
       "streaming": false,
       "text": "Remind me to renew my passport, and check what Dad's insurance needs for the new pharmacy.",
@@ -14095,6 +14177,24 @@
       "note": "Local model · nothing sent to the cloud",
       "parent_id": "M-1",
       "sibling_ids": [],
+      "steps": [
+       {
+        "doing": "Looking in your documents",
+        "done": "Looked in your documents",
+        "id": "ST-1",
+        "look": true,
+        "result": "",
+        "state": "done"
+       },
+       {
+        "doing": "Checking your reminders",
+        "done": "Checked your reminders",
+        "id": "ST-2",
+        "look": true,
+        "result": "None yet",
+        "state": "done"
+       }
+      ],
       "stopped": false,
       "streaming": false,
       "text": "Two things, done and drafted:\n1. Passport renewal is now a case, due March 1, with reminders 60 and 14 days before. I mirrored it to your Reminders.\n2. Health is a restricted domain, so Pulse checked it locally. The plan needs the pharmacy to be in network. I drafted an email to the insurer asking them to confirm.",

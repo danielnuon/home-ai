@@ -145,6 +145,7 @@ describe("the page above", () => {
     ["/services/engine", "", "/services"],
     ["/idea-chats/3", "", "/idea-chats"],
     ["/agents", "?show=failed", "/agents"],
+    ["/chat", "?lead=atlas&thread=TH-0216", "/chat"],
     ["/live", "", "/"],
     ["/trash", "", "/"],
   ])("of %s%s is %s", (pathname, search, above) => {
