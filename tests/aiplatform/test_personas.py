@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 
 from aiplatform.inference.families import Family
 from aiplatform.personas import (
+    OWN_RULES,
     QUALITY_RULES,
     PersonaError,
     identity_for,
@@ -193,8 +194,8 @@ def test_every_shipped_persona_loads() -> None:
     for p in personas:
         assert p.grants <= PROFILES[p.profile].tools
         assert not p.burst
-        assert p.prompt.count(QUALITY_RULES) == 1
-        assert p.prompt.endswith(QUALITY_RULES)
+        assert p.prompt.count(QUALITY_RULES) == (p.id != "po-1-atlas")
+        assert (OWN_RULES in p.prompt.splitlines()) == (p.id == "po-1-atlas")
         if p.profile == "P17":
             assert p.class_max is DataClass.RESTRICTED
 

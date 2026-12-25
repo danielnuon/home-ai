@@ -34,6 +34,12 @@ KIND_INSTRUCTIONS = {
         "Summarize the inputs in short Markdown bullets. Quote nothing longer than a line."
     ),
 }
+JOB_FACTS = (
+    "You have no tools in this job. You can't search, open, run, change or send anything, so never "
+    "write as if you did, and link no source that isn't in the inputs. You see only the "
+    "instructions and inputs in the next message."
+)
+"""What every draft job is told: the tools in a role's description aren't there."""
 FENCE = "<<<INPUT {n}>>>"
 FENCE_END = "<<<END INPUT {n}>>>"
 DATA_NOTE = (
@@ -104,8 +110,9 @@ def check_job(job: DraftJob) -> None:
 def build_messages(job: DraftJob) -> list[dict[str, str]]:
     r"""The chat messages for the model.
 
-    Two messages: ``{"role": "system", "content": persona prompt (stripped) + "\n\n" +
-    KIND_INSTRUCTIONS[kind]}`` and ``{"role": "user", "content": ...}`` where the user content
+    Two messages: ``{"role": "system", "content": ...}``, the persona prompt (stripped),
+    :data:`JOB_FACTS` and ``KIND_INSTRUCTIONS[kind]`` with a blank line between them, and
+    ``{"role": "user", "content": ...}`` where the user content
     is the instructions (stripped), a blank line, :data:`DATA_NOTE`, then for each input ``n``
     (from 1) a blank line, ``FENCE.format(n=n)``, the input, ``FENCE_END.format(n=n)``. Any
     occurrence of ``"<<<"`` inside an input is replaced by ``"<< <"`` first, so an input cannot
@@ -119,7 +126,9 @@ def build_messages(job: DraftJob) -> list[dict[str, str]]:
     Returns:
         The two messages.
     """
-    system_prompt = job.persona.prompt.strip() + "\n\n" + KIND_INSTRUCTIONS[job.kind]
+    system_prompt = "\n\n".join(
+        (job.persona.prompt.strip(), JOB_FACTS, KIND_INSTRUCTIONS[job.kind])
+    )
 
     user_parts: list[str] = [job.instructions.strip(), DATA_NOTE]
 
