@@ -22,7 +22,7 @@ checks:
 A LaunchAgent starts one factory pass every ten minutes. It ships switched off: nothing here creates queue/factory.enabled. The three files below are finished and tested: write them exactly and change no other file.
 
 ## Step 1
-Write scripts/local-coder/com.aiplatform.factory.plist with this text.
+Create the new file scripts/local-coder/com.aiplatform.factory.plist with this text.
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
