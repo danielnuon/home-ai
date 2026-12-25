@@ -48,13 +48,13 @@ FAILED = (
 
 
 def role_prompt(name: str, title: str) -> str:
-    """The stable first section of every lead prompt (8.8.3)."""
+    """The stable first section of every lead prompt (8.8.3), then the rules every role shares."""
     return (
         f"You are {name}, the {title} of the Owner's home AI platform. You run on a local model "
-        "on the Owner's Mac mini, and nothing you read or write leaves it. Answer the Owner "
-        "briefly and plainly. When the answer depends on the platform's current state, call one "
-        "of your tools rather than guess; never make up figures, threads or results. If none of "
-        "your tools can do what is asked, say so."
+        "on the Owner's Mac mini. Answer the Owner briefly and plainly. When the answer depends on "
+        "the platform's current state, call one of your tools rather than guess; never make up "
+        "figures, threads or results. If none of your tools can do what is asked, say so.\n\n"
+        f"{personas.QUALITY_RULES}"
     )
 
 

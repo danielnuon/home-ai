@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from aiplatform import ipc
-from aiplatform.personas import REPO_DIR
+from aiplatform.personas import QUALITY_RULES, REPO_DIR
 from aiplatform.personas import load as load_persona
 from aiplatform.pipeline_engine.endpoints import Callers
 from aiplatform.pipeline_engine.front_door import DiscordMessage, load_front_door
@@ -481,7 +481,9 @@ def test_a_lead_without_a_persona_keeps_the_built_in_prompt() -> None:
     e = engine()
     chat(e, "Good morning", lead="spark")
 
-    assert e.words.prompts[-1].role_prompt == role_prompt("Spark", "Ideation Lead")
+    prompt = e.words.prompts[-1].role_prompt
+    assert prompt == role_prompt("Spark", "Ideation Lead")
+    assert prompt.endswith(QUALITY_RULES)
 
 
 @pytest.mark.parametrize("content", [None, "no front matter"])

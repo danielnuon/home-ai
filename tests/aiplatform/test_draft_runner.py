@@ -5,6 +5,7 @@ import pytest
 from aiplatform.inference.families import Family
 from aiplatform.jobs.draft_runner import (
     DATA_NOTE,
+    JOB_FACTS,
     KIND_INSTRUCTIONS,
     MAX_INPUT_CHARS,
     DraftJob,
@@ -44,7 +45,7 @@ def test_no_inputs() -> None:
     messages = build_messages(job)
     assert len(messages) == 2
     assert messages[0]["role"] == "system"
-    assert messages[0]["content"] == "You help.\n\n" + KIND_INSTRUCTIONS["draft"]
+    assert messages[0]["content"] == f"You help.\n\n{JOB_FACTS}\n\n" + KIND_INSTRUCTIONS["draft"]
     assert messages[1]["role"] == "user"
     assert messages[1]["content"] == "Draft an email to the roofer.\n\n" + DATA_NOTE
 
@@ -75,14 +76,16 @@ def test_triage_kind_instructions() -> None:
     """Kind 'triage' uses its own instructions in the system message."""
     job = _job(kind="triage")
     messages = build_messages(job)
-    assert messages[0]["content"] == "You help.\n\n" + KIND_INSTRUCTIONS["triage"]
+    assert messages[0]["content"] == f"You help.\n\n{JOB_FACTS}\n\n" + KIND_INSTRUCTIONS["triage"]
 
 
 def test_summarize_kind_instructions() -> None:
     """Kind 'summarize' uses its own instructions in the system message."""
     job = _job(kind="summarize")
     messages = build_messages(job)
-    assert messages[0]["content"] == "You help.\n\n" + KIND_INSTRUCTIONS["summarize"]
+    assert (
+        messages[0]["content"] == f"You help.\n\n{JOB_FACTS}\n\n" + KIND_INSTRUCTIONS["summarize"]
+    )
 
 
 def test_long_input_is_cut() -> None:

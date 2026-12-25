@@ -496,6 +496,8 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 268 | Atlas has a voice of its own, 2026-12-24 (the Owner: "i don't like its conversation style. it comes off too concise and almost rude. it needs to have a proper persona like its role"). Brain chat takes Atlas's prompt from `personas/po-1-atlas.md`; until then it ignored the file and told every lead to answer "briefly and plainly". The new prompt is based on published practice, not on a generic rule list, and was tried on the resident model before it shipped. The other leads and personas keep theirs until the tuning stage | One place defines how Atlas talks, in chat and in jobs | v2 §18 |
 | 269 | Atlas sees and directs the build, 2026-12-24 (the Owner: "atlas should also have more visibility into the state of the build and be able to delegate the current build agents too. claude and codex should still have precedence and need to validate any work directed by atlas"). Atlas reads the real build state in chat. It can propose new work for the coding agents, or stop work sent that way; a proposal is a card, and only the Owner's tap sends it. Such work uses one worker at most, behind Claude's and Codex's, and merges only after one of them approved the exact commit. While both are away it waits. The rest of the factory still runs without either (decision 259) | Gives the Owner one place to ask and to hand out work, without letting a model that reads outside text start or merge anything | v2 §19 |
 | 270 | Chat bottom and Atlas's steps, 2026-12-24 (the Owner, on the first pictures: "everything about this feels clunky. the chat box seems cluttered, navbar seems in the way, steer/send seem like it's taking up way too much space"; on the redrawn ones: "perfection"). In an open chat on a phone the tab bar, the status strip, the top search field and Wayfinder step away; the back arrow returns to where the chat was opened, usually the list, where they are. The message box is one pill that grows with its text and has at most one button: Send with words in it, Stop while a reply is being written, else none. A message sent while a reply is being written stops that reply and is answered next. Learning on or off moves into the chat's "…" menu. A reply's tool calls show as one line beside the lead's face; pressing it lists them. The words of a step are written by code from the tool's name and counts, never from what the tool returned. Replaces the phone chat parts of decisions 137, 205 and 244. "Save for after" under such a message holds it instead: the lead goes back to the message before it, and the saved one is sent by itself once that reply has ended. A reply the Owner stops sends nothing; saved messages can be sent now or removed. The "+" menu appears once files can be attached. | The bottom of a chat is for writing, and the Owner sees what an answer rests on without reading a log | §8.1 |
+| 271 | One set of quality rules for every role, 2026-12-24 (the Owner: "our persona change for atlas should be the base for all other roles. unbiased, verified, challenged, high quality output", and "do some research at what else we can do to improve our agents output based on their base instructions"). The persona loader adds six short rules to every persona, so a new role can't miss them; the chat leads without a persona file get them too. A draft job is also told it has no tools. The build queue's agent prompt is separate and changes only with measured pass rates (§20) |
+
 ## 13. Open items
 
 - P-1: Choose the first burst endpoint and record its terms and limits (Phase 1), and the daily-budget source for the parallel lane: free-only (about 1 job a day at 50 rpd) or a one-time ≥ $10 OpenRouter credit (about 1,000 rpd). The credit is a payment, so it is the Owner's call. None is enabled until then.
@@ -879,7 +881,7 @@ Which agent takes a task stays the queue's choice.
 
 ### 19.4 Claude and Codex come first
 
-- The id of the work starts with `atlas-` for good. Splits, fixes and tasks built on such a branch count as the same work.
+- The id of the work starts with `atlas-` for good. Splits, fixes and tasks built on such a branch count as the same work. Atlas's own scheduled looks for suggestions (section 15.2) are not directed work: their ids start with `suggest-`.
 - One worker at most, behind all other ready work. With one or two workers it waits until nothing else is ready.
 - It merges only when `queue/frontier-reviews.jsonl` holds an `as_is` verdict from `claude` or `codex` for that exact commit. The queue checks this before it marks a branch as approved, and the integrator checks it again. A new commit needs a new verdict.
 - When both are at their limits, the work is built and then waits. Nothing else waits for it.
@@ -912,6 +914,27 @@ By the author before queueing (standing rule). Each returned patch still gets a 
 | 13 | Notes in the report were partly written by models | Cut short, labeled as data, and the worst they can lead to is a card |
 
 Accepted: a person who takes over Brain could send a request and approve its requirements, as with an idea chat; the check by Claude or Codex now also stands in the way of its merge. A pasted note in the vault doesn't count as outside text, so its card carries no warning.
+
+## 20. What every role shares (decision 271)
+
+`QUALITY_RULES` in `src/aiplatform/personas.py` is added to the end of every persona's prompt by the loader. A role's own file holds its job and voice; it doesn't repeat the rules. Atlas is the exception: its file keeps the longer section the rules were drawn from, because giving it both made its replies longer and softer on a safety question. The rules: judge on the merits, work it out before judging, test every idea, report only what happened, do what was asked and no more, and check against what done means or stop and say so.
+
+| What was found | Where | What we did |
+| --- | --- | --- |
+| Reliable instruction following broke down past about 5 or 6 demands at once, in 15 models | [Phase transitions in constraint satisfaction](https://arxiv.org/abs/2608.12426) | Six rules; anything for one job goes in that role's file |
+| Expert titles gave no reliable gain in accuracy; instructions for the task and examples are the better investment | [Playing Pretend](https://arxiv.org/abs/2512.05858) | Persona files should say what to do and show it, not praise the role |
+| Asked to recheck itself without outside evidence, a model often turned right answers wrong | [LLMs cannot self-correct reasoning yet](https://arxiv.org/abs/2310.01798) | Checks point at a test or an opened source, not at "review your answer" |
+| Telling a model not to use a word can make it more likely; one small 7B model, one-word tasks | [Why negative constraints backfire](https://arxiv.org/abs/2601.08070) | Rules say what to do where they can |
+| Repository instruction files gave no significant gain in solved tasks and cost up to about 20% more | [Evaluating AGENTS.md](https://arxiv.org/abs/2602.11988) | Replace a line in the coder's prompt rather than add one, and measure |
+| Prompts rewritten from a model's own failures gained 12 points on average on an 8B model | [GEPA](https://arxiv.org/abs/2507.19457) | The next step for role prompts: rewrite from logged failures, keep what scores better |
+
+**Tried on the resident model, 2026-12-24.** Ten roles, 26 made-up tasks, each asked once per version, in chat mode without thinking. Without the rules a role said it had searched, or acted as if it could; with the final rules and the no-tools line none did. Comparisons became more even, but a stated favorite still tilted some.
+
+**What wording did not fix:**
+
+- Version numbers from memory still came with links nobody opened. Only a lookup tool, and code that checks links, can fix that.
+- The model often gave its verdict first and corrected itself after. Two correct code changes were turned down in one version or another. Jobs that judge should run with thinking on, and a review's verdict should be read from its end.
+- One answer per question shows large effects only. A change to these rules is tried again on the same tasks first.
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 

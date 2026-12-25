@@ -73,8 +73,14 @@ itself in a fresh sandbox clone built from the mini's repo, and pushes a passing
 - A failed attempt is retried until `max_attempts`, then `blocked`. A failure outside the task
   (git, Docker, model server) does not count as an attempt; it backs off 15 minutes, and three
   such failures block the task. A task interrupted three times by restarts is blocked too.
+  A retry of the same spec is told which check failed and how its output ended, and finds the
+  failed attempt's files in `/tmp/previous` when it starts from the same commit (`lead.py`).
   A failure that would repeat on retry blocks at once: a prompt that outgrew the CODE context
   (split the spec with `replaces`) or front matter YAML can't read (fix the spec).
+- A coin gives half of the coding runs the helpers in `coach.py`: `sh /tmp/checks.sh` (tidy, then
+  every check), a note at the third same error, and a warning near the limit. Compare the halves
+  with `helped` in `metrics.jsonl`, over at least 100 runs each: with 40 runs, a difference under
+  about 20 points can be chance. Then keep the helpers for every run, or remove them.
 - Tell the queue what review decided with an empty `~/home-ai/queue/control/<id>.<verb>` file:
   `done` (merged), `retry`, `block` or `cancel`. A new spec with the same id replaces an idle one.
 - To send a finished branch back, write the review's findings into `control/<id>.fix`, one per line

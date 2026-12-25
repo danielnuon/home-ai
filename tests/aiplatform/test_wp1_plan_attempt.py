@@ -117,7 +117,7 @@ def test_a_refused_answer_is_tried_again_with_the_reason(bench: Bench) -> None:
     task = bench.go()
     assert (task["state"], task["note"]) == ("pending", "the planner's answer was refused")
     assert bench.stored() == []
-    advice = tq.attempt_spec(task, bench.q).read_text()
+    advice = tq.attempt_spec(bench.q.claim(task), bench.q).read_text()
     assert "Your file was refused: " in advice
     assert "needs exactly the keys" in advice
 
