@@ -267,8 +267,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   replace "Finished" and "Passed", since that number never meant merged, and a finished list that
   was cut says how many jobs there are.
 - **Known-bug check for the local reviewer**: `scripts/local-coder/seeded_review.py` can read the
-  known bugs, decide which the local reviewer caught and print the report (se1 to se3); making the
-  hidden commits (se4) and the queue wiring (se5, se6) come next.
+  known bugs, build the change that hides one, decide which the local reviewer caught and print the
+  report (se1 to se4). The queue wiring (se5, se6) comes next.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search words,
   the reader's checks, the cleaning of pages and the link rules are written (`wl1`, `wl2`, `wl8`,
