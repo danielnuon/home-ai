@@ -87,6 +87,7 @@ import review_job
 import review_window
 import run_export
 import sandbox_kills
+import seeded_review
 import shim
 import spec_check
 import verify_gates
@@ -727,11 +728,22 @@ class Queue:
         except OSError:
             outcome.update(ok=False, infra=True, note="the planner's answer could not be stored")
 
+    def _store_seed_result(self, task: Task, record: dict[str, Any]) -> None:
+        """Append one line to the seeded review results file."""
+        line = seeded_review.result_line(
+            task["seed_day"], task["seed"], record, task["seed_path"], task["seed_lines"]
+        )
+        with open(self.root / seeded_review.RESULTS_FILE, "a", encoding="utf-8") as f:
+            f.write(line)
+
     def store_local_review(self, task: Task, record: dict[str, Any]) -> None:
         """Put an advisory verdict on the task it is about, and change nothing else there.
 
         Dropped when that task is gone, is being worked on again, or has a newer commit.
         """
+        if task.get("seed"):
+            self._store_seed_result(task, record)
+            return
         reviewed = self._maybe_load(str(task.get("reviews")))
         if (
             reviewed is None
