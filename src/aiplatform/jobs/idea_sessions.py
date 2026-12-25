@@ -16,7 +16,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import NoReturn
 
 from aiplatform.jobs import idea_chat
 from aiplatform.jobs.idea_chat import (
@@ -56,18 +55,6 @@ SaveNote = Callable[[str, str], str]
 """``(file name, note text)`` -> the note's path relative to the internal class folder."""
 WriteRequest = Callable[[str, str], str]
 """``(session id, request text)`` -> where the request was written, for display."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 @dataclass(frozen=True)
@@ -392,14 +379,14 @@ class IdeaSessions:
         Returns:
             The sessions.
         """
-        id_re = re.compile(r"^idea-\d{8}-\d{6}-[a-f0-9]{6}\.json$")
+        id_re = re.compile(r"idea-[0-9]{8}-[0-9]{6}-[a-f0-9]{6}[.]json")
         if not self._store.is_dir():
             return []
         results: list[IdeaSession] = []
         for name in sorted(self._store.iterdir(), key=lambda p: p.name, reverse=True):
             if len(results) >= limit:
                 break
-            if not id_re.match(name.name):
+            if not id_re.fullmatch(name.name):
                 continue
             try:
                 text = name.read_text(encoding="utf-8")
@@ -431,7 +418,7 @@ class IdeaSessions:
         path = self._store / f"{session_id}.json"
         if not path.exists():
             raise KeyError(session_id)
-        return from_json(path.read_text())
+        return from_json(path.read_text(encoding="utf-8"))
 
     def start(self, idea: str) -> IdeaSession:
         r"""Open a session and ask the first question round.
@@ -449,16 +436,8 @@ class IdeaSessions:
 
         Raises:
             ValueError: A blank idea, or a reply with no numbered question.
-        """
-        try:
-            messages = question_messages(idea, [])
-        except ValueError:
-            raise
-        reply = self._ask(messages)
-        try:
-            questions = parse_questions(reply)
-        except ValueError:
-            raise
+        """  # noqa: DOC502 question_messages and parse_questions raise it
+        questions = parse_questions(self._ask(question_messages(idea, [])))
         joined = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(questions))
         session_id = new_id(idea, self._now())
         session = IdeaSession(
@@ -469,7 +448,7 @@ class IdeaSessions:
         )
         self._store.mkdir(parents=True, exist_ok=True)
         path = self._store / f"{session_id}.json"
-        path.write_text(to_json(session))
+        path.write_text(to_json(session), encoding="utf-8")
         return session
 
     def answer(self, session_id: str, text: str) -> IdeaSession:
@@ -499,16 +478,10 @@ class IdeaSessions:
         turn = IdeaTurn(role="owner", text=text)
         new_turns = (*session.turns, turn)
         if wants_frame(text) or rounds_left(new_turns) == 0:
-            return self.frame(session_id)
-        try:
-            messages = question_messages(session.idea, new_turns)
-        except ValueError:
-            raise
-        reply = self._ask(messages)
-        try:
-            questions = parse_questions(reply)
-        except ValueError:
-            raise
+            # Not ``frame``: it reads the stored turns, which lack this answer.
+            messages = frame_messages(session.idea, new_turns)
+            return self._frame_session(session, session_id, messages, new_turns)
+        questions = parse_questions(self._ask(question_messages(session.idea, new_turns)))
         joined = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(questions))
         planner_turn = IdeaTurn(role="planner", text=joined)
         new_turns = (*new_turns, planner_turn)
@@ -520,7 +493,7 @@ class IdeaSessions:
         )
         self._store.mkdir(parents=True, exist_ok=True)
         path = self._store / f"{session.id}.json"
-        path.write_text(to_json(session))
+        path.write_text(to_json(session), encoding="utf-8")
         return session
 
     def _frame_session(
@@ -561,7 +534,7 @@ class IdeaSessions:
         )
         self._store.mkdir(parents=True, exist_ok=True)
         path = self._store / f"{session_id}.json"
-        path.write_text(to_json(framed_session))
+        path.write_text(to_json(framed_session), encoding="utf-8")
         return framed_session
 
     def frame(self, session_id: str) -> IdeaSession:
@@ -658,5 +631,5 @@ class IdeaSessions:
         )
         self._store.mkdir(parents=True, exist_ok=True)
         path = self._store / f"{session_id}.json"
-        path.write_text(to_json(confirmed))
+        path.write_text(to_json(confirmed), encoding="utf-8")
         return confirmed
