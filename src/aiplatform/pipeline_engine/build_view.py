@@ -10,7 +10,7 @@ Queue task ad1 writes the bodies; the docstrings, signatures and constants are t
 """
 
 from dataclasses import dataclass, field
-from typing import Any, NoReturn
+from typing import Any
 
 ATLAS_PREFIX = "atlas-"
 """Every id of work the Owner sent through Atlas starts with this (``build_orders.new_id``)."""
@@ -98,16 +98,101 @@ class BuildReport:
     next_up: tuple[str, ...] = ()
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _clean_text(text: str) -> str:
+    """Put text on one line and cut it to TEXT_CAP characters.
 
     Args:
-        task: The queue task id.
+        text: The raw text.
 
-    Raises:
-        NotImplementedError: Always.
+    Returns:
+        The cleaned and cut text.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    return " ".join(text.split())[:TEXT_CAP]
+
+
+def _cut_list(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """The first :data:`MAX_ROWS` rows, and how many are left over.
+
+    Args:
+        rows: The rows.
+
+    Returns:
+        The kept rows and the number of the others.
+    """
+    return rows[:MAX_ROWS], max(0, len(rows) - MAX_ROWS)
+
+
+def _asked_by(item: str) -> str:
+    """Who asked for the work with this id."""
+    return "Atlas" if item.startswith(ATLAS_PREFIX) else "Claude, Codex or the factory"
+
+
+def _request_row(request: BuildRequest) -> dict[str, Any]:
+    """One request as Atlas sees it."""
+    return {
+        "id": request.id,
+        "title": _clean_text(request.title),
+        "state": REQUEST_WORDS.get(request.state, request.state),
+        "note": _clean_text(request.note),
+        "asked_by": _asked_by(request.id),
+    }
+
+
+def _overview(report: BuildReport) -> dict[str, Any]:
+    """The overview, after the head that every answer has."""
+    left_out = ("done", "cancelled", "superseded")
+    waiting = [_request_row(r) for r in report.requests if r.state == "wait_owner"]
+    return {
+        "counts": {
+            word: report.counts[state]
+            for state, word in STATE_WORDS.items()
+            if state not in left_out and report.counts.get(state)
+        },
+        "workers": report.workers,
+        "running": _list_view(report, "running")["tasks"],
+        "stuck": report.counts.get("blocked", 0),
+        "needs_owner": _cut_list(waiting)[0],
+        "now": report.now,
+        "next_up": list(report.next_up),
+    }
+
+
+def _list_view(report: BuildReport, view: str) -> dict[str, Any]:
+    """The tasks of one list view, and how many did not fit."""
+    rows = [task_row(t) for t in report.tasks if t.state in VIEW_STATES[view]]
+    kept, more = _cut_list(rows)
+    return {"tasks": kept, "more": more}
+
+
+def _requests_view(report: BuildReport) -> dict[str, Any]:
+    """The requests, and how many did not fit."""
+    kept, more = _cut_list([_request_row(r) for r in report.requests])
+    return {"requests": kept, "more": more}
+
+
+def _plan_view(report: BuildReport) -> dict[str, Any]:
+    """The plan's step, what follows, and its phases."""
+    phases = [
+        {
+            "name": _clean_text(p.name),
+            "state": _clean_text(p.state),
+            "note": _clean_text(p.note),
+        }
+        for p in report.phases
+    ]
+    return {
+        "now": report.now,
+        "next_up": list(report.next_up),
+        "phases": _cut_list(phases)[0],
+    }
+
+
+def _item_view(report: BuildReport, item: str) -> dict[str, Any]:
+    """The request or task with this id, a request first, and the tasks made from it."""
+    found = [_request_row(r) for r in report.requests if r.id == item]
+    found += [task_row(t) for t in report.tasks if t.id == item]
+    tasks = [task_row(t) for t in report.tasks if t.id.startswith(item + "-")]
+    return {"found": found[0] if found else None, "tasks": _cut_list(tasks)[0]}
 
 
 def task_row(task: BuildTask) -> dict[str, str]:
@@ -126,8 +211,15 @@ def task_row(task: BuildTask) -> dict[str, str]:
     Returns:
         The row.
     """
-    _ = task
-    _not_written("ad1-build-view")
+    private = task.data_class not in ("public", "internal")
+    return {
+        "id": task.id,
+        "title": PRIVATE_TITLE if private else _clean_text(task.title),
+        "state": STATE_WORDS.get(task.state, task.state),
+        "why": "" if private else _clean_text(task.why),
+        "asked_by": _asked_by(task.id),
+        "updated": task.updated,
+    }
 
 
 def answer(report: BuildReport, view: str, item: str = "") -> dict[str, Any]:
@@ -162,6 +254,22 @@ def answer(report: BuildReport, view: str, item: str = "") -> dict[str, Any]:
 
     Raises:
         ValueError: An unknown ``view``, or ``item`` without an id. The message names the views.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = report, view, item
-    _not_written("ad1-build-view")
+    """
+    if view not in VIEWS:
+        raise ValueError(f"unknown view; use one of {', '.join(VIEWS)}")
+    if view == "item" and not item:
+        raise ValueError(f"the view item needs an id; the others are {', '.join(VIEWS[:-1])}")
+    head: dict[str, Any] = {"as_of": report.updated, "stale": report.stale, "notice": NOTICE}
+    if report.problem:
+        head["problem"] = report.problem
+        if view != "plan":
+            return head
+    if view == "overview":
+        return head | _overview(report)
+    if view == "requests":
+        return head | _requests_view(report)
+    if view == "plan":
+        return head | _plan_view(report)
+    if view == "item":
+        return head | _item_view(report, item)
+    return head | _list_view(report, view)

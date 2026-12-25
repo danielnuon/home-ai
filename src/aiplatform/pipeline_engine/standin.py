@@ -26,6 +26,7 @@ from aiplatform.inference.router import PoolView, Router
 from aiplatform.inference.worker import Worker
 from aiplatform.maintenance.findings import Findings
 from aiplatform.personal.store import utc_now
+from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.endpoints import Callers, ChatEndpoints
 from aiplatform.pipeline_engine.front_door import FrontDoor
 from aiplatform.pipeline_engine.lead_loop import LeadLoop, LoopSettings
@@ -141,6 +142,7 @@ class StandInOptions:
     front_door: FrontDoor | None = None
     words: LeadModel | None = None
     clock: Callable[[], datetime] | None = None
+    build: Callable[[], BuildReport] | None = None
 
 
 LEAD_ROLES = {lead.name: Family.CONVERSE for lead in LEADS.values()}
@@ -176,7 +178,7 @@ def assemble(core: Core, opts: StandInOptions) -> EngineParts:
             "engine": core.engine_name,
         }
 
-    PlatformTools(store, status).register(tools)
+    PlatformTools(store, status, opts.build).register(tools)
     loop = LeadLoop(store, tools, core.model, audit, opts.settings)
     callers = opts.callers or Callers(brain=frozenset({os.getuid()}), adapter=frozenset())
     endpoints = ChatEndpoints(loop, callers, audit, opts.front_door)

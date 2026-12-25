@@ -1,0 +1,68 @@
+"""The build's state as plain data for Atlas (spec v2 section 19.2).
+
+The engine can't import Brain, so Brain turns what it already shows, the queue's export, the
+factory requests and the build plan, into one ``BuildReport`` each time Atlas asks. It only reads.
+"""
+
+from datetime import datetime
+
+from aiplatform.pipeline_engine.build_view import (
+    BuildPhase,
+    BuildReport,
+    BuildRequest,
+    BuildTask,
+)
+from control_center.backends.protocols import LocalQueue, Requests
+from control_center.contract.build_progress import BuildProgress
+from control_center.contract.local_queue import QueueTask
+
+_FIRST = ("running", "blocked", "review", "pending")
+"""The states Atlas is asked about most, in this order; the others follow."""
+
+
+def _iso(time: datetime | None) -> str:
+    """The time as ISO text, or ``""``."""
+    return time.isoformat() if time else ""
+
+
+def _rank(task: QueueTask) -> int:
+    """Where the task's state comes in the report."""
+    return _FIRST.index(task.state) if task.state in _FIRST else len(_FIRST)
+
+
+def _task(task: QueueTask) -> BuildTask:
+    """One task, with why it waits or the note of its last step."""
+    why = task.waiting if task.state == "pending" else task.note
+    return BuildTask(
+        task.id, task.title, task.state, why or "", task.data_class, _iso(task.updated)
+    )
+
+
+def build_report(jobs: LocalQueue, requests: Requests, plan: BuildProgress) -> BuildReport:
+    """Everything Atlas may know about the build at this moment.
+
+    Args:
+        jobs: The queue's export.
+        requests: The factory requests.
+        plan: The build plan shipped with this release.
+
+    Returns:
+        The report. Private titles are still in it; ``build_view`` keeps them out of every answer.
+    """
+    queue = jobs.overview()
+    asked = requests.overview()
+    return BuildReport(
+        problem=queue.problem or "",
+        updated=_iso(queue.updated),
+        stale=queue.stale,
+        workers=queue.workers,
+        counts=dict(queue.counts),
+        tasks=tuple(_task(task) for task in sorted(queue.tasks, key=_rank)),
+        requests=tuple(
+            BuildRequest(row.id, row.title, row.state, row.note)
+            for row in (asked.requests if asked.available else [])
+        ),
+        phases=tuple(BuildPhase(phase.name, phase.state, phase.note) for phase in plan.phases),
+        now=f"{plan.focus.title} (plan of {plan.updated})",
+        next_up=tuple(plan.next),
+    )

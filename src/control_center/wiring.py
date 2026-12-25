@@ -1,12 +1,15 @@
 """Which implementation of each backend Brain uses. The only place that names the mocks."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
 from aiplatform.approval_gate.client import GateClient
+from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
 from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_label
 from aiplatform.pipeline_engine.standin import StandInOptions, build_standin
+from control_center.backends.build_report import build_report
 from control_center.backends.engine.chat import EngineLeadChat
 from control_center.backends.engine.maintenance import EngineMaintenance
 from control_center.backends.engine.memory import EngineMemory
@@ -38,16 +41,24 @@ from control_center.backends.protocols import (
     Backends,
     ChatMemory,
     LeadChat,
+    LocalQueue,
     PipelineEngine,
     Releases,
+    Requests,
     StatusAggregator,
 )
 from control_center.backends.requests import EXPORT_NAME, FileRequests
 from control_center.backends.vault_client import AivaultVault
 from control_center.events import EventBus
+from control_center.routes.build_progress import load_build_progress
 
 STANDIN_WORD_DELAY_SECONDS = 0.06
 """Pause between streamed words on the stand-in, as the mock chat streams (8.1)."""
+
+
+def _build_state(jobs: LocalQueue, requests: Requests) -> Callable[[], BuildReport]:
+    """What reads the build's state for Atlas each time it asks, from what Brain's pages show."""
+    return lambda: build_report(jobs, requests, load_build_progress())
 
 
 def build_mock_backends(
@@ -88,14 +99,20 @@ def build_mock_backends(
     chat: LeadChat = MockLeadChat(world)
     status: StatusAggregator = MockStatusAggregator(world)
     endpoints = None
+    jobs: LocalQueue = FileJobs() if live else MockLocalQueue()
+    requests: Requests = (
+        FileRequests(EXPORT_PATH.with_name(EXPORT_NAME), Outbox()) if live else MockRequests()
+    )
+    build = _build_state(jobs, requests)
     if engine == "standin":
         settings = LoopSettings(word_delay_s=STANDIN_WORD_DELAY_SECONDS)
-        standin = build_standin(StandInOptions(settings=settings))
+        standin = build_standin(StandInOptions(settings=settings, build=build))
         chat = EngineLeadChat(standin.endpoints, bus)
         endpoints = standin.endpoints
         status = EngineStatus(world, standin)
     if engine == "local":
-        local = build_local(LocalOptions(data_dir=engine_dir or Path("/var/lib/aiplatform/portal")))
+        data_dir = engine_dir or Path("/var/lib/aiplatform/portal")
+        local = build_local(LocalOptions(data_dir=data_dir, build=build))
         label = model_label(local.router.worker.arbiter.lock)
         chat = EngineLeadChat(local.endpoints, bus, note=f"{label} · on this Mac · nothing sent")
         endpoints = local.endpoints
@@ -123,10 +140,8 @@ def build_mock_backends(
         memory=memory,
         releases=releases,
         bus=bus,
-        requests=FileRequests(EXPORT_PATH.with_name(EXPORT_NAME), Outbox())
-        if live
-        else MockRequests(),
-        local_queue=FileJobs() if live else MockLocalQueue(),
+        requests=requests,
+        local_queue=jobs,
         personas=FilePersonas(),
         vault=AivaultVault() if live else MockVault(),  # spec v2 7.1
         vault_jobs=JobOutbox() if live else MockVaultJobs(),
