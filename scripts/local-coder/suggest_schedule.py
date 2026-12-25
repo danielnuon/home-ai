@@ -8,9 +8,12 @@ Queue task ag15 writes the body; the docstrings and constants are the contract (
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import contextlib
+import json
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import NoReturn
 
 STATE = "suggest.json"
 """In the queue's folder: ``{"version": 1, "last": "<id>"}``."""
@@ -37,16 +40,74 @@ Look through the notes aivault picks and suggest at most three changes.
 """
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _read_state(root: Path) -> str | None:
+    """Read the last id from the state file, or None if missing/invalid.
 
     Args:
-        task: The queue task id.
+        root: The queue's folder.
+
+    Returns:
+        The last id string, or None.
+    """
+    state_path = root / STATE
+    try:
+        text = state_path.read_text(encoding="utf-8")
+        data = json.loads(text)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    last = data.get("last")
+    if not isinstance(last, str):
+        return None
+    return last
+
+
+def _write_state(root: Path, last_id: str) -> None:
+    """Atomically write the state file through a temp file and os.replace.
+
+    Args:
+        root: The queue's folder.
+        last_id: The id to record as last.
 
     Raises:
-        NotImplementedError: Always.
+        OSError: If writing fails.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    state_path = root / STATE
+    fd, tmp_path = tempfile.mkstemp(dir=str(root))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "last": last_id}, f)
+        os.replace(tmp_path, state_path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_path)
+        raise
+
+
+def _write_spec(root: Path, id_: str, spec_text: str) -> None:
+    """Atomically write the spec file through a temp file and os.replace.
+
+    Args:
+        root: The queue's folder.
+        id_: The spec id.
+        spec_text: The spec text with id filled in.
+
+    Raises:
+        OSError: If writing fails.
+    """
+    inbox = root / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    spec_path = inbox / f"{id_}.md"
+    fd, tmp_path = tempfile.mkstemp(dir=str(root))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(spec_text)
+        os.replace(tmp_path, spec_path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_path)
+        raise
 
 
 def due(root: Path, now: datetime) -> str:
@@ -70,5 +131,30 @@ def due(root: Path, now: datetime) -> str:
     Raises:
         OSError: The state or the spec can't be written.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, now
-    _not_written("ag15-suggest-times")
+    # Find the latest time that is not after now and within GRACE_MINUTES
+    candidate_time = None
+    for hour, minute in TIMES:
+        t = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if t <= now and (now - t).total_seconds() <= GRACE_MINUTES * 60:
+            candidate_time = t
+
+    if candidate_time is None:
+        return ""
+
+    date_str = candidate_time.strftime("%Y-%m-%d")
+    time_str = candidate_time.strftime("%H%M")
+    id_ = f"suggest-{date_str}-{time_str}"
+
+    # Check if already queued
+    last_id = _read_state(root)
+    if last_id == id_:
+        return ""
+
+    # Write state first
+    _write_state(root, id_)
+
+    # Write spec second
+    spec_text = SPEC.format(id=id_)
+    _write_spec(root, id_, spec_text)
+
+    return id_
