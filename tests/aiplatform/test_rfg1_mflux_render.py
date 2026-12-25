@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -86,6 +87,10 @@ def _make_fake_mflux(tmp_path: Path, exit_code: int = 0, body: bytes | None = No
                 prompt = f.read()
             with open("{tmp_path}/prompt.txt", "w") as f:
                 f.write(prompt)
+
+            # Write the prompt file permissions for testing
+            with open("{tmp_path}/mode.txt", "w") as f:
+                f.write(oct(os.stat(prompt_file).st_mode & 0o777))
 
         # Write the output body
         out_idx = None
@@ -262,8 +267,11 @@ class TestMfluxRender:
         with open(tmp_path / "prompt.txt") as f:
             assert f.read() == "hello world"
 
-    def test_environment_has_offline_vars(self, tmp_path: Path) -> None:
+    def test_environment_has_offline_vars(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The environment has the offline variables."""
+        monkeypatch.setenv("SECRET_TOKEN", "x")
         fake = _make_fake_mflux(tmp_path)
         model_dir = tmp_path / "models"
         model_dir.mkdir()
@@ -379,9 +387,10 @@ class TestMfluxRender:
 
         assert not out_path.exists()
 
-    def test_relative_binary_refused(self, tmp_path: Path) -> None:
+    def test_relative_binary_refused(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Relative binary path is refused."""
-        fake = tmp_path / "mflux-generate"
+        monkeypatch.chdir(tmp_path)
+        fake = Path("mflux-generate")
         fake.write_text("#!/bin/bash\necho hi")
         fake.chmod(0o755)
         model_dir = tmp_path / "models"
@@ -390,21 +399,21 @@ class TestMfluxRender:
 
         render_fn = mflux_render(fake, model_dir, lambda: 99)
         request = _make_request()
-        with pytest.raises(RenderFailed):
+        with pytest.raises(RenderFailed, match="not absolute"):
             render_fn(request, out_path)
 
-    def test_relative_model_dir_refused(self, tmp_path: Path) -> None:
+    def test_relative_model_dir_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Relative model_dir is refused."""
-        fake = tmp_path / "mflux-generate"
-        fake.write_text("#!/bin/bash\necho hi")
-        fake.chmod(0o755)
-        model_dir = tmp_path / "models"
-        model_dir.mkdir()
+        fake = _make_fake_mflux(tmp_path)
+        model_dir = Path("models")
+        monkeypatch.chdir(tmp_path)
         out_path = tmp_path / "out.png"
 
         render_fn = mflux_render(fake, model_dir, lambda: 99)
         request = _make_request()
-        with pytest.raises(RenderFailed):
+        with pytest.raises(RenderFailed, match="not absolute"):
             render_fn(request, out_path)
 
     def test_missing_model_folder_refused(self, tmp_path: Path) -> None:
@@ -435,8 +444,13 @@ class TestMfluxRender:
         with pytest.raises(RenderFailed):
             render_fn(request, out_path)
 
-    def test_no_temp_folder_left_after_success(self, tmp_path: Path) -> None:
+    def test_no_temp_folder_left_after_success(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """No temporary folder is left after success."""
+        scratch = tmp_path / "scratch"
+        scratch.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(scratch))
         fake = _make_fake_mflux(tmp_path)
         model_dir = tmp_path / "models"
         model_dir.mkdir()
@@ -446,15 +460,20 @@ class TestMfluxRender:
         request = _make_request(seed=42)
         render_fn(request, out_path)
 
-        # The tmp_path itself is the test's tmp_path, so check that no
-        # extra directories were created inside it
-        contents = list(tmp_path.iterdir())
-        # Should only have our test artifacts, no temp dirs
-        for item in contents:
-            assert not item.is_dir() or item.name in ("models",)
+        assert list(scratch.iterdir()) == []
 
-    def test_no_temp_folder_left_after_failure(self, tmp_path: Path) -> None:
+        with open(tmp_path / "argv.json") as f:
+            argv = json.load(f)
+        prompt_file_idx = argv.index("--prompt-file")
+        assert argv[prompt_file_idx + 1].startswith(str(scratch))
+
+    def test_no_temp_folder_left_after_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """No temporary folder is left after failure."""
+        scratch = tmp_path / "scratch"
+        scratch.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(scratch))
         fake = _make_fake_mflux(tmp_path, body=b"not png")
         model_dir = tmp_path / "models"
         model_dir.mkdir()
@@ -465,10 +484,12 @@ class TestMfluxRender:
         with pytest.raises(RenderFailed):
             render_fn(request, out_path)
 
-        # Check no temp dirs left
-        contents = list(tmp_path.iterdir())
-        for item in contents:
-            assert not item.is_dir() or item.name in ("models",)
+        assert list(scratch.iterdir()) == []
+
+        with open(tmp_path / "argv.json") as f:
+            argv = json.load(f)
+        prompt_file_idx = argv.index("--prompt-file")
+        assert argv[prompt_file_idx + 1].startswith(str(scratch))
 
     def test_prompt_file_permissions(self, tmp_path: Path) -> None:
         """The prompt file has mode 0o600."""
@@ -481,10 +502,8 @@ class TestMfluxRender:
         request = _make_request()
         render_fn(request, out_path)
 
-        # The prompt file should have been cleaned up, but we can check
-        # via the script's behavior - it reads the file successfully
-        # which means it was readable by the script
-        pass
+        with open(tmp_path / "mode.txt") as f:
+            assert f.read() == "0o600"
 
     def test_binary_not_file_refused(self, tmp_path: Path) -> None:
         """A binary that is not a file is refused."""
