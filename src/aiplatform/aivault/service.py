@@ -62,6 +62,8 @@ BRAIN_CLASSES = (DataClass.PUBLIC, DataClass.INTERNAL)
 """What Brain may see without a step-up."""
 _HIDDEN_AREAS = tuple(sorted(area for area, (_, cls) in AREAS.items() if cls not in BRAIN_CLASSES))
 """Areas whose notes stay out of Brain's lists, whatever folder they are in."""
+_NO_AREA = "no-area"
+"""The slug Brain gets for notes without an area, so their card has an address of its own."""
 CLASS_NAMES = {c.name.lower(): c for c in DataClass}
 LISTS = ("open_projects", "overdue", "due_soon", "waiting", "obligations")
 TODAY_LISTS = ("overdue", "due_soon", "waiting")
@@ -414,7 +416,7 @@ class VaultService:
             last = max((t["t"] for t in lists["_last"]), default=None)
             cards.append(
                 {
-                    "slug": area,
+                    "slug": area or _NO_AREA,
                     "name": AREAS.get(area, (area or "No area",))[0],
                     "cls": self._card_class(area),
                     **{name: len(lists[name]) for name in LISTS},
@@ -499,11 +501,13 @@ class VaultService:
                 **{name: lists[name] for name in LISTS},
             }
         merged, _ = self._merged()
+        if area == _NO_AREA and area not in merged:
+            area = ""
         if area not in merged:
             raise Refusal("not_found", "No such area.")
         lists = merged[area]
         return {
-            "slug": area,
+            "slug": area or _NO_AREA,
             "name": AREAS.get(area, (area or "No area",))[0],
             "cls": self._card_class(area),
             **{name: lists[name] for name in LISTS},

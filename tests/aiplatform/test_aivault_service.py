@@ -201,6 +201,7 @@ def test_a_note_without_an_area_does_not_stop_the_index(
     """It shows as an area of its own, and the other areas still update."""
     notes = class_dir(tmp_path, DataClass.INTERNAL) / "notes"
     (notes / "plain.md").write_text("# Just text\n")
+    (notes / "wait.md").write_text("---\ntype: task\nstatus: waiting\n---\n# Someone replies\n")
     (notes / "bulb.md").write_text(
         _note("task", "vehicles", "Bulb", status="active", due="2026-12-17")
     )
@@ -210,4 +211,7 @@ def test_a_note_without_an_area_does_not_stop_the_index(
     cards = {
         card["slug"]: card["name"] for card in vault.handle(BRAIN, {"op": "brain.areas"})["areas"]
     }
-    assert cards[""] == "No area"
+    assert cards["no-area"] == "No area" and "" not in cards
+    opened = vault.handle(BRAIN, {"op": "brain.area", "slug": "no-area"})
+    assert (opened["slug"], opened["name"], opened["cls"]) == ("no-area", "No area", "internal")
+    assert [item["title"] for item in opened["waiting"]] == ["Someone replies"]

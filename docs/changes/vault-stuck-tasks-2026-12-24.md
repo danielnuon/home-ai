@@ -5,3 +5,5 @@ its spec (jb1). The daily brief can read its notes from the vault service (bv2, 
 backup now keeps the record of changes to notes, which undo needs (bk2, needs a desk install). A
 model check has its score function (bc1, bc2). Only the index fix and the backup change anything the
 Owner can see today.
+Restricted areas show in Brain as locked cards without counts, and open for five minutes after the
+Owner's passkey (vs5).
