@@ -88,7 +88,7 @@ def parse_sites(text: str) -> tuple[Site, ...]:
     """
     try:
         data = json.loads(text, object_pairs_hook=_object_pairs_hook)
-    except (json.JSONDecodeError, ValueError) as exc:
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
         raise SiteListError(f"invalid JSON: {exc}") from exc
 
     if not isinstance(data, dict):

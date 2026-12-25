@@ -42,6 +42,11 @@ class TestParseSites:
         data = {"version": 1, "sites": []}
         assert parse_sites(json.dumps(data)) == ()
 
+    def test_deeply_nested_json_raises_site_list_error(self):
+        """test_deeply_nested_json_raises_site_list_error."""
+        with pytest.raises(SiteListError):
+            parse_sites("[" * 100_000)
+
     def test_upper_case_host(self):
         """test_upper_case_host."""
         data = {
