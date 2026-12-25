@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from control_center.contract.today import ChatLead, ChatMessage
+from control_center.contract.today import ChatLead, ChatMessage, ChatStep
 
 LEADS = [
     ChatLead(id="atlas", name="Atlas", title="Chief of Staff", department="personal"),
@@ -50,6 +50,17 @@ def atlas_history(now: datetime) -> list[ChatMessage]:
             at=morning + timedelta(minutes=1),
             note="Local model · nothing sent to the cloud",
             approval_id="AP-0110",
+            steps=[
+                ChatStep(
+                    id="ST-1", doing="Looking in your documents", done="Looked in your documents"
+                ),
+                ChatStep(
+                    id="ST-2",
+                    doing="Checking your reminders",
+                    done="Checked your reminders",
+                    result="None yet",
+                ),
+            ],
         ),
     ]
 

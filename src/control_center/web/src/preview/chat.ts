@@ -3,7 +3,14 @@
  * the reply controls (stop, edit, regenerate, switch, branch). A port of `backends/mock/chat.py`
  * and `chat_tree.py` (spec 15.8.9, 15.9.8).
  */
-import type { ChatLead, ChatMessage, ChatThread, MemoryNote, Thread } from "../api/types";
+import type {
+  ChatLater,
+  ChatLead,
+  ChatMessage,
+  ChatThread,
+  MemoryNote,
+  Thread,
+} from "../api/types";
 import { conflict, notFound } from "./errors";
 import { askedToRemember, learn, recall, remember } from "./memory";
 import { THREAD_PAGES, threads } from "./work";
@@ -11,6 +18,17 @@ import type { MockWorld } from "./world";
 
 /** Replies being written, by thread: the message and the timers that write its words. */
 const streams = new WeakMap<MockWorld, Map<string, { message: ChatMessage; timers: number[] }>>();
+
+/** Messages saved for after, by thread (decision 270). */
+const saved = new WeakMap<MockWorld, Map<string, ChatLater[]>>();
+
+function laterOf(world: MockWorld, threadId: string): ChatLater[] {
+  let found = saved.get(world);
+  if (!found) saved.set(world, (found = new Map()));
+  let list = found.get(threadId);
+  if (!list) found.set(threadId, (list = []));
+  return list;
+}
 
 function streamsOf(world: MockWorld) {
   let found = streams.get(world);
@@ -89,6 +107,7 @@ export function chatThread(
     threads: list,
     thread: picked,
     messages: shown(world.chats[threadId ?? ""] ?? [], world.chat_heads[threadId ?? ""]),
+    later: [...laterOf(world, threadId ?? "")],
   };
 }
 
@@ -158,6 +177,7 @@ function blank(world: MockWorld, leadId: string, threadId: string, parent: strin
     sibling_ids: [],
     memory_used: [],
     memory_notes: [],
+    steps: [],
   };
 }
 
@@ -228,6 +248,10 @@ function startReply(
         message.streaming = false;
         streamsOf(world).delete(ids.thread);
         publish(world, message);
+        const next = laterOf(world, ids.thread).shift();
+        if (!next) return;
+        chatSend(world, ids.lead, next.text, ids.thread);
+        world.bus.changed("chat");
       },
       delay * (index + 1),
     ),
@@ -389,4 +413,41 @@ export function chatStop(world: MockWorld, ids: { lead: string; thread: string }
   chatThread(world, ids.lead, ids.thread);
   if (!halt(world, ids.thread)) throw conflict("Nothing is being written right now.");
   return chatThread(world, ids.lead, ids.thread);
+}
+
+/** Holds the message being answered, and answers the one it interrupted first (decision 270). */
+export function chatSaveForAfter(
+  world: MockWorld,
+  ids: { lead: string; thread: string },
+  messageId: string,
+): ChatThread {
+  const held = shownMessage(world, ids.lead, ids.thread, messageId);
+  if (streamsOf(world).get(ids.thread)?.message.parent_id !== messageId) {
+    throw conflict("That message is no longer being answered.");
+  }
+  const cut = (world.chats[ids.thread] ?? []).find((m) => m.id === held.parent_id);
+  if (cut?.author !== "lead" || !cut.stopped || !cut.parent_id) {
+    throw conflict("There was nothing to finish before that message.");
+  }
+  halt(world, ids.thread);
+  laterOf(world, ids.thread).push({ id: `LA-${world.ids(4)}`, text: held.text });
+  startReply(world, ids, cut.parent_id, world.fixtures.mock_retry);
+  return chatThread(world, ids.lead, ids.thread);
+}
+
+/** Takes a message out of those saved for after, sending it now if asked. */
+export function chatTakeLater(
+  world: MockWorld,
+  ids: { lead: string; thread: string },
+  laterId: string,
+  sendIt: boolean,
+): ChatThread {
+  chatThread(world, ids.lead, ids.thread);
+  const waiting = laterOf(world, ids.thread);
+  const at = waiting.findIndex((item) => item.id === laterId);
+  const [item] = at < 0 ? [] : waiting.splice(at, 1);
+  if (!item) throw notFound("That message has already been sent or removed.");
+  return sendIt
+    ? chatSend(world, ids.lead, item.text, ids.thread)
+    : chatThread(world, ids.lead, ids.thread);
 }

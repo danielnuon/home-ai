@@ -12,6 +12,7 @@ from typing import Any
 
 from aiplatform.ipc import call
 from control_center.backends.errors import (
+    BackendError,
     ConflictError,
     NotFoundError,
     RefusedError,
@@ -98,9 +99,9 @@ class AivaultVault:
         return FileCaptureResult.model_validate(self._ask("brain.file", **fields))
 
     def fingerprint(self) -> str:
-        """A hash of the areas answer; ``"unavailable"`` while the service is down."""
+        """A hash of the areas answer; ``"unavailable"`` while the service is down or refuses."""
         try:
             data = self._ask("brain.areas")
-        except ConflictError:
+        except BackendError:
             return "unavailable"
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]

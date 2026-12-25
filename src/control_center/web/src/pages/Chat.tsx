@@ -7,22 +7,18 @@
  * thread (spec 15.8.1, 15.8.9): picking one continues it, and New starts one with the first message.
  * On a phone the list and the conversation are two screens, as in a messaging app, and the
  * conversation is the screen itself rather than a card: its title stays pinned at the top with a
- * way back to the list, bubbles run edge to edge, and the message box sits on the tab bar
- * (decisions 135, 137). On wider screens the list sits beside the conversation.
+ * way back to where it was opened from, and the message box has the bottom of the screen to itself, without the
+ * tab bar, the search field or Wayfinder (decision 270). On wider screens the list sits beside the conversation.
  * The reply streams in over the event stream as the lead writes it. When a request needs the
  * Owner's approval, the lead's message links to the approval card rather than acting. New
  * messages rise in; nothing pops (spec 7.14). The Memory tab lists the Owner's saved notes
  * (15.9.7).
  */
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, ChevronLeft, Square, SquarePen } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { ChevronLeft, SquarePen } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useAction } from "../api/actions";
-import { send } from "../api/client";
 import { useChat } from "../api/queries";
-import type { ChatLead, ChatThread, Thread } from "../api/types";
+import type { ChatLead, ChatMessage, ChatThread, Thread } from "../api/types";
 import { Avatar, STATE_WORDS } from "../components/Avatar";
 import { Segmented } from "../components/Controls";
 import { Page } from "../components/Page";
@@ -33,9 +29,12 @@ import { Reflow, REFLOW, Swap } from "../components/Reflow";
 import { StatusText } from "../design/status";
 import { useLayout } from "../design/useLayout";
 import { scroller } from "../shell/scroll";
+import { useBack } from "../shell/trail";
+import { Composer, OnTheScreen } from "./chat/Composer";
+import { LaterMessage, steeringMessage } from "./chat/Later";
 import { Message, useChatControl } from "./chat/Message";
 import { MemoryView } from "./chat/MemoryView";
-import { ChatPrivacy, PrivateSwitch } from "./chat/Privacy";
+import { ChatMenu, PrivateSwitch, TemporaryBanner } from "./chat/Privacy";
 
 type Control = ReturnType<typeof useChatControl>;
 
@@ -43,63 +42,6 @@ const DEFAULT_LEAD = "atlas";
 
 /** The `thread` value for a chat that has no thread yet; it gets one with its first message. */
 const NEW_CHAT = "new";
-
-interface ComposerProps {
-  leadId: string;
-  leadName: string;
-  /** The thread the message continues, or null to start one. */
-  threadId: string | null;
-  /** Called with the new thread's id after the first message of a new chat. */
-  onStarted: (threadId: string) => void;
-  /** While a reply is being written, the send button stops it instead (spec 15.9.8). */
-  onStop: (() => void) | null;
-  /** Whether a new chat starts as a temporary chat (spec 15.9.6). */
-  temporary?: boolean;
-}
-
-/** The message box. */
-function Composer({ leadId, leadName, threadId, onStarted, onStop, temporary }: ComposerProps) {
-  const [text, setText] = useState("");
-  const client = useQueryClient();
-  const post = useAction<ChatThread>({ refresh: ["chat"] });
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!text.trim()) return;
-    const body = { text: text.trim(), thread_id: threadId, temporary: temporary === true };
-    const sent = await post.run(() => send<ChatThread>("POST", `/chat/${leadId}`, body));
-    if (!sent) return;
-    setText("");
-    if (threadId === null && sent.thread) {
-      client.setQueryData(["chat", leadId, sent.thread.id], sent);
-      onStarted(sent.thread.id);
-    }
-  };
-  return (
-    <form className="composer row" onSubmit={submit}>
-      <input
-        className="field grow"
-        aria-label={`Message ${leadName}`}
-        placeholder={`Message ${leadName}`}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
-      {onStop && !text.trim() ? (
-        <button type="button" className="btn primary send" aria-label="Stop" onClick={onStop}>
-          <Square size={14} fill="currentColor" aria-hidden="true" />
-        </button>
-      ) : (
-        <button
-          type="submit"
-          className="btn primary send"
-          aria-label="Send"
-          disabled={post.busy || !text.trim()}
-        >
-          <ArrowUp size={18} aria-hidden="true" />
-        </button>
-      )}
-    </form>
-  );
-}
 
 /**
  * Keeps the newest message in view without fighting the reader. On a wide screen the messages
@@ -132,14 +74,30 @@ function useFollowNewest(openKey: string, change: unknown, ownerLast: string | u
   return { list, end };
 }
 
+/** What the conversation shows, its newest messages, and a key that changes as its end grows. */
+function feed({ messages, later }: ChatThread) {
+  const newest = (author: ChatMessage["author"]) =>
+    messages.findLast((message) => message.author === author)?.id;
+  const last = messages.at(-1);
+  return {
+    // A reply stopped before its first word, such as by a new message, leaves nothing to read.
+    shown: messages.filter(
+      (message) => !(message.author === "lead" && message.stopped && !message.text),
+    ),
+    latest: newest("lead"),
+    latestMine: newest("owner"),
+    end: [last?.id, last?.text.length, last?.steps.length, later?.length].join(":"),
+  };
+}
+
 /** The conversation's messages, kept scrolled to the newest. */
 function Messages({ thread, control }: { thread: ChatThread; control: Control }) {
-  const latest = thread.messages.findLast((message) => message.author === "lead")?.id;
-  const last = thread.messages.at(-1);
+  const { shown, latest, latestMine, end: tail } = feed(thread);
+  const steering = steeringMessage(thread);
   const { list, end } = useFollowNewest(
     thread.thread?.id ?? `${thread.lead.id}:${NEW_CHAT}`,
-    `${last?.id}:${last?.text.length}`,
-    thread.messages.findLast((message) => message.author === "owner")?.id,
+    tail,
+    latestMine,
   );
   return (
     <ol ref={list} className="messages" aria-live="polite">
@@ -149,30 +107,23 @@ function Messages({ thread, control }: { thread: ChatThread; control: Control })
         </li>
       )}
       <AnimatePresence initial={false}>
-        {thread.messages.map((message) => (
+        {shown.map((message) => (
           <Message
             key={message.id}
             message={message}
             chat={thread}
             control={control}
             latest={message.id === latest}
+            steering={message.id === steering}
           />
+        ))}
+        {thread.later?.map((item) => (
+          <LaterMessage key={item.id} item={item} control={control} />
         ))}
       </AnimatePresence>
       <li ref={end} className="messages-end" aria-hidden="true" />
     </ol>
   );
-}
-
-/**
- * On a phone the message box is fixed to the screen on the tab bar. It is drawn into the app
- * frame rather than inside the page, because the page rises in with a transform, and a fixed box
- * inside a transformed one is fixed to that box instead: it rode up with the page and then
- * snapped down onto the bar when the arrival finished.
- */
-function OnTheBar({ children }: { children: ReactNode }) {
-  const frame = useLayout() === "phone" ? document.querySelector(".shell") : null;
-  return frame ? createPortal(children, frame) : children;
 }
 
 /** The leads as contact circles: face, live state, and what each is doing. */
@@ -265,28 +216,44 @@ function BranchedFrom({ chat }: { chat: ChatThread }) {
   );
 }
 
-/** The conversation's title, its lead and state, and on a phone the way back to the list. */
-function ChatHead({ chat, phone }: { chat: ChatThread; phone: boolean }) {
-  const { lead } = chat;
+/** The conversation's title, and a line under it when nothing is learned from it. */
+function ChatTitle({ thread }: { thread: Thread | null }) {
+  const quiet = thread && !thread.learning && !thread.temporary_until;
+  return (
+    <span className="grow stack chat-title" style={{ ["--gap" as string]: "0" }}>
+      <span className="row-title">{thread?.title ?? "New chat"}</span>
+      {quiet && <span className="muted tiny">Not learning from this chat</span>}
+    </span>
+  );
+}
+
+/** The conversation's title and its "…" menu, and on a phone the way back to where it was opened. */
+function ChatHead({
+  chat,
+  phone,
+  control,
+}: {
+  chat: ChatThread;
+  phone: boolean;
+  control: Control;
+}) {
+  const { thread } = chat;
+  const back = useBack();
   return (
     <header className="row chat-head">
-      {phone && (
-        <Link
-          to={`/chat?lead=${lead.id}`}
-          className="btn icon chat-back"
-          aria-label={`All chats with ${lead.name}`}
+      {phone && back && (
+        <button
+          type="button"
+          className="btn ghost icon chat-back"
+          aria-label={`Back to ${back.label}`}
+          onClick={back.go}
         >
           <ChevronLeft size={22} aria-hidden="true" />
-        </Link>
+        </button>
       )}
-      <Avatar department={lead.department} state={lead.state} name={lead.name} size={36} />
-      <span className="grow stack chat-title" style={{ ["--gap" as string]: "2px" }}>
-        <span className="row-title">{chat.thread?.title ?? "New chat"}</span>
-        <span className="muted small">
-          {lead.name} · {lead.now || STATE_WORDS[lead.state]}
-        </span>
-      </span>
-      {chat.thread && <StatusText value={THREAD_STATE[chat.thread.state]} className="small" />}
+      <ChatTitle thread={thread} />
+      {thread && !phone && <StatusText value={THREAD_STATE[thread.state]} className="small" />}
+      {thread && !thread.temporary_until && <ChatMenu thread={thread} control={control} />}
     </header>
   );
 }
@@ -300,12 +267,12 @@ function Conversation({ chat, phone }: { chat: ChatThread; phone: boolean }) {
   const writing = chat.thread !== null && chat.messages.some((message) => message.streaming);
   return (
     <section className="card chat stack" aria-label={`Chat with ${lead.name}`}>
-      <ChatHead chat={chat} phone={phone} />
+      <ChatHead chat={chat} phone={phone} control={control} />
       {chat.thread?.branched_from && <BranchedFrom chat={chat} />}
-      <ChatPrivacy chat={chat} control={control} />
+      <TemporaryBanner chat={chat} control={control} />
       {!chat.thread && <PrivateSwitch checked={temporary} onChange={setTemporary} />}
       <Messages thread={chat} control={control} />
-      <OnTheBar>
+      <OnTheScreen>
         <Composer
           key={chat.thread?.id ?? NEW_CHAT}
           leadId={lead.id}
@@ -318,7 +285,7 @@ function Conversation({ chat, phone }: { chat: ChatThread; phone: boolean }) {
           onStop={writing ? () => void control.run("/stop") : null}
           temporary={temporary}
         />
-      </OnTheBar>
+      </OnTheScreen>
     </section>
   );
 }

@@ -7,11 +7,27 @@
  */
 const SHELL_CACHE = "brain-shell-v1";
 
+/**
+ * Keeps the app page for offline use, with the files it starts from. The files go in first, so the
+ * kept page never points at something missing.
+ */
+async function keepShell(response) {
+  if (!response.ok || !response.headers.get("content-type")?.startsWith("text/html")) return;
+  const cache = await caches.open(SHELL_CACHE);
+  const html = await response.clone().text();
+  for (const [, file] of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+    if (!(await cache.match(file))) await cache.add(file);
+  }
+  await cache.put("/", response);
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(["/", "/manifest.webmanifest", "/icon.svg"])),
+      .then((cache) => cache.addAll(["/manifest.webmanifest", "/icon.svg"]))
+      .then(() => fetch("/"))
+      .then(keepShell),
   );
   self.skipWaiting();
 });
@@ -55,5 +71,13 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
-  event.respondWith(fetch(event.request).catch(() => caches.match("/")));
+  if (event.request.mode !== "navigate") {
+    event.respondWith(fetch(event.request).catch(() => caches.match("/")));
+    return;
+  }
+  // Every page opened online renews the kept shell. Kept from the install alone, it would bring
+  // back an old version whose page files are gone (a dropped connection is enough).
+  const answer = fetch(event.request);
+  event.waitUntil(answer.then((response) => keepShell(response.clone())).catch(() => undefined));
+  event.respondWith(answer.catch(() => caches.match("/")));
 });
