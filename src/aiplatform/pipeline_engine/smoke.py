@@ -20,17 +20,17 @@ from aiplatform.inference.router import Router
 from aiplatform.inference.service import PORT
 from aiplatform.inference.worker import EngineUnavailable
 from aiplatform.pipeline_engine.engine_model import EngineModel
-from aiplatform.pipeline_engine.lead_loop import role_prompt
+from aiplatform.pipeline_engine.lead_loop import lead_prompt
 from aiplatform.pipeline_engine.model import Prompt
 from aiplatform.pipeline_engine.standin import LEAD_ROLES
-from aiplatform.pipeline_engine.tools import LEAD_TOOLS
+from aiplatform.pipeline_engine.tools import LEAD_TOOLS, LEADS
 
 
 def _prompt(session: str, turns: list[tuple[str, str]]) -> Prompt:
     return Prompt(
         lead="Atlas",
         session_id=session,
-        role_prompt=role_prompt("Atlas", "Chief of Staff"),
+        role_prompt=lead_prompt(LEADS["atlas"]),
         tools=sorted(LEAD_TOOLS),
         recent_turns=turns,
     )

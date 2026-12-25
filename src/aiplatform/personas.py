@@ -35,6 +35,8 @@ from pathlib import Path
 from aiplatform.inference.families import Family
 from aiplatform.tool_server.identity import PROFILES, DataClass, Identity
 
+INSTALLED_DIR = Path("/opt/aiplatform/current/src/personas")
+REPO_DIR = Path(__file__).resolve().parents[2] / "personas"
 MAX_FILE_BYTES = 64_000
 MAX_CONTEXT = 131_072
 REQUIRED = ("id", "name", "profile", "class_max", "grants", "model_family")
@@ -66,6 +68,11 @@ class Persona:
     prompt: str
     context_cap: int | None = None
     burst: bool = False
+
+
+def default_dir() -> Path:
+    """The release's persona folder when installed, else the repo's (development and tests)."""
+    return INSTALLED_DIR if INSTALLED_DIR.is_dir() else REPO_DIR
 
 
 def split(text: str) -> tuple[dict[str, str | list[str]], str]:

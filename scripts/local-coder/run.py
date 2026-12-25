@@ -47,6 +47,7 @@ from job_usage import latest_speed, usage_for_run
 from review_diff import write_change
 from sandbox_kills import killed, oom_kills
 from shim import PLATFORM_PY, start_shim, worker_up
+from tidy import tidy_command
 from timeline import Timeline, stated_reason
 
 litellm.suppress_debug_info = True  # its cost-lookup notices for an unpriced local model
@@ -367,6 +368,18 @@ def make_agent(
     return agent, timeline
 
 
+def run_and_tidy(agent: TimelineAgent, spec_text: str, meta: dict, review: bool) -> dict:
+    """Run the agent, then sort imports and format the spec's Python files in the sandbox.
+
+    A review writes no code, so its files stay as they are.
+    """
+    outcome = agent.run(spec_text)
+    command = "" if review else tidy_command(meta.get("allowed_paths") or [])
+    if command:
+        agent.env.execute({"command": command})
+    return outcome
+
+
 def parse_args() -> argparse.Namespace:
     """The command line."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -453,7 +466,7 @@ def main() -> None:
     agent, timeline = make_agent(model, env, args, config, task_dir)
     started = time.time()
     try:
-        outcome = agent.run(spec_text)
+        outcome = run_and_tidy(agent, spec_text, meta, bool(args.review_model))
     finally:
         kills = oom_kills(env.container_id)  # the count goes away with the container
         env.cleanup()

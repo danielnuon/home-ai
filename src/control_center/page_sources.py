@@ -98,6 +98,7 @@ the reason (for the lint in `test_page_sources.py`)."""
 
 SOURCE_LABELS: dict[str, str] = {
     "chat.branch": "branching chats",
+    "chat.drop_later": "removing saved messages",
     "chat.keep": "keeping chats",
     "chat.remember": "remembering chats",
     "chat.set_learning": "setting chat learning",
