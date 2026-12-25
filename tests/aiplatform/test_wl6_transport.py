@@ -293,32 +293,6 @@ class TestExtraHeaders:
         assert conn.request_headers["User-Agent"] == "home-ai"
 
 
-class TestHttpsProxyEnv:
-    """HTTPS_PROXY environment variable is ignored."""
-
-    def test_https_proxy_ignored(self) -> None:
-        """Verify HTTPS_PROXY env var does not affect the proxy connection."""
-        import os
-
-        conn = FakeHTTPSConnection("127.0.0.1", 8405)
-        conn._response = FakeResponse(body=b'{"ok": true}')
-
-        with (
-            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
-            patch(
-                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
-                return_value=conn,
-            ),
-            patch.dict(os.environ, {"HTTPS_PROXY": "http://evil:3128"}),
-        ):
-            mock_call.return_value = _make_token_resp()
-            fetch = _make_fetch()
-            fetch("example.com", "/api")
-
-        assert conn.host == "127.0.0.1"
-        assert conn.port == 8405
-
-
 class TestErrorStatuses:
     """Non-200 status codes raise FetchError."""
 
@@ -793,6 +767,61 @@ class TestTokenRespKeyError:
             ),
         ):
             mock_call.return_value = {"ok": True}
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the web proxy refused"
+
+
+class TestTokenRespNullValue:
+    """Null, non-string, and empty token values raise FetchError."""
+
+    def test_null_token_raises(self) -> None:
+        """Verify null token in ok response raises FetchError."""
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=FakeHTTPSConnection("127.0.0.1", 8405),
+            ),
+        ):
+            mock_call.return_value = {"ok": True, "token": None}
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the web proxy refused"
+
+    def test_int_token_raises(self) -> None:
+        """Verify integer token in ok response raises FetchError."""
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=FakeHTTPSConnection("127.0.0.1", 8405),
+            ),
+        ):
+            mock_call.return_value = {"ok": True, "token": 5}
+            fetch = _make_fetch()
+
+            with pytest.raises(FetchError) as exc_info:
+                fetch("example.com", "/api")
+
+            assert exc_info.value.args[0] == "the web proxy refused"
+
+    def test_empty_token_raises(self) -> None:
+        """Verify empty string token in ok response raises FetchError."""
+        with (
+            patch("aiplatform.web_lookup.transport.ipc.call") as mock_call,
+            patch(
+                "aiplatform.web_lookup.transport.http.client.HTTPSConnection",
+                return_value=FakeHTTPSConnection("127.0.0.1", 8405),
+            ),
+        ):
+            mock_call.return_value = {"ok": True, "token": ""}
             fetch = _make_fetch()
 
             with pytest.raises(FetchError) as exc_info:

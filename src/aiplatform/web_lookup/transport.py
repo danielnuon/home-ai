@@ -102,10 +102,10 @@ def _issue_token(control: Path) -> str:
 
     if not token_resp.get("ok"):
         raise FetchError("the web proxy refused")
-    try:
-        return str(token_resp["token"])
-    except KeyError:
-        raise FetchError("the web proxy refused") from None
+    token = token_resp.get("token")
+    if not isinstance(token, str) or not token:
+        raise FetchError("the web proxy refused")
+    return token
 
 
 def _build_request(
@@ -215,16 +215,12 @@ class ProxyFetch:
                 raise FetchError("the site took too long")
 
             resp = conn.getresponse()
+            if time.monotonic() >= deadline:
+                raise FetchError("the site took too long")
             _check_status(resp)
             return _read_response(resp, deadline)
 
-        except (OSError, http.client.HTTPException) as exc:
-            if isinstance(exc, http.client.IncompleteRead):
-                raise FetchError("the site can't be reached") from None
-            raise FetchError("the site can't be reached") from None
-        except FetchError:
-            raise
-        except ValueError:
+        except (OSError, http.client.HTTPException, ValueError):
             raise FetchError("the site can't be reached") from None
         except RecursionError:
             raise FetchError("the answer could not be read") from None
