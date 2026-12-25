@@ -75,8 +75,6 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   they run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
-- Two gaps in the work items, both for `wp8`: one damaged plan holds up every item, and a local
-  approval stays after the Owner removes `reviews.enabled`.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The queue
   exports the rows (`at1`, `at2`, `at2t`); nothing shows them yet.
