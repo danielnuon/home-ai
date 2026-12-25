@@ -27,6 +27,8 @@ _test_data = [
     ("| one line", ["| one line"]),
     ("a\x00b\tc\u202e", ["a b c"]),
     ("", []),
+    ("- do\n ```py\n x\n ```\nafter", ["do", "Code is on screen.", "after"]),
+    (" |a|\n |b|\nend", ["A table is on screen.", "end"]),
 ]
 
 

@@ -100,10 +100,10 @@ def paragraphs(markdown: str) -> list[str]:
     """Split markdown into plain-text paragraphs for reading aloud."""
     result: list[str] = []
     buffer: list[str] = []
-    lines = markdown.split("\n")
+    lines = [_CONTROL.sub(" ", line).strip() for line in markdown.split("\n")]
     i = 0
     while i < len(lines):
-        line = _CONTROL.sub(" ", lines[i]).strip()
+        line = lines[i]
         i = _process_line(line, buffer, result, lines, i)
 
     _flush(buffer, result)
