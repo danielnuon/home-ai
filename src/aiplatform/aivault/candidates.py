@@ -9,10 +9,12 @@ the bodies; the docstrings and constants are the contract (pinned in
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import NoReturn
+from typing import NamedTuple, NoReturn
 
+from aiplatform.aivault import suggested_edits
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.index import Index
+from aiplatform.vault.notes import NoteError, split_front_matter
 
 RULES = (
     "waiting",
@@ -62,6 +64,64 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+class _Row(NamedTuple):
+    """What the rules read of one note, in the order of :data:`_SELECT`."""
+
+    rel: str
+    type: str
+    title: str
+    area: str | None
+    status: str | None
+    due: str | None
+    next_action: str | None
+    lead_days: int | None
+    mtime: float
+
+
+_SELECT = "SELECT rel, type, title, area, status, due, next_action, lead_days, mtime FROM notes"
+_DAY = 86_400
+
+
+def _late(row: _Row, today: date) -> tuple[str, str] | None:
+    """The first of ``waiting``, ``overdue`` and ``obligation`` that matches, with its detail."""
+    if row.due is None or row.status in {"done", "dropped"}:
+        return None
+    days_left = (date.fromisoformat(row.due) - today).days
+    if row.status == "waiting" and days_left < 0:
+        return "waiting", f"waiting since {row.due}"
+    if row.type in {"project", "task", "obligation"} and days_left < 0:
+        return "overdue", f"was due {row.due}"
+    if row.type == "obligation" and days_left <= (row.lead_days or 0):
+        return "obligation", f"due {row.due}"
+    return None
+
+
+def _stuck(row: _Row, now: float) -> tuple[str, str] | None:
+    """The first of ``no_next_step`` and ``quiet`` that matches, with its detail."""
+    if row.type != "project" or row.status not in {"active", "waiting"}:
+        return None
+    if row.status == "active" and not row.next_action:
+        return "no_next_step", "no next step"
+    days = int((now - row.mtime) // _DAY)
+    return ("quiet", f"no change for {days} days") if days >= QUIET_DAYS else None
+
+
+def _soon(row: _Row, today: date) -> tuple[str, str] | None:
+    """The rule ``due_soon`` with its detail, for a row :func:`_late` didn't take."""
+    if row.due is None or row.type not in {"project", "task"} or row.status in {"done", "dropped"}:
+        return None
+    if (date.fromisoformat(row.due) - today).days > DUE_SOON_DAYS:
+        return None
+    return "due_soon", f"due {row.due}"
+
+
+def _rule(row: _Row, today: date, now: float) -> tuple[str, str] | None:
+    """The first rule but ``watch`` that a note matches, with its detail."""
+    if row.rel.startswith("captures/"):
+        return "quick_note", "a quick note, not filed yet"
+    return _late(row, today) or _stuck(row, now) or _soon(row, today)
+
+
 def watch_terms(text: str) -> list[str]:
     r"""The search words of the watch list.
 
@@ -76,8 +136,12 @@ def watch_terms(text: str) -> list[str]:
     Returns:
         The words, one entry per line, stripped.
     """
-    _ = text
-    _not_written("ag5-candidate-rules")
+    try:
+        _, body, _ = split_front_matter(text)
+    except NoteError:  # the indexer already reports the note, and none of it can be trusted
+        return []
+    entries = [line[2:].split(":")[0].strip() for line in body.splitlines() if line[:2] == "- "]
+    return [entry for entry in entries if entry][:WATCH_LINES]
 
 
 def find(  # noqa: PLR0913 -- one class's index and what the rules compare with
@@ -123,8 +187,25 @@ def find(  # noqa: PLR0913 -- one class's index and what the rules compare with
     Returns:
         The candidates, each note once.
     """
-    _ = index, cls, today, now, watch, skip
-    _not_written("ag5-candidate-rules")
+    watch_note = suggested_edits.WATCH_NOTE.casefold()
+    rows = {
+        row.rel: row
+        for row in map(_Row._make, index.conn.execute(_SELECT))
+        if not row.rel.startswith("drafts/")
+        and row.rel not in skip
+        and row.rel.casefold() != watch_note
+    }
+    matches = {rel: match for rel, row in rows.items() if (match := _rule(row, today, now))}
+    for words in watch:
+        for hit in index.search(words, WATCH_HITS):
+            row = rows.get(hit.rel)
+            if row and hit.rel not in matches and now - row.mtime <= WATCH_DAYS * _DAY:
+                matches[hit.rel] = "watch", f"on your watch list: {words}"
+    found = [
+        Candidate(rule, cls, rel, rows[rel].title, rows[rel].area or "", detail)
+        for rel, (rule, detail) in matches.items()
+    ]
+    return sorted(found, key=lambda one: (RULES.index(one.rule), one.rel))
 
 
 def pick(found: Sequence[Candidate], turn: int) -> list[Candidate]:
