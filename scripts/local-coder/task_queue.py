@@ -75,6 +75,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import attention
 import diffcheck
 import export_privacy
 import host_stats
@@ -1289,6 +1290,10 @@ def export_view(
         "events": recent_events(events, hide, hidden=hidden),
         "activity": hourly_activity(events, at, hidden=hidden),
         "reviews": review_lists(q.root, hide.words),
+        "attention": [
+            row | {"detail": clean_note(hide.text(row["detail"]))}
+            for row in attention.rows(q.root, datetime.datetime.now(datetime.UTC))
+        ],
     }
     if q.workers is not None:
         view["workers"] = q.workers

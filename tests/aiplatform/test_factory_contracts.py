@@ -48,7 +48,7 @@ CONTRACTS = {
     "suggest_schedule": "2856098548074e27",
     "main_heal": "da04efb10c070174",
     "attention": "643ced45f7cffde4",
-    "weekly_numbers": "f262b100ebaa7861",
+    "weekly_numbers": "219b5d8572f3a2de",
     "directed": "e758472803e71217",
 }
 SRC_CONTRACTS = {

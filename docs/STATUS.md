@@ -61,10 +61,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   pass (`ob5`, `ob5b`). Brain's approvals (`ob4`) are still to come. The Owner reruns
   `install-queue.sh` so that a new file wakes the queue; until then it looks every 15 minutes.
 - Nothing starts the integrator or the validator yet. The pass that runs both is written (`fw1`,
-  `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. `fw3` schedules it, installed
-  switched off. `fw4` lets it tell a work item that CI failed on its branch, and puts the time on
-  every line it logs. A change to
-  `config/factory/` now restarts the queue too, so its checkout has the newest protected paths.
+  `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. It tells a work item that CI
+  failed on its branch (`fw4`) and logs the time on every line. The Owner schedules it with
+  `install-factory.sh` (`fw3`), which leaves it switched off. A change to `config/factory/` now
+  restarts the queue too, so its checkout has the newest protected paths.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
@@ -76,13 +76,14 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
-  (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The rows are written
-  (`at1`); nothing exports or shows them yet.
+  (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The queue
+  exports the rows (`at1`, `at2`, `at2t`); nothing shows them yet.
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
 - The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
-  passkey rule as the Finance page (`finance_closes.py`); the page itself waits for a picture.
+  passkey rule as the Finance page (`finance_closes.py`). The scheduler daemon reads them (`mr1`,
+  `mr2`, `mr1f`); Brain's routes (`mr3`) come next, and the page itself waits for a picture.
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
   real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.

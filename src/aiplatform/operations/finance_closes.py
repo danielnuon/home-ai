@@ -10,9 +10,13 @@ Queue task mr1 writes the bodies; the docstrings and constants are the contract 
 ``test_pivot_contracts.py``).
 """
 
+import contextlib
+import os
+import re
+import stat
 from pathlib import Path
-from typing import NoReturn
 
+from aiplatform.operations import finance_ops, monthly_job
 from aiplatform.operations.monthly_job import MONTHLY_DIR
 from aiplatform.personal.restricted import RESTRICTED_PATH
 
@@ -22,16 +26,35 @@ MAX_CLOSES = 24
 MAX_CLOSE_BYTES = 262_144
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _resolve_principal(
+    principal: str,
+    settings: dict[str, str],
+    *,
+    path: Path,
+    stepped_up: bool,
+) -> str | None:
+    """The store's id of one of Brain's principals, once the store may be read.
 
     Args:
-        task: The queue task id.
+        principal: ``owner``, ``mom`` or ``dad``.
+        settings: The gate's settings.
+        path: The restricted store.
+        stepped_up: A view grant is live.
+
+    Returns:
+        The id; None without a store, without this principal in it, or for an unsafe id.
 
     Raises:
-        NotImplementedError: Always.
+        finance_ops.FinanceRefusedError: Not one of Brain's principals, or no passkey.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    if principal not in finance_ops.BRAIN_PRINCIPALS:
+        raise finance_ops.FinanceRefusedError("Unknown principal.")
+    conn = finance_ops._open(settings, path, stepped_up)
+    if conn is None:
+        return None
+    with contextlib.closing(conn):
+        pid = finance_ops.store_principal(conn, principal)
+    return pid if pid is not None and monthly_job.SAFE_ID.fullmatch(pid) else None
 
 
 def list_closes(
@@ -63,8 +86,26 @@ def list_closes(
         FinanceRefusedError: As ``finance_ops.overview`` (``FinanceStepUpError`` when it needs the
             passkey).
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = principal, settings, path, folder, stepped_up
-    _not_written("mr1-read-closes")
+    pid = _resolve_principal(principal, settings, path=path, stepped_up=stepped_up)
+    if pid is None:
+        return {"months": []}
+
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return {"months": []}
+    form = re.compile(rf"({CLOSE_MONTH})-{re.escape(pid)}\.md")
+    found = [match[1] for match in map(form.fullmatch, entries) if match]
+    months = [month for month in found if _is_file(folder / f"{month}-{pid}.md")]
+    return {"months": sorted(months, reverse=True)[:MAX_CLOSES]}
+
+
+def _is_file(path: Path) -> bool:
+    """Whether ``path`` itself is a regular file; a link is not."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def read_close(  # noqa: PLR0913 -- the read, its month and its step-up
@@ -96,5 +137,24 @@ def read_close(  # noqa: PLR0913 -- the read, its month and its step-up
     Raises:
         FinanceRefusedError: As `list_closes`.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = principal, month, settings, path, folder, stepped_up
-    _not_written("mr1-read-closes")
+    pid = _resolve_principal(principal, settings, path=path, stepped_up=stepped_up)
+    if pid is None or re.fullmatch(CLOSE_MONTH, month) is None:
+        return {"text": None}
+    try:
+        return {"text": _read_text(folder / f"{month}-{pid}.md")}
+    except (OSError, ValueError):
+        return {"text": None}
+
+
+def _read_text(path: Path) -> str | None:
+    """The text of a close; None when the opened file isn't one that ``monthly_job`` files."""
+    handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        # The opened file is checked, not its name, which could be another file by now.
+        facts = os.fstat(handle)
+        if not stat.S_ISREG(facts.st_mode) or facts.st_nlink != 1:
+            return None
+        data = os.read(handle, MAX_CLOSE_BYTES + 1)
+    finally:
+        os.close(handle)
+    return data.decode("utf-8") if len(data) <= MAX_CLOSE_BYTES else None
