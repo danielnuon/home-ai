@@ -10,6 +10,7 @@ the brief's nudges stop; and warranty dates still come from the frozen ``assets`
 changed in a note doesn't show in the weekly review. Queue tasks bv2 to bv4 write the bodies.
 """
 
+import dataclasses
 import datetime as dt
 import sqlite3
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import NoReturn
 
 from aiplatform import ipc
 from aiplatform.aivault.client import DEFAULT_SOCKET
+from aiplatform.personal import vault_brief
 from aiplatform.personal.brief import Brief, Item
 from aiplatform.personal.store import Records, migrate
 from aiplatform.personal.weekly import WeeklyReview
@@ -55,7 +57,7 @@ def _text(entry: dict[str, object], key: str) -> str | None:
     value = entry.get(key, 0)
     if value is None or isinstance(value, str):
         return value
-    raise ValueError("bad value")
+    raise ValueError(f"expected str, got {type(value).__name__}")
 
 
 def _note(entry: object) -> Note:
@@ -165,8 +167,52 @@ def add_notes(
     Returns:
         A new brief; ``brief`` itself does not change.
     """
-    _ = brief, notes, today, owner
-    _not_written("bv3-brief-add-notes")
+    if notes is None:
+        approvals = (*brief.approvals, VAULT_DOWN)
+        return dataclasses.replace(brief, approvals=approvals)
+
+    principals: dict[str, str] = {}
+    for group in brief.groups:
+        principals[group.principal] = group.display_name
+    principals[owner[0]] = owner[1]
+
+    rows = [(owner[0], note, None) for note in notes]
+    groups = vault_brief.note_groups(rows, principals, today, away=brief.away)
+
+    if not groups:
+        return brief
+
+    # Find existing owner group in brief to merge items
+    existing_owner_idx: int | None = None
+    for idx, group in enumerate(brief.groups):
+        if group.principal == owner[0]:
+            existing_owner_idx = idx
+            break
+
+    if existing_owner_idx is not None:
+        existing = brief.groups[existing_owner_idx]
+
+        # Merge: combine existing due_cases/obligations with new ones, sorted
+        def _sorted(section: tuple[Item, ...]) -> tuple[Item, ...]:
+            return tuple(sorted(section, key=lambda i: (i.when or "", i.title)))
+
+        due_cases = _sorted(existing.due_cases + groups[0].due_cases)
+        obligations = _sorted(existing.obligations + groups[0].obligations)
+        new_owner_group = dataclasses.replace(
+            groups[0],
+            due_cases=due_cases,
+            agenda=existing.agenda,
+            obligations=obligations,
+        )
+        # Put new owner group first, keep other groups in order (minus existing owner)
+        other_groups = tuple(g for g in brief.groups if g.principal != owner[0])
+        new_groups = (new_owner_group, *other_groups)
+    else:
+        # No existing owner group: new one goes first
+        other_groups = brief.groups
+        new_groups = groups + other_groups
+
+    return dataclasses.replace(brief, groups=new_groups)
 
 
 def review_from_notes(
