@@ -82,7 +82,7 @@ def control(queue: Any, verb: str) -> dict[str, Any]:
     (queue.root / "control" / f"a.{verb}").touch()
     queue.apply_controls()
     task = queue.load("a")
-    return tq.export_task(task, {"a": task}, queue)
+    return tq.export_task(task, {"a": task}, queue, tq.hiding(queue.root, [task]))
 
 
 def test_a_block_by_hand_is_a_hold_until_the_retry(tmp_path: Path) -> None:
@@ -92,7 +92,7 @@ def test_a_block_by_hand_is_a_hold_until_the_retry(tmp_path: Path) -> None:
     assert (shown["state"], shown["held"]) == ("blocked", True)
     assert control(queue, "retry")["held"] is False
     task = queue.load("a") | {"state": "blocked"}
-    assert tq.export_task(task, {"a": task}, queue)["held"] is False
+    assert tq.export_task(task, {"a": task}, queue, tq.hiding(queue.root, [task]))["held"] is False
 
 
 def test_the_whole_export_reaches_brain(tmp_path: Path) -> None:
