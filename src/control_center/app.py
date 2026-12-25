@@ -22,7 +22,9 @@ from control_center.backends.errors import (
 )
 from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.activity import simulate_activity
+from control_center.backends.outbox import Outbox
 from control_center.backends.protocols import Backends
+from control_center.backends.requests import EXPORT_NAME, FileRequests
 from control_center.backends.vault_client import AivaultVault
 from control_center.build import BuildStatus, PageStates, build_status, derive
 from control_center.config import Config
@@ -135,6 +137,7 @@ def create_app(config: Config) -> FastAPI:
         backends = replace(
             backends,
             local_queue=FileJobs(config.queue_export),
+            requests=FileRequests(config.queue_export.with_name(EXPORT_NAME), Outbox()),
             vault=AivaultVault(config.vault_socket),
         )
     # Page states follow the backends this Brain actually runs on (decision 250).
