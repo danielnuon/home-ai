@@ -173,6 +173,7 @@ class Recap:
             `REGULAR_VISITS` visits; ``quiet``, `QUIET_DAYS` days without a payment; ``steady``,
             payments within `STEADY_SHARE` of the month before; otherwise ``full``. None without
             payments or while an account waits.
+        biggest: The id of the payment that the title ``big`` is about; None with other titles.
     """
 
     month: str
@@ -190,6 +191,7 @@ class Recap:
     net_worth: tuple[MonthEnd, ...]
     net_worth_change_cents: int | None
     title: Title | None
+    biggest: str | None
 
 
 def _one_line(text: str) -> str:
@@ -381,6 +383,12 @@ def _net_worth(conn: sqlite3.Connection, principal: str, month: str) -> tuple[Mo
     return tuple(reversed(points))
 
 
+def _biggest(flow: _Flow) -> Payment | None:
+    """The payment that ``big`` is about: not housing, not without a category, not refunded."""
+    named = [p for p in flow.payments if p.category.casefold() not in {*HOUSING, UNCATEGORIZED}]
+    return max((p for p in named if p.id not in flow.refunded), key=lambda p: p.cents, default=None)
+
+
 def _title(
     flow: _Flow,
     place: Place | None,
@@ -391,10 +399,9 @@ def _title(
     if not flow.payments:
         return None
     total = sum(payment.cents for payment in flow.payments)
-    named = [p for p in flow.payments if p.category.casefold() not in {*HOUSING, UNCATEGORIZED}]
-    biggest = max((p.cents for p in named if p.id not in flow.refunded), default=0)
+    biggest = _biggest(flow)
     earlier = sum(payment.cents for payment in before or ())
-    if biggest >= total * BIG_SHARE:
+    if biggest is not None and biggest.cents >= total * BIG_SHARE:
         return "big"
     if place is not None and place.visits >= REGULAR_VISITS:
         return "regular"
@@ -457,6 +464,8 @@ def collect(conn: sqlite3.Connection, principal: str, month: str) -> Recap:
     quiet = _quiet(payments, days) if whole else None
     points = _net_worth(conn, principal, month)
     by_category = before.payments if before and before.sorted and flow.sorted else None
+    title = _title(flow, place, quiet, before.payments if before else None) if quiet else None
+    biggest = _biggest(flow) if title == "big" else None
     return Recap(
         month=month,
         days_in_month=days,
@@ -472,5 +481,6 @@ def collect(conn: sqlite3.Connection, principal: str, month: str) -> Recap:
         budgets=() if waiting or not flow.sorted else _budgets(conn, principal, month),
         net_worth=points,
         net_worth_change_cents=points[-1].cents - points[-2].cents if len(points) > 1 else None,
-        title=_title(flow, place, quiet, before.payments if before else None) if quiet else None,
+        title=title,
+        biggest=biggest.id if biggest else None,
     )

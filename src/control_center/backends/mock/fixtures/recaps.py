@@ -11,7 +11,7 @@ from contextlib import closing
 from dataclasses import asdict
 from functools import cache
 
-from aiplatform.personal import recap
+from aiplatform.personal import monthly, recap
 from aiplatform.personal.schema import RESTRICTED_MIGRATIONS
 from aiplatform.personal.store import migrate
 from control_center.contract.recap import FinanceRecap
@@ -126,4 +126,12 @@ def recaps() -> dict[str, FinanceRecap]:
         return {
             month: FinanceRecap.model_validate(asdict(recap.collect(conn, "me", month)))
             for month in MONTHS
+        }
+
+
+def closes() -> dict[str, str]:
+    """The filed report of the same months, newest first, as the monthly job writes it."""
+    with closing(_store()) as conn:
+        return {
+            month: monthly.render(monthly.collect(conn, "me", month), "Owner") for month in MONTHS
         }

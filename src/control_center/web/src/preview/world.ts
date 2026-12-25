@@ -192,6 +192,9 @@ interface Fixtures {
   >;
   net_worth_spark: number[];
   bills: Record<string, Schemas["Bill"][]>;
+  /** The Owner's filed reports by month, as [month, text], and recaps, both newest first. */
+  closes: [string, string][];
+  recaps: Schemas["FinanceRecap"][];
   principal_names: Record<string, string>;
   secret_proofs: Record<string, string>;
   interview_questions: [string, string][];

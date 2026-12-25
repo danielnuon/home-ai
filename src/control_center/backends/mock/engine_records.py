@@ -51,10 +51,7 @@ from control_center.contract.records import (
 )
 from control_center.contract.shell import TrashItem
 
-CLOSES = {
-    "2026-09": "# September 2026\n\nMoney in $6,400, money out $3,390.\n",
-    "2026-08": "# August 2026\n\nMoney in $6,400, money out $3,150.\n",
-}
+CLOSES = recaps.closes()
 """The Owner's made-up monthly closes, newest first; the parents have none."""
 
 

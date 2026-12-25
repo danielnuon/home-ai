@@ -7859,6 +7859,357 @@
    "body": null,
    "events": [],
    "method": "GET",
+   "path": "/finance/owner/closes",
+   "response": {
+    "months": [
+     "2026-09",
+     "2026-08"
+    ]
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/finance/mom/closes",
+   "response": {
+    "months": []
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/finance/owner/closes/2026-09",
+   "response": {
+    "month": "2026-09",
+    "text": "# Monthly close, 2026-09, Owner\n## Statements\nAll statements are in.\n## Categorize\nEverything is categorized.\n## Budget\n| Category | Budget | Actual | Left |\n| --- | --- | --- | --- |\n| Dining | $260.00 | $172.10 | $87.90 |\n| Fun | $0.00 | $24.50 | -$24.50 |\n| Groceries | $560.00 | $377.20 | $182.80 |\n| Home | $1,500.00 | $1,450.00 | $50.00 |\n| Shopping | $300.00 | $194.55 | $105.45 |\n| Transport | $180.00 | $80.00 | $100.00 |\n| Utilities | $0.00 | $109.00 | -$109.00 |\n## Net worth\n$54,398.00 on 2026-09-30, from 1 account.\n## Rent\nNo leases.\n"
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/finance/owner/closes/2020-01",
+   "response": {
+    "error": "not_found",
+    "reason": "No close is filed for that month."
+   },
+   "status": 404,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/finance/owner/recaps",
+   "response": {
+    "recaps": [
+     {
+      "month": "2026-09",
+      "title": "regular"
+     },
+     {
+      "month": "2026-08",
+      "title": "big"
+     }
+    ]
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/finance/mom/recaps",
+   "response": {
+    "recaps": []
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/finance/owner/recaps/2026-08",
+   "response": {
+    "biggest": "R-025",
+    "budgets": [
+     {
+      "budget_cents": 150000,
+      "category": "Home",
+      "cents": 145000
+     },
+     {
+      "budget_cents": 56000,
+      "category": "Groceries",
+      "cents": 31385
+     },
+     {
+      "budget_cents": 30000,
+      "category": "Shopping",
+      "cents": 61200
+     },
+     {
+      "budget_cents": 26000,
+      "category": "Dining",
+      "cents": 13340
+     },
+     {
+      "budget_cents": 18000,
+      "category": "Transport",
+      "cents": 8000
+     }
+    ],
+    "categories": [
+     {
+      "category": "Home",
+      "cents": 145000,
+      "housing": true,
+      "previous_cents": 145000,
+      "previous_rank": null
+     },
+     {
+      "category": "Shopping",
+      "cents": 61200,
+      "housing": false,
+      "previous_cents": 0,
+      "previous_rank": null
+     },
+     {
+      "category": "Groceries",
+      "cents": 31385,
+      "housing": false,
+      "previous_cents": 31465,
+      "previous_rank": 1
+     },
+     {
+      "category": "Dining",
+      "cents": 13340,
+      "housing": false,
+      "previous_cents": 7865,
+      "previous_rank": 3
+     },
+     {
+      "category": "Utilities",
+      "cents": 11800,
+      "housing": false,
+      "previous_cents": 12100,
+      "previous_rank": 2
+     },
+     {
+      "category": "Transport",
+      "cents": 8000,
+      "housing": false,
+      "previous_cents": 4000,
+      "previous_rank": 4
+     }
+    ],
+    "compared": true,
+    "days_in_month": 31,
+    "money_in_cents": 640000,
+    "money_out_cents": 270725,
+    "month": "2026-08",
+    "moves": [],
+    "net_worth": [
+     {
+      "cents": 4012000,
+      "month": "2026-05"
+     },
+     {
+      "cents": 4290500,
+      "month": "2026-06"
+     },
+     {
+      "cents": 4688000,
+      "month": "2026-07"
+     },
+     {
+      "cents": 5061000,
+      "month": "2026-08"
+     }
+    ],
+    "net_worth_change_cents": 373000,
+    "payments": [
+     {
+      "category": "Home",
+      "cents": 145000,
+      "day": 1,
+      "id": "R-014",
+      "payee": "Hearth Rentals",
+      "place": "Hearth Rentals"
+     },
+     {
+      "category": "Groceries",
+      "cents": 8210,
+      "day": 2,
+      "id": "R-015",
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market"
+     },
+     {
+      "category": "Transport",
+      "cents": 4000,
+      "day": 3,
+      "id": "R-027",
+      "payee": "Metro card",
+      "place": "Metro card"
+     },
+     {
+      "category": "Dining",
+      "cents": 650,
+      "day": 4,
+      "id": "R-019",
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee"
+     },
+     {
+      "category": "Dining",
+      "cents": 4460,
+      "day": 8,
+      "id": "R-023",
+      "payee": "Nine Lanterns",
+      "place": "Nine Lanterns"
+     },
+     {
+      "category": "Groceries",
+      "cents": 7435,
+      "day": 9,
+      "id": "R-016",
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market"
+     },
+     {
+      "category": "Dining",
+      "cents": 725,
+      "day": 11,
+      "id": "R-020",
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee"
+     },
+     {
+      "category": "Utilities",
+      "cents": 11800,
+      "day": 12,
+      "id": "R-026",
+      "payee": "Brightside Power",
+      "place": "Brightside Power"
+     },
+     {
+      "category": "Shopping",
+      "cents": 61200,
+      "day": 15,
+      "id": "R-025",
+      "payee": "Harbor Cycles",
+      "place": "Harbor Cycles"
+     },
+     {
+      "category": "Groceries",
+      "cents": 9560,
+      "day": 16,
+      "id": "R-017",
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market"
+     },
+     {
+      "category": "Transport",
+      "cents": 4000,
+      "day": 17,
+      "id": "R-028",
+      "payee": "Metro card",
+      "place": "Metro card"
+     },
+     {
+      "category": "Dining",
+      "cents": 650,
+      "day": 18,
+      "id": "R-021",
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee"
+     },
+     {
+      "category": "Dining",
+      "cents": 6130,
+      "day": 22,
+      "id": "R-024",
+      "payee": "Nine Lanterns",
+      "place": "Nine Lanterns"
+     },
+     {
+      "category": "Dining",
+      "cents": 725,
+      "day": 28,
+      "id": "R-022",
+      "payee": "SQ *BLUE DOOR COFFEE",
+      "place": "Blue Door Coffee"
+     },
+     {
+      "category": "Groceries",
+      "cents": 6180,
+      "day": 30,
+      "id": "R-018",
+      "payee": "FERNHILL MARKET 0012",
+      "place": "Fernhill Market"
+     }
+    ],
+    "place": {
+     "cents": 31385,
+     "name": "Fernhill Market",
+     "visits": 4,
+     "weekday": 6
+    },
+    "quiet": {
+     "days": [
+      5,
+      6,
+      7,
+      10,
+      13,
+      14,
+      19,
+      20,
+      21,
+      23,
+      24,
+      25,
+      26,
+      27,
+      29,
+      31
+     ],
+     "longest": 5,
+     "longest_ends": 27
+    },
+    "title": "big",
+    "waiting": []
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/finance/mom/recaps/2026-08",
+   "response": {
+    "error": "not_found",
+    "reason": "That month has no recap."
+   },
+   "status": 404,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
    "path": "/work-items/WI-0031",
    "response": {
     "diff": [

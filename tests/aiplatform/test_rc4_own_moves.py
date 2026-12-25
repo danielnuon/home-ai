@@ -37,7 +37,7 @@ def store() -> Records:
         ("sav", "2026-11-10", "Refund from a shop", None, False),
         ("card", "2026-11-10", "Thanks", "Fun", False),
         ("car", "2026-11-10", "Payment", None, False),
-        ("chk", "2026-11-10", "Payment", None, False),
+        ("chk", "2026-11-09", "Payment", None, False),
         ("hers", "2026-11-10", "Payment", None, False),
     ],
 )
@@ -68,6 +68,25 @@ def test_each_side_is_used_once(store: Records) -> None:
     assert len(own_moves(store.conn, "me", *NOV)) == 4
     store.update("transactions", second, {"category": "Fun"}, actor="me")
     assert own_moves(store.conn, "me", *NOV) == {first, near}
+
+
+def test_the_nearest_day_comes_before_the_id(store: Records) -> None:
+    """Whichever of the two rows was stored first."""
+    out = txn(store, "chk", "2026-11-10", -500, "Card", None)
+    sides = {
+        date: [txn(store, "card", date, 500, "Thanks", None) for _ in range(6)]
+        for date in ("2026-11-13", "2026-11-11")
+    }
+    assert own_moves(store.conn, "me", *NOV) == {out, min(sides["2026-11-11"])}
+
+
+def test_money_between_people_is_not_a_move_of_ones_own(store: Records) -> None:
+    """A linked pair is settled already."""
+    out = txn(store, "chk", "2026-11-10", -500, "Mom", None)
+    hers = txn(store, "hers", "2026-11-10", 500, "Gift", None)
+    store.update("transactions", out, {"inter_principal_link": hers}, actor="owner")
+    txn(store, "card", "2026-11-10", 500, "Thanks", None)
+    assert own_moves(store.conn, "me", *NOV) == frozenset()
 
 
 def test_the_other_side_may_fall_in_the_next_month(store: Records) -> None:

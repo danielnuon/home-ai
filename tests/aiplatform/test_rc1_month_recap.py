@@ -76,7 +76,7 @@ def test_only_the_principals_own_spending_counts(store: Records) -> None:
     store.update("transactions", gift, {"inter_principal_link": got}, actor="owner")
     store.update("transactions", got, {"inter_principal_link": gift}, actor="owner")
     txn(store, "acct", "2026-11-01", 100_000, "Pay", "Income")
-    late = txn(store, "acct", "2026-11-20", -40, "SQ *CORNER", None)
+    late = txn(store, "acct", "2026-11-20", -40, "SQ\u202e*CORNER\n", None)
     early = txn(store, "acct", "2026-11-02", -60, "Corner", "Food")
     found = recap.collect(store.conn, "me", NOV)
     assert found.payments == (
@@ -144,6 +144,7 @@ def test_a_missing_statement_leaves_guesses_out(store: Records) -> None:
         (("01-01",), True),  # a long gap is no proof that it is unused
         (("11-07", "12-01"), False),
         (("11-08", "12-01"), True),  # the start of the month isn't covered
+        (("11-30",), True),
         (("12-01",), False),
     ],
 )
@@ -162,6 +163,7 @@ def test_accounts_out_of_use_are_not_waited_for(store: Records) -> None:
     assert recap.collect(store.conn, "me", NOV).waiting == ()
     txn(store, "old", "2025-11-01", -10, "Corner", "Food")
     assert recap.collect(store.conn, "me", NOV).waiting == ("Bank",)
+    balance(store, "old", "2026-04-01", 70)
     balance(store, "old", "2026-05-01", 0)
     assert recap.collect(store.conn, "me", NOV).waiting == ()
     txn(store, "old", "2026-09-01", -10, "Corner", "Food")
@@ -205,9 +207,16 @@ def test_paying_off_a_card_is_no_spending(store: Records) -> None:
     paid = txn(store, "acct", "2026-11-28", -30_000, "CARD AUTOPAY", None)
     txn(store, "card", "2026-12-01", 30_000, "PAYMENT THANK YOU", None)
     txn(store, "card", "2026-11-02", 777, "Payment from elsewhere", None)
+    account(store, "me", "car", "loan")
+    account(store, "me", "savings", "savings")
+    for other in ("car", "savings"):
+        covered(store, other, "2026-11-01")
+    txn(store, "car", "2026-11-02", 888, "Payment from elsewhere", None)
+    txn(store, "acct", "2026-11-03", -444, "Transfer to savings", None)
+    txn(store, "savings", "2026-11-03", 444, "Transfer from checking", None)
     found = recap.collect(store.conn, "me", NOV)
-    assert (found.money_in_cents, found.money_out_cents) == (0, 30_000)
-    assert [move.id for move in found.moves] == [paid]
+    assert (found.money_in_cents, found.money_out_cents) == (1, 30_000)
+    assert [move.cents for move in found.moves] == [444, 30_000]
     assert paid not in {payment.id for payment in found.payments}
     assert found.title == "full"
 
@@ -216,11 +225,16 @@ def test_no_title_for_an_unsorted_or_refunded_payment(store: Records) -> None:
     """Neither says that the month had one big purchase."""
     spend(store, "Food", 1, *(f"11-{day:02d}" for day in range(1, 29)))
     spend(store, None, 900, "11-05", payee="Broker")
-    assert recap.collect(store.conn, "me", NOV).title == "full"
-    spend(store, "Home goods", 5000, "11-10", payee="SQ *SOFA SHOP")
-    assert recap.collect(store.conn, "me", NOV).title == "big"
+    found = recap.collect(store.conn, "me", NOV)
+    assert (found.title, found.biggest) == ("full", None)
+    sofa = txn(store, "acct", "2026-11-10", -5000, "SQ *SOFA SHOP", "Home goods")
+    spend(store, None, 6000, "11-11", payee="Broker")
+    found = recap.collect(store.conn, "me", NOV)
+    assert (found.title, found.biggest) == ("big", sofa)
     txn(store, "acct", "2026-11-09", 5000, "Sofa Shop", None)
     txn(store, "acct", "2026-11-12", 5000, "Other Shop", None)
+    account(store, "mom", "hers")
+    txn(store, "hers", "2026-11-12", 5000, "Sofa Shop", None)
     assert recap.collect(store.conn, "me", NOV).title == "big"
     txn(store, "acct", "2026-12-02", 5000, "Sofa Shop", None)
     assert recap.collect(store.conn, "me", NOV).title == "full"
@@ -304,6 +318,9 @@ def test_net_worth_over_six_months(store: Records) -> None:
     found = recap.collect(store.conn, "me", NOV)
     assert [end.cents for end in found.net_worth] == [50, 60, 70, 80, 90, 150]
     assert (found.net_worth[-1], found.net_worth_change_cents) == (MonthEnd(NOV, 150), 60)
+    account(store, "mom", "hers")
+    balance(store, "hers", "2026-11-10", 7)
+    assert recap.collect(store.conn, "me", NOV) == found
     account(store, "me", "savings")
     balance(store, "savings", "2026-10-15", 9000)
     found = recap.collect(store.conn, "me", NOV)

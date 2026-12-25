@@ -84,9 +84,11 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
-- The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
-  passkey rule as the Finance page (`finance_closes.py`). The scheduler daemon reads them (`mr1`,
-  `mr2`, `mr1f`); Brain's routes (`mr3`) come next, and the page itself waits for a picture.
+- Finance shows the filed months as monthly recaps, a full-screen story per month with the plain
+  report behind its last card (`mr1` to `mr3`, `rc1` to `rc4`; `personal/recap.py`,
+  `pages/finance/Recaps.tsx`). A card is left out when the statements can't back it. Finance's own
+  cash flow and budgets still count paying off an imported card as spending; the recap doesn't
+  (`transfers.own_moves`).
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
   real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
@@ -97,7 +99,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   with tests of the routes (`rq5t`, `rq5u`).
   The rest stays "not built" until the bodies are in. The page is built (`/idea-chats`): a box under each of Spark's
   questions, the framed idea with changes, the approval and the way to the install. New
-  work and "Your requests" on Jobs show only once it opens. To open it, wire `rfi5` and `rq6`,
+  work and "Your requests" on Jobs show only once it opens. To open it, wire `rfi5`,
   check the page on real answers, then set `cleared` in `build.py`.
 
 ## Brain updates

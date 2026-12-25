@@ -385,6 +385,33 @@ export function figureSources(
   };
 }
 
+/** The months with a filed report; only the Owner has any. */
+export const closes = (world: MockWorld, principal: string): Schemas["FinanceCloses"] => ({
+  months: principal === "owner" ? world.fixtures.closes.map(([month]) => month) : [],
+});
+
+/** One month's filed report. */
+export function close(world: MockWorld, principal: string, month: string): Schemas["FinanceClose"] {
+  const found = principal === "owner" && world.fixtures.closes.find(([name]) => name === month);
+  if (!found) throw notFound("No close is filed for that month.");
+  return { month, text: found[1] };
+}
+
+/** The covers of the Owner's recaps; the parents have none. */
+export const recaps = (world: MockWorld, principal: string): Schemas["FinanceRecaps"] => ({
+  recaps:
+    principal === "owner"
+      ? world.fixtures.recaps.map(({ month, title }) => ({ month, title }))
+      : [],
+});
+
+/** One month's recap. */
+export function recap(world: MockWorld, principal: string, month: string): Schemas["FinanceRecap"] {
+  const found = principal === "owner" && world.fixtures.recaps.find((one) => one.month === month);
+  if (!found) throw notFound("That month has no recap.");
+  return found;
+}
+
 /** Imports a statement for one account or a new one; each import spends a passkey proof. */
 export function importStatement(
   world: MockWorld,

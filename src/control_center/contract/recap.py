@@ -83,6 +83,7 @@ class FinanceRecap(ContractModel):
 
     `waiting` names the accounts whose statements may leave out part of the month; the totals are
     null while there are any. `moves` are payments between own accounts, which don't count.
+    `biggest` is the id of the payment that the title "big" is about.
     """
 
     month: str
@@ -100,3 +101,4 @@ class FinanceRecap(ContractModel):
     net_worth: list[RecapMonthEnd]
     net_worth_change_cents: int | None
     title: RecapTitle | None
+    biggest: str | None
