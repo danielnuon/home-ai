@@ -49,4 +49,6 @@ def publish_build(path: Path, commit_file: Path, status: BuildStatus) -> None:
     ) as staged:
         json.dump(payload, staged)
         staged.close()
+        # Make the export readable by other users (e.g. release check runs as Owner)
+        Path(staged.name).chmod(0o644)
         Path(staged.name).replace(path)

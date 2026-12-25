@@ -46,6 +46,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
+import { loadPage } from "./shell/pageLoad";
 
 /** One page of Brain. */
 export interface PageRoute {
@@ -66,7 +67,7 @@ const route = (
   icon: LucideIcon,
   page: () => Promise<{ default: ComponentType }>,
   extra: Partial<Pick<PageRoute, "badge" | "inNav" | "feature">> = {},
-): PageRoute => ({ path, label, icon, inNav: true, page: lazy(page), ...extra });
+): PageRoute => ({ path, label, icon, inNav: true, page: lazy(() => loadPage(page)), ...extra });
 
 /** All pages. The first is the home page. */
 export const ROUTES: PageRoute[] = [

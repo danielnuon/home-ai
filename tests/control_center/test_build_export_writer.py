@@ -1,6 +1,7 @@
 """Tests for build_export.publish_build (decision 230)."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -112,5 +113,53 @@ def test_json_dump_oserror_removes_temp(tmp_path: Path) -> None:
         mp.setattr(json, "dump", failing_dump)
         publish_build(export_path, commit_file, status)
 
+    tmp_files = list(tmp_path.glob("*.tmp"))
+    assert len(tmp_files) == 0
+
+
+def test_export_file_is_readable_by_others(tmp_path: Path) -> None:
+    """After a successful publish the export file has mode 0o644."""
+    export_path = tmp_path / "build.json"
+    commit_file = tmp_path / "COMMIT"
+    commit_file.write_text(COMMIT_SHA)
+    status = _make_status(live=True)
+    publish_build(export_path, commit_file, status)
+    import stat as stat_module
+
+    assert stat_module.S_IMODE(export_path.stat().st_mode) == 0o644
+
+
+def test_export_file_is_readable_by_others_with_restrictive_umask(tmp_path: Path) -> None:
+    """Even with umask 0o077 the export file has mode 0o644."""
+    export_path = tmp_path / "build.json"
+    commit_file = tmp_path / "COMMIT"
+    commit_file.write_text(COMMIT_SHA)
+    status = _make_status(live=True)
+    old_umask = os.umask(0o077)
+    try:
+        publish_build(export_path, commit_file, status)
+    finally:
+        os.umask(old_umask)
+    import stat as stat_module
+
+    assert stat_module.S_IMODE(export_path.stat().st_mode) == 0o644
+
+
+def test_chmod_oserror_preserves_bytes_and_removes_temp(tmp_path: Path) -> None:
+    """When chmod raises OSError the error propagates, bytes are unchanged and no *.tmp is left."""
+    export_path = tmp_path / "build.json"
+    export_path.write_text("old content")
+    commit_file = tmp_path / "COMMIT"
+    commit_file.write_text(COMMIT_SHA)
+    status = _make_status(live=True)
+
+    def failing_chmod(self, mode: int) -> None:
+        raise OSError("chmod failed")
+
+    with pytest.raises(OSError, match="chmod failed"), pytest.MonkeyPatch.context() as mp:
+        mp.setattr(Path, "chmod", failing_chmod)
+        publish_build(export_path, commit_file, status)
+
+    assert export_path.read_text() == "old content"
     tmp_files = list(tmp_path.glob("*.tmp"))
     assert len(tmp_files) == 0

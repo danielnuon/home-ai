@@ -79,23 +79,22 @@ def test_vault_watch_sleep_times_are_valid() -> None:
     backends = _make_backends()
     backends.vault.fingerprint.side_effect = ["a", "a", "b", "b", "c"]
 
-    sleep_side_effect: list = [None, None, None, None, asyncio.CancelledError()]
-    sleep_calls_list: list[float] = []
+    sleep_mock = AsyncMock(side_effect=[None, None, None, None, asyncio.CancelledError()])
 
     async def _run() -> None:
-        async def _track_sleep(delay: float) -> None:
-            sleep_calls_list.append(delay)
-
         with patch(
             "control_center.app.asyncio.sleep",
-            new=AsyncMock(side_effect=sleep_side_effect),
+            new=sleep_mock,
         ):
             await watch_vault(backends)
 
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(_run())
 
-    for delay in sleep_calls_list:
+    calls = sleep_mock.call_args_list
+    assert len(calls) == 5
+    for c in calls:
+        delay = c[0][0]
         assert 0 < delay <= 3
 
 
