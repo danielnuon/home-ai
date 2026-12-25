@@ -179,47 +179,36 @@ def save(root: Path, change: Change) -> None:
             ``OSError`` and for a link, ``from None``.
     """
     folder = root / layout.SYSTEM / FOLDER
-    with suppress(FileExistsError):
-        os.mkdir(folder, 0o700)
     fd: int | None = None
     tmp_fd: int | None = None
     try:
+        with suppress(FileExistsError):
+            os.mkdir(folder, 0o700)
         fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         name = f"{change.id}.json"
         tmp = f".{change.id}.tmp"
         with suppress(FileNotFoundError):
             os.remove(tmp, dir_fd=fd)
-        try:
-            tmp_fd = os.open(
-                tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd
-            )
-        except OSError:
-            os.close(fd)
-            fd = None
-            raise ChangeError("The change couldn't be recorded, so nothing was changed.") from None
-        try:
-            text = json.dumps(_record(change))
-            encoded = text.encode("utf-8")
-            os.write(tmp_fd, encoded)
-            os.fsync(tmp_fd)
-            os.close(tmp_fd)
-            tmp_fd = None
-            os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
-            os.fsync(fd)
-        except OSError:
-            if tmp_fd is not None:
-                os.close(tmp_fd)
-                tmp_fd = None
-            with suppress(Exception):
-                os.remove(tmp, dir_fd=fd)
-            os.close(fd)
-            fd = None
-            raise ChangeError("The change couldn't be recorded, so nothing was changed.") from None
-        os.close(fd)
-        fd = None
+        tmp_fd = os.open(
+            tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd
+        )
+        text = json.dumps(_record(change))
+        encoded = text.encode("utf-8")
+        offset = 0
+        while offset < len(encoded):
+            written = os.write(tmp_fd, encoded[offset:])
+            offset += written
+        os.fsync(tmp_fd)
+        os.close(tmp_fd)
+        tmp_fd = None
+        os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+        os.fsync(fd)
     except OSError:
         if tmp_fd is not None:
             os.close(tmp_fd)
+            tmp_fd = None
+        with suppress(Exception):
+            os.remove(tmp, dir_fd=fd)
         if fd is not None:
             os.close(fd)
         raise ChangeError("The change couldn't be recorded, so nothing was changed.") from None

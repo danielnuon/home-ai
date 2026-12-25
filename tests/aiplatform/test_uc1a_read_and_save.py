@@ -267,3 +267,249 @@ class TestSave:
         # The symlink target stays empty
         files = list(other.iterdir())
         assert len(files) == 0
+
+    def test_symbolic_link_via_notes_path_raises(self, tmp_path: Path) -> None:
+        """A symbolic link via notes/ raises the fixed sentence (not path refusal)."""
+        vault = _build_vault(tmp_path)
+        notes_dir = vault / layout.CLASS_DIRS[DataClass.PUBLIC] / "notes"
+        target = notes_dir / "real.md"
+        target.write_text("real")
+        link = notes_dir / "link.md"
+        link.symlink_to(target)
+        with pytest.raises(ValueError, match=r"That note can't be changed here."):
+            read_note(vault, DataClass.PUBLIC, "notes/link.md")
+
+    def test_hard_linked_note_via_notes_path_raises(self, tmp_path: Path) -> None:
+        """A hard-linked note via notes/ raises the fixed sentence (not path refusal)."""
+        vault = _build_vault(tmp_path)
+        notes_dir = vault / layout.CLASS_DIRS[DataClass.PUBLIC] / "notes"
+        target = notes_dir / "real.md"
+        target.write_bytes(b"hard link")
+        link = notes_dir / "hard.md"
+        os.link(target, link)
+        with pytest.raises(ValueError, match=r"That note can't be changed here."):
+            read_note(vault, DataClass.PUBLIC, "notes/hard.md")
+
+    def test_save_move_record_full_dict(self, tmp_path: Path) -> None:
+        """The file read with json.loads is the exact expected dict with action, undoes, state."""
+        vault = _build_vault(tmp_path)
+        edits = (
+            Edit(rel="notes/new.md", before=None, after="new text"),
+            Edit(rel="notes/old.md", before="old text", after=None),
+        )
+        change = _make_change(edits=edits)
+        save(vault, change)
+
+        filepath = vault / layout.SYSTEM / FOLDER / f"{change.id}.json"
+        assert filepath.exists()
+        with open(filepath) as f:
+            obj = json.loads(f.read())
+        expected = {
+            "version": 1,
+            "id": change.id,
+            "at": change.at,
+            "actor": change.actor,
+            "kind": change.kind,
+            "cls": change.cls.name.lower(),
+            "edits": [
+                {"rel": "notes/new.md", "before": None, "after": "new text"},
+                {"rel": "notes/old.md", "before": "old text", "after": None},
+            ],
+            "action": change.action,
+            "undoes": change.undoes,
+            "state": change.state,
+        }
+        assert obj == expected
+
+    def test_same_id_replaces_all_files(self, tmp_path: Path) -> None:
+        """Saving the same id replaces it; folder holds only that one file, no hidden ones."""
+        vault = _build_vault(tmp_path)
+        change1 = _make_change(state="started")
+        save(vault, change1)
+
+        # Pre-create a leftover .tmp file
+        folder = vault / layout.SYSTEM / FOLDER
+        leftover = folder / f".{change1.id}.tmp"
+        leftover.write_text("junk")
+
+        change2 = _make_change(state="done")
+        save(vault, change2)
+
+        # List every file including hidden ones
+        all_files = list(folder.iterdir())
+        assert len(all_files) == 1
+        assert all_files[0].name == f"{change1.id}.json"
+
+        with open(all_files[0]) as f:
+            obj = json.loads(f.read())
+        assert obj["state"] == "done"
+
+    def test_save_same_id_os_replace_fails_preserves_earlier(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Saving the same id again with os.replace failing keeps the earlier record's text."""
+        vault = _build_vault(tmp_path)
+
+        change1 = _make_change()
+        save(vault, change1)
+
+        def failing_replace(*args, **kwargs):
+            raise OSError("replace error")
+
+        monkeypatch.setattr(os, "replace", failing_replace)
+
+        with pytest.raises(
+            ValueError, match=r"The change couldn't be recorded, so nothing was changed."
+        ):
+            save(vault, change1)
+
+        folder = vault / layout.SYSTEM / FOLDER
+        tmp_files = list(folder.glob(".*.tmp"))
+        assert len(tmp_files) == 0
+        existing = folder / f"{change1.id}.json"
+        assert existing.exists()
+
+    def test_os_write_partial_stores_whole_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """os.write that writes at most 100 bytes per call still stores the whole record."""
+        vault = _build_vault(tmp_path)
+        change = _make_change()
+
+        original_write = os.write
+
+        def limited_write(fd: int, data: bytes) -> int:
+            return original_write(fd, data[:100])
+
+        monkeypatch.setattr(os, "write", limited_write)
+
+        save(vault, change)
+
+        filepath = vault / layout.SYSTEM / FOLDER / f"{change.id}.json"
+        with open(filepath) as f:
+            obj = json.loads(f.read())
+        assert obj["id"] == change.id
+        assert obj["state"] == change.state
+
+    def test_no_system_folder_gives_fixed_sentence(self, tmp_path: Path) -> None:
+        """No _system folder gives the fixed sentence."""
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        # Do not create _system at all
+
+        change = _make_change()
+        with pytest.raises(
+            ValueError, match=r"The change couldn't be recorded, so nothing was changed."
+        ):
+            save(vault, change)
+
+    def test_path_traversal_cause_none(self, tmp_path: Path) -> None:
+        """__cause__ is None when path traversal is refused."""
+        vault = _build_vault(tmp_path)
+        with pytest.raises(ValueError, match=r"That note can't be changed here."):
+            try:
+                read_note(vault, DataClass.PUBLIC, "../x.md")
+            except ValueError as exc:
+                assert exc.__cause__ is None
+                raise
+
+    def test_symlink_cause_none(self, tmp_path: Path) -> None:
+        """__cause__ is None when a symlink note is refused."""
+        vault = _build_vault(tmp_path)
+        notes_dir = vault / layout.CLASS_DIRS[DataClass.PUBLIC] / "notes"
+        target = notes_dir / "real.md"
+        target.write_text("real")
+        link = notes_dir / "link.md"
+        link.symlink_to(target)
+        with pytest.raises(ValueError, match=r"That note can't be changed here."):
+            try:
+                read_note(vault, DataClass.PUBLIC, "notes/link.md")
+            except ValueError as exc:
+                assert exc.__cause__ is None
+                raise
+
+    def test_hard_link_cause_none(self, tmp_path: Path) -> None:
+        """__cause__ is None when a hard-linked note is refused."""
+        vault = _build_vault(tmp_path)
+        notes_dir = vault / layout.CLASS_DIRS[DataClass.PUBLIC] / "notes"
+        target = notes_dir / "hard_real.md"
+        target.write_bytes(b"hard link")
+        link = notes_dir / "hard.md"
+        os.link(target, link)
+        with pytest.raises(ValueError, match=r"That note can't be changed here."):
+            try:
+                read_note(vault, DataClass.PUBLIC, "notes/hard.md")
+            except ValueError as exc:
+                assert exc.__cause__ is None
+                raise
+
+    def test_over_limit_cause_none(self, tmp_path: Path) -> None:
+        """__cause__ is None when a note exceeds the byte limit."""
+        vault = _build_vault(tmp_path)
+        cls = DataClass.PUBLIC
+        rel = "notes/long.md"
+        data = b"x" * (notes.MAX_NOTE_BYTES + 1)
+        _write_note_raw(vault, cls, rel, data)
+        with pytest.raises(ValueError, match=r"That note can't be changed here."):
+            try:
+                read_note(vault, cls, rel)
+            except ValueError as exc:
+                assert exc.__cause__ is None
+                raise
+
+    def test_non_utf8_cause_none(self, tmp_path: Path) -> None:
+        """__cause__ is None when bytes are not UTF-8."""
+        vault = _build_vault(tmp_path)
+        cls = DataClass.PUBLIC
+        rel = "notes/bad.md"
+        _write_note_raw(vault, cls, rel, b"\xff\xfe")
+        with pytest.raises(ValueError, match=r"That note can't be changed here."):
+            try:
+                read_note(vault, cls, rel)
+            except ValueError as exc:
+                assert exc.__cause__ is None
+                raise
+
+    def test_no_system_folder_cause_none(self, tmp_path: Path) -> None:
+        """__cause__ is None when _system folder is missing."""
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        change = _make_change()
+        with pytest.raises(
+            ValueError, match=r"The change couldn't be recorded, so nothing was changed."
+        ):
+            try:
+                save(vault, change)
+            except ValueError as exc:
+                assert exc.__cause__ is None
+                raise
+
+    def test_os_replace_fails_cause_none(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """__cause__ is None when os.replace raises OSError."""
+        import tempfile
+
+        def failing_replace(*args, **kwargs):
+            raise OSError("replace error")
+
+        monkeypatch.setattr(os, "replace", failing_replace)
+        with tempfile.TemporaryDirectory() as td:
+            v3 = Path(td) / "vault"
+            v3.mkdir()
+            system = v3 / layout.SYSTEM
+            system.mkdir()
+            for c in DataClass:
+                class_dir = v3 / layout.CLASS_DIRS[c]
+                class_dir.mkdir()
+                for sub in layout.SUBDIRS[c]:
+                    (class_dir / sub).mkdir()
+            change = _make_change()
+            with pytest.raises(
+                ValueError, match=r"The change couldn't be recorded, so nothing was changed."
+            ):
+                try:
+                    save(v3, change)
+                except ValueError as exc:
+                    assert exc.__cause__ is None
+                    raise
