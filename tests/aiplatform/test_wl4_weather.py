@@ -225,6 +225,122 @@ class TestParsePlace:
         with pytest.raises(WeatherError):
             parse_place(data)
 
+    def test_latitude_90_passes(self) -> None:
+        """Latitude of 90 passes."""
+        data = {
+            "results": [
+                {
+                    "name": "North Pole",
+                    "latitude": 90,
+                    "longitude": 0,
+                }
+            ]
+        }
+        place = parse_place(data)
+        assert place is not None
+        assert place.latitude == 90
+
+    def test_latitude_minus_90_passes(self) -> None:
+        """Latitude of -90 passes."""
+        data = {
+            "results": [
+                {
+                    "name": "South Pole",
+                    "latitude": -90,
+                    "longitude": 0,
+                }
+            ]
+        }
+        place = parse_place(data)
+        assert place is not None
+        assert place.latitude == -90
+
+    def test_latitude_90_5_raises(self) -> None:
+        """Latitude of 90.5 raises WeatherError."""
+        data = {
+            "results": [
+                {
+                    "name": "Test",
+                    "latitude": 90.5,
+                    "longitude": 0,
+                }
+            ]
+        }
+        with pytest.raises(WeatherError):
+            parse_place(data)
+
+    def test_latitude_minus_90_5_raises(self) -> None:
+        """Latitude of -90.5 raises WeatherError."""
+        data = {
+            "results": [
+                {
+                    "name": "Test",
+                    "latitude": -90.5,
+                    "longitude": 0,
+                }
+            ]
+        }
+        with pytest.raises(WeatherError):
+            parse_place(data)
+
+    def test_longitude_180_passes(self) -> None:
+        """Longitude of 180 passes."""
+        data = {
+            "results": [
+                {
+                    "name": "Test",
+                    "latitude": 0,
+                    "longitude": 180,
+                }
+            ]
+        }
+        place = parse_place(data)
+        assert place is not None
+        assert place.longitude == 180
+
+    def test_longitude_minus_180_passes(self) -> None:
+        """Longitude of -180 passes."""
+        data = {
+            "results": [
+                {
+                    "name": "Test",
+                    "latitude": 0,
+                    "longitude": -180,
+                }
+            ]
+        }
+        place = parse_place(data)
+        assert place is not None
+        assert place.longitude == -180
+
+    def test_longitude_180_5_raises(self) -> None:
+        """Longitude of 180.5 raises WeatherError."""
+        data = {
+            "results": [
+                {
+                    "name": "Test",
+                    "latitude": 0,
+                    "longitude": 180.5,
+                }
+            ]
+        }
+        with pytest.raises(WeatherError):
+            parse_place(data)
+
+    def test_longitude_minus_180_5_raises(self) -> None:
+        """Longitude of -180.5 raises WeatherError."""
+        data = {
+            "results": [
+                {
+                    "name": "Test",
+                    "latitude": 0,
+                    "longitude": -180.5,
+                }
+            ]
+        }
+        with pytest.raises(WeatherError):
+            parse_place(data)
+
 
 class TestForecastPath:
     """Tests for forecast_path."""
@@ -272,6 +388,37 @@ class TestForecastPath:
         ]
         assert qs["temperature_unit"] == ["celsius"]
         assert qs["wind_speed_unit"] == ["kmh"]
+
+    def test_wind_in_kmh_full_format(self) -> None:
+        """Wind speed in km/h is formatted as '14 km/h'."""
+        place = Place("Test", 40.0, -74.0, False)
+        forecast_data = {
+            "current": {
+                "time": "2026-12-24T09:00",
+                "interval": 900,
+                "temperature_2m": 20.0,
+                "apparent_temperature": 18.0,
+                "weather_code": 0,
+                "wind_speed_10m": 14.0,
+            },
+            "daily": {
+                "time": ["2026-12-24"],
+                "weather_code": [0],
+                "temperature_2m_max": [22.0],
+                "temperature_2m_min": [12.0],
+                "precipitation_probability_max": [30],
+            },
+        }
+        result = parse_forecast(forecast_data, place, 1)
+        assert result["now"]["wind"] == "14 km/h"
+
+    def test_forecast_path_full_with_timezone(self) -> None:
+        """forecast_path includes timezone=auto in full output."""
+        place = Place("Test", 40.0, -74.0, False)
+        url = forecast_path(place, 3)
+        parsed = urlparse(url)
+        qs = parse_qs(parsed.query, keep_blank_values=True)
+        assert qs["timezone"] == ["auto"]
 
 
 class TestParseForecast:
@@ -978,9 +1125,10 @@ class TestDateValidation:
 class TestGeocoderResultsEdgeCases:
     """Test geocoder results edge cases: null, 0, "", {"a": 1}."""
 
-    def test_results_null_returns_none(self) -> None:
-        """{'results': None} returns None."""
-        assert parse_place({"results": None}) is None
+    def test_results_null_raises(self) -> None:
+        """{'results': None} raises WeatherError."""
+        with pytest.raises(WeatherError):
+            parse_place({"results": None})
 
     def test_results_zero_raises(self) -> None:
         """{'results': 0} raises WeatherError."""

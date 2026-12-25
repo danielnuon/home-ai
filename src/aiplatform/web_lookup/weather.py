@@ -162,10 +162,10 @@ def parse_place(data: Any) -> Place | None:
     if not isinstance(data, dict):
         raise WeatherError("unexpected answer")
 
-    results = data.get("results")
-    if results is None:
+    if "results" not in data:
         return None
 
+    results = data["results"]
     if not isinstance(results, list):
         raise WeatherError("unexpected answer")
 
@@ -239,7 +239,7 @@ def _parse_weather_code(val: Any) -> str:
     if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
         raise WeatherError("unexpected answer")
     code = int(val)
-    if float(val) != code:
+    if val != code:
         return "unknown"
     return CODES.get(code, "unknown")
 
