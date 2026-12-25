@@ -252,7 +252,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   to ag16; ag15b gives a look ids starting with `suggest-`, since `atlas-` marks work the Owner sent
   through Atlas), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
-  with the passkey, and the two-week approval rate.
+  with the passkey, and the two-week approval rate. Written so far: the candidate rules but the final
+  pick (ag5) and the gate's part (ag7).
 - **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.
@@ -267,13 +268,15 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   three times and open up to three pages per question, through Tavily without an account (the Owner's
   choice). After `wl13` it needs a desk step: the policy's `lookup` hosts, the home town and the
   planted-instruction check (`wl17`) on the real model.
-- **Atlas sees and directs the build** (decision 269, spec v2 §19): contracts and task specs only,
-  nothing is connected yet. Reading comes first (ad1 to ad3): Atlas answers from the queue's report,
-  the factory requests and the plan. Then the rules (ad9a to ad11, `scripts/local-coder/directed.py`; ad9a, which decides what counts
-  as Atlas's work and whether it may merge, is written but not connected yet):
-  work sent through Atlas uses one worker at most and merges only with a verdict from Claude or Codex
-  for the exact commit. Then the cards (ad4a to ad7b, `pipeline_engine/build_orders.py`): Atlas
-  proposes, and only the Owner's tap sends. Last comes the card in chat (ad8a, ad8b), whose picture the Owner approved.
+- **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
+  Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
+  installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through
+  Atlas uses one worker at most and merges only with a verdict from Claude or Codex for the exact
+  commit. ad9a, which decides what counts as such work and whether it may merge
+  (`scripts/local-coder/directed.py`), is written but not connected. The cards' text and storage are
+  written too (ad4a, ad4b, `pipeline_engine/build_orders.py`); the tool, routes and service follow
+  (ad5 to ad7b): Atlas proposes, and only the Owner's tap sends. Last comes the card in chat (ad8a,
+  ad8b), whose picture the Owner approved.
 - **Products from one directive** (decision 266, spec v2 §16): designed, not built, and it waits for
   the first working version and factory stage F3. The research service, a repository per product,
   the release service and the Products page are all missing.
