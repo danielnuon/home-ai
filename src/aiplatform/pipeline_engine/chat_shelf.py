@@ -99,8 +99,18 @@ class ChatShelf:
         Returns:
             Its row, or the defaults when it has none.
         """
-        _ = thread_id
-        _not_written("cl1-shelf-store")
+        with self.store.lock:
+            row = self.store._one(
+                "SELECT pinned, archived_at, deleted_at FROM chat_shelf WHERE thread_id = ?",
+                thread_id,
+            )
+        if row is None:
+            return Shelved()
+        return Shelved(
+            pinned=bool(row["pinned"]),
+            archived_at=row["archived_at"],
+            deleted_at=row["deleted_at"],
+        )
 
     def pin(self, thread_id: str, pinned: bool) -> None:
         """Keep a chat at the top of the list, or stop.
@@ -109,8 +119,12 @@ class ChatShelf:
             thread_id: The thread.
             pinned: Whether it is pinned from now on.
         """
-        _ = (thread_id, pinned)
-        _not_written("cl1-shelf-store")
+        with self.store.lock:
+            self.store.conn.execute(
+                "INSERT INTO chat_shelf (thread_id, pinned) VALUES (?, ?)"
+                " ON CONFLICT(thread_id) DO UPDATE SET pinned = excluded.pinned",
+                (thread_id, int(pinned)),
+            )
 
     def archive(self, thread_id: str) -> None:
         """Hide a chat until it is put back. A chat that is archived already keeps its time.
@@ -118,8 +132,14 @@ class ChatShelf:
         Args:
             thread_id: The thread.
         """
-        _ = thread_id
-        _not_written("cl1-shelf-store")
+        now = self.store.now()
+        with self.store.lock:
+            self.store.conn.execute(
+                "INSERT INTO chat_shelf (thread_id, archived_at) VALUES (?, ?)"
+                " ON CONFLICT(thread_id) DO UPDATE SET"
+                " archived_at = COALESCE(chat_shelf.archived_at, excluded.archived_at)",
+                (thread_id, now),
+            )
 
     def delete(self, thread_id: str) -> None:
         """Mark a chat deleted now and take it out of the search. Its words stay.
@@ -131,9 +151,22 @@ class ChatShelf:
 
         Raises:
             ShelfError: :data:`NOT_A_CHAT`, when the thread's kind isn't ``conversation``.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = thread_id
-        _not_written("cl1-shelf-store")
+            KeyError: No such thread.
+        """
+        thread = self.store.thread(thread_id)
+        if thread is None:
+            raise KeyError(thread_id)
+        if thread["kind"] != "conversation":
+            raise ShelfError(NOT_A_CHAT)
+        now = self.store.now()
+        with self.store.lock:
+            self.store.conn.execute(
+                "INSERT INTO chat_shelf (thread_id, deleted_at) VALUES (?, ?)"
+                " ON CONFLICT(thread_id) DO UPDATE SET"
+                " deleted_at = COALESCE(chat_shelf.deleted_at, excluded.deleted_at)",
+                (thread_id, now),
+            )
+        self.unindex(thread_id)
 
     def put_back(self, thread_id: str) -> None:
         """Return a chat to the list: neither archived nor deleted. A pin stays as it was.
@@ -141,8 +174,14 @@ class ChatShelf:
         Args:
             thread_id: The thread.
         """
-        _ = thread_id
-        _not_written("cl1-shelf-store")
+        with self.store.lock:
+            self.store.conn.execute(
+                "INSERT INTO chat_shelf (thread_id, archived_at, deleted_at)"
+                " VALUES (?, NULL, NULL)"
+                " ON CONFLICT(thread_id) DO UPDATE SET"
+                " archived_at = NULL, deleted_at = NULL",
+                (thread_id,),
+            )
 
     def away(self) -> dict[str, Shelved]:
         """Every chat that is archived or deleted, by thread id.
@@ -150,7 +189,19 @@ class ChatShelf:
         Returns:
             The chats; one that is both counts as deleted for whoever reads it.
         """
-        _not_written("cl1-shelf-store")
+        with self.store.lock:
+            rows = self.store._rows(
+                "SELECT thread_id, pinned, archived_at, deleted_at"
+                " FROM chat_shelf WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL"
+            )
+        return {
+            row["thread_id"]: Shelved(
+                pinned=bool(row["pinned"]),
+                archived_at=row["archived_at"],
+                deleted_at=row["deleted_at"],
+            )
+            for row in rows
+        }
 
     def gone_at(self, thread: dict[str, Any]) -> datetime | None:
         """When a chat is gone for good.
