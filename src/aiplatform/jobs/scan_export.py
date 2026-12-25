@@ -115,7 +115,7 @@ def _validate_commit(header: dict[str, Any]) -> None:
         ValueError: If commit is invalid.
     """
     commit = header["commit"]
-    if not isinstance(commit, str) or not _COMMIT_RE.match(commit):
+    if not isinstance(commit, str) or not _COMMIT_RE.fullmatch(commit):
         raise ValueError("commit is not 40 lowercase hex chars")
 
 
@@ -129,7 +129,7 @@ def _validate_scanned(header: dict[str, Any]) -> None:
         ValueError: If scanned is invalid.
     """
     scanned = header["scanned"]
-    if not isinstance(scanned, str) or not _ISO_OFFSET_RE.match(scanned):
+    if not isinstance(scanned, str) or not _ISO_OFFSET_RE.fullmatch(scanned):
         raise ValueError("scanned is not ISO time with offset")
     try:
         datetime.fromisoformat(scanned)
@@ -152,7 +152,7 @@ def _validate_incomplete(header: dict[str, Any]) -> None:
     if len(incomplete) > 20:
         raise ValueError("incomplete has more than 20 entries")
     for item in incomplete:
-        if not isinstance(item, str) or not _INCOMPLETE_RE.match(item):
+        if not isinstance(item, str) or not _INCOMPLETE_RE.fullmatch(item):
             raise ValueError("incomplete entry is invalid")
 
 
@@ -267,12 +267,17 @@ def write(path: Path, export: ScanExport) -> None:
         OSError: If the file system operation fails.
     """
     text = to_text(export)
+    from_text(text, export.repo)
     parent = path.parent
     fd: int | None = None
     tmp_path: str | None = None
     try:
         fd, tmp_path = tempfile.mkstemp(dir=str(parent), prefix=".scan_export_", suffix=".tmp")
-        os.write(fd, text.encode("utf-8"))
+        data = text.encode("utf-8")
+        offset = 0
+        while offset < len(data):
+            written = os.write(fd, data[offset:])
+            offset += written
         os.fsync(fd)
         os.chmod(fd, 0o640)
         os.close(fd)
