@@ -80,7 +80,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   9.3.2) is left for the stage where R1 merges by itself.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The queue
-  exports the rows (`at1`, `at2`, `at2t`); nothing shows them yet.
+  exports the rows (`at1`, `at2`, `at2t`), and Today shows them with acknowledge and snooze
+  (`at3`, `at4`).
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
@@ -342,7 +343,6 @@ answers "not built, and no phase of the plan builds it yet". Scheduling one move
 - Memory: learning from chats, Used memory under a reply.
 - Personal (until Areas replaces it): editing or deleting routing rules, the checklist, undo,
   adding, removing or mapping principals.
-- Today: alerts (not in the v2 Today rollup).
 - Not built and unscheduled: Connections, Recently deleted.
 
 ## Open items

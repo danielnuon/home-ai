@@ -28,9 +28,11 @@ from control_center.backends.errors import (
     StepUpRequiredError,
 )
 from control_center.backends.gate import cards
+from control_center.backends.local_queue import EXPORT_PATH
 from control_center.backends.mock.fixtures import platform as platform_fixtures
 from control_center.backends.mock.gate import APPROVAL_PAGES, UNDO_WINDOW, MockApprovalGate
 from control_center.backends.mock.world import MockWorld
+from control_center.backends.queue_alerts import STORE, QueueAlerts
 from control_center.contract.accounts import (
     NewPasskey,
     Passkey,
@@ -52,6 +54,7 @@ from control_center.contract.gate import (
     StepUpChallenge,
     StepUpProof,
 )
+from control_center.contract.today import Alert, AlertAction
 
 DECIDED_KEPT = 50
 """How many cards Brain decided it keeps showing (newest first), with their result."""
@@ -68,9 +71,15 @@ def _when(seconds: float) -> datetime:
 class GateBridge(MockApprovalGate):
     """`ApprovalGate` backed by the real gate for Phase 4's functions."""
 
-    def __init__(self, world: MockWorld, client: GateClient) -> None:
-        """Use `client` for the gate and `world` for everything later phases own."""
+    def __init__(
+        self, world: MockWorld, client: GateClient, *, alerts: QueueAlerts | None = None
+    ) -> None:
+        """Use `client` for the gate and `world` for everything later phases own.
+
+        `alerts` are Today's; by default the ones in the local queue's export.
+        """
         super().__init__(world)
+        self._alerts = alerts or QueueAlerts(EXPORT_PATH, STORE, world.clock)
         self._client = client
         self._spent: set[str] = set()
         """Proofs the gate already spent on this request, so the mock's display step skips them."""
@@ -84,6 +93,18 @@ class GateBridge(MockApprovalGate):
             self._sync_passkeys()
         except (RefusedError, ConflictError, StepUpRequiredError, NotFoundError, OSError):
             self._world.accounts.passkeys = {}
+
+    # Today's alerts -----------------------------------------------------------------------
+
+    def alerts(self) -> list[Alert]:
+        """What the local queue says needs the Owner and they have not put aside."""
+        return self._alerts.alerts()
+
+    def alert_action(self, alert_id: str, action: AlertAction) -> Alert:
+        """Acknowledge, snooze or reopen one of them, then refresh open Today pages."""
+        changed = self._alerts.act(alert_id, action)
+        self._world.bus.changed("today")
+        return changed
 
     # Plumbing -----------------------------------------------------------------------------
 
