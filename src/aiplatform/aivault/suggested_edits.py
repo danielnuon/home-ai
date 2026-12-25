@@ -10,9 +10,10 @@ so internal text can't reach a public note. Queue tasks ag2 to ag4 write the bod
 docstrings and constants are the contract (pinned in ``test_pivot_contracts.py``).
 """
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import NoReturn
 
@@ -36,22 +37,39 @@ CHANGEABLE = ("areas", "projects", "notes")
 """Sub-folders whose notes ``note.edit`` and ``note.done`` may change; ``note.file`` takes only
 ``captures``."""
 LIMITS = {"title": 120, "next_action": 200, "text": 500, "add": 500}
-"""Most characters in each free-text value; ``text`` and ``add`` may have up to 5 lines."""
+"""Most characters in each free-text value; ``text`` and ``add`` may have up to :data:`MAX_LINES`
+lines."""
 MAX_LINES = 5
 TITLE_CUT = 80
 """A note's title is cut to this many characters (the last one ``…``) inside a sentence."""
 TITLES = {
-    "due": ("Move “{note}” to {day}", "Moved “{note}” to {day}"),
-    "next_action": ("Give “{note}” a next step", "Gave “{note}” a next step"),
-    "status": ("Set “{note}” to {status}", "Set “{note}” to {status}"),
-    "add": ("Add to “{note}”", "Added to “{note}”"),
-    "several": ("Update “{note}”", "Updated “{note}”"),
-    "note.done": ("Mark “{note}” done", "Marked “{note}” done"),
-    "note.file": ("File “{note}” as a {type}", "Filed “{note}” as a {type}"),
-    "note.create": ("Add the {type} “{note}”", "Added the {type} “{note}”"),
+    "due": ("Move " + "\u201c{note}\u201d to {day}", "Moved " + "\u201c{note}\u201d to {day}"),
+    "next_action": (
+        "Give " + "\u201c{note}\u201d a next step",
+        "Gave " + "\u201c{note}\u201d a next step",
+    ),
+    "status": (
+        "Set " + "\u201c{note}\u201d to {status}",
+        "Set " + "\u201c{note}\u201d to {status}",
+    ),
+    "add": ("Add to " + "\u201c{note}\u201d", "Added to " + "\u201c{note}\u201d"),
+    "several": ("Update " + "\u201c{note}\u201d", "Updated " + "\u201c{note}\u201d"),
+    "note.done": ("Mark " + "\u201c{note}\u201d done", "Marked " + "\u201c{note}\u201d done"),
+    "note.file": (
+        "File " + "\u201c{note}\u201d as a {type}",
+        "Filed " + "\u201c{note}\u201d as a {type}",
+    ),
+    "note.create": (
+        "Add the {type} " + "\u201c{note}\u201d",
+        "Added the {type} " + "\u201c{note}\u201d",
+    ),
 }
 """What a suggestion would do and what it did. ``note.edit`` uses the row of its only value, or
 ``several``. ``{day}`` is written like ``January 9``, with the year when it isn't this year's."""
+
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u202e]")
+_DUE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_FRONT_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):")
 
 
 class EditError(ValueError):
@@ -70,15 +88,53 @@ class Built:
 
 
 def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
+    """Body not written yet; queued to task *task* for writing."""  # noqa: DOC502 the queue task writing the body raises it
     raise NotImplementedError(f"written by queue task {task}")
+
+
+def _check_value(key: str, val: str, areas: Collection[str]) -> None:
+    """Validate a single value, raising EditError on failure."""
+    stripped = val.strip()
+    if not stripped:
+        raise EditError("That isn't a change Atlas can suggest.")
+    if stripped != val:
+        raise EditError("That isn't a change Atlas can suggest.")
+    limit = LIMITS.get(key)
+    if limit is not None and len(val) > limit:
+        raise EditError("That isn't a change Atlas can suggest.")
+    if key == "type" and val not in CREATE_TYPES:
+        raise EditError("That isn't a change Atlas can suggest.")
+    if key == "status" and val not in EDIT_STATUSES:
+        raise EditError("That isn't a change Atlas can suggest.")
+    if key == "area" and val not in areas:
+        raise EditError("That isn't a change Atlas can suggest.")
+    if key == "due":
+        if not _DUE_RE.fullmatch(val):
+            raise EditError("That isn't a change Atlas can suggest.")
+        try:
+            date.fromisoformat(val)
+        except ValueError:
+            raise EditError("That isn't a change Atlas can suggest.") from None
+
+
+def _check_text_value(key: str, val: str, areas: Collection[str]) -> None:
+    """Validate text or add values (may contain newlines)."""
+    _check_value(key, val, areas)
+    lines = val.split("\n")
+    if len(lines) > MAX_LINES:
+        raise EditError("That isn't a change Atlas can suggest.")
+    for line in lines:
+        if line == "---":
+            raise EditError("That isn't a change Atlas can suggest.")
+        if _CONTROL_RE.search(line):
+            raise EditError("That isn't a change Atlas can suggest.")
+
+
+def _check_other_value(key: str, val: str, areas: Collection[str]) -> None:
+    """Validate non-text values (no embedded newlines)."""
+    _check_value(key, val, areas)
+    if _CONTROL_RE.search(val):
+        raise EditError("That isn't a change Atlas can suggest.")
 
 
 def check_values(kind: str, values: object, areas: Collection[str]) -> dict[str, str]:
@@ -104,8 +160,29 @@ def check_values(kind: str, values: object, areas: Collection[str]) -> dict[str,
     Raises:
         EditError: "That isn't a change Atlas can suggest." for anything above.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = kind, values, areas
-    _not_written("ag2-suggested-text")
+    if not isinstance(values, dict):
+        raise EditError("That isn't a change Atlas can suggest.")
+    req, opt = VALUES[kind]
+    all_keys = set(req + opt)
+    if not set(values.keys()).issuperset(all_keys):
+        raise EditError("That isn't a change Atlas can suggest.")
+    if not all_keys.issuperset(set(values.keys())):
+        raise EditError("That isn't a change Atlas can suggest.")
+    result: dict[str, str] = {}
+    for key, val in values.items():
+        if not isinstance(val, str):
+            raise EditError("That isn't a change Atlas can suggest.")
+        if key in ("text", "add"):
+            _check_text_value(key, val, areas)
+        else:
+            _check_other_value(key, val, areas)
+        result[key] = val
+    if result.get("type") == "note":
+        if "due" in result:
+            raise EditError("That isn't a change Atlas can suggest.")
+        if "next_action" in result:
+            raise EditError("That isn't a change Atlas can suggest.")
+    return result
 
 
 def changed_text(text: str, front: Mapping[str, str], add: str) -> str:
@@ -134,8 +211,111 @@ def changed_text(text: str, front: Mapping[str, str], add: str) -> str:
         EditError: "That note can't be changed here." when the note has a ``\r``, its front matter
             can't be read, or the result fails a check above.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text, front, add
-    _not_written("ag2-suggested-text")
+    if "\r" in text:
+        raise EditError("That note can't be changed here.")
+
+    from aiplatform.vault import notes as _notes
+
+    try:
+        front_values, body, _ = _notes.split_front_matter(text)
+    except _notes.NoteError:
+        raise EditError("That note can't be changed here.") from None
+
+    if not front_values:
+        return _build_no_front(front, body, add)
+    return _build_with_front(text, front, front_values, body, add)
+
+
+def _build_no_front(front: Mapping[str, str], body: str, add: str) -> str:
+    """Build text when the note has no front matter."""
+    from aiplatform.vault import migrate as _migrate
+
+    if not front:
+        if not add:
+            return body
+        return body + "\n\n" + add + "\n"
+    fm = _migrate.front_matter(front)
+    result = fm + "\n" + body
+    if add:
+        result = result + "\n\n" + add + "\n"
+    _verify_result(result, front, body, add, {})
+    return result
+
+
+def _build_with_front(
+    text: str,
+    front: Mapping[str, str],
+    front_values: dict[str, str],
+    body: str,
+    add: str,
+) -> str:
+    """Build text when the note already has front matter."""
+    from aiplatform.vault import migrate as _migrate
+
+    lines = text.split("\n")
+    end = next((i for i in range(1, len(lines)) if lines[i] == "---"), None)
+    if end is None:
+        raise EditError("That note can't be changed here.")
+
+    new_fm_lines: list[str] = []
+    for i in range(1, end):
+        line = lines[i]
+        if (
+            not line.strip()
+            or line.startswith("#")
+            or line.startswith("- ")
+            or line.startswith("  ")
+        ):
+            new_fm_lines.append(line)
+            continue
+        match = _FRONT_KEY_RE.match(line)
+        if match:
+            key = match.group(1)
+            if key in front:
+                new_fm_lines.append(_migrate.front_matter({key: front[key]}).split("\n")[1])
+            else:
+                new_fm_lines.append(line)
+        else:
+            new_fm_lines.append(line)
+
+    for key in front:
+        if key not in front_values:
+            new_fm_lines.append(_migrate.front_matter({key: front[key]}).split("\n")[1])
+
+    new_fm_lines.append("---")
+    result_lines = lines[:1] + new_fm_lines + lines[end + 1 :]
+    result = "\n".join(result_lines)
+    if add:
+        result = result + "\n\n" + add + "\n"
+    _verify_result(result, front, body, add, {})
+    return result
+
+
+def _verify_result(
+    result: str,
+    front: Mapping[str, str],
+    body: str,
+    add: str,
+    front_values: dict[str, str] | None = None,
+) -> None:
+    """Verify the result can be parsed back correctly."""
+    from aiplatform.vault import notes as _notes
+
+    if len(result.encode()) > _notes.MAX_NOTE_BYTES:
+        raise EditError("That note can't be changed here.")
+    result_values, result_body, _ = _notes.split_front_matter(result)
+    # Check set values are correct
+    for key, val in front.items():
+        if result_values.get(key) != val:
+            raise EditError("That note can't be changed here.")
+    # Check other known values are preserved
+    if front_values is not None:
+        for key, val in front_values.items():
+            if key not in front and result_values.get(key) != val:
+                raise EditError("That note can't be changed here.")
+    expected_body = body + "\n\n" + add if add else body
+    if result_body != expected_body:
+        raise EditError("That note can't be changed here.")
 
 
 def build(  # noqa: PLR0913 -- one change, all of it checked
