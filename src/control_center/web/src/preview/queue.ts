@@ -15,6 +15,7 @@ const job = (id: string, title: string, over: Partial<QueueTask> = {}): QueueTas
   data_class: "internal",
   job: "draft",
   persona: null,
+  held: false,
   waiting: null,
   depends_on: [],
   priority: 50,
@@ -91,6 +92,8 @@ const activity = () =>
     started: index % 4,
     finished: (index * 7) % 5,
     failed: index % 6 === 0 ? 1 : 0,
+    ran: 1 + (index % 3),
+    minutes: 12 * (1 + (index % 3)),
   }));
 
 /** The queue as its export reads. */
@@ -105,6 +108,7 @@ export function localQueue(): LocalQueueOverview {
     stale: false,
     counts,
     tasks,
+    finished_total: (counts.review ?? 0) + (counts.done ?? 0),
     events: [],
     workers: 8,
     activity: activity(),

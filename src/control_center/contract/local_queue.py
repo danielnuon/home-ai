@@ -36,6 +36,8 @@ class QueueTask(ContractModel):
     """The job kind (spec v2 section 9); anything the page does not know reads as code."""
     persona: str | None = None
     """The persona file the job runs as (spec v2 section 6), when the spec names one."""
+    held: bool = False
+    """For a blocked task: it was put on hold by hand, so it did not fail."""
     waiting: str | None
     """For a pending task, why it cannot start yet; None when it is next in line."""
     depends_on: list[str]
@@ -74,6 +76,10 @@ class QueueHour(ContractModel):
     started: int
     finished: int
     failed: int
+    ran: int = 0
+    """Tries that ended in this hour after some work; one that never started is not counted."""
+    minutes: float = 0
+    """How long those tries worked, together."""
 
 
 class QueueReviewList(ContractModel):
@@ -94,6 +100,8 @@ class LocalQueueOverview(ContractModel):
     """The queue has not reported for a long time; launchd may not be starting it."""
     counts: dict[str, int]
     tasks: list[QueueTask]
+    finished_total: int = 0
+    """Every job that passed its checks; ``tasks`` leaves out the oldest of a long queue."""
     events: list[QueueEvent]
     workers: int
     """How many jobs the queue runs at once; two from a queue that does not say."""

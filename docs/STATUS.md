@@ -261,6 +261,15 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   line shows only "Thinking" before the first word, and "Save for after" stays hidden until `sa1`
   to `sa3` are in (`later.py`). Attaching files is still to come. Not yet looked at in the
   installed Brain.
+- **Numbers on the Jobs page**: checked against the queue's own records on 2026-12-24: "Per try"
+  (was "Per job") now averages every try that did some work in the last 24 hours, a job put on
+  hold by hand (`control/<id>.block`) shows as on hold and not as failed, "Lined up" (was "Time
+  left") says what it measures, the work that starts without help, "Passed" and "Pass rate"
+  replace "Finished" and "Passed", since that number never meant merged, and a finished list that
+  was cut says how many jobs there are.
+- **Known-bug check for the local reviewer**: `scripts/local-coder/seeded_review.py` can read the
+  known bugs, build the change that hides one, decide which the local reviewer caught and print the
+  report (se1 to se4). The queue wiring (se5, se6) comes next.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the

@@ -31,6 +31,7 @@ const task = (overrides: Partial<QueueTask>): QueueTask => ({
   data_class: "public",
   job: "code",
   persona: null,
+  held: false,
   waiting: null,
   depends_on: [],
   priority: 50,
@@ -87,11 +88,19 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
       replaced_by: ["p1a", "p1b"],
     }),
   ],
+  finished_total: 2,
   events: [{ time: NOW, task: "i1", event: "claimed", note: "attempt 1" }],
   workers: 2,
   activity: [
-    { hour: NOW, started: 2, finished: 3, failed: 1 },
-    { hour: new Date(Date.now() - 3600_000).toISOString(), started: 1, finished: 1, failed: 0 },
+    { hour: NOW, started: 2, finished: 3, failed: 1, ran: 1, minutes: 20 },
+    {
+      hour: new Date(Date.now() - 3600_000).toISOString(),
+      started: 1,
+      finished: 1,
+      failed: 0,
+      ran: 1,
+      minutes: 40,
+    },
   ],
   reviews: [{ name: "REVIEW-phase11", text: "# Phase 11\n- local/wi2" }],
   ...overrides,
@@ -190,11 +199,11 @@ test("each number opens the jobs behind it", async () => {
   tile("1 Waiting", "next");
   tile("1 In review", "review");
   tile("1 Failed", "failed");
-  tile("4 Finished", "day");
-  tile("80% Passed", "day");
-  tile("30 min Per job", "day");
+  tile("4 Passed", "day");
+  tile("80% Pass rate", "day");
+  tile("30 min Per try", "day");
   // A job just started, 30 min, and one waiting at an 80% pass rate, two at a time.
-  tile("~34 min Time left", "next");
+  tile("~34 min Lined up", "next");
 });
 
 test("a list shows its jobs under the filters and searches them", async () => {
@@ -219,19 +228,19 @@ test("picking an hour on the chart opens that hour's jobs", async () => {
   const second = "2026-12-22T10:00:00+00:00";
   queueAnd(RUN, {
     activity: [
-      { hour: first, started: 1, finished: 2, failed: 1 },
-      { hour: second, started: 1, finished: 5, failed: 0 },
+      { hour: first, started: 1, finished: 2, failed: 1, ran: 3, minutes: 30 },
+      { hour: second, started: 1, finished: 5, failed: 0, ran: 5, minutes: 50 },
     ],
   });
   renderPage(<LocalAgents />, "/agents");
   await screen.findByRole("heading", { name: "Jobs" });
   expect(link(/All 24 hours/)).toHaveAttribute("href", "/agents?show=day");
   fireEvent.change(screen.getByRole("slider", { name: "Hour" }), { target: { value: "0" } });
-  const row = link(/2 finished, 1 failed/);
+  const row = link(/2 passed, 1 failed/);
   expect(row).toHaveAttribute("href", `/agents?show=day&hour=${encodeURIComponent(first)}`);
   expect(screen.getByRole("slider")).toHaveAttribute(
     "aria-valuetext",
-    expect.stringContaining("2 finished, 1 failed"),
+    expect.stringContaining("2 passed, 1 failed"),
   );
 });
 
@@ -456,13 +465,11 @@ test("a deck of twelve builders gives each its own seat, page and face", async (
 
 test("the time left counts every worker", () => {
   const tasks = [task({ id: "a" }), task({ id: "b" })];
-  const ended = { ok: true, exit_status: "Submitted", steps: 9, minutes: 60, note: "", time: NOW };
-  const done = task({ id: "c", state: "done", last_attempt: ended });
   const queue = (workers: number) =>
     overview({
       workers,
-      tasks: [...tasks, done],
-      activity: [{ hour: NOW, started: 1, finished: 1, failed: 0 }],
+      tasks,
+      activity: [{ hour: NOW, started: 1, finished: 1, failed: 0, ran: 1, minutes: 60 }],
     });
   expect(pace(queue(2)).left).toBe(60);
   expect(pace(queue(4)).left).toBe(30);
@@ -533,7 +540,8 @@ test("an hour's jobs are those whose last try ended in it, the end left out", ()
     at("late", "2026-12-22T10:59:59Z"),
     at("after", "2026-12-22T11:00:00Z"),
   ];
-  const activity = [{ hour: "2026-12-22T09:00:00+00:00", started: 0, finished: 4, failed: 0 }];
+  const from = "2026-12-22T09:00:00+00:00";
+  const activity = [{ hour: from, started: 0, finished: 4, failed: 0, ran: 4, minutes: 4 }];
   const view = overview({ tasks, activity });
   expect(jobsFor("day", view, hour).map((each) => each.id)).toEqual(["late", "start"]);
   expect(jobsFor("day", view)).toHaveLength(4);
@@ -640,4 +648,26 @@ test("New work and the requests show only while the idea chat is open", async ()
   await waitFor(() => expect(sent.some((one) => one.path === "/api/v1/build")).toBe(true));
   expect(screen.queryByRole("link", { name: "New work" })).not.toBeInTheDocument();
   expect(sent.some((one) => one.path === "/api/v1/idea-chats")).toBe(false);
+});
+
+test("a job put on hold by hand waits, and is not one that failed", async () => {
+  const stopped = { state: "blocked", attempts: 1 } as const;
+  const held = task({ id: "h", title: "Held job", held: true, depends_on: ["f"], ...stopped });
+  const tasks = [held, task({ id: "f", title: "Broken job", ...stopped }), task({ id: "n" })];
+  const queue = overview({ tasks });
+  expect(jobsFor("failed", queue).map(({ id }) => id)).toEqual(["f"]);
+  expect(jobsFor("next", queue).map(({ id }) => id)).toEqual(["n", "h"]);
+  expect(outcome(held).label).toBe("On hold");
+  expect(waitsFor(held, tasks)).toBe("On hold");
+  queueAnd({}, { tasks });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("link", { name: "1 Failed" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "2 Waiting" })).toBeInTheDocument();
+});
+
+test("a finished list that was cut says how many there are", async () => {
+  queueAnd({}, { finished_total: 869 });
+  renderPage(<LocalAgents />, "/agents?show=finished");
+  expect(await screen.findByRole("link", { name: "Finished 869" })).toBeInTheDocument();
+  expect(screen.getByText(/The newest 2 of 869\./)).toBeInTheDocument();
 });

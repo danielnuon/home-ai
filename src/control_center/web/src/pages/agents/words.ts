@@ -50,6 +50,9 @@ const OUTCOMES: Record<QueueTask["state"], StatusLabel> = {
   superseded: { status: "neutral", label: "Replaced" },
 };
 
+/** Whether a job stopped by itself and needs a look; one put on hold by hand did not fail. */
+export const hasFailed = (task: QueueTask) => task.state === "blocked" && !task.held;
+
 /** How a job stands. A finished note is ready to read; finished code waits for its review. */
 export function outcome(task: QueueTask): StatusLabel {
   if (task.state === "running" && task.overdue) {
@@ -58,6 +61,7 @@ export function outcome(task: QueueTask): StatusLabel {
   if (task.state === "review" && task.job !== "code") {
     return { status: "healthy", label: "Ready to read" };
   }
+  if (task.state === "blocked" && task.held) return { status: "neutral", label: "On hold" };
   return OUTCOMES[task.state];
 }
 
@@ -99,6 +103,7 @@ export function blockers(task: QueueTask, tasks: QueueTask[]): QueueTask[] {
 
 /** What a waiting job waits for: the job before it by name, or its turn. */
 export function waitsFor(task: QueueTask, tasks: QueueTask[]): string {
+  if (task.held) return "On hold";
   const [before] = blockers(task, tasks);
   if (before) return `After “${titleOf(before)}”`;
   return task.waiting ? "On hold" : "Next in line";
@@ -141,12 +146,16 @@ export function finished(tasks: QueueTask[]): QueueTask[] {
   return tasks.filter((t) => t.state === "review" || t.state === "done").sort(newestFirst);
 }
 
-/** The waiting jobs in the order they will run: those that can start first, then by priority. */
+/**
+ * The waiting jobs in the order they will run: those that can start first, then by priority. Jobs
+ * on hold come last.
+ */
 export function upNext(tasks: QueueTask[]): QueueTask[] {
   return tasks
-    .filter((task) => task.state === "pending")
+    .filter((task) => task.state === "pending" || (task.state === "blocked" && task.held))
     .sort(
       (a, b) =>
+        Number(a.held) - Number(b.held) ||
         Number(Boolean(a.waiting)) - Number(Boolean(b.waiting)) ||
         a.priority - b.priority ||
         a.id.localeCompare(b.id),
@@ -157,14 +166,6 @@ export function upNext(tasks: QueueTask[]): QueueTask[] {
 export function endedIn(task: QueueTask, from: number, to: number): boolean {
   const at = Date.parse(task.last_attempt?.time ?? "");
   return at >= from && at < to;
-}
-
-/** Minutes a try took on average, over the jobs whose last try ended since `from`; null if none. */
-export function averageMinutes(tasks: QueueTask[], from: number): number | null {
-  const took = tasks
-    .filter((task) => endedIn(task, from, Infinity))
-    .flatMap((task) => task.last_attempt?.minutes ?? []);
-  return took.length ? took.reduce((a, b) => a + b, 0) / took.length : null;
 }
 
 /** "10 min" or "5 h". */
