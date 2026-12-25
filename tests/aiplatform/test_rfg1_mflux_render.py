@@ -1,9 +1,11 @@
 """Tests for mflux_render module."""
 
 import json
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +18,17 @@ from aiplatform.inference.mflux_render import (
     mflux_argv,
     mflux_render,
 )
+
+
+@pytest.fixture(autouse=True)
+def _start_with_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start the fake script through Python; the sandbox's /tmp is not executable."""
+    real = subprocess.Popen
+
+    def launch(argv: list[str], **options: Any) -> Any:
+        return real([sys.executable, *argv], **options)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
 
 
 def _make_fake_mflux(tmp_path: Path, exit_code: int = 0, body: bytes | None = None) -> Path:
@@ -208,7 +221,7 @@ class TestMfluxRender:
 
         # The script receives the mflux_argv values (argv[1:] if sys.executable was prepended)
         binary_str = str(fake)
-        mflux_argv = argv[1:] if argv[0] == sys.executable else argv
+        mflux_argv = argv
 
         # The prompt file path is in a temp directory, not tmp_path
         # Extract the prompt file path from the argv
@@ -282,7 +295,7 @@ class TestMfluxRender:
         with open(tmp_path / "argv.json") as f:
             argv = json.load(f)
 
-        mflux_argv = argv[1:] if argv[0] == sys.executable else argv
+        mflux_argv = argv
 
         assert "--seed" in mflux_argv
         idx = mflux_argv.index("--seed")
@@ -302,7 +315,7 @@ class TestMfluxRender:
         with open(tmp_path / "argv.json") as f:
             argv = json.load(f)
 
-        mflux_argv = argv[1:] if argv[0] == sys.executable else argv
+        mflux_argv = argv
 
         assert "--seed" in mflux_argv
         idx = mflux_argv.index("--seed")
