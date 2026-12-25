@@ -117,6 +117,36 @@ def test_stop_ends_the_reply_being_written(client: TestClient) -> None:
     assert client.post("/api/v1/chat/atlas/TH-0216/stop").status_code == 409
 
 
+def test_a_message_sent_while_the_lead_works_can_wait_until_it_is_done(client: TestClient) -> None:
+    """Decision 270: saved for after, the lead goes back to the message it was cut off from."""
+    base = "/api/v1/chat/atlas/TH-0216"
+    ask = {"thread_id": "TH-0216"}
+    client.post("/api/v1/chat/atlas", json={"text": "First"} | ask)
+    held = client.post("/api/v1/chat/atlas", json={"text": "Second"} | ask).json()["messages"][-2]
+
+    saved = client.post(f"{base}/messages/{held['id']}/later").json()
+    assert [m["text"] for m in saved["messages"][-2:]] == ["First", ""]
+    assert [item["text"] for item in saved["later"]] == ["Second"]
+    assert client.post(f"{base}/messages/{held['id']}/later").status_code == 404
+
+    later = saved["later"][0]["id"]
+    sent = client.post(f"{base}/later/{later}/send").json()
+    assert sent["later"] == []
+    assert sent["messages"][-2]["text"] == "Second"
+    assert client.post(f"{base}/later/{later}/send").status_code == 404
+    assert client.post(f"{base}/later/{later}/remove").status_code == 404
+
+
+def test_a_message_that_cut_nothing_short_cannot_wait(client: TestClient) -> None:
+    """Decision 270: with no reply to go back to, there is nothing to wait for."""
+    base = "/api/v1/chat/atlas/TH-0216"
+    sent = client.post("/api/v1/chat/atlas", json={"text": "Hello", "thread_id": "TH-0216"}).json()
+    mine = sent["messages"][-2]["id"]
+    assert client.post(f"{base}/messages/{mine}/later").status_code == 409
+    client.post(f"{base}/stop")
+    assert client.post(f"{base}/messages/{mine}/later").status_code == 409
+
+
 def test_branching_starts_a_new_thread_that_links_back(client: TestClient) -> None:
     """Spec 15.9.8: branch into a new thread from a message; it keeps the way back."""
     branched = client.post("/api/v1/chat/atlas/TH-0216/messages/M-1/branch").json()

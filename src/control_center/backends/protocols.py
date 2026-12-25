@@ -832,6 +832,18 @@ class LeadChat(Protocol):
         """Save one of the Owner's messages to memory: the Remember action (spec 15.9.3)."""
         ...
 
+    def save_for_after(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
+        """Let the lead finish what it was doing, then answer this message (decision 270)."""
+        ...
+
+    def send_later(self, lead_id: str, thread_id: str, later_id: str) -> ChatThread:
+        """Send a message that was saved for after now."""
+        ...
+
+    def drop_later(self, lead_id: str, thread_id: str, later_id: str) -> ChatThread:
+        """Remove a message that was saved for after, unsent."""
+        ...
+
 
 class ChatMemory(Protocol):
     """The Owner's saved notes and the Memory view (spec 15.9.7)."""

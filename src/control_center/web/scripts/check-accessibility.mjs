@@ -20,6 +20,7 @@ const UNLISTED = [
   "/more",
   "/voice",
   "/idea-chats",
+  "/chat?lead=atlas&thread=TH-0216",
   "/search?q=patel",
   "/docs/infra",
   "/trash",

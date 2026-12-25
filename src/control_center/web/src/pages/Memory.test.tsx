@@ -110,6 +110,7 @@ test("a reply lists the memory it used, and Remember saves one of your messages"
     branch: 1,
     sibling_ids: [],
     memory_notes: [] as MemoryNote[],
+    steps: [],
     memory_used: [] as { id: string; text: string }[],
   };
   const owner = {
@@ -134,6 +135,7 @@ test("a reply lists the memory it used, and Remember saves one of your messages"
     threads: [thread],
     thread,
     messages,
+    later: null,
   });
   const sent = fakeServer({
     "GET /api/v1/chat/atlas": answer,

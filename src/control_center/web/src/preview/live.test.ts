@@ -3,7 +3,16 @@
  * chat reply and the event stream the app reads.
  */
 import { Bus, busEventSource, type BusEvent } from "./bus";
-import { chatEdit, chatKeep, chatRegenerate, chatSend, chatStop, chatSwitch } from "./chat";
+import {
+  chatEdit,
+  chatKeep,
+  chatRegenerate,
+  chatSaveForAfter,
+  chatSend,
+  chatStop,
+  chatSwitch,
+  chatThread,
+} from "./chat";
 import { threads } from "./work";
 import { healthMetrics } from "./status";
 import { buildWorld } from "./world";
@@ -41,6 +50,24 @@ describe("the preview's chat", () => {
 
     expect(stopped.messages.at(-1)).toMatchObject({ stopped: true, streaming: false });
     expect(stopped.messages.at(-1)?.text.split(" ")).toHaveLength(3);
+  });
+
+  it("holds a message saved for after until the reply it cut off has ended", () => {
+    const world = buildWorld(new Bus(), () => NOW);
+    const ids = { lead: "atlas", thread: "TH-0216" };
+    const texts = () => chatThread(world, "atlas", "TH-0216").messages.map((m) => m.text);
+    chatSend(world, "atlas", "First", "TH-0216");
+    const held = chatSend(world, "atlas", "Second", "TH-0216").messages.at(-2)?.id ?? "";
+
+    const saved = chatSaveForAfter(world, ids, held);
+    expect(saved.later).toMatchObject([{ text: "Second" }]);
+    expect(texts()).not.toContain("Second");
+
+    vi.runAllTimers();
+    expect(chatThread(world, "atlas", "TH-0216").later).toEqual([]);
+    const said = texts();
+    expect(said.at(-2)).toBe("Second");
+    expect(said.at(-4)).toBe("First");
   });
 
   it("lists a temporary chat only in Chat, deletes it after a day, unless it is kept", () => {

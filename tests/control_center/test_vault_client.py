@@ -4,6 +4,7 @@ import os
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -75,3 +76,15 @@ def test_a_dead_socket_is_a_conflict_and_fingerprint_says_unavailable(tmp_path: 
     with pytest.raises(ConflictError, match="vault service"):
         down.areas()
     assert down.fingerprint() == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "error_cls",
+    [ConflictError, RefusedError, StepUpRequiredError, NotFoundError],
+)
+def test_fingerprint_returns_unavailable_on_backend_errors(
+    client: AivaultVault, error_cls: type[Exception]
+) -> None:
+    """Any BackendError subclass from _ask makes fingerprint return 'unavailable'."""
+    with patch.object(client, "_ask", side_effect=error_cls("test refusal")):
+        assert client.fingerprint() == "unavailable"
