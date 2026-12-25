@@ -33,6 +33,17 @@ agent:
     /work/src and /work. Write a whole file with a quoted heredoc, `cat <<'EOF' > path` ... `EOF`,
     which needs no escaping; make small edits with `sed -i` or `python3 - <<'PY'` ... `PY`.
     Check a file you wrote with `cat` before running it.
+    {%- if helped %}
+
+    `sh /tmp/checks.sh` formats your files, then runs every check of the spec and shows what
+    failed. Use it instead of running the checks one by one.
+    {%- endif %}
+    {%- if led %}
+
+    An earlier attempt at this task failed. Its files are in /tmp/previous, under the same paths.
+    Nobody checked them: they may be nearly right or wrong from the start. Read them after the
+    spec, copy what holds up, and leave the rest.
+    {%- endif %}
 
     When the checks pass (or you are stuck), finish by running this as its own command, followed
     by a summary of what you changed, what you ran, and anything left undone:

@@ -10,7 +10,15 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aiplatform.inference.families import Family
-from aiplatform.personas import PersonaError, identity_for, load, parse, split
+from aiplatform.personas import (
+    OWN_RULES,
+    QUALITY_RULES,
+    PersonaError,
+    identity_for,
+    load,
+    parse,
+    split,
+)
 from aiplatform.tool_server.identity import PROFILES, DataClass
 from aiplatform.tool_server.policy_engine import PolicyEngine, Verdict
 from tests.aiplatform.isolation_world import template_policy
@@ -44,7 +52,7 @@ def test_good_persona_parses() -> None:
     assert p.model_family is Family.WRITE
     assert p.context_cap == 32768
     assert p.burst is False
-    assert p.prompt == "You help with household admin."
+    assert p.prompt == f"You help with household admin.\n\n{QUALITY_RULES}"
 
 
 @pytest.mark.parametrize(
@@ -186,6 +194,8 @@ def test_every_shipped_persona_loads() -> None:
     for p in personas:
         assert p.grants <= PROFILES[p.profile].tools
         assert not p.burst
+        assert p.prompt.count(QUALITY_RULES) == (p.id != "po-1-atlas")
+        assert (OWN_RULES in p.prompt.splitlines()) == (p.id == "po-1-atlas")
         if p.profile == "P17":
             assert p.class_max is DataClass.RESTRICTED
 

@@ -34,6 +34,7 @@ class Bench:
         (self.dir / "patch.diff").write_text(PATCH)
         self.log = tmp_path / "log"
         self.base_files = dict(BASE_FILES)
+        self.main_files: dict[str, str] = {}  # Main's copies, for a base older than the gates.
         self.planted: dict[str, str] = {}  # Files the patch itself adds to a clone.
         self.refuse = ""  # The clone folder in which the patch does not apply.
         self.check_result = (True, "exit 0")
@@ -46,9 +47,8 @@ class Bench:
         monkeypatch.setattr(tq, "_gate_run", self.gate_run)
 
     def base_file(self, base: str, path: str) -> str | None:
-        """A file of the base commit, and of no other commit."""
-        assert base == "abc"
-        return self.base_files.get(path)
+        """A file of the base commit or of main, and of no other commit."""
+        return {"abc": self.base_files, "origin/main": self.main_files}[base].get(path)
 
     def clone(self, folder: Path, base: str, patch: Path, log: Path, *, include: str = "") -> bool:
         """Make the clone's folder with one file that says which version it holds."""
@@ -207,17 +207,51 @@ def test_a_patch_may_not_bring_the_gates_own_files(
 @pytest.mark.parametrize(
     ("path", "note"),
     [
-        ("config/factory/protected_paths.txt", "protected list missing on the base"),
-        ("scripts/local-coder/mutate.py", "mutate.py missing on the base"),
+        ("config/factory/protected_paths.txt", "protected list missing on the base and on main"),
+        ("scripts/local-coder/mutate.py", "mutate.py missing on the base and on main"),
     ],
 )
 def test_a_base_without_the_gates_files(
     bench: Bench, monkeypatch: pytest.MonkeyPatch, path: str, note: str
 ) -> None:
-    """Without its files from the base the gate refuses; it never takes them from the patch."""
+    """Without a reviewed copy the gate refuses; it never takes its files from the patch."""
     gates(monkeypatch, lambda *_: pytest.fail("the gates ran"))
     del bench.base_files[path]
+    bench.planted = {"mutate.py": "planted", "protected_paths.txt": "planted"}
     assert bench.verify() == (False, note)
+
+
+def test_a_base_older_than_the_gates_uses_mains_files(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The protected list and the script come from main; the clones still start at the base."""
+    seen: list[str] = []
+
+    def body(_front: Any, _patch: str, protected: str, *_rest: Any) -> tuple[bool, str]:
+        repo = bench.dir.parent / "t1-gates" / "repo"
+        seen.extend([protected, (repo / tq.verify_gates.MUTATE_SCRIPT).read_text()])
+        return True, ""
+
+    gates(monkeypatch, body)
+    bench.base_files.clear()
+    bench.main_files = {name: f"main's {text}" for name, text in BASE_FILES.items()}
+    assert bench.verify() == (True, "2 checks passed")
+    assert seen == ["main's secret/\n", "main's # the base's script\n"]
+    assert {base for _, base, *_ in bench.clones} == {"abc"}
+
+
+def test_the_bases_own_files_come_first(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Main's newer list does not judge a task that started before it."""
+    seen: list[str] = []
+
+    def body(_front: Any, _patch: str, protected: str, *_rest: Any) -> tuple[bool, str]:
+        seen.append(protected)
+        return True, ""
+
+    gates(monkeypatch, body)
+    bench.main_files = {name: "main's" for name in BASE_FILES}
+    assert bench.verify()[0]
+    assert seen == ["secret/\n"]
 
 
 def test_a_patch_that_does_not_apply_twice(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -280,13 +314,17 @@ def test_patched_clone_can_apply_part_of_a_patch(
             "exact values and edge cases.",
         ),
         ("gate: the patch may not add the gate's own files", ""),
-        ("check failed: weakens tests touches protected paths", ""),
+        (
+            "check failed: weakens tests touches protected paths",
+            "The queue ran the spec's checks on your files. "
+            "check failed: weakens tests touches protected paths",
+        ),
     ],
 )
 def test_the_retry_is_told_what_to_change(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, note: str, advice: str
 ) -> None:
-    """A failed gate's advice reaches the next attempt; other failures carry none."""
+    """A failed gate's advice reaches the next attempt; a failed check names itself."""
     done = {"exit_status": "Submitted", "files_touched": ["a"], "task_dir": str(tmp_path)}
     monkeypatch.setattr(tq, "sh", lambda *_, **__: 0)
     monkeypatch.setattr(tq, "_preflight_or_fail", lambda *_: None)
