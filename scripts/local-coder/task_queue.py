@@ -90,6 +90,7 @@ import sandbox_kills
 import shim
 import spec_check
 import verify_gates
+import weekly_numbers
 import work_items
 import work_plan
 
@@ -2830,6 +2831,11 @@ def _poll_reviews(
 
 def _finish(q: "Queue", draining: str | None) -> None:
     """Write status and, if draining, signal supervisor to restart."""
+    # The queue stops many times a day, so this is often enough for a page a week.
+    try:
+        weekly_numbers.write(q.root, datetime.datetime.now(datetime.UTC))
+    except Exception as err:  # noqa: BLE001 (a page must never stop the queue)
+        q.log(f"weekly numbers failed: {type(err).__name__}")
     q.write_status()
     if draining is not None:
         q.log("exiting to pick up new queue code")

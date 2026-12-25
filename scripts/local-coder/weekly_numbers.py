@@ -9,6 +9,7 @@ Queue tasks wn1 to wn3 write the bodies; the docstrings and constants are the co
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import datetime as dt
 import json
 import math
 import os
@@ -17,7 +18,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 FOLDER = "weekly"
 """Folder in the queue folder with one ``<ISO year>-W<two-digit week>.json`` per week."""
@@ -25,18 +26,6 @@ PAGE = "REVIEW-weekly-numbers.md"
 """The page, in the queue folder. ``task_queue.review_lists`` exports every ``REVIEW-*.md``."""
 MAX_BYTES = 8_000_000
 """How much of the end of each file is read; two weeks of attempts are far below it."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def tail_rows(path: Path) -> list[dict[str, Any]]:
@@ -263,6 +252,24 @@ def write(root: Path, now: datetime) -> bool:
 
     Raises:
         OSError: A write failed, or :data:`FOLDER` is a symbolic link.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, now
-    _not_written("wn3-write-week")
+    """
+    import main_heal
+    import work_items
+
+    today = now.astimezone(dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    end = today - timedelta(days=today.weekday())
+    folder = root / FOLDER
+    if folder.is_symlink():
+        raise OSError(f"{FOLDER} is a symbolic link")
+    file = folder / f"{end - timedelta(days=1):%G-W%V}.json"
+    if file.exists():
+        return False
+    attempts, samples, closed = (
+        tail_rows(root / name) for name in ("metrics.jsonl", "occupancy.jsonl", main_heal.CLOSED)
+    )
+    figures = numbers(attempts, samples, closed, end)
+    text = json.dumps(figures, indent=2, allow_nan=False) + "\n"
+    folder.mkdir(exist_ok=True)
+    work_items.write_file(root / PAGE, page(figures))
+    work_items.write_file(file, text)
+    return True
