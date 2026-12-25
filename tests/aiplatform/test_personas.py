@@ -217,3 +217,10 @@ def test_atlas_holds_no_tool_that_changes_something() -> None:
     root = Path(__file__).resolve().parents[2]
     atlas = parse((root / "personas" / "po-1-atlas.md").read_text())
     assert set(atlas.grants) <= READ_OR_ASK
+
+
+def test_the_code_reviewer_gives_its_verdict_last() -> None:
+    """Asked for a verdict without a place for it, the model gave one before it had worked it out."""
+    root = Path(__file__).resolve().parents[2]
+    body = split((root / "personas" / "qa-3-redline.md").read_text())[1]
+    assert "last line, exactly `Verdict: merge` or `Verdict: do not merge`" in body

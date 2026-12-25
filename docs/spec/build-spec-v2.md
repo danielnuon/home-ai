@@ -934,8 +934,21 @@ Accepted: a person who takes over Brain could send a request and approve its req
 **What wording did not fix:**
 
 - Version numbers from memory still came with links nobody opened. Only a lookup tool, and code that checks links, can fix that.
-- The model often gave its verdict first and corrected itself after. Two correct code changes were turned down in one version or another. Jobs that judge should run with thinking on, and a review's verdict should be read from its end.
+- The model often gave its verdict first and corrected itself after. Two correct code changes were turned down in one version or another. The next tests fixed most of this for reviews.
 - One answer per question shows large effects only. A change to these rules is tried again on the same tasks first.
+
+**Settings and order, tried 2026-12-25.** The same model, on made-up cases whose right answers were checked by running the code.
+
+| Reviews of 12 small changes, each asked twice | Right | Average time |
+| --- | --- | --- |
+| The role's prompt as it was | 18 of 24; 4 of the 6 misses opened with "do not merge" and then argued for the merge | 23 s |
+| Told to end with a verdict line | 23 of 24 | 27 s |
+| The same, with thinking on | 24 of 24 | 82 s |
+
+- Redline now ends every review with its verdict line. Read the verdict from there. Draft jobs and the queue's own reviewer already run with thinking on.
+- Chat stays without thinking: a reply took about 80 s instead of about 4 s.
+- Chat stays at the likeliest word (seed 0). Sampling at 0.6 made nothing better in 39 replies. When someone wrongly disputed an answer, 3 of 6 sampled replies gave in at first, and none of the 3 at seed 0 did (both with Atlas's new wording). The vendor's own chat settings (temperature 0.7, top_p 0.8) weren't tried, because the worker has no field for them.
+- Atlas opened with "you're right, I was wrong" when its answer had been correct. A rule alone didn't stop that. The rule with one short example did, in all 3 such cases at chat's own setting.
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 

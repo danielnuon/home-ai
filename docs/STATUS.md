@@ -129,7 +129,8 @@ worker renews its offline copy of the app on every online visit.
   Merged but not installed until the next update: Atlas talks from its persona file, with a warmer
   prompt (decision 268, spec v2 §18). The other leads keep the short built-in prompt.
   Every persona and every chat lead also gets one shared set of quality rules, added by the loader
-  (decision 271, spec v2 §20).
+  (decision 271, spec v2 §20). Redline ends each review with its verdict, and Atlas checks a disputed
+  answer before it gives way.
 - Operations: scheduler (as root), monitor, heartbeat, pruning, daily brief at 06:15, monthly
   finance close on the 1st (v1 Phase 8, decision 223; PR 179).
 - Restricted finance (v1 Phase 10): restricted store, CSV/OFX import from Brain (decision 255),
