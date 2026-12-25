@@ -16,13 +16,17 @@ passkey. Queue tasks uc1 to uc3 write the bodies; the docstrings and constants a
 (pinned in ``test_pivot_contracts.py``).
 """
 
+import json
+import os
 from collections.abc import Collection
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import layout, notes
 
 FOLDER = "changes"
 """The records' folder inside ``_system``."""
@@ -77,6 +81,32 @@ class Change:
     state: str = "started"
 
 
+def _record(change: Change) -> dict[str, object]:
+    """Build the JSON-serialisable dict for a change record.
+
+    Args:
+        change: The change to serialise.
+
+    Returns:
+        A dict with ``version``, every field of :class:`Change` by name,
+        ``cls`` as the lower-case class name, and ``edits`` as a list of
+        objects with ``rel``, ``before`` and ``after``.
+    """
+    edits_list = [{"rel": e.rel, "before": e.before, "after": e.after} for e in change.edits]
+    return {
+        "version": VERSION,
+        "id": change.id,
+        "at": change.at,
+        "actor": change.actor,
+        "kind": change.kind,
+        "cls": change.cls.name.lower(),
+        "edits": edits_list,
+        "action": change.action,
+        "undoes": change.undoes,
+        "state": change.state,
+    }
+
+
 def _not_written(task: str) -> NoReturn:
     """Stand in for a body that local queue task ``task`` writes; that task deletes this.
 
@@ -106,9 +136,29 @@ def read_note(root: Path, cls: DataClass, rel: str) -> str | None:
         ChangeError: "That note can't be changed here." for an unsafe path, a link, more than
             ``notes.MAX_NOTE_BYTES`` bytes, or bytes that are not UTF-8.
         OSError: The note can't be read.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, cls, rel
-    _not_written("uc1-change-records")
+    """
+    try:
+        fd = layout.open_note(root, cls, rel)
+    except FileNotFoundError:
+        return None
+    except layout.VaultPathError:
+        raise ChangeError("That note can't be changed here.") from None
+    try:
+        data = b""
+        while True:
+            chunk = os.read(fd, notes.MAX_NOTE_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > notes.MAX_NOTE_BYTES:
+                raise ChangeError("That note can't be changed here.") from None
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ChangeError("That note can't be changed here.") from None
+    except OSError:
+        raise
+    finally:
+        os.close(fd)
 
 
 def save(root: Path, change: Change) -> None:
@@ -127,9 +177,52 @@ def save(root: Path, change: Change) -> None:
     Raises:
         ChangeError: "The change couldn't be recorded, so nothing was changed." for any
             ``OSError`` and for a link, ``from None``.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, change
-    _not_written("uc1-change-records")
+    """
+    folder = root / layout.SYSTEM / FOLDER
+    with suppress(FileExistsError):
+        os.mkdir(folder, 0o700)
+    fd: int | None = None
+    tmp_fd: int | None = None
+    try:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        name = f"{change.id}.json"
+        tmp = f".{change.id}.tmp"
+        with suppress(FileNotFoundError):
+            os.remove(tmp, dir_fd=fd)
+        try:
+            tmp_fd = os.open(
+                tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd
+            )
+        except OSError:
+            os.close(fd)
+            fd = None
+            raise ChangeError("The change couldn't be recorded, so nothing was changed.") from None
+        try:
+            text = json.dumps(_record(change))
+            encoded = text.encode("utf-8")
+            os.write(tmp_fd, encoded)
+            os.fsync(tmp_fd)
+            os.close(tmp_fd)
+            tmp_fd = None
+            os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+            os.fsync(fd)
+        except OSError:
+            if tmp_fd is not None:
+                os.close(tmp_fd)
+                tmp_fd = None
+            with suppress(Exception):
+                os.remove(tmp, dir_fd=fd)
+            os.close(fd)
+            fd = None
+            raise ChangeError("The change couldn't be recorded, so nothing was changed.") from None
+        os.close(fd)
+        fd = None
+    except OSError:
+        if tmp_fd is not None:
+            os.close(tmp_fd)
+        if fd is not None:
+            os.close(fd)
+        raise ChangeError("The change couldn't be recorded, so nothing was changed.") from None
 
 
 def load(root: Path, change_id: str) -> Change:
