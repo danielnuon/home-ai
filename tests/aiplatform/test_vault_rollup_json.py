@@ -48,6 +48,18 @@ def test_note_without_area() -> None:
     assert "" in result
 
 
+def test_missing_area_next_to_a_named_one() -> None:
+    """The index stores a missing area as NULL; its open items count under ''."""
+    idx = _index()
+    _add(idx, "a", area=None, status="active", mtime=3.0)
+    _add(idx, "b", area="", status="active", mtime=2.0)
+    _add(idx, "c", area="home", status="active", mtime=9.0)
+    result = rollup(idx, date(2026, 12, 17))
+    assert list(result) == ["", "home"]
+    assert [item.rel for item in result[""].open_projects] == ["a", "b"]
+    assert result[""].last_activity == 3.0
+
+
 def test_empty_index() -> None:
     """An empty index gives {}."""
     idx = _index()

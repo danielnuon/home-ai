@@ -15,8 +15,13 @@ Queue tasks jb1 and jb2 write the bodies; the docstrings and constants are the c
 in ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import json
+import re
+import unicodedata
 from pathlib import Path
 from typing import NoReturn
+
+import outbox
 
 JOB_OUTBOX = "/var/aiplatform/job-requests"
 """Made by install.sh as ``owner:aiportal 770``: Brain adds files, the queue removes them."""
@@ -50,6 +55,36 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+_KEYS = frozenset({"version", "kind", "title", "instructions", "inputs"})
+
+
+def _good_text(value: object, most: int, *, newlines: bool = False) -> bool:
+    """Whether ``value`` is a string that isn't blank, fits in ``most`` and has plain characters.
+
+    Args:
+        value: The value from the file.
+        most: The most characters.
+        newlines: Whether a newline is allowed.
+
+    Returns:
+        False when any check fails.
+    """
+    if not isinstance(value, str) or not value.strip() or len(value) > most:
+        return False
+    kinds = map(unicodedata.category, value.replace("\n", "") if newlines else value)
+    return not any(kind[0] == "C" or kind in ("Zl", "Zp") for kind in kinds)
+
+
+def _good_inputs(value: object) -> bool:
+    """Whether ``value`` is a list of different, well-formed input lines."""
+    if not isinstance(value, list) or len(value) > MAX_INPUTS:
+        return False
+    if not all(_good_text(line, MAX_INPUT_CHARS) for line in value):
+        return False
+    whole = all(re.fullmatch(INPUT_LINE, line) and line == line.strip() for line in value)
+    return whole and len(set(value)) == len(value)
+
+
 def read_job(path: Path) -> dict[str, object]:
     r"""One waiting job, checked.
 
@@ -79,9 +114,29 @@ def read_job(path: Path) -> dict[str, object]:
         ValueError: Any check failed. The message is a few fixed words and holds nothing from the
             file; a decoding error is raised again ``from None``.
         OSError: The file can't be opened or read.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = path
-    _not_written("jb1-read-job")
+    """  # noqa: DOC502, DOC503 the reader raises OSError
+    text = outbox._read_text(path)
+    try:
+        job = json.loads(text, object_pairs_hook=outbox._no_repeats)
+    except outbox._RepeatedKeyError:
+        raise ValueError("repeated key") from None
+    except (ValueError, RecursionError):  # Also Python's own limit on the digits of a number.
+        raise ValueError("not valid JSON") from None
+    if not isinstance(job, dict) or set(job) != _KEYS:
+        raise ValueError("wrong fields")
+    if type(job["version"]) is not int or job["version"] != 1:
+        raise ValueError("wrong version")
+    if job["kind"] not in KINDS:
+        raise ValueError("unknown kind")
+    if not _good_text(job["title"], MAX_TITLE):
+        raise ValueError("bad title")
+    if not _good_text(job["instructions"], MAX_INSTRUCTIONS, newlines=True):
+        raise ValueError("bad instructions")
+    if not _good_inputs(job["inputs"]):
+        raise ValueError("bad inputs")
+    if job["kind"] != "draft" and not job["inputs"]:
+        raise ValueError("no inputs")
+    return job
 
 
 def render_job(job_id: str, job: dict[str, object]) -> str:
@@ -105,8 +160,30 @@ def render_job(job_id: str, job: dict[str, object]) -> str:
     Returns:
         The spec text.
     """
-    _ = job_id, job
-    _not_written("jb1-read-job")
+    kind, title, inputs = job["kind"], str(job["title"]), job["inputs"]
+    title = title.replace('"', "'").replace("\\", "/").replace("#", "No.")
+    lines = [
+        "---",
+        f"id: {job_id}",
+        f"job: {kind}",
+        f"persona: {PERSONA}",
+        "data_class: internal",
+        f'title: "{title}"',
+        "kind: job",
+        "risk: R0",
+        "priority: 2",
+        "minutes: 20",
+        "---",
+        "",
+        f"# {title}",
+        "",
+        "## Instructions",
+    ]
+    for line in str(job["instructions"]).split("\n"):
+        lines.append(f" {line}" if line.startswith("#") else line)
+    if isinstance(inputs, list) and inputs:
+        lines += ["", "## Inputs", *(f"- {line}" for line in inputs)]
+    return "\n".join(lines) + "\n"
 
 
 def collect_jobs(folder: Path, inbox: Path, waiting: int) -> list[str]:

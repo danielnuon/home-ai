@@ -118,11 +118,9 @@ def split_front_matter(text: str) -> tuple[dict[str, str], str, int]:
         line = lines[i]
         if not line.strip() or line.startswith("#"):
             continue
-        if line.startswith("- "):
-            continue
-        if line.startswith("  "):
+        if line.startswith(("- ", "  ")):
             if last_key is not None and last_key in FIELDS:
-                raise NoteError(f"line {i + 1}: indented line under known key {last_key}")
+                raise NoteError(f"line {i + 1}: list or indented line under known key {last_key}")
             continue
         key = _front_line(line, i + 1, values)
         last_key = key

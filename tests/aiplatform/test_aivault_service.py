@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aiplatform.aivault.service import CAPTURES_PER_DAY, VaultService
+from aiplatform.aivault.service import CAPTURES_PER_DAY, LISTS, VaultService
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.layout import SUBDIRS, class_dir
 
@@ -49,9 +49,16 @@ def test_unknown_callers_and_ops_are_forbidden(vault: VaultService) -> None:
 
 
 def test_brain_never_sees_restricted(vault: VaultService) -> None:
-    """Areas and Today leave restricted out; a restricted note or area needs the step-up."""
+    """Restricted areas show as locked cards without counts; no text of theirs gets out."""
     answer = vault.handle(BRAIN, {"op": "brain.areas"})
-    assert answer["ok"] and {a["slug"] for a in answer["areas"]} == {"side-projects", "home-yard"}
+    assert answer["ok"]
+    slugs = {a["slug"] for a in answer["areas"]}
+    assert slugs == {"side-projects", "home-yard", "finances", "rental", "health"}
+    for a in answer["areas"]:
+        if a["cls"] == "restricted":
+            assert a["locked"] is True
+            for name in LISTS:
+                assert a[name] == 0
     assert "Secret" not in json.dumps(answer)
     today = vault.handle(BRAIN, {"op": "brain.today"})
     assert [i["title"] for i in today["overdue"]] == ["Roof"]
@@ -186,3 +193,25 @@ def test_job_ops_and_captures_leave_audit_lines_without_content(vault: VaultServ
     assert events[3]["detail"] == {"path": "projects/roof.md"}
     assert events[1]["detail"] == {"path": "a.md"}
     assert "Secret" not in json.dumps(events) and "Body here" not in json.dumps(events)
+
+
+def test_a_note_without_an_area_does_not_stop_the_index(
+    vault: VaultService, tmp_path: Path
+) -> None:
+    """It shows as an area of its own, and the other areas still update."""
+    notes = class_dir(tmp_path, DataClass.INTERNAL) / "notes"
+    (notes / "plain.md").write_text("# Just text\n")
+    (notes / "wait.md").write_text("---\ntype: task\nstatus: waiting\n---\n# Someone replies\n")
+    (notes / "bulb.md").write_text(
+        _note("task", "vehicles", "Bulb", status="active", due="2026-12-17")
+    )
+    assert vault.refresh() == [DataClass.INTERNAL]
+    today = vault.handle(BRAIN, {"op": "brain.today"})
+    assert [item["title"] for item in today["overdue"]] == ["Roof", "Bulb"]
+    cards = {
+        card["slug"]: card["name"] for card in vault.handle(BRAIN, {"op": "brain.areas"})["areas"]
+    }
+    assert cards["no-area"] == "No area" and "" not in cards
+    opened = vault.handle(BRAIN, {"op": "brain.area", "slug": "no-area"})
+    assert (opened["slug"], opened["name"], opened["cls"]) == ("no-area", "No area", "internal")
+    assert [item["title"] for item in opened["waiting"]] == ["Someone replies"]

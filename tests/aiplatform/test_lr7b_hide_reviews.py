@@ -32,7 +32,11 @@ def _view(q: Any) -> dict[str, Any]:
 def _queue(tmp_path: Path) -> Any:
     """A queue with the code task ``a`` in review."""
     q = tq.Queue(tmp_path / "q")
-    q.save(tq.new_task("a", {}, None) | {"state": "review"}, "review", "4 checks passed")
+    q.save(
+        tq.new_task("a", {"data_class": "public"}, None) | {"state": "review"},
+        "review",
+        "4 checks passed",
+    )
     return q
 
 
@@ -63,7 +67,7 @@ def test_many_reviews_do_not_push_out_other_events(tmp_path: Path) -> None:
 def test_without_reviews_the_view_is_as_before(tmp_path: Path) -> None:
     """Code tasks, their counts, their events and their activity are all there."""
     q = _queue(tmp_path)
-    q.claim(tq.new_task("b", {}, None))
+    q.claim(tq.new_task("b", {"data_class": "public"}, None))
     view = _view(q)
     assert [t["id"] for t in view["tasks"]] == ["a", "b"]
     assert view["counts"] == {"review": 1, "running": 1}

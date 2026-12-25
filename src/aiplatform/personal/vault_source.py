@@ -11,13 +11,16 @@ changed in a note doesn't show in the weekly review. Queue tasks bv2 to bv4 writ
 """
 
 import datetime as dt
+import sqlite3
 from pathlib import Path
 from typing import NoReturn
 
+from aiplatform import ipc
 from aiplatform.aivault.client import DEFAULT_SOCKET
 from aiplatform.personal.brief import Brief, Item
-from aiplatform.personal.store import Records
+from aiplatform.personal.store import Records, migrate
 from aiplatform.personal.weekly import WeeklyReview
+from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.notes import Note
 
 VAULT_DOWN = Item("The vault did not answer, so its due items are missing", None, "vault")
@@ -36,6 +39,57 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _text(entry: dict[str, object], key: str) -> str | None:
+    """One text value of an entry, None when it is null.
+
+    Args:
+        entry: The entry.
+        key: Its key; a missing key is an error.
+
+    Returns:
+        The text.
+
+    Raises:
+        ValueError: The key is missing or its value is something else.
+    """
+    value = entry.get(key, 0)
+    if value is None or isinstance(value, str):
+        return value
+    raise ValueError("bad value")
+
+
+def _note(entry: object) -> Note:
+    """One checked entry of the vault service's answer.
+
+    Args:
+        entry: The entry as sent.
+
+    Returns:
+        The note, without a body.
+
+    Raises:
+        ValueError: The entry doesn't have the shape :func:`open_notes` describes.
+    """
+    if not isinstance(entry, dict):
+        raise ValueError("bad entry")
+    rel, kind, title = (_text(entry, key) for key in ("rel", "type", "title"))
+    area, due, updated = (_text(entry, key) for key in ("area", "due", "updated"))
+    if not rel or not kind or not title or area is None:
+        raise ValueError("missing value")
+    if entry.get("cls") not in ("public", "internal"):
+        raise ValueError("bad class")
+    return Note(
+        rel=rel,
+        cls=DataClass[entry["cls"].upper()],
+        type=kind,
+        title=title,
+        area=area or None,
+        status=_text(entry, "status"),
+        due=None if due is None else dt.date.fromisoformat(due),
+        updated=None if updated is None else dt.datetime.fromisoformat(updated),
+    )
+
+
 def open_notes(socket: Path = DEFAULT_SOCKET) -> tuple[Note, ...] | None:
     """The open public and internal notes the vault service sends for the brief.
 
@@ -52,8 +106,14 @@ def open_notes(socket: Path = DEFAULT_SOCKET) -> tuple[Note, ...] | None:
         ``ValueError``), refuses, or sends any entry that is not of that shape. A part of an
         answer is never used.
     """
-    _ = socket
-    _not_written("bv2-brief-vault-source")
+    try:
+        answer = ipc.call(socket, {"op": "brief.notes"}, timeout=10.0)
+        entries = answer.get("notes")
+        if answer.get("ok") is not True or not isinstance(entries, list):
+            return None
+        return tuple(_note(entry) for entry in entries)
+    except (OSError, ValueError):
+        return None
 
 
 def principals_only(records: Records) -> Records:
@@ -69,8 +129,21 @@ def principals_only(records: Records) -> Records:
     Returns:
         The new store; the caller closes its ``conn``.
     """
-    _ = records
-    _not_written("bv2-brief-vault-source")
+    conn = sqlite3.connect(":memory:", isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    migrate(conn)
+    cursor = records.conn.execute("SELECT * FROM principals")
+    names = [column[0] for column in cursor.description]
+    marks = ", ".join("?" for _ in names)
+    conn.executemany(
+        f"INSERT INTO principals ({', '.join(names)}) VALUES ({marks})",
+        [tuple(row) for row in cursor],
+    )
+    if not conn.execute("SELECT 1 FROM principals WHERE relationship = 'self'").fetchone():
+        conn.execute(
+            "INSERT INTO principals (id, display_name, relationship) VALUES ('owner', 'Me', 'self')"
+        )
+    return Records(conn)
 
 
 def add_notes(
