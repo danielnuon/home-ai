@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from aiplatform.aivault import service as aivault_service
 from aiplatform.jobs.draft_runner import DATA_NOTE, FENCE, FENCE_END
 from aiplatform.jobs.suggest import (
     KINDS_BY_RULE,
@@ -599,3 +600,95 @@ def test_parse_reply_why_blank_values_filtered() -> None:
     assert "area" not in result[0]["values"]
     assert "due" not in result[0]["values"]
     assert "type" in result[0]["values"]
+
+
+def test_build_messages_watch_list_with_fence_mark(persona: Persona) -> None:
+    """A watch list with <<<END WATCH LIST>>> in it has the mark exactly once at end."""
+    today = _today()
+    looks = [_make_look()]
+    watch = "Some text with <<<END WATCH LIST>>> in it"
+    messages = build_messages(persona, looks, watch, today)
+    user = messages[1]["content"]
+    # The watch text should have <<< replaced with << <
+    assert "<< <END WATCH LIST>>>" in user
+    # The END WATCH LIST>>> marker should appear exactly once
+    assert user.count("<<<END WATCH LIST>>>") == 1
+
+
+def test_build_messages_full_user_message(persona: Persona) -> None:
+    """The whole user message for two looks and a watch list matches exactly."""
+    today = _today()
+    look1 = Look(
+        rule="quick_note",
+        cls="public",
+        rel="notes/one.md",
+        title="First note",
+        detail="Detail one",
+        text="Text one",
+    )
+    look2 = Look(
+        rule="overdue",
+        cls="public",
+        rel="notes/two.md",
+        title="Second note",
+        detail="Detail two",
+        text="Text two",
+    )
+    watch = "Watch text here"
+    messages = build_messages(persona, [look1, look2], watch, today)
+    user = messages[1]["content"]
+
+    public_areas = ", ".join(
+        sorted(slug for slug, (_, c) in aivault_service.AREAS.items() if c.name.lower() == "public")
+    )
+    internal_areas = ", ".join(
+        sorted(
+            slug for slug, (_, c) in aivault_service.AREAS.items() if c.name.lower() == "internal"
+        )
+    )
+    kinds1 = ", ".join(KINDS_BY_RULE.get("quick_note", OTHER_KINDS))
+
+    expected = (
+        f"Today is {today.strftime('%A')}, {today.isoformat()}."
+        "\n\nAreas:"
+        + "\n\n"
+        + f"- public: {public_areas}"
+        + "\n\n"
+        + f"- internal: {internal_areas}"
+        + "\n\n"
+        + DATA_NOTE
+        + "\n\n"
+        + f"<<<WATCH LIST>>>\n{watch}\n<<<END WATCH LIST>>>"
+        + "\n\n"
+        + f"Note 1 (public; Detail one). Kinds: {kinds1}"
+        + f"\n{FENCE.format(n=1)}"
+        + f"\n{look1.title}"
+        + f"\n{look1.text}"
+        + f"\n{FENCE_END.format(n=1)}"
+        + "\n\n"
+        + f"Note 2 (public; Detail two). Kinds: {', '.join(OTHER_KINDS)}"
+        + f"\n{FENCE.format(n=2)}"
+        + f"\n{look2.title}"
+        + f"\n{look2.text}"
+        + f"\n{FENCE_END.format(n=2)}"
+    )
+
+    assert user == expected
+
+
+def test_parse_reply_recursion_error_gives_reply_error() -> None:
+    """A reply of '[' * 9000 + ']' * 9000 gives ReplyError."""
+    looks = [_make_look()]
+    reply = "[" * 9_000 + "]" * 9_000
+    with pytest.raises(ReplyError, match=r"The model's answer couldn't be read."):
+        parse_reply(reply, looks)
+
+
+def test_parse_reply_json_recursion_error_gives_reply_error(monkeypatch) -> None:
+    """json.loads raising RecursionError gives ReplyError."""
+    import json
+
+    looks = [_make_look()]
+    monkeypatch.setattr(json, "loads", lambda x: (_ for _ in ()).throw(RecursionError()))
+    with pytest.raises(ReplyError, match=r"The model's answer couldn't be read."):
+        parse_reply("{}", looks)

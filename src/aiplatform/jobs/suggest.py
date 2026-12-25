@@ -21,7 +21,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any, NoReturn
 
+from aiplatform.aivault import service as aivault_service
 from aiplatform.aivault.client import AivaultClient
+from aiplatform.jobs import draft_runner
 from aiplatform.jobs.draft_runner import Model
 from aiplatform.personas import Persona
 
@@ -124,9 +126,6 @@ def build_messages(
     Returns:
         The messages.
     """
-    from aiplatform.aivault import service as aivault_service
-    from aiplatform.jobs import draft_runner
-
     # System message: persona prompt + rules
     system = persona.prompt.strip() + "\n\n" + RULES_TEXT
 
@@ -149,22 +148,26 @@ def build_messages(
 
     # 4. Watch list (only if non-blank)
     if watch.strip():
-        parts.append("<<<WATCH LIST>>>")
-        parts.append(watch[:MAX_WATCH_CHARS])
-        parts.append("<<<END WATCH LIST>>>")
+        parts.append(
+            "<<<WATCH LIST>>>\n"
+            + watch.replace("<<<", "<< <")[:MAX_WATCH_CHARS]
+            + "\n<<<END WATCH LIST>>>"
+        )
 
     # 5. Notes in order
     for i, look in enumerate(looks, start=1):
         kinds = KINDS_BY_RULE.get(look.rule, OTHER_KINDS)
-        detail = look.detail.replace("\n", " ")
+        detail = " ".join(look.detail.splitlines())
         detail = detail.replace("<<<", "<< <")
         text = look.text.replace("<<<", "<< <")[:MAX_NOTE_CHARS]
         title = look.title.replace("<<<", "<< <")
-        parts.append(f"Note {i} ({look.cls}; {detail}). Kinds: {', '.join(kinds)}")
-        parts.append(draft_runner.FENCE.format(n=i))
-        parts.append(title)
-        parts.append(text)
-        parts.append(draft_runner.FENCE_END.format(n=i))
+        parts.append(
+            f"Note {i} ({look.cls}; {detail}). Kinds: {', '.join(kinds)}"
+            f"\n{draft_runner.FENCE.format(n=i)}"
+            f"\n{title}"
+            f"\n{text}"
+            f"\n{draft_runner.FENCE_END.format(n=i)}"
+        )
 
     user = "\n\n".join(parts)
 
@@ -208,47 +211,6 @@ def _process_why(why: str) -> str:
     """Collapse whitespace, strip, and cut why to 240 characters."""
     why = " ".join(why.split())
     return why[:240]
-
-
-def _parse_reply(reply: str, looks: Sequence[Look]) -> list[dict[str, Any]]:
-    """Internal parse_reply implementation."""
-    import json
-
-    # Check length limit
-    if len(reply) > MAX_REPLY_CHARS:
-        raise ReplyError("The model's answer couldn't be read.") from None
-
-    # Strip one code fence if present
-    stripped = _strip_fence(reply)
-
-    # Parse JSON
-    try:
-        obj = json.loads(stripped)
-    except (json.JSONDecodeError, ValueError):
-        raise ReplyError("The model's answer couldn't be read.") from None
-
-    # Must be a dict with a "suggestions" list
-    if not isinstance(obj, dict) or "suggestions" not in obj:
-        raise ReplyError("The model's answer couldn't be read.") from None
-
-    suggestions = obj["suggestions"]
-    if not isinstance(suggestions, list):
-        raise ReplyError("The model's answer couldn't be read.") from None
-
-    num_looks = len(looks)
-    result: list[dict[str, Any]] = []
-    used_n: set[int] = set()
-
-    for entry in suggestions:
-        if len(result) >= MAX_PICKS:
-            break
-
-        pick = _try_parse_entry(entry, looks, num_looks, used_n)
-        if pick is not None:
-            used_n.add(pick["n"])
-            result.append(pick)
-
-    return result
 
 
 def _try_parse_entry(
@@ -318,7 +280,43 @@ def parse_reply(reply: str, looks: Sequence[Look]) -> list[dict[str, Any]]:
         ReplyError: The reply is too long, isn't that JSON object, or nests too deeply; always
             "The model's answer couldn't be read.", ``from None``.
     """  # noqa: DOC502 the queue task writing the body raises it
-    return _parse_reply(reply, looks)
+    import json
+
+    # Check length limit
+    if len(reply) > MAX_REPLY_CHARS:
+        raise ReplyError("The model's answer couldn't be read.") from None
+
+    # Strip one code fence if present
+    stripped = _strip_fence(reply)
+
+    # Parse JSON
+    try:
+        obj = json.loads(stripped)
+    except (json.JSONDecodeError, ValueError, RecursionError):
+        raise ReplyError("The model's answer couldn't be read.") from None
+
+    # Must be a dict with a "suggestions" list
+    if not isinstance(obj, dict) or "suggestions" not in obj:
+        raise ReplyError("The model's answer couldn't be read.") from None
+
+    suggestions = obj["suggestions"]
+    if not isinstance(suggestions, list):
+        raise ReplyError("The model's answer couldn't be read.") from None
+
+    num_looks = len(looks)
+    result: list[dict[str, Any]] = []
+    used_n: set[int] = set()
+
+    for entry in suggestions:
+        if len(result) >= MAX_PICKS:
+            break
+
+        pick = _try_parse_entry(entry, looks, num_looks, used_n)
+        if pick is not None:
+            used_n.add(pick["n"])
+            result.append(pick)
+
+    return result
 
 
 def run(client: AivaultClient, model: Model, persona: Persona, today: date) -> dict[str, int]:
