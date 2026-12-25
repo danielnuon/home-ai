@@ -124,8 +124,172 @@ def build_messages(
     Returns:
         The messages.
     """
-    _ = persona, looks, watch, today
-    _not_written("ag13-suggest-prompt")
+    from aiplatform.aivault import service as aivault_service
+    from aiplatform.jobs import draft_runner
+
+    # System message: persona prompt + rules
+    system = persona.prompt.strip() + "\n\n" + RULES_TEXT
+
+    # User message parts
+    parts = []
+
+    # 1. Date with weekday
+    parts.append(f"Today is {today.strftime('%A')}, {today.isoformat()}.")
+
+    # 2. Areas: public and internal only (no restricted)
+    parts.append("Areas:")
+    for cls_name in ("public", "internal"):
+        slugs = sorted(
+            slug for slug, (_, cls) in aivault_service.AREAS.items() if cls.name.lower() == cls_name
+        )
+        parts.append(f"- {cls_name}: {', '.join(slugs)}")
+
+    # 3. Data note
+    parts.append(draft_runner.DATA_NOTE)
+
+    # 4. Watch list (only if non-blank)
+    if watch.strip():
+        parts.append("<<<WATCH LIST>>>")
+        parts.append(watch[:MAX_WATCH_CHARS])
+        parts.append("<<<END WATCH LIST>>>")
+
+    # 5. Notes in order
+    for i, look in enumerate(looks, start=1):
+        kinds = KINDS_BY_RULE.get(look.rule, OTHER_KINDS)
+        detail = look.detail.replace("\n", " ")
+        detail = detail.replace("<<<", "<< <")
+        text = look.text.replace("<<<", "<< <")[:MAX_NOTE_CHARS]
+        title = look.title.replace("<<<", "<< <")
+        parts.append(f"Note {i} ({look.cls}; {detail}). Kinds: {', '.join(kinds)}")
+        parts.append(draft_runner.FENCE.format(n=i))
+        parts.append(title)
+        parts.append(text)
+        parts.append(draft_runner.FENCE_END.format(n=i))
+
+    user = "\n\n".join(parts)
+
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+
+
+def _strip_fence(text: str) -> str:
+    """Remove one code fence wrapping text, if present."""
+    if text.startswith("```"):
+        lines = text.split("\n")
+        if len(lines) >= 2 and lines[-1].strip() == "```":
+            return "\n".join(lines[1:-1])
+    return text
+
+
+def _is_valid_n(n: object, num_looks: int, used_n: set[int]) -> bool:
+    """Check if n is a valid, unused look index."""
+    if not isinstance(n, int) or isinstance(n, bool):
+        return False
+    if n < 1 or n > num_looks:
+        return False
+    return n not in used_n
+
+
+def _get_kinds(look: Look) -> tuple[str, ...]:
+    """Get the valid kinds for a look's rule."""
+    return KINDS_BY_RULE.get(look.rule, OTHER_KINDS)
+
+
+def _is_valid_values(values: object) -> bool:
+    """Check if values is a dict of all-text values."""
+    if not isinstance(values, dict) or isinstance(values, list):
+        return False
+    return all(isinstance(v, str) for v in values.values())
+
+
+def _process_why(why: str) -> str:
+    """Collapse whitespace, strip, and cut why to 240 characters."""
+    why = " ".join(why.split())
+    return why[:240]
+
+
+def _parse_reply(reply: str, looks: Sequence[Look]) -> list[dict[str, Any]]:
+    """Internal parse_reply implementation."""
+    import json
+
+    # Check length limit
+    if len(reply) > MAX_REPLY_CHARS:
+        raise ReplyError("The model's answer couldn't be read.") from None
+
+    # Strip one code fence if present
+    stripped = _strip_fence(reply)
+
+    # Parse JSON
+    try:
+        obj = json.loads(stripped)
+    except (json.JSONDecodeError, ValueError):
+        raise ReplyError("The model's answer couldn't be read.") from None
+
+    # Must be a dict with a "suggestions" list
+    if not isinstance(obj, dict) or "suggestions" not in obj:
+        raise ReplyError("The model's answer couldn't be read.") from None
+
+    suggestions = obj["suggestions"]
+    if not isinstance(suggestions, list):
+        raise ReplyError("The model's answer couldn't be read.") from None
+
+    num_looks = len(looks)
+    result: list[dict[str, Any]] = []
+    used_n: set[int] = set()
+
+    for entry in suggestions:
+        if len(result) >= MAX_PICKS:
+            break
+
+        pick = _try_parse_entry(entry, looks, num_looks, used_n)
+        if pick is not None:
+            used_n.add(pick["n"])
+            result.append(pick)
+
+    return result
+
+
+def _try_parse_entry(
+    entry: object, looks: Sequence[Look], num_looks: int, used_n: set[int]
+) -> dict[str, Any] | None:
+    """Try to parse one entry; return the item or None if invalid."""
+    if not isinstance(entry, dict):
+        return None
+
+    n = entry.get("n")
+    if not _is_valid_n(n, num_looks, used_n):
+        return None
+
+    assert n is not None
+
+    look = looks[n - 1]
+    kinds = _get_kinds(look)
+    kind = entry.get("kind")
+    if kind not in kinds:
+        return None
+
+    values = entry.get("values")
+    if not _is_valid_values(values):
+        return None
+
+    assert isinstance(values, dict)
+
+    why = entry.get("why")
+    if not isinstance(why, str) or not why.strip():
+        return None
+
+    why = _process_why(why)
+    values = {k: v for k, v in values.items() if v.strip()}
+    return {
+        "n": n,
+        "cls": look.cls,
+        "kind": kind,
+        "rel": look.rel,
+        "values": values,
+        "why": why,
+    }
 
 
 def parse_reply(reply: str, looks: Sequence[Look]) -> list[dict[str, Any]]:
@@ -154,8 +318,7 @@ def parse_reply(reply: str, looks: Sequence[Look]) -> list[dict[str, Any]]:
         ReplyError: The reply is too long, isn't that JSON object, or nests too deeply; always
             "The model's answer couldn't be read.", ``from None``.
     """  # noqa: DOC502 the queue task writing the body raises it
-    _ = reply, looks
-    _not_written("ag13-suggest-prompt")
+    return _parse_reply(reply, looks)
 
 
 def run(client: AivaultClient, model: Model, persona: Persona, today: date) -> dict[str, int]:
