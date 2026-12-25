@@ -27,11 +27,18 @@ se4 write the bodies; the docstrings, signatures and constants are the contract 
 """
 
 import datetime
+import difflib
+import json
+import re
 import sys
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
+
+import diffcheck
+import review_job
+import seed_schedule
 
 SEEDS_DIR = "docs/quality/seeded-defects"
 RESULTS_FILE = "seeded-reviews.jsonl"
@@ -90,6 +97,15 @@ class Change:
     lines: tuple[int, ...]
 
 
+def _checked_path(value: object, start: str = "") -> str:
+    """A Python file's path in the repository; a ValueError when it is anything else."""
+    if not isinstance(value, str) or not value.startswith(start) or not value.endswith(".py"):
+        raise ValueError(f"not the path of a {start}*.py file")
+    if any(part in ("", ".", "..") for part in value.split("/")):
+        raise ValueError("a path with an empty, . or .. part")
+    return value
+
+
 def parse_seed(meta: str, diff: str) -> Seed:
     """One seed from the text of its ``meta.json`` and ``defect.diff``.
 
@@ -112,8 +128,20 @@ def parse_seed(meta: str, diff: str) -> Seed:
             has an empty, ``.`` or ``..`` part; or ``diff`` does not change exactly the file
             ``path`` (``diffcheck.parse_diff``).
     """
-    _ = (meta, diff)
-    _not_written("se1-seed-parts")
+    data = json.loads(meta)
+    if not isinstance(data, dict):
+        raise ValueError("meta.json is not an object")
+    name, test, more = data.get("id"), data.get("test"), data.get("also_caught_by", [])
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
+        raise ValueError("bad id")
+    if not isinstance(test, str) or not isinstance(more, list):
+        raise ValueError("bad test or also_caught_by")
+    path = _checked_path(data.get("path"))
+    hide = [_checked_path(file, "tests/") for file in (test.partition("::")[0], *more)]
+    files = diffcheck.parse_diff(diff)
+    if [file.path for file in files] != [path] or files[0].created or files[0].deleted:
+        raise ValueError("the diff does not change exactly the file in path")
+    return Seed(name, path, tuple(dict.fromkeys(hide)), diff)
 
 
 def load_seeds(root: Path) -> list[Seed]:
@@ -130,8 +158,17 @@ def load_seeds(root: Path) -> list[Seed]:
             message starts with the folder's name.
         OSError: The folder or a file in it cannot be read.
     """
-    _ = root
-    _not_written("se1-seed-parts")
+    seeds = []
+    for folder in sorted(entry for entry in (root / SEEDS_DIR).iterdir() if entry.is_dir()):
+        try:
+            meta = (folder / "meta.json").read_text(encoding="utf-8")
+            seed = parse_seed(meta, (folder / "defect.diff").read_text(encoding="utf-8"))
+        except ValueError as error:
+            raise ValueError(f"{folder.name}: {error}") from error
+        if seed.id != folder.name:
+            raise ValueError(f"{folder.name}: its id is {seed.id}")
+        seeds.append(seed)
+    return seeds
 
 
 def defect_lines(good: str, bad: str) -> tuple[int, ...]:
@@ -151,8 +188,19 @@ def defect_lines(good: str, bad: str) -> tuple[int, ...]:
     Raises:
         ValueError: The two texts have the same lines.
     """
-    _ = (good, bad)
-    _not_written("se1-seed-parts")
+    before, after = (
+        text.removesuffix("\n").split("\n") if text else [] for text in (good, bad)
+    )  # Not splitlines: a form feed starts no new line for an editor, Git or a reviewer.
+    found: set[int] = set()
+    matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
+    for tag, _i1, _i2, start, end in matcher.get_opcodes():
+        if tag == "delete":
+            found.update(line for line in (start, start + 1) if 1 <= line <= len(after))
+        elif tag != "equal":
+            found.update(range(start + 1, end + 1))
+    if before == after:
+        raise ValueError("the two texts have the same lines")
+    return tuple(sorted(found))
 
 
 def task_id(day: datetime.date, number: int) -> str:
@@ -168,8 +216,9 @@ def task_id(day: datetime.date, number: int) -> str:
     Raises:
         ValueError: ``number`` is out of range or a bool.
     """
-    _ = (day, number)
-    _not_written("se1-seed-parts")
+    if isinstance(number, bool) or not 1 <= number <= PER_NIGHT:
+        raise ValueError(f"number is not 1 to {PER_NIGHT}")
+    return f"{TASK_PREFIX}{day:%Y%m%d}-{number}"
 
 
 def review_text(task: str, base: str, path: str) -> str:
@@ -187,8 +236,11 @@ def review_text(task: str, base: str, path: str) -> str:
     Returns:
         The spec text.
     """
-    _ = (task, base, path)
-    _not_written("se1-seed-parts")
+    body = (
+        f"Write {path}. The docstrings and comments in the file are its specification: "
+        "the code must do everything they say."
+    )
+    return review_job.review_spec(task, base, f"Add {path}", body, "The checks passed.")
 
 
 def due(
@@ -210,8 +262,20 @@ def due(
         ``(made-up task id, seed id)`` pairs, at most ``room``; none when ``room`` is below 1
         or there are fewer than :data:`PER_NIGHT` seeds.
     """
-    _ = (seeds, day, known, room)
-    _not_written("se2-seed-results")
+    if room < 1:
+        return []
+    try:
+        selected = seed_schedule.select_seeds(seeds, day)
+    except ValueError:
+        return []
+    result: list[tuple[str, str]] = []
+    for number, seed in enumerate(selected, start=1):
+        if len(result) >= room:
+            break
+        rid = review_job.review_id(task_id(day, number))
+        if rid not in known:
+            result.append((task_id(day, number), seed))
+    return result
 
 
 def caught(record: Mapping[str, Any], path: str, lines: Collection[int]) -> bool:
@@ -226,8 +290,16 @@ def caught(record: Mapping[str, Any], path: str, lines: Collection[int]) -> bool
         True when the record's ``blocks`` is True and one of its findings is ``"blocking"``, is
         about ``path``, and is at most :data:`NEAR` lines from one of ``lines``.
     """
-    _ = (record, path, lines)
-    _not_written("se2-seed-results")
+    if record.get("blocks") is not True:
+        return False
+    for finding in record.get("findings", []):
+        if (
+            finding.get("severity") == "blocking"
+            and finding.get("file") == path
+            and any(abs(finding.get("line", 0) - line_num) <= NEAR for line_num in lines)
+        ):
+            return True
+    return False
 
 
 def result_line(
@@ -249,8 +321,89 @@ def result_line(
     Returns:
         The line, ending with a newline.
     """
-    _ = (day, seed, record, path, lines)
-    _not_written("se2-seed-results")
+    obj = {
+        "version": RECORD_VERSION,
+        "day": day,
+        "seed": seed,
+        "model": record.get("model"),
+        "verdict": record.get("verdict"),
+        "caught": caught(record, path, lines),
+        "sha": record.get("sha"),
+        "time": record.get("time"),
+    }
+    return json.dumps(obj) + "\n"
+
+
+def _check_keys(data: dict[str, Any], lineno: int) -> str | None:
+    """Check RESULT_KEYS match."""
+    if set(data.keys()) != set(RESULT_KEYS):
+        if not data.keys() <= set(RESULT_KEYS):
+            return f"line {lineno}: unknown key"
+        return f"line {lineno}: missing key"
+    return None
+
+
+def _check_version(data: dict[str, Any], lineno: int) -> str | None:
+    """Check version field."""
+    if not isinstance(data["version"], int) or isinstance(data["version"], bool):
+        return f"line {lineno}: bad version"
+    if data["version"] != RECORD_VERSION:
+        return f"line {lineno}: bad version"
+    return None
+
+
+def _check_day(data: dict[str, Any], lineno: int) -> str | None:
+    """Check day field."""
+    if not isinstance(data["day"], str) or len(data["day"]) != 10:
+        return f"line {lineno}: bad day"
+    try:
+        parsed = datetime.date.fromisoformat(data["day"])
+    except (ValueError, TypeError):
+        return f"line {lineno}: bad day"
+    if parsed.isoformat() != data["day"]:
+        return f"line {lineno}: bad day"
+    return None
+
+
+def _check_strings(data: dict[str, Any], lineno: int) -> str | None:
+    """Check seed, model, verdict fields."""
+    if not isinstance(data["seed"], str) or not data["seed"].strip():
+        return f"line {lineno}: blank seed"
+    if not isinstance(data["model"], str) or not data["model"].strip():
+        return f"line {lineno}: blank model"
+    if not isinstance(data["verdict"], str) or data["verdict"] not in (
+        "approve",
+        "changes",
+        "none",
+    ):
+        return f"line {lineno}: bad verdict"
+    return None
+
+
+def _check_bool_and_refs(data: dict[str, Any], lineno: int) -> str | None:
+    """Check caught, sha, time fields."""
+    if not isinstance(data["caught"], bool):
+        return f"line {lineno}: bad caught"
+    if data["sha"] is not None and not isinstance(data["sha"], str):
+        return f"line {lineno}: bad sha"
+    if data["time"] is not None and not isinstance(data["time"], str):
+        return f"line {lineno}: bad time"
+    return None
+
+
+def _validate_line(line: str, lineno: int) -> tuple[dict[str, Any] | None, str | None]:
+    """Parse and validate one line. Returns (data, error)."""
+    try:
+        data = json.loads(line)
+    except (ValueError, RecursionError):
+        return None, f"line {lineno}: not JSON"
+    if not isinstance(data, dict):
+        return None, f"line {lineno}: not an object"
+    for check_fn in (_check_keys, _check_version, _check_day, _check_strings, _check_bool_and_refs):
+        err = check_fn(data, lineno)
+        if err:
+            return None, err
+    return data, None
 
 
 def parse_results(text: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -269,8 +422,23 @@ def parse_results(text: str) -> tuple[list[dict[str, Any]], list[str]]:
         winning for a day, seed and model; and one ``"line <n>: <why>"`` per bad line (1-based;
         ``why`` never quotes the line).
     """
-    _ = text
-    _not_written("se2-seed-results")
+    records: dict[tuple[str, str, str], dict[str, Any]] = {}
+    problems: list[str] = []
+
+    for lineno, line in enumerate(text.split("\n"), start=1):
+        if not line.strip():
+            continue
+        data, err = _validate_line(line, lineno)
+        if err:
+            problems.append(err)
+            continue
+        assert data is not None
+        key = (data["day"], data["seed"], data["model"])
+        records[key] = data
+
+    result = sorted(records.values(), key=lambda r: r["day"])
+
+    return result, problems
 
 
 def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
@@ -285,8 +453,60 @@ def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
     Returns:
         True per bug caught; empty without results.
     """
-    _ = results
-    _not_written("se2-seed-results")
+    if not results:
+        return []
+    newest_model = results[-1]["model"]
+    filtered = [r for r in results if r["model"] == newest_model]
+    return [r["caught"] for r in filtered]
+
+
+def _model_section(
+    model: str,
+    all_model_results: list[Mapping[str, Any]],
+) -> list[str]:
+    """Build the markdown section for one model."""
+    import merge_policy
+
+    window = (
+        all_model_results[-merge_policy.SEEDED_WINDOW :]
+        if len(all_model_results) >= merge_policy.SEEDED_WINDOW
+        else all_model_results
+    )
+
+    caught_count = sum(1 for r in window if r["caught"])
+    total = len(window)
+    percent = round(caught_count * 100 / total) if total else 0
+
+    approved = sum(1 for r in window if r["verdict"] == "approve" and not r["caught"])
+    blocked = sum(1 for r in window if r["verdict"] == "changes" and not r["caught"])
+    no_verdict = sum(1 for r in window if r["verdict"] == "none" and not r["caught"])
+
+    lines: list[str] = [f"## {model}", ""]
+    lines.append(f"- Caught: {caught_count} of {total} ({percent}%)")
+    lines.append(f"- Approved the bug: {approved}")
+    lines.append(f"- Blocked, but not for the bug: {blocked}")
+    lines.append(f"- No readable verdict: {no_verdict}")
+
+    if total < merge_policy.SEEDED_MIN_SAMPLES:
+        lines.append(f"- Too few to judge: {merge_policy.SEEDED_MIN_SAMPLES} are needed")
+
+    lines.append("")
+    # Per-seed bullets over window results
+    seed_stats: dict[str, tuple[int, int]] = {}
+    for r in window:
+        seed = r["seed"]
+        if seed not in seed_stats:
+            seed_stats[seed] = (0, 0)
+        seed_stats[seed] = (
+            seed_stats[seed][0] + (1 if r["caught"] else 0),
+            seed_stats[seed][1] + 1,
+        )
+
+    for seed in sorted(seed_stats.keys()):
+        c, t = seed_stats[seed]
+        lines.append(f"- {seed}: {c} of {t}")
+
+    return lines
 
 
 def report(results: Sequence[Mapping[str, Any]], problems: Sequence[str]) -> str:
@@ -313,8 +533,43 @@ def report(results: Sequence[Mapping[str, Any]], problems: Sequence[str]) -> str
     Returns:
         The Markdown, ending with one newline.
     """
-    _ = (results, problems)
-    _not_written("se3-seed-report")
+    from collections import defaultdict
+    from datetime import date
+
+    # Group results by model
+    model_results: dict[str, list[Mapping[str, Any]]] = {}
+    for r in results:
+        model_results.setdefault(r["model"], []).append(r)
+
+    # Sort models: newest result first (then by name for same day)
+    def newest_day(model: str) -> date:
+        return max(date.fromisoformat(r["day"]) for r in model_results[model])
+
+    # Group models by their newest day
+    day_groups: dict[date, list[str]] = defaultdict(list)
+    for m in model_results:
+        day_groups[newest_day(m)].append(m)
+
+    # Sort days descending, models within each day ascending
+    sorted_models: list[str] = []
+    for d in sorted(day_groups.keys(), reverse=True):
+        sorted_models.extend(sorted(day_groups[d]))
+
+    blocks: list[str] = ["# Known bugs the local reviewer caught"]
+
+    if not results:
+        blocks.append("No results yet.")
+    else:
+        for model in sorted_models:
+            blocks.append("\n".join(_model_section(model, model_results[model])))
+
+    if problems:
+        block_lines = ["## Lines that could not be read"]
+        for p in problems:
+            block_lines.append(f"- {p}")
+        blocks.append("\n".join(block_lines))
+
+    return "\n\n".join(blocks) + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -329,8 +584,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0.
     """
-    _ = argv
-    _not_written("se3-seed-report")
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(prog="seeded_review.py")
+    parser.add_argument("--root", type=Path, required=True)
+    args = parser.parse_args(argv)
+
+    results_path = args.root / RESULTS_FILE
+    if results_path.is_file():
+        text = results_path.read_text(encoding="utf-8", errors="replace")
+    else:
+        text = ""
+
+    results, problems = parse_results(text)
+    sys.stdout.write(report(results, problems))
+    return 0
 
 
 def build(seed: Seed, ref: str, git: Callable[..., str]) -> Change:
