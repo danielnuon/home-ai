@@ -29,19 +29,15 @@ def lead_file(task_dir: Path, base_sha: str) -> Path:
     return task_dir / f"lead-{base_sha}.tar"
 
 
-def _staged(repo: Path, path: str) -> bytes | None:
-    """The staged content of ``path``; None when it is deleted or not a regular file."""
-    entry = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "--stage", "-z", "--", f":(literal){path}"],
-        capture_output=True,
-        check=True,
-    ).stdout
-    if not entry.startswith(b"100"):
-        return None
-    sha = entry.split()[1].decode()
-    return subprocess.run(
-        ["git", "-C", str(repo), "cat-file", "blob", sha], capture_output=True, check=True
-    ).stdout
+def _git(repo: Path, *args: str) -> bytes:
+    """What a git command prints in ``repo``."""
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=True).stdout
+
+
+def _staged(repo: Path, path: str) -> str | None:
+    """The staged blob of ``path``; None when it is deleted or not a regular file."""
+    entry = _git(repo, "ls-files", "--stage", "-z", "--", f":(literal){path}")
+    return entry.split()[1].decode() if entry.startswith(b"100") else None
 
 
 def keep(repo: Path, paths: Iterable[str], target: Path) -> bool:
@@ -55,9 +51,11 @@ def keep(repo: Path, paths: Iterable[str], target: Path) -> bool:
     Returns:
         True when the archive was written; False when there is nothing to keep, or too much.
     """
-    files = [(path, data) for path in paths if (data := _staged(repo, path)) is not None]
-    if not files or sum(len(data) for _, data in files) > MAX_BYTES:
+    blobs = [(path, sha) for path in paths if (sha := _staged(repo, path)) is not None]
+    # Asked before anything is read: the agent decides how big its files are.
+    if not blobs or sum(int(_git(repo, "cat-file", "-s", sha)) for _, sha in blobs) > MAX_BYTES:
         return False
+    files = [(path, _git(repo, "cat-file", "blob", sha)) for path, sha in blobs]
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
         for path, data in files:

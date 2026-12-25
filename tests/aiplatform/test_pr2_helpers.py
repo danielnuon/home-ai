@@ -300,13 +300,17 @@ def test_the_metrics_say_who_had_help(tmp_path: Path, value: Any, kept: bool | N
     assert (line["helped"], line["led"]) == (kept, None)
 
 
-def talk(steps: int, command: str = "c" * 3000, output: str = "o" * 3000) -> list[dict[str, Any]]:
+def talk(
+    steps: int, command: str = "c" * 3000, output: str = "o" * 3000, prose: str = ""
+) -> list[dict[str, Any]]:
     """A conversation of this many steps, about 6,000 characters each."""
     messages = [{"role": "system", "content": "S" * 900}, {"role": "user", "content": "T" * 900}]
     for number in range(steps):
         call = {"id": f"{number}", "type": "function"}
         call["function"] = {"name": "bash", "arguments": json.dumps({"command": command})}
-        messages.append({"role": "assistant", "content": f"step {number}", "tool_calls": [call]})
+        messages.append(
+            {"role": "assistant", "content": f"step {number}{prose}", "tool_calls": [call]}
+        )
         messages.append({"role": "tool", "tool_call_id": f"{number}", "content": output})
     return messages
 
@@ -365,3 +369,54 @@ def test_the_run_sends_a_trimmed_conversation() -> None:
     text = (_HERE / "run.py").read_text()
     assert text.count("model = TrimmedModel(") == 1
     assert "return self._trimmer.fit(super()._prepare_messages_for_api(messages))" in text
+
+
+def test_a_very_long_run_still_fits() -> None:
+    """Shortened steps add up too, so the oldest go; the cuts must stay rare for the cache."""
+    trimmer, cuts = trim.Trimmer(), set()
+    for steps in range(1, 201):
+        messages = talk(steps, "c" * 390, "o" * 1500, "p" * 600)
+        sent = trimmer.fit(messages)
+        assert trim.size(sent) <= trim.HIGH_CHARS
+        assert sent[:2] == messages[:2]
+        assert sent[2]["role"] == "assistant"
+        assert sent[-10:] == messages[-10:]
+        cuts.add((trimmer._first, trimmer._border))
+    assert trimmer._first > trim.HEAD
+    assert len(cuts) < 12
+
+
+def test_older_words_are_shortened_too() -> None:
+    """The start of a step's reasoning says what it was about."""
+    old = trim._shorter({"role": "assistant", "content": "p" * 900})
+    assert old["content"] == "p" * 200 + " [...]"
+
+
+def test_a_big_file_is_never_read(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its size is asked first."""
+    asked: list[tuple[str, ...]] = []
+    real = lead._git
+    monkeypatch.setattr(lead, "MAX_BYTES", 5)
+    monkeypatch.setattr(lead, "_git", lambda where, *a: asked.append(a) or real(where, *a))
+    assert not lead.keep(repo, ["sub/a b.py"], tmp_path / "t.tar")
+    assert [a[:2] for a in asked if a[0] == "cat-file"] == [("cat-file", "-s")]
+
+
+@pytest.mark.parametrize(("data_class", "quoted"), [("public", True), ("restricted", False)])
+def test_a_restricted_retry_gets_no_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, data_class: str, quoted: bool
+) -> None:
+    """Its output is kept nowhere, so it may not reach the history either."""
+    log = tmp_path / "log"
+    log.write_text("$ docker start -a c1\na private line\n")
+    done = {"exit_status": "Submitted", "files_touched": ["a"], "task_dir": str(tmp_path)}
+    monkeypatch.setattr(tq, "sh", lambda *_, **__: 0)
+    monkeypatch.setattr(tq, "_preflight_or_fail", lambda *_: None)
+    monkeypatch.setattr(tq, "run_agent", lambda *_: (done, ""))
+    monkeypatch.setattr(tq, "verify", lambda *_: (False, "check failed: a (exit 1)"))
+    with pytest.raises(tq.AttemptFailed) as caught:
+        tq._run_code_path({"id": "t", "data_class": data_class}, "abc", None, log, {})
+    assert "check failed: a (exit 1)" in caught.value.feedback
+    assert ("a private line" in caught.value.feedback) is quoted
