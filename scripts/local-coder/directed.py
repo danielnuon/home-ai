@@ -39,6 +39,34 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _unmerged(task_id: str, by_id: Mapping[str, Task]) -> list[str]:
+    """The tasks whose commits are part of a branch built on ``task_id``.
+
+    Args:
+        task_id: A dependency.
+        by_id: Every task record by id.
+
+    Returns:
+        Nothing for a done task, the replacements' own answers for a split one, else the task.
+    """
+    found: list[str] = []
+    todo, seen = [task_id], set[str]()
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        task = by_id.get(current, {})
+        if task.get("state") == "done":
+            continue
+        replacements = task.get("replaced_by") or []
+        if task.get("state") == "superseded" and replacements:
+            todo += replacements
+        else:
+            found.append(current)
+    return found
+
+
 def directed(task_id: str, by_id: Mapping[str, Task]) -> bool:
     """Whether a task is, or contains, work directed through Atlas.
 
@@ -60,8 +88,19 @@ def directed(task_id: str, by_id: Mapping[str, Task]) -> bool:
     Returns:
         True when the rules of this file apply to it.
     """
-    _ = task_id, by_id
-    _not_written("ad9a-directed")
+    todo, seen = [task_id], set[str]()
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        task = by_id.get(current, {})
+        if current.startswith(PREFIX) or str(task.get("work_item") or "").startswith(PREFIX):
+            return True
+        for needed in task.get("depends_on") or []:
+            todo += _unmerged(needed, by_id)
+        todo += [key for key, other in by_id.items() if current in (other.get("replaced_by") or [])]
+    return False
 
 
 def missing_check(
@@ -82,8 +121,15 @@ def missing_check(
     Returns:
         The reason, or an empty string.
     """
-    _ = task, by_id, verdicts
-    _not_written("ad9a-directed")
+    if not directed(task["id"], by_id):
+        return ""
+    record = verdicts.get(task["id"])
+    if not isinstance(record, Mapping):
+        return WAITS
+    sha = record.get("sha")
+    approved = record.get("verdict") == APPROVES and record.get("reviewer") in REVIEWERS
+    same_commit = isinstance(sha, str) and sha != "" and sha == task.get("sha")
+    return "" if approved and same_commit else WAITS
 
 
 def pick(  # noqa: PLR0913,PLR0917 (what the supervisor knows at this moment)
