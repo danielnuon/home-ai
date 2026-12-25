@@ -269,7 +269,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   planted-instruction check (`wl17`) on the real model.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): contracts and task specs only,
   nothing is connected yet. Reading comes first (ad1 to ad3): Atlas answers from the queue's report,
-  the factory requests and the plan. Then the rules (ad9a to ad11, `scripts/local-coder/directed.py`):
+  the factory requests and the plan. Then the rules (ad9a to ad11, `scripts/local-coder/directed.py`; ad9a, which decides what counts
+  as Atlas's work and whether it may merge, is written but not connected yet):
   work sent through Atlas uses one worker at most and merges only with a verdict from Claude or Codex
   for the exact commit. Then the cards (ad4a to ad7b, `pipeline_engine/build_orders.py`): Atlas
   proposes, and only the Owner's tap sends. Last comes the card in chat (ad8a, ad8b), whose picture the Owner approved.
