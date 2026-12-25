@@ -244,3 +244,8 @@ def test_watch_terms_keeps_the_first_twenty() -> None:
     """Blank entries don't use up a place."""
     lines = ["- "] + [f"- word{n}" for n in range(25)]
     assert watch_terms("\n".join(lines)) == [f"word{n}" for n in range(20)]
+
+
+def test_an_unreadable_watch_note_gives_nothing() -> None:
+    """Front matter that never closes would otherwise be read as entries."""
+    assert watch_terms("---\ntags:\n- front\n- roof leak") == []
