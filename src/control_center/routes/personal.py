@@ -17,8 +17,10 @@ from control_center.contract.personal import (
 from control_center.contract.today import (
     ChatEdit,
     ChatLearning,
+    ChatPin,
     ChatSend,
     ChatThread,
+    ChatTitle,
     SearchResults,
     TodayOverview,
 )
@@ -101,6 +103,42 @@ def chat_learning(
 ) -> ChatThread:
     """Turn "Don't learn from this chat" off or on (spec 15.9.6)."""
     return backends.chat.set_learning(lead_id, thread_id, body.learning)
+
+
+@router.put("/chat/{lead_id}/{thread_id}/title")
+def chat_rename(lead_id: str, thread_id: str, body: ChatTitle, backends: BackendsDep) -> ChatThread:
+    """Give a chat another name."""
+    return backends.chat.rename(lead_id, thread_id, body.title)
+
+
+@router.put("/chat/{lead_id}/{thread_id}/pinned")
+def chat_pin(lead_id: str, thread_id: str, body: ChatPin, backends: BackendsDep) -> ChatThread:
+    """Keep a chat at the top of the list, or stop."""
+    return backends.chat.pin(lead_id, thread_id, body.pinned)
+
+
+@router.post("/chat/{lead_id}/{thread_id}/archive")
+def chat_archive(lead_id: str, thread_id: str, backends: BackendsDep) -> ChatThread:
+    """Hide a chat from the list until it is put back."""
+    return backends.chat.archive(lead_id, thread_id)
+
+
+@router.post("/chat/{lead_id}/{thread_id}/put-back")
+def chat_put_back(lead_id: str, thread_id: str, backends: BackendsDep) -> ChatThread:
+    """Return an archived or deleted chat to the list."""
+    return backends.chat.put_back(lead_id, thread_id)
+
+
+@router.post("/chat/{lead_id}/{thread_id}/delete")
+def chat_delete(lead_id: str, thread_id: str, backends: BackendsDep) -> ChatThread:
+    """Delete a chat; it can be put back for 30 days."""
+    return backends.chat.delete(lead_id, thread_id)
+
+
+@router.post("/chat/{lead_id}/{thread_id}/purge")
+def chat_purge(lead_id: str, thread_id: str, backends: BackendsDep) -> ChatThread:
+    """Delete an already deleted chat for good."""
+    return backends.chat.purge(lead_id, thread_id)
 
 
 @router.post("/chat/{lead_id}/{thread_id}/stop")

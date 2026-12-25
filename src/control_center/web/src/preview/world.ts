@@ -53,6 +53,11 @@ export interface ThreadRecord {
   paused: boolean;
   /** A resolved thread past its archive delay, shown only under the Archived filter. */
   archived: boolean;
+  pinned: boolean;
+  /** How long ago something last happened in it. */
+  quiet_days: number;
+  /** Set once the Owner archived or deleted the chat, and when (decision 272). */
+  put_away: { how: "archived" | "deleted"; at: string } | null;
 }
 
 /** What the Owner changes on Connections, Voice and Security (`fixtures/accounts.py`). */

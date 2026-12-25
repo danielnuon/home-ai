@@ -5,6 +5,7 @@
  * the lead's face, live state and what they are doing; under the lead picked, that lead's threads
  * with their states and New chat; then the conversation and the message box. Every chat is a
  * thread (spec 15.8.1, 15.8.9): picking one continues it, and New starts one with the first message.
+ * Archived and deleted chats open in the conversation's place (decision 272).
  * On a phone the list and the conversation are two screens, as in a messaging app, and the
  * conversation is the screen itself rather than a card: its title stays pinned at the top with a
  * way back to where it was opened from, and the message box has the bottom of the screen to itself, without the
@@ -14,7 +15,7 @@
  * messages rise in; nothing pops (spec 7.14). The Memory tab lists the Owner's saved notes
  * (15.9.7).
  */
-import { ChevronLeft, SquarePen } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useChat } from "../api/queries";
@@ -24,8 +25,8 @@ import { Segmented } from "../components/Controls";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { chatPath, THREAD_STATE } from "../components/ThreadCard";
-import { AnimatePresence, m } from "../design/motion";
-import { Reflow, REFLOW, Swap } from "../components/Reflow";
+import { AnimatePresence } from "../design/motion";
+import { Swap } from "../components/Reflow";
 import { StatusText } from "../design/status";
 import { useLayout } from "../design/useLayout";
 import { scroller } from "../shell/scroll";
@@ -35,13 +36,16 @@ import { LaterMessage, steeringMessage } from "./chat/Later";
 import { Message, useChatControl } from "./chat/Message";
 import { MemoryView } from "./chat/MemoryView";
 import { ChatMenu, PrivateSwitch, TemporaryBanner } from "./chat/Privacy";
+import { PutAway } from "./chat/PutAway";
+import { ARCHIVED, DELETED, NEW_CHAT, ThreadList } from "./chat/ThreadList";
+import { useChatActions } from "./chat/useShelf";
 
 type Control = ReturnType<typeof useChatControl>;
 
 const DEFAULT_LEAD = "atlas";
 
-/** The `thread` value for a chat that has no thread yet; it gets one with its first message. */
-const NEW_CHAT = "new";
+/** The `thread` values that name no one thread. */
+const VIEWS: readonly (string | null)[] = [NEW_CHAT, ARCHIVED, DELETED];
 
 /**
  * Keeps the newest message in view without fighting the reader. On a wide screen the messages
@@ -155,55 +159,6 @@ function Contacts({
   );
 }
 
-/** One of the lead's threads in the list: its title and state, and what is happening in it. */
-function ThreadRow({ thread, current }: { thread: Thread; current: boolean }) {
-  return (
-    <m.li {...REFLOW}>
-      <Link
-        to={chatPath(thread)}
-        className="thread-row stack"
-        aria-current={current ? "page" : undefined}
-      >
-        <span className="row">
-          <span className="row-title grow thread-row-title">{thread.title}</span>
-          {thread.temporary_until && <span className="tag tiny">Temporary</span>}
-          <StatusText value={THREAD_STATE[thread.state]} className="tiny" />
-        </span>
-        <span className="muted small thread-row-detail">{thread.detail}</span>
-      </Link>
-    </m.li>
-  );
-}
-
-/** The lead's threads, open ones in state order and then the resolved, with New chat on top. */
-function ThreadList({ chat, current }: { chat: ChatThread; current: string | null }) {
-  return (
-    <nav className="chat-threads stack" aria-label={`Chats with ${chat.lead.name}`}>
-      <Link
-        to={`/chat?lead=${chat.lead.id}&thread=${NEW_CHAT}`}
-        className="btn new-chat"
-        aria-current={current === NEW_CHAT ? "page" : undefined}
-      >
-        <SquarePen size={16} aria-hidden="true" />
-        New chat
-      </Link>
-      <Swap id={`${chat.lead.id}:${chat.threads.length === 0 ? "none" : "some"}`} className="stack">
-        {chat.threads.length === 0 ? (
-          <p className="muted small">No chats with {chat.lead.name} yet.</p>
-        ) : (
-          <ul className="thread-rows">
-            <Reflow>
-              {chat.threads.map((thread) => (
-                <ThreadRow key={thread.id} thread={thread} current={thread.id === current} />
-              ))}
-            </Reflow>
-          </ul>
-        )}
-      </Swap>
-    </nav>
-  );
-}
-
 /** Where a branched conversation came from, with the way back to it (spec 15.9.8). */
 function BranchedFrom({ chat }: { chat: ChatThread }) {
   const from = chat.threads.find((thread) => thread.id === chat.thread?.branched_from);
@@ -239,6 +194,10 @@ function ChatHead({
 }) {
   const { thread } = chat;
   const back = useBack();
+  const navigate = useNavigate();
+  const { actions, sheet } = useChatActions(thread, chat, () =>
+    navigate(`/chat?lead=${chat.lead.id}`, { replace: true }),
+  );
   return (
     <header className="row chat-head">
       {phone && back && (
@@ -253,7 +212,8 @@ function ChatHead({
       )}
       <ChatTitle thread={thread} />
       {thread && !phone && <StatusText value={THREAD_STATE[thread.state]} className="small" />}
-      {thread && !thread.temporary_until && <ChatMenu thread={thread} control={control} />}
+      {thread && <ChatMenu thread={thread} control={control} actions={actions} />}
+      {sheet}
     </header>
   );
 }
@@ -321,13 +281,40 @@ export default function Chat() {
   );
 }
 
+/** What is open: a conversation, or the archived or deleted chats. */
+function Opened({ chat, picked, phone }: { chat: ChatThread; picked: string; phone: boolean }) {
+  if (chat.put_away && (picked === ARCHIVED || picked === DELETED)) {
+    return <PutAway away={chat.put_away} view={picked} />;
+  }
+  return <Conversation chat={chat} phone={phone} />;
+}
+
+/** The list and what is open: one screen each on a phone, side by side elsewhere. */
+function ListAndChat(props: { chat: ChatThread; picked: string | null; phone: boolean }) {
+  const { chat, picked, phone } = props;
+  const opened = <Opened chat={chat} picked={picked ?? NEW_CHAT} phone={phone} />;
+  if (!phone) {
+    return (
+      <div className="chat-layout">
+        <ThreadList chat={chat} current={picked ?? NEW_CHAT} />
+        {opened}
+      </div>
+    );
+  }
+  return (
+    <Swap id={picked === null ? "list" : "conversation"}>
+      {picked === null ? <ThreadList chat={chat} current={null} /> : opened}
+    </Swap>
+  );
+}
+
 /** The Chats tab: the leads, their threads and the conversation. */
 function Chats({ tabs }: { tabs: ReactNode }) {
   const [params, setParams] = useSearchParams();
   const phone = useLayout() === "phone";
   const leadId = params.get("lead") ?? DEFAULT_LEAD;
   const picked = params.get("thread");
-  const query = useChat(leadId, picked === NEW_CHAT ? null : picked);
+  const query = useChat(leadId, VIEWS.includes(picked) ? null : picked);
   const listOnly = phone && picked === null;
   return (
     <QueryState query={query}>
@@ -341,21 +328,7 @@ function Chats({ tabs }: { tabs: ReactNode }) {
               onPick={(id) => setParams({ lead: id })}
             />
           )}
-          {phone && (
-            <Swap id={listOnly ? "list" : "conversation"}>
-              {listOnly ? (
-                <ThreadList chat={chat} current={null} />
-              ) : (
-                <Conversation chat={chat} phone />
-              )}
-            </Swap>
-          )}
-          {!phone && (
-            <div className="chat-layout">
-              <ThreadList chat={chat} current={picked ?? NEW_CHAT} />
-              <Conversation chat={chat} phone={false} />
-            </div>
-          )}
+          <ListAndChat chat={chat} picked={picked} phone={phone} />
         </Page>
       )}
     </QueryState>

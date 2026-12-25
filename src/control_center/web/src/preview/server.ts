@@ -250,6 +250,10 @@ const POST: Record<string, Handler> = {
     chat.chatTakeLater(w, convo(c), p(c, "later"), true),
   "/chat/:id/:thread/later/:later/remove": (w, c) =>
     chat.chatTakeLater(w, convo(c), p(c, "later"), false),
+  "/chat/:id/:thread/archive": (w, c) => chat.chatArchive(w, convo(c)),
+  "/chat/:id/:thread/put-back": (w, c) => chat.chatPutBack(w, convo(c)),
+  "/chat/:id/:thread/delete": (w, c) => chat.chatDelete(w, convo(c)),
+  "/chat/:id/:thread/purge": (w, c) => chat.chatPurge(w, convo(c)),
   "/chat/:id/:thread/stop": (w, c) => chat.chatStop(w, convo(c)),
   "/chat/:id/:thread/messages/:message/edit": (w, c) =>
     chat.chatEdit(w, convo(c), p(c, "message"), str(c.body.text)),
@@ -377,6 +381,8 @@ const PUT: Record<string, Handler> = {
     }),
   "/connections/:id/secret": (w, c) =>
     accounts.setSecret(w, p(c, "id"), str(c.body.value), c.stepUp),
+  "/chat/:id/:thread/title": (w, c) => chat.chatRename(w, convo(c), str(c.body.title)),
+  "/chat/:id/:thread/pinned": (w, c) => chat.chatPin(w, convo(c), c.body.pinned === true),
   "/chat/:id/:thread/learning": (w, c) => chat.chatLearning(w, convo(c), c.body.learning === true),
   "/checklist/:id": (w, c) => records.setChecklist(w, p(c, "id"), c.body.done === true),
   "/records/:id": (w, c) => records.editRecord(w, p(c, "id"), str(c.body.title), str(c.body.meta)),

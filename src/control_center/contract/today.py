@@ -173,13 +173,34 @@ class ChatLater(ContractModel):
     text: str
 
 
+class DeletedChat(ContractModel):
+    """A deleted chat that can still be put back, until `gone_at`."""
+
+    thread: Thread
+    gone_at: datetime
+
+
+class ChatPutAway(ContractModel):
+    """A lead's chats that are not in its list, newest first (decision 272).
+
+    An archived chat is only hidden. A deleted one is kept for `keep_days` and is then gone for
+    good; no lead can read it and no search finds it in the meantime.
+    """
+
+    archived: list[Thread]
+    deleted: list[DeletedChat]
+    keep_days: int
+
+
 class ChatThread(ContractModel):
     """Chat with one lead (spec 7.16, Chat; 15.8.9).
 
     `threads` is the lead's list: its open threads in state order, then the recently resolved.
     `thread` is the one open in the conversation, or None for a new chat that has no thread yet;
     `messages` are that thread's. `later` is what waits to be sent once the lead has answered,
-    oldest first; None when messages can't be saved for after (decision 270).
+    oldest first; None when messages can't be saved for after (decision 270). `put_away` is the
+    lead's archived and deleted chats; None when chats can't be pinned, renamed, archived or
+    deleted yet (decision 272).
     """
 
     lead: ChatLead
@@ -188,6 +209,7 @@ class ChatThread(ContractModel):
     thread: Thread | None = None
     messages: list[ChatMessage]
     later: list[ChatLater] | None = None
+    put_away: ChatPutAway | None = None
 
 
 class ChatSend(ContractModel):
@@ -205,6 +227,18 @@ class ChatLearning(ContractModel):
     """Whether the lead may learn memory items from a conversation (spec 15.9.6)."""
 
     learning: bool
+
+
+class ChatTitle(ContractModel):
+    """A chat's new name."""
+
+    title: str = Field(max_length=200)
+
+
+class ChatPin(ContractModel):
+    """Whether a chat stays at the top of the list."""
+
+    pinned: bool
 
 
 class ChatEdit(ContractModel):

@@ -13,8 +13,8 @@ import type {
 } from "../api/types";
 import { conflict, notFound } from "./errors";
 import { askedToRemember, learn, recall, remember } from "./memory";
-import { THREAD_PAGES, threads } from "./work";
-import type { MockWorld } from "./world";
+import { goneAt, putAway, THREAD_PAGES, threads } from "./work";
+import type { MockWorld, ThreadRecord } from "./world";
 
 /** Replies being written, by thread: the message and the timers that write its words. */
 const streams = new WeakMap<MockWorld, Map<string, { message: ChatMessage; timers: number[] }>>();
@@ -97,7 +97,9 @@ export function chatThread(
 ): ChatThread {
   const item = withStatus(world, lead(world, id));
   const list = leadThreads(world, id);
-  const picked = list.find((t) => t.id === threadId) ?? null;
+  const away = putAway(world, id);
+  // An archived chat still opens; a deleted one has to be put back first.
+  const picked = [...list, ...away.archived].find((t) => t.id === threadId) ?? null;
   if (threadId !== null && picked === null) {
     throw notFound(`${item.name} has no thread ${threadId}.`);
   }
@@ -108,6 +110,7 @@ export function chatThread(
     thread: picked,
     messages: shown(world.chats[threadId ?? ""] ?? [], world.chat_heads[threadId ?? ""]),
     later: [...laterOf(world, threadId ?? "")],
+    put_away: away,
   };
 }
 
@@ -143,6 +146,9 @@ function newThread(world: MockWorld, leadId: string, { title, from = null, tempo
     learning: !temporary,
     paused: false,
     archived: false,
+    pinned: false,
+    quiet_days: 0,
+    put_away: null,
   };
   world.bus.changed(...THREAD_PAGES);
   return id;
@@ -450,4 +456,69 @@ export function chatTakeLater(
   return sendIt
     ? chatSend(world, ids.lead, item.text, ids.thread)
     : chatThread(world, ids.lead, ids.thread);
+}
+
+// The chat list (decision 272) ------------------------------------------------------------------
+
+type Ids = { lead: string; thread: string };
+
+/** One of the lead's chats, put away or not. */
+function own(world: MockWorld, ids: Ids): ThreadRecord {
+  const { name } = lead(world, ids.lead);
+  const record = world.threads[ids.thread];
+  if (record?.lead_id !== ids.lead) throw notFound(`${name} has no thread ${ids.thread}.`);
+  return record;
+}
+
+function listed(world: MockWorld, ids: Ids): ChatThread {
+  world.bus.changed(...THREAD_PAGES);
+  return chatThread(world, ids.lead);
+}
+
+/** Gives a chat another name. */
+export function chatRename(world: MockWorld, ids: Ids, title: string): ChatThread {
+  const record = own(world, ids);
+  const name = title.split(/\s+/).filter(Boolean).join(" ");
+  if (!name) throw conflict("Write a name first.");
+  record.title = name.slice(0, 80);
+  return listed(world, ids);
+}
+
+/** Keeps a chat at the top of the list, or stops. */
+export function chatPin(world: MockWorld, ids: Ids, pinned: boolean): ChatThread {
+  own(world, ids).pinned = pinned;
+  return listed(world, ids);
+}
+
+/** Hides a chat until it is put back. */
+export function chatArchive(world: MockWorld, ids: Ids): ChatThread {
+  own(world, ids).put_away = { how: "archived", at: world.clock().toISOString() };
+  return listed(world, ids);
+}
+
+/** Returns an archived or deleted chat to the list. */
+export function chatPutBack(world: MockWorld, ids: Ids): ChatThread {
+  own(world, ids).put_away = null;
+  return listed(world, ids);
+}
+
+/** Deletes a chat; it can be put back for 30 days. */
+export function chatDelete(world: MockWorld, ids: Ids): ChatThread {
+  const record = own(world, ids);
+  if (record.kind !== "conversation") {
+    throw conflict("This chat belongs to other work, so it can only be archived.");
+  }
+  halt(world, ids.thread);
+  record.put_away = { how: "deleted", at: world.clock().toISOString() };
+  return listed(world, ids);
+}
+
+/** Deletes an already deleted chat for good. */
+export function chatPurge(world: MockWorld, ids: Ids): ChatThread {
+  if (goneAt(own(world, ids)) === null) throw conflict("Delete the chat first.");
+  Reflect.deleteProperty(world.threads, ids.thread);
+  Reflect.deleteProperty(world.chats, ids.thread);
+  Reflect.deleteProperty(world.chat_heads, ids.thread);
+  saved.get(world)?.delete(ids.thread);
+  return listed(world, ids);
 }

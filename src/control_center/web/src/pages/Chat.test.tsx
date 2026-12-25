@@ -50,6 +50,8 @@ const PASSPORT: Thread = {
   branched_from: null,
   temporary_until: null,
   learning: true,
+  pinned: false,
+  last_activity: null,
 };
 
 const message = (id: string, text: string, threadId: string): ChatMessage => ({
@@ -82,6 +84,7 @@ function chat(lead: ChatLead, threads: Thread[], messages: Record<string, ChatMe
       thread: threads.find((t) => t.id === id) ?? null,
       messages: id ? (messages[id] ?? []) : [],
       later: null,
+      put_away: null,
     };
   };
 }
@@ -170,6 +173,7 @@ test("a reply can be regenerated, its branches switched, and a reply being writt
       thread: PASSPORT,
       messages: current,
       later: null,
+      put_away: null,
     };
   };
   const sent = fakeServer({
@@ -212,13 +216,22 @@ test("a private chat is temporary until kept, and any chat can stop learning", a
       thread: current,
       messages,
       later: null,
+      put_away: null,
     };
   };
   const sent = fakeServer({
     "GET /api/v1/chat/atlas": ({ query }: SentRequest) =>
       query.get("thread")
         ? answer()()
-        : { lead: ATLAS, leads: LEADS, threads: [], thread: null, messages: [], later: null },
+        : {
+            lead: ATLAS,
+            leads: LEADS,
+            threads: [],
+            thread: null,
+            messages: [],
+            later: null,
+            put_away: null,
+          },
     "POST /api/v1/chat/atlas": answer(),
     "POST /api/v1/chat/atlas/TH-7C1D/keep": answer({ temporary_until: null }),
     "PUT /api/v1/chat/atlas/TH-7C1D/learning": answer({ learning: true }),
@@ -361,7 +374,15 @@ const steered = [asked, cut, added, writing];
 
 /** A chat with these messages, and what waits to be sent after. */
 function chatWith(messages: ChatMessage[], later: ChatThread["later"]): ChatThread {
-  return { lead: ATLAS, leads: LEADS, threads: [PASSPORT], thread: PASSPORT, messages, later };
+  return {
+    lead: ATLAS,
+    leads: LEADS,
+    threads: [PASSPORT],
+    thread: PASSPORT,
+    messages,
+    later,
+    put_away: null,
+  };
 }
 
 test("a message sent while the lead works can be saved for after, then sent or removed", async () => {

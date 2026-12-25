@@ -8,6 +8,7 @@ to the same cases.
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from control_center.contract.common import Department, Principal
 from control_center.contract.work import BlockedCode, LiveTask, Thread, ThreadKind, ThreadState
@@ -47,6 +48,14 @@ WAITING_WORDS = {
 
 
 @dataclass
+class PutAway:
+    """A chat the Owner took off the list."""
+
+    how: Literal["archived", "deleted"]
+    at: datetime
+
+
+@dataclass
 class ThreadRecord:
     """What is recorded about one thread. Its state is derived from this and its sessions.
 
@@ -55,7 +64,9 @@ class ThreadRecord:
     lead wrote when it proposed resolving; `outcome` is set once the thread is resolved.
     `waiting_for` says what a waiting thread expects, when the lead recorded it. `paused` is the
     Owner's pause on the thread's idea or work item (spec 7.10). `archived` marks a resolved thread
-    past its archive delay, shown only under the Archived filter (15.8.9).
+    past its archive delay, shown only under the Archived filter (15.8.9). `put_away` is set once
+    the Owner archived or deleted the chat in Chat, and when; `quiet_days` is how long ago
+    something last happened in it (decision 272).
     """
 
     id: str
@@ -78,6 +89,9 @@ class ThreadRecord:
     learning: bool = True
     paused: bool = False
     archived: bool = False
+    pinned: bool = False
+    quiet_days: int = 0
+    put_away: PutAway | None = None
 
 
 def derive(
@@ -180,4 +194,5 @@ def to_thread(record: ThreadRecord, sessions: list[LiveTask], approval_pending: 
         branched_from=record.branched_from,
         temporary_until=record.temporary_until,
         learning=record.learning,
+        pinned=record.pinned,
     )

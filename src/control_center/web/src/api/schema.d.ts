@@ -1279,6 +1279,126 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/chat/{lead_id}/{thread_id}/title": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Chat Rename
+     * @description Give a chat another name.
+     */
+    put: operations["chat_rename_api_v1_chat__lead_id___thread_id__title_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/chat/{lead_id}/{thread_id}/pinned": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Chat Pin
+     * @description Keep a chat at the top of the list, or stop.
+     */
+    put: operations["chat_pin_api_v1_chat__lead_id___thread_id__pinned_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/chat/{lead_id}/{thread_id}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Chat Archive
+     * @description Hide a chat from the list until it is put back.
+     */
+    post: operations["chat_archive_api_v1_chat__lead_id___thread_id__archive_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/chat/{lead_id}/{thread_id}/put-back": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Chat Put Back
+     * @description Return an archived or deleted chat to the list.
+     */
+    post: operations["chat_put_back_api_v1_chat__lead_id___thread_id__put_back_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/chat/{lead_id}/{thread_id}/delete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Chat Delete
+     * @description Delete a chat; it can be put back for 30 days.
+     */
+    post: operations["chat_delete_api_v1_chat__lead_id___thread_id__delete_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/chat/{lead_id}/{thread_id}/purge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Chat Purge
+     * @description Delete an already deleted chat for good.
+     */
+    post: operations["chat_purge_api_v1_chat__lead_id___thread_id__purge_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/chat/{lead_id}/{thread_id}/stop": {
     parameters: {
       query?: never;
@@ -4553,6 +4673,29 @@ export interface components {
       steps: components["schemas"]["ChatStep"][];
     };
     /**
+     * ChatPin
+     * @description Whether a chat stays at the top of the list.
+     */
+    ChatPin: {
+      /** Pinned */
+      pinned: boolean;
+    };
+    /**
+     * ChatPutAway
+     * @description A lead's chats that are not in its list, newest first (decision 272).
+     *
+     *     An archived chat is only hidden. A deleted one is kept for `keep_days` and is then gone for
+     *     good; no lead can read it and no search finds it in the meantime.
+     */
+    ChatPutAway: {
+      /** Archived */
+      archived: components["schemas"]["Thread"][];
+      /** Deleted */
+      deleted: components["schemas"]["DeletedChat"][];
+      /** Keep Days */
+      keep_days: number;
+    };
+    /**
      * ChatSend
      * @description A message from the Owner. Without `thread_id` it starts a new conversation thread.
      *
@@ -4609,7 +4752,9 @@ export interface components {
      *     `threads` is the lead's list: its open threads in state order, then the recently resolved.
      *     `thread` is the one open in the conversation, or None for a new chat that has no thread yet;
      *     `messages` are that thread's. `later` is what waits to be sent once the lead has answered,
-     *     oldest first; None when messages can't be saved for after (decision 270).
+     *     oldest first; None when messages can't be saved for after (decision 270). `put_away` is the
+     *     lead's archived and deleted chats; None when chats can't be pinned, renamed, archived or
+     *     deleted yet (decision 272).
      */
     ChatThread: {
       lead: components["schemas"]["ChatLead"];
@@ -4622,6 +4767,15 @@ export interface components {
       messages: components["schemas"]["ChatMessage"][];
       /** Later */
       later: components["schemas"]["ChatLater"][] | null;
+      put_away: components["schemas"]["ChatPutAway"] | null;
+    };
+    /**
+     * ChatTitle
+     * @description A chat's new name.
+     */
+    ChatTitle: {
+      /** Title */
+      title: string;
     };
     /**
      * ChecklistChange
@@ -4937,6 +5091,18 @@ export interface components {
        * @description Whether a veto still does something: cancels a waiting one or reverts one in effect.
        */
       readonly vetoable: boolean;
+    };
+    /**
+     * DeletedChat
+     * @description A deleted chat that can still be put back, until `gone_at`.
+     */
+    DeletedChat: {
+      thread: components["schemas"]["Thread"];
+      /**
+       * Gone At
+       * Format: date-time
+       */
+      gone_at: string;
     };
     /**
      * Device
@@ -8242,7 +8408,8 @@ export interface components {
      *     second row for the same decision. `lead_id` is the lead's id in Chat. `branched_from` names
      *     the conversation a thread was branched from in Chat (spec 15.9.8). `temporary_until` is set on
      *     a temporary chat: when its transcript is deleted (15.9.6). `learning` is off when the Owner
-     *     said "Don't learn from this chat".
+     *     said "Don't learn from this chat". `pinned` keeps a chat at the top of Chat's list, and
+     *     `last_activity` is when something last happened in it, where the backend knows (decision 272).
      */
     Thread: {
       /** Id */
@@ -8309,6 +8476,13 @@ export interface components {
        * @default true
        */
       learning: boolean;
+      /**
+       * Pinned
+       * @default false
+       */
+      pinned: boolean;
+      /** Last Activity */
+      last_activity: string | null;
     };
     /**
      * ThreadMove
@@ -11357,6 +11531,236 @@ export interface operations {
         "application/json": components["schemas"]["ChatLearning"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_rename_api_v1_chat__lead_id___thread_id__title_put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChatTitle"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_pin_api_v1_chat__lead_id___thread_id__pinned_put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChatPin"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_archive_api_v1_chat__lead_id___thread_id__archive_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_put_back_api_v1_chat__lead_id___thread_id__put_back_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_delete_api_v1_chat__lead_id___thread_id__delete_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatThread"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  chat_purge_api_v1_chat__lead_id___thread_id__purge_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        lead_id: string;
+        thread_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {

@@ -46,7 +46,12 @@ const MAX_LAYER_ITEMS = 8;
 
 /** Pages reached from another page rather than from a route of their own. */
 const EXTRA = ["/work?view=boards", "/work/items/WI-0031", "/directory?view=org", "/docs/infra"];
-const EXTRA_PAGES = ["/personal/home-auto", "/chat?view=memory", "/chat?lead=atlas&thread=TH-0216"];
+const EXTRA_PAGES = [
+  "/personal/home-auto",
+  "/chat?view=memory",
+  "/chat?lead=atlas&thread=TH-0216",
+  "/chat?lead=atlas&thread=archived",
+];
 
 const CONTROLS = [
   "main button:not([disabled])",

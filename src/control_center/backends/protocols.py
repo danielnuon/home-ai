@@ -844,6 +844,34 @@ class LeadChat(Protocol):
         """Remove a message that was saved for after, unsent."""
         ...
 
+    def rename(self, lead_id: str, thread_id: str, title: str) -> ChatThread:
+        """Give a chat another name."""
+        ...
+
+    def pin(self, lead_id: str, thread_id: str, pinned: bool) -> ChatThread:
+        """Keep a chat at the top of the list, or stop."""
+        ...
+
+    def archive(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Hide a chat from the list until it is put back."""
+        ...
+
+    def put_back(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Return an archived or deleted chat to the list."""
+        ...
+
+    def delete(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Delete a chat; it can be put back for 30 days."""
+        ...
+
+    def purge(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Delete an already deleted chat for good."""
+        ...
+
+    def sweep(self) -> bool:
+        """Delete for good the chats whose time is up; whether there were any (decision 272)."""
+        ...
+
 
 class ChatMemory(Protocol):
     """The Owner's saved notes and the Memory view (spec 15.9.7)."""
