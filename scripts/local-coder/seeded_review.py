@@ -34,7 +34,7 @@ import sys
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 import diffcheck
 import review_job
@@ -51,18 +51,6 @@ NEAR = 3
 """Lines a finding may be away from a changed line and still name the bug."""
 TASK_PREFIX = "daily-"
 """Of the made-up task a seeded review is about. The reviewer sees it, so it names no seed."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 @dataclass(frozen=True)
@@ -633,8 +621,20 @@ def build(seed: Seed, ref: str, git: Callable[..., str]) -> Change:
         subprocess.CalledProcessError: A git call failed, for example because the patch no
             longer applies.
     """
-    _ = (seed, ref, git)
-    _not_written("se4-seed-commits")
+    git("read-tree", ref)
+    good_text = git("show", f":{seed.path}")
+    git("apply", "--cached", "-", stdin=seed.diff)
+    bad_text = git("show", f":{seed.path}")
+    if good_text == bad_text:
+        raise ValueError("the patch changes nothing")
+    git("rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", SEEDS_DIR, *seed.hide)
+    head_tree = git("write-tree").rstrip("\n")
+    git("rm", "-q", "-f", "--cached", "--", seed.path)
+    base_tree = git("write-tree").rstrip("\n")
+    base = git("commit-tree", base_tree, "-m", "Base").rstrip("\n")
+    head = git("commit-tree", head_tree, "-p", base, "-m", "Add the file").rstrip("\n")
+    lines = defect_lines(good_text, bad_text)
+    return Change(base=base, head=head, lines=lines)
 
 
 if __name__ == "__main__":
