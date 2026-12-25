@@ -6,7 +6,7 @@ priority: 70
 steps: 80
 minutes: 50
 data_class: public
-gates: [done:ag15-suggest-times, done:ag14-suggest-run, done:ag12-suggest-service]
+gates: [done:ag15-suggest-times, done:ag15b-suggest-ids, done:ag14-suggest-run, done:ag12-suggest-service]
 allowed_paths:
   - scripts/local-coder/task_queue.py
   - tests/aiplatform/test_ag16_queue_suggest.py
