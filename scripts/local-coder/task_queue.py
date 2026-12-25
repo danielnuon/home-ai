@@ -1185,12 +1185,12 @@ def add_minutes(path: Path, hours: list[dict[str, Any]], hidden: Collection[str]
             minutes = finite(entry["minutes"])
         except (ValueError, KeyError, TypeError):
             continue
-        hour = buckets.get(when.replace(minute=0, second=0, microsecond=0).isoformat())
-        if hour is None or minutes <= 0:
+        bucket = buckets.get(when.replace(minute=0, second=0, microsecond=0).isoformat())
+        if bucket is None or minutes <= 0:
             continue
         if entry.get("id") not in hidden and entry.get("result") != "infra":
-            hour["ran"] += 1
-            hour["minutes"] = round(hour["minutes"] + minutes, 1)
+            bucket["ran"] += 1
+            bucket["minutes"] = round(bucket["minutes"] + minutes, 1)
 
 
 def review_lists(root: Path) -> list[dict[str, str]]:
