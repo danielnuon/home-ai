@@ -210,20 +210,21 @@ function FactoryReviews({ update }: { update: AvailableUpdate }) {
       <ul className="list">
         {items.map((item) => (
           <li key={`${item.item}:${item.commit}`} className="list-row">
-            <span className="grow">{item.item}</span>
+            <span className="grow">
+              {item.item}
+              <br />
+              <span className="small muted">
+                {item.audited
+                  ? "Merged by the local factory. Also audited by Claude."
+                  : "Merged by the local factory. Reviewed by the local reviewer only."}
+              </span>
+            </span>
             <span className="small muted">
               {item.risk} {item.commit.slice(0, 7)}
             </span>
           </li>
         ))}
       </ul>
-      {items.map((item) => (
-        <p key={`audit:${item.item}`} className="small muted">
-          {item.audited
-            ? "Merged by the local factory. Also audited by Claude."
-            : "Merged by the local factory. Reviewed by the local reviewer only."}
-        </p>
-      ))}
     </div>
   );
 }
