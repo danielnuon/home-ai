@@ -816,7 +816,7 @@ class Queue:
             with contextlib.suppress(OSError):  # the old copy may show a job that is private now
                 (self.export_dir / "queue.json").unlink(missing_ok=True)
         work = {"version": 1, "updated": now()}
-        self._export("work.json", lambda: work | {"items": work_items.view(self.root)})
+        self._export("work.json", lambda: work | {"items": request_rows(self.root, tasks)})
 
     def _export(self, name: str, build: Callable[[], dict[str, Any]]) -> bool:
         """Write one file for Brain; whether that worked. A fault is logged, never raised."""
@@ -1054,6 +1054,20 @@ def hiding(root: Path, tasks: list[Task]) -> Hiding:
     salt, private = export_privacy.load_salt(root), export_privacy.private_ids(tasks)
     words = export_privacy.private_words(tasks, private, salt)
     return Hiding({t["id"]: t for t in tasks}, private, salt, words)
+
+
+def request_rows(root: Path, tasks: list[Task]) -> list[dict[str, Any]]:
+    """The work items for Brain, their notes without any private job's id or title.
+
+    The requirements stay as they are, because the Owner's approval names their digest. When the
+    queue's key can't be trusted the notes are left empty and the items are still shown.
+    """
+    rows = work_items.view(root)
+    try:
+        hide = hiding(root, tasks)
+    except OSError:
+        return [row | {"note": ""} for row in rows]
+    return [row | {"note": clean_note(hide.text(row["note"]))} for row in rows]
 
 
 def export_task(task: Task, by_id: dict[str, Task], q: Queue, hide: Hiding) -> dict[str, Any]:
