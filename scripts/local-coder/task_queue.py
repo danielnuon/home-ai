@@ -77,6 +77,7 @@ from typing import Any, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attention
 import diffcheck
+import directed
 import export_privacy
 import host_stats
 import local_review
@@ -563,6 +564,9 @@ class Queue:
         """Mark a task running for a new attempt."""
         task.update(state="running", attempts=task["attempts"] + 1, started=now(), pid=None)
         task["worker"] = worker
+        by_id = {t["id"]: t for t in self.tasks()}
+        by_id[task["id"]] = {**task, "from_atlas": False}  # a new branch is judged anew
+        task["from_atlas"] = directed.directed(task["id"], by_id)
         self.save(task, "claimed", f"attempt {task['attempts']}")
         return task
 
@@ -974,6 +978,8 @@ def render_status(
     needs = [t for t in tasks if t["state"] in ("review", "blocked")]
     for t in needs:
         what = f"review branch `{t['branch']}`" if t["state"] == "review" else t["note"]
+        if t["state"] == "review" and directed.directed(t["id"], by_id):
+            what += " (asked for through Atlas: it can't merge without your verdict)"
         what = " ".join(str(what).split())
         lines.append(f"- `{t['id']}` {t['state']}: {what}")
     if not needs:
@@ -2470,15 +2476,17 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
                 _log_occupancy(q, len(running), ready)
             workers = _live_count(q, workers, count)
             running_tasks = [q.load(i) for i in running]
+            by_id = _by_id(q) if ready else {}
             if phase == "restart":
                 to_claim = drain_fill(
-                    ready,
+                    [t for t in ready if not directed.directed(t["id"], by_id)],
                     running_tasks,
                     workers - len(running),
                     datetime.datetime.now(datetime.UTC),
                 )
             else:
-                to_claim = choose(ready, running_tasks, workers - len(running))
+                free = workers - len(running)
+                to_claim = directed.pick(ready, running_tasks, free, workers, by_id, choose)
             for task in to_claim:
                 # Drop ids no longer in running
                 slots = {tid: w for tid, w in slots.items() if tid in running}
@@ -2782,6 +2790,8 @@ def step_items(q: "Queue") -> None:
                 q.save(task, "approval withdrawn")
         for task_id in work_items.advance(q.root, _by_id(q), act, now(), q.add_work):
             task = q.load(task_id)
+            if directed.missing_check(task, _by_id(q), _frontier(q)):
+                continue  # Atlas's work: a local review alone never lets it merge.
             if task.get("risk") in ("R0", "R1") and task.get("review") != "approve":
                 q.save(task | {"review": "approve"}, "approved")
     except Exception as err:  # noqa: BLE001 (one item must not stop the queue)
