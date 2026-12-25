@@ -136,6 +136,7 @@ test("a reply lists the memory it used, and Remember saves one of your messages"
     thread,
     messages,
     later: null,
+    put_away: null,
   });
   const sent = fakeServer({
     "GET /api/v1/chat/atlas": answer,

@@ -123,6 +123,9 @@ function newRecord(
     learning: true,
     paused: false,
     archived: false,
+    pinned: false,
+    quiet_days: 0,
+    put_away: null,
   };
 }
 

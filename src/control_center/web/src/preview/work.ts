@@ -4,6 +4,7 @@
  * derived each time they are read, never stored (spec 15.8.3).
  */
 import type {
+  ChatPutAway,
   Directory,
   Employee,
   Intervention,
@@ -174,14 +175,45 @@ export function shownThread(world: MockWorld, record: ThreadRecord, sessions: Li
     branched_from: record.branched_from,
     temporary_until: record.temporary_until,
     learning: record.learning,
+    pinned: record.pinned,
+    last_activity: new Date(world.clock().getTime() - record.quiet_days * DAY_MS).toISOString(),
   };
 }
 
-/** Deletes temporary chats past their time, with their messages (spec 15.9.6). */
+const DAY_MS = 24 * 3600 * 1000;
+/** How long a deleted chat can be put back. */
+const KEEP_DAYS = 30;
+
+/** When a deleted chat is gone for good; null for one that isn't deleted (decision 272). */
+export function goneAt(record: ThreadRecord): string | null {
+  const away = record.put_away;
+  if (away?.how !== "deleted") return null;
+  return new Date(Date.parse(away.at) + KEEP_DAYS * DAY_MS).toISOString();
+}
+
+/** A lead's archived and deleted chats, newest first (decision 272). */
+export function putAway(world: MockWorld, leadId: string): ChatPutAway {
+  const sessions = liveTasks(world);
+  const away = Object.values(world.threads)
+    .filter((r) => r.put_away !== null && r.lead_id === leadId)
+    .sort((a, b) => Date.parse(b.put_away?.at ?? "") - Date.parse(a.put_away?.at ?? ""));
+  return {
+    archived: away.filter((r) => goneAt(r) === null).map((r) => shownThread(world, r, sessions)),
+    deleted: away.flatMap((r) => {
+      const at = goneAt(r);
+      return at === null ? [] : [{ thread: shownThread(world, r, sessions), gone_at: at }];
+    }),
+    keep_days: KEEP_DAYS,
+  };
+}
+
+/** Deletes chats past their time: temporary ones (15.9.6) and those deleted long enough. */
 function purgeExpired(world: MockWorld): void {
   const now = world.clock().getTime();
   const expired = Object.values(world.threads).filter(
-    (r) => r.temporary_until !== null && new Date(r.temporary_until).getTime() <= now,
+    (r) =>
+      (r.temporary_until !== null && Date.parse(r.temporary_until) <= now) ||
+      Date.parse(goneAt(r) ?? "") <= now,
   );
   for (const record of expired) {
     Reflect.deleteProperty(world.threads, record.id);
@@ -196,7 +228,7 @@ export function threads(world: MockWorld, includeTemporary = false): ThreadsOver
   purgeExpired(world);
   const sessions = liveTasks(world);
   const every = Object.values(world.threads)
-    .filter((r) => includeTemporary || r.temporary_until === null)
+    .filter((r) => r.put_away === null && (includeTemporary || r.temporary_until === null))
     .map((r) => shownThread(world, r, sessions));
   const order = world.constants.state_order;
   const archived = new Set(

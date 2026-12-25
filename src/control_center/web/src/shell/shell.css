@@ -255,9 +255,10 @@
  * with the phone's rounded display corner. The round Wayfinder button, also 62px, sits 8px beside
  * it in the same row. --tab-bar-height is the whole band the bar takes from the screen's bottom
  * edge, gaps included, so the message box, toasts and page ends that sit above it keep one
- * measure. The status strip, when shown, adds its own band.
+ * measure. The status strip, when shown, adds its own band. The sizes sit on the root because toasts
+ * live outside the frame; defined on the frame, they were unknown there and toasts fell off screen.
  */
-.shell-phone {
+:root:has(.shell-phone) {
   --tab-bar-edge: 21px;
   --tab-bar-size: 62px;
   --tab-bar-gap: var(--space-2);

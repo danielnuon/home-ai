@@ -46,6 +46,7 @@ export type ChatMessage = Schemas["ChatMessage"];
 export type ChatLater = Schemas["ChatLater"];
 export type ChatStep = Schemas["ChatStep"];
 export type ChatLead = Schemas["ChatLead"];
+export type ChatPutAway = Schemas["ChatPutAway"];
 export type ChatThread = Schemas["ChatThread"];
 export type MemoryItem = Schemas["MemoryItem"];
 export type MemoryOverview = Schemas["MemoryOverview"];

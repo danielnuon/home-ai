@@ -257,6 +257,12 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   through Atlas), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
   with the passkey, and the two-week approval rate.
+- **The chat list** (decision 272): grouped by time, found by name, with pin, rename, archive and
+  delete. The pages, the API and the engine's interface (`chat_shelf.py`) are in; what the engine does
+  is queue tasks cl1 to cl7, in that order. Until cl6 is merged Brain shows the list without the "…"
+  menu for these, and until cl7 temporary chats are still not deleted after their 24 hours.
+- **Short messages on a phone** ("Archived", with Undo) had been landing below the screen since
+  PR 301, on every page. They are above the bar again.
 - **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.

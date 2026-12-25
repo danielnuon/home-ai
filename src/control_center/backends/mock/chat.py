@@ -9,12 +9,12 @@ from datetime import timedelta
 
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.mock import chat_tree
-from control_center.backends.mock.engine_work import THREAD_PAGES, WorkDesk
+from control_center.backends.mock.engine_work import THREAD_PAGES, WorkDesk, gone_at
 from control_center.backends.mock.fixtures import chat as chat_fixtures
 from control_center.backends.mock.fixtures import threads as thread_fixtures
 from control_center.backends.mock.memory import MockMemory
 from control_center.backends.mock.memory_rules import explicit
-from control_center.backends.mock.threads import ThreadRecord
+from control_center.backends.mock.threads import PutAway, ThreadRecord
 from control_center.backends.mock.world import MockWorld
 from control_center.contract.memory import MemoryNote, MemoryRef
 from control_center.contract.today import ChatLater, ChatLead, ChatMessage, ChatThread
@@ -28,6 +28,10 @@ TEMPORARY_RETAIN_HOURS = 24
 
 TITLE_WORDS = 6
 """A new conversation is titled with the first words the Owner wrote, until the lead renames it."""
+
+
+TITLE_CHARS = 80
+"""The longest name a chat can have."""
 
 
 def title_from(text: str) -> str:
@@ -87,7 +91,9 @@ class MockLeadChat:
         """  # noqa: DOC502 the lead is checked by self._lead()
         lead = self._with_status(self._lead(lead_id))
         threads = self._threads(lead_id)
-        picked = next((t for t in threads if t.id == thread_id), None)
+        away = self._desk.put_away(lead_id)
+        # An archived chat still opens; a deleted one has to be put back first.
+        picked = next((t for t in [*threads, *away.archived] if t.id == thread_id), None)
         if thread_id is not None and picked is None:
             raise NotFoundError(f"{lead.name} has no thread {thread_id}.")
         messages = self._world.chats.get(thread_id or "", [])
@@ -98,6 +104,7 @@ class MockLeadChat:
             thread=picked,
             messages=chat_tree.shown(messages, self._world.chat_heads.get(thread_id or "")),
             later=list(self._later.get(thread_id or "", [])),
+            put_away=away,
         )
 
     def _new_thread(
@@ -390,6 +397,108 @@ class MockLeadChat:
         if not self._halt(thread_id):
             raise ConflictError("Nothing is being written right now.")
         return self.thread(lead_id, thread_id)
+
+    # The chat list (decision 272)
+
+    def _record(self, lead_id: str, thread_id: str) -> ThreadRecord:
+        """One of the lead's chats, put away or not."""
+        name = self._lead(lead_id).name
+        record = self._world.threads.get(thread_id)
+        if record is None or record.lead_id != lead_id:
+            raise NotFoundError(f"{name} has no thread {thread_id}.")
+        return record
+
+    def _listed(self, lead_id: str) -> ChatThread:
+        self._world.bus.changed(*THREAD_PAGES)
+        return self.thread(lead_id)
+
+    def rename(self, lead_id: str, thread_id: str, title: str) -> ChatThread:
+        """Give a chat another name.
+
+        Args:
+            lead_id: One of the five leads.
+            thread_id: One of that lead's threads.
+            title: Its new name.
+
+        Returns:
+            The lead's list.
+
+        Raises:
+            NotFoundError: No such lead or thread.
+            ConflictError: The name is empty.
+        """  # noqa: DOC503 NotFoundError is raised by self._record()
+        record = self._record(lead_id, thread_id)
+        name = " ".join(title.split())
+        if not name:
+            raise ConflictError("Write a name first.")
+        record.title = name[:TITLE_CHARS]
+        return self._listed(lead_id)
+
+    def pin(self, lead_id: str, thread_id: str, pinned: bool) -> ChatThread:
+        """Keep a chat at the top of the list, or stop."""
+        self._record(lead_id, thread_id).pinned = pinned
+        return self._listed(lead_id)
+
+    def archive(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Hide a chat from the list until it is put back."""
+        self._record(lead_id, thread_id).put_away = PutAway("archived", self._world.clock())
+        return self._listed(lead_id)
+
+    def put_back(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Return an archived or deleted chat to the list."""
+        self._record(lead_id, thread_id).put_away = None
+        return self._listed(lead_id)
+
+    def delete(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Delete a chat; it can be put back for 30 days.
+
+        Args:
+            lead_id: One of the five leads.
+            thread_id: One of that lead's threads.
+
+        Returns:
+            The lead's list.
+
+        Raises:
+            NotFoundError: No such lead or thread.
+            ConflictError: The thread is about work, not only a chat.
+        """  # noqa: DOC503 NotFoundError is raised by self._record()
+        record = self._record(lead_id, thread_id)
+        if record.kind != "conversation":
+            raise ConflictError("This chat belongs to other work, so it can only be archived.")
+        self._halt(thread_id)
+        record.put_away = PutAway("deleted", self._world.clock())
+        return self._listed(lead_id)
+
+    def purge(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Delete an already deleted chat for good.
+
+        Args:
+            lead_id: One of the five leads.
+            thread_id: One of that lead's deleted chats.
+
+        Returns:
+            The lead's list.
+
+        Raises:
+            NotFoundError: No such lead or thread.
+            ConflictError: The chat hasn't been deleted first.
+        """  # noqa: DOC503 NotFoundError is raised by self._record()
+        if gone_at(self._record(lead_id, thread_id)) is None:
+            raise ConflictError("Delete the chat first.")
+        del self._world.threads[thread_id]
+        self._world.chats.pop(thread_id, None)
+        self._world.chat_heads.pop(thread_id, None)
+        self._later.pop(thread_id, None)
+        return self._listed(lead_id)
+
+    def sweep(self) -> bool:
+        """Nothing goes by itself in the mock world.
+
+        Returns:
+            False.
+        """
+        return False
 
     def save_for_after(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
         """Hold the message being answered, and answer the one it interrupted first.
