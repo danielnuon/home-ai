@@ -17,7 +17,7 @@ from control_center.backends.mock.memory_rules import explicit
 from control_center.backends.mock.threads import ThreadRecord
 from control_center.backends.mock.world import MockWorld
 from control_center.contract.memory import MemoryNote, MemoryRef
-from control_center.contract.today import ChatLead, ChatMessage, ChatThread
+from control_center.contract.today import ChatLater, ChatLead, ChatMessage, ChatThread
 from control_center.contract.work import Thread
 
 WORD_DELAY_SECONDS = 0.06
@@ -52,6 +52,7 @@ class MockLeadChat:
         self._desk = WorkDesk(world)
         self._memory = MockMemory(world)
         self._streams: dict[str, tuple[asyncio.Task[None], ChatMessage]] = {}
+        self._later: dict[str, list[ChatLater]] = {}
 
     def _lead(self, lead_id: str) -> ChatLead:
         lead = next((lead for lead in chat_fixtures.LEADS if lead.id == lead_id), None)
@@ -96,6 +97,7 @@ class MockLeadChat:
             threads=threads,
             thread=picked,
             messages=chat_tree.shown(messages, self._world.chat_heads.get(thread_id or "")),
+            later=list(self._later.get(thread_id or "", [])),
         )
 
     def _new_thread(
@@ -389,6 +391,79 @@ class MockLeadChat:
             raise ConflictError("Nothing is being written right now.")
         return self.thread(lead_id, thread_id)
 
+    def save_for_after(self, lead_id: str, thread_id: str, message_id: str) -> ChatThread:
+        """Hold the message being answered, and answer the one it interrupted first.
+
+        Args:
+            lead_id: One of the five leads.
+            thread_id: One of that lead's threads.
+            message_id: The Owner's message being answered now.
+
+        Returns:
+            The chat, with the message among those saved for after.
+
+        Raises:
+            NotFoundError: No such lead, thread or message on the branch on show.
+            ConflictError: It has been answered, or it interrupted nothing.
+        """  # noqa: DOC503 NotFoundError is raised by self._shown_message()
+        held = self._shown_message(lead_id, thread_id, message_id)
+        stream = self._streams.get(thread_id)
+        if stream is None or stream[1].parent_id != message_id:
+            raise ConflictError("That message is no longer being answered.")
+        tree = {m.id: m for m in self._world.chats[thread_id]}
+        cut = tree.get(held.parent_id or "")
+        if cut is None or cut.author != "lead" or not cut.stopped or cut.parent_id is None:
+            raise ConflictError("There was nothing to finish before that message.")
+        self._halt(thread_id)
+        item = ChatLater(id=f"LA-{secrets.token_hex(4)}", text=held.text)
+        self._later.setdefault(thread_id, []).append(item)
+        self._start_reply(lead_id, thread_id, cut.parent_id, chat_fixtures.MOCK_RETRY)
+        return self.thread(lead_id, thread_id)
+
+    def _take_later(self, thread_id: str, later_id: str) -> ChatLater:
+        """Remove a saved message and return it, or NotFoundError."""
+        waiting = self._later.get(thread_id, [])
+        item = next((i for i in waiting if i.id == later_id), None)
+        if item is None:
+            raise NotFoundError("That message has already been sent or removed.")
+        waiting.remove(item)
+        return item
+
+    def send_later(self, lead_id: str, thread_id: str, later_id: str) -> ChatThread:
+        """Send a message that was saved for after now.
+
+        Args:
+            lead_id: One of the five leads.
+            thread_id: One of that lead's threads.
+            later_id: The saved message.
+
+        Returns:
+            The chat, with the message sent.
+
+        Raises:
+            NotFoundError: No such lead, thread or saved message.
+        """  # noqa: DOC502 raised by the helpers
+        self.thread(lead_id, thread_id)
+        return self.send(lead_id, self._take_later(thread_id, later_id).text, thread_id)
+
+    def drop_later(self, lead_id: str, thread_id: str, later_id: str) -> ChatThread:
+        """Remove a message that was saved for after, unsent.
+
+        Args:
+            lead_id: One of the five leads.
+            thread_id: One of that lead's threads.
+            later_id: The saved message.
+
+        Returns:
+            The chat without it.
+
+        Raises:
+            NotFoundError: No such lead, thread or saved message.
+        """  # noqa: DOC502 raised by the helpers
+        self.thread(lead_id, thread_id)
+        self._take_later(thread_id, later_id)
+        return self.thread(lead_id, thread_id)
+
     def _halt(self, thread_id: str) -> bool:
         """Stop the reply streaming in `thread_id`, if any. Returns whether one was stopped."""
         stream = self._streams.pop(thread_id, None)
@@ -445,6 +520,10 @@ class MockLeadChat:
         message.streaming = False
         self._streams.pop(thread_id, None)
         self._publish(message)
+        waiting = self._later.get(thread_id)
+        if waiting:
+            self.send(message.lead_id, waiting.pop(0).text, thread_id)
+            self._world.bus.changed("chat")
 
 
 def _said(note: MemoryNote) -> str:

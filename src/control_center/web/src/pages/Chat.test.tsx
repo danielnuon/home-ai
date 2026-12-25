@@ -5,10 +5,12 @@
  */
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
-import type { ChatLead, ChatMessage, ChatThread, Thread } from "../api/types";
+import { expect, test, vi } from "vitest";
+import type { ChatLead, ChatMessage, ChatStep, ChatThread, Thread } from "../api/types";
 import { fakeServer, renderPage, type SentRequest } from "../test/render";
 import Chat from "./Chat";
+import { steeringMessage } from "./chat/Later";
+import { stepsLine } from "./chat/Steps";
 
 const ATLAS: ChatLead = {
   id: "atlas",
@@ -66,6 +68,7 @@ const message = (id: string, text: string, threadId: string): ChatMessage => ({
   sibling_ids: [],
   memory_used: [],
   memory_notes: [],
+  steps: [],
 });
 
 /** Answers like the server: the lead's threads, and the picked thread's messages. */
@@ -78,6 +81,7 @@ function chat(lead: ChatLead, threads: Thread[], messages: Record<string, ChatMe
       threads,
       thread: threads.find((t) => t.id === id) ?? null,
       messages: id ? (messages[id] ?? []) : [],
+      later: null,
     };
   };
 }
@@ -113,7 +117,7 @@ test("picking a thread continues it, with a way back to the list", async () => {
   await userEvent.click(row);
 
   expect(await screen.findByText("Renew my passport")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("link", { name: "All chats with Atlas" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back to Chat" }));
   expect(await screen.findByRole("navigation", { name: "Chats with Atlas" })).toBeInTheDocument();
 });
 
@@ -159,7 +163,14 @@ test("a reply can be regenerated, its branches switched, and a reply being writt
   let current: ChatMessage[] = [owner, reply];
   const answer = (messages?: ChatMessage[]) => () => {
     current = messages ?? current;
-    return { lead: ATLAS, leads: LEADS, threads: [PASSPORT], thread: PASSPORT, messages: current };
+    return {
+      lead: ATLAS,
+      leads: LEADS,
+      threads: [PASSPORT],
+      thread: PASSPORT,
+      messages: current,
+      later: null,
+    };
   };
   const sent = fakeServer({
     "GET /api/v1/chat/atlas": answer(),
@@ -194,13 +205,20 @@ test("a private chat is temporary until kept, and any chat can stop learning", a
   const answer = (change?: Partial<Thread>) => () => {
     current = { ...current, ...change };
     const messages = [message("M-9", "Gift idea", current.id)];
-    return { lead: ATLAS, leads: LEADS, threads: [current], thread: current, messages };
+    return {
+      lead: ATLAS,
+      leads: LEADS,
+      threads: [current],
+      thread: current,
+      messages,
+      later: null,
+    };
   };
   const sent = fakeServer({
     "GET /api/v1/chat/atlas": ({ query }: SentRequest) =>
       query.get("thread")
         ? answer()()
-        : { lead: ATLAS, leads: LEADS, threads: [], thread: null, messages: [] },
+        : { lead: ATLAS, leads: LEADS, threads: [], thread: null, messages: [], later: null },
     "POST /api/v1/chat/atlas": answer(),
     "POST /api/v1/chat/atlas/TH-7C1D/keep": answer({ temporary_until: null }),
     "PUT /api/v1/chat/atlas/TH-7C1D/learning": answer({ learning: true }),
@@ -215,12 +233,168 @@ test("a private chat is temporary until kept, and any chat can stop learning", a
   expect(await screen.findByText(/Temporary chat · 24 h left/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Keep this chat" }));
 
-  const learn = await screen.findByRole("switch", { name: "Learn from this chat" });
-  expect(learn).toHaveAttribute("aria-checked", "false");
-  await userEvent.click(learn);
+  // Learning is off in a chat that began as private; the "…" menu turns it on.
+  expect(await screen.findByText("Not learning from this chat")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Gift idea" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Learn from this chat" }));
   expect(sent.find((r) => r.method === "PUT")?.body).toEqual({ learning: true });
-  expect(await screen.findByRole("switch", { name: "Learn from this chat" })).toHaveAttribute(
-    "aria-checked",
-    "true",
+  await waitFor(() =>
+    expect(screen.queryByText("Not learning from this chat")).not.toBeInTheDocument(),
   );
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Gift idea" }));
+  expect(
+    await screen.findByRole("menuitem", { name: "Don't learn from this chat" }),
+  ).toBeInTheDocument();
+});
+
+const step = (id: string, extra: Partial<ChatStep> = {}): ChatStep => ({
+  id,
+  doing: `Checking ${id}`,
+  done: `Checked ${id}`,
+  result: "",
+  state: "done",
+  look: true,
+  ...extra,
+});
+
+/** Opens the passport chat with these messages in it. */
+function openWith(messages: ChatMessage[]) {
+  const sent = fakeServer({
+    "GET /api/v1/chat/atlas": chat(ATLAS, [PASSPORT], { "TH-0216": messages }),
+    "POST /api/v1/chat/atlas": chat(ATLAS, [PASSPORT], { "TH-0216": messages }),
+  });
+  renderPage(<Chat />, "/chat?lead=atlas&thread=TH-0216");
+  return sent;
+}
+
+const lead = (extra: Partial<ChatMessage>): ChatMessage => ({
+  ...message("M-2", "All done", "TH-0216"),
+  author: "lead",
+  ...extra,
+});
+
+test("the message box shows one button at most: nothing, Send, or Stop", async () => {
+  openWith([lead({})]);
+  const box = await screen.findByLabelText("Message Atlas");
+  expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  await userEvent.type(box, "   ");
+  expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+  await userEvent.type(box, "Hi");
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
+test("typing while a reply is being written swaps Stop for Send", async () => {
+  openWith([lead({ text: "Still writ", streaming: true })]);
+  expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Message Atlas"), "Weekends only");
+  expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument(),
+  );
+});
+
+test("Enter sends with a keyboard, and Shift+Enter starts a new line", async () => {
+  const sent = openWith([lead({})]);
+  const box = await screen.findByLabelText("Message Atlas");
+  await userEvent.type(box, "One{Shift>}{Enter}{/Shift}Two");
+  expect(sent.some((r) => r.method === "POST")).toBe(false);
+  await userEvent.type(box, "{Enter}");
+  expect(sent.find((r) => r.method === "POST")?.body).toMatchObject({ text: "One\nTwo" });
+  await waitFor(() => expect(box).toHaveValue(""));
+});
+
+test("on a touch screen Enter starts a new line", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(pointer: coarse)",
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const sent = openWith([lead({})]);
+  const box = await screen.findByLabelText("Message Atlas");
+  await userEvent.type(box, "One{Enter}Two");
+  expect(box).toHaveValue("One\nTwo");
+  expect(sent.some((r) => r.method === "POST")).toBe(false);
+  vi.unstubAllGlobals();
+});
+
+test("a finished reply sums up its steps, and pressing the line lists them", async () => {
+  openWith([
+    lead({ steps: [step("notes", { result: "3 found" }), step("web", { state: "failed" })] }),
+  ]);
+  const line = await screen.findByRole("button", { name: "Looked in 2 places" });
+  expect(screen.queryByText("Checked notes")).not.toBeInTheDocument();
+  await userEvent.click(line);
+  expect(line).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("Checked notes")).toBeInTheDocument();
+  expect(screen.getByText("3 found")).toBeInTheDocument();
+  expect(screen.getByText("Didn't work")).toBeInTheDocument();
+});
+
+test("a reply stopped before its first word is not shown", async () => {
+  openWith([
+    lead({ id: "M-1", text: "", stopped: true, steps: [step("notes")] }),
+    lead({ id: "M-2", text: "Here it is" }),
+  ]);
+  expect(await screen.findByText("Here it is")).toBeInTheDocument();
+  expect(screen.queryByText("Stopped")).not.toBeInTheDocument();
+  expect(screen.queryByText("Checked notes")).not.toBeInTheDocument();
+});
+
+test("the step line says what is happening now, then what happened", () => {
+  const running = step("mail", { state: "running" });
+  expect(stepsLine(lead({ text: "", streaming: true }))).toBe("Thinking");
+  expect(stepsLine(lead({ text: "", streaming: true, steps: [step("notes"), running] }))).toBe(
+    "Checking mail",
+  );
+  expect(stepsLine(lead({ text: "", streaming: true, steps: [step("notes")] }))).toBe("Thinking");
+  expect(stepsLine(lead({ steps: [step("notes")] }))).toBe("Checked notes");
+  expect(stepsLine(lead({ steps: [step("a"), step("b", { look: false })] }))).toBe("Took 2 steps");
+  expect(stepsLine(lead({}))).toBeNull();
+});
+
+const cut = lead({ id: "M-2", text: "", stopped: true, parent_id: "M-1" });
+const writing = lead({ id: "M-4", text: "", streaming: true, parent_id: "M-3" });
+const asked = message("M-1", "Check the gutters", "TH-0216");
+const added = message("M-3", "Weekends only", "TH-0216");
+const steered = [asked, cut, added, writing];
+
+/** A chat with these messages, and what waits to be sent after. */
+function chatWith(messages: ChatMessage[], later: ChatThread["later"]): ChatThread {
+  return { lead: ATLAS, leads: LEADS, threads: [PASSPORT], thread: PASSPORT, messages, later };
+}
+
+test("a message sent while the lead works can be saved for after, then sent or removed", async () => {
+  const waiting = [{ id: "L-1", text: "Weekends only" }];
+  let now = chatWith(steered, []);
+  const turnTo = (next: ChatThread) => () => (now = next);
+  const base = "/api/v1/chat/atlas/TH-0216";
+  const first = [asked, { ...writing, id: "M-5", parent_id: "M-1" }];
+  const sent = fakeServer({
+    "GET /api/v1/chat/atlas": () => now,
+    [`POST ${base}/messages/M-3/later`]: turnTo(chatWith(first, waiting)),
+    [`POST ${base}/later/L-1/remove`]: turnTo(chatWith(first, [])),
+  });
+  renderPage(<Chat />, "/chat?lead=atlas&thread=TH-0216");
+
+  expect(await screen.findByText(/Atlas is using this now/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Save for after" }));
+  expect(await screen.findByText(/Saved for after/)).toBeInTheDocument();
+  expect(screen.queryByText(/Atlas is using this now/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Send now" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByText("Weekends only")).not.toBeInTheDocument());
+  expect(sent.filter((r) => r.method === "POST").map((r) => r.path)).toEqual([
+    `${base}/messages/M-3/later`,
+    `${base}/later/L-1/remove`,
+  ]);
+});
+
+test("only a message that cut a reply short, and is being answered, can be saved", () => {
+  expect(steeringMessage(chatWith(steered, []))).toBe("M-3");
+  expect(steeringMessage(chatWith(steered, null))).toBeNull();
+  expect(steeringMessage(chatWith([...steered.slice(0, 3), lead({ id: "M-4" })], []))).toBeNull();
+  const answered = [asked, { ...cut, stopped: false }, added, writing];
+  expect(steeringMessage(chatWith(answered, []))).toBeNull();
+  expect(steeringMessage(chatWith([asked, writing], []))).toBeNull();
 });
