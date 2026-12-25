@@ -92,6 +92,8 @@ def _alert(row: object) -> Alert | None:
     raised = _time(row["since"])
     title = row["title"]
     words = 1 <= len(title) <= 80 and title.isprintable() and len(row["detail"]) <= 400
+    # Half of a surrogate pair can't be sent as UTF-8, so it would break the whole answer.
+    words = words and not re.search(r"[\ud800-\udfff]", row["detail"])
     known = re.fullmatch("[a-z0-9][a-z0-9-]{0,79}", row["id"]) and row["page"] in PAGES
     if raised is None or not words or not known:
         return None
@@ -316,6 +318,8 @@ BAD_ROWS: list[Any] = [
     row(title="two\nlines"),
     row(detail="d" * 401),
     row(detail=None),
+    row(detail="half \ud800 pair"),
+    row(detail="half \udfff pair"),
     row(""),
     row("a/b"),
     row("Idea"),
