@@ -16,7 +16,7 @@ path.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, NoReturn
+from typing import Any
 
 PREFIX = "atlas-"
 REVIEWERS = ("claude", "codex")
@@ -27,18 +27,6 @@ SHARE_FROM = 3
 WAITS = "waits for Claude or Codex to check it"
 
 Task = dict[str, Any]
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; the last task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _unmerged(task_id: str, by_id: Mapping[str, Task]) -> list[str]:
@@ -169,5 +157,32 @@ def pick(  # noqa: PLR0913,PLR0917 (what the supervisor knows at this moment)
     Returns:
         The tasks to start, at most ``free``.
     """
-    _ = ready, running, free, workers, by_id, choose
-    _not_written("ad9b-pick")
+    if free < 1:
+        return []
+
+    non_directed = [t for t in ready if not directed(t["id"], by_id)]
+    running_list = list(running)
+    chosen = choose(non_directed, running_list, free)
+
+    # Find the first directed task in ready; none if a directed task is running
+    if any(directed(t["id"], by_id) for t in running):
+        return chosen
+
+    candidate = None
+    for t in ready:
+        if directed(t["id"], by_id):
+            candidate = t
+            break
+
+    if candidate is None:
+        return chosen
+
+    if len(chosen) < free:
+        chosen.append(candidate)
+        return chosen
+
+    # chosen is full; candidate takes the last place if workers >= SHARE_FROM
+    if workers >= SHARE_FROM:
+        chosen[-1] = candidate
+
+    return chosen
