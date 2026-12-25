@@ -304,3 +304,86 @@ def test_no_models_lock_and_duplicate_names(tmp_path: Path) -> None:
     given_dup = _make_run_input(candidates_dup)
     with pytest.raises(ValueError, match="duplicate"):
         run_selection(given_dup, bench_ok, tmp_path, _now, lambda: False)
+
+
+# ── test: save after every card ──────────────────────────────────────────
+
+
+def test_save_after_every_card(tmp_path: Path) -> None:
+    """Cards are saved after each successful measure, so a killed run keeps work."""
+    c1 = _make_candidate("c1")
+    c2 = _make_candidate("c2")
+    candidates = (c1, c2)
+    families = (Family.CONVERSE, Family.REASON)
+
+    cards_map: dict[tuple[str, Family], Card] = {
+        ("c1", Family.CONVERSE): _make_card("c1", Family.CONVERSE, 0.9),
+        ("c1", Family.REASON): _make_card("c1", Family.REASON, 0.8),
+        ("c2", Family.CONVERSE): _make_card("c2", Family.CONVERSE, 0.7),
+        ("c2", Family.REASON): _make_card("c2", Family.REASON, 0.6),
+    }
+
+    call_count = 0
+
+    class SavingCheckBench:
+        """Bench that verifies cards.json after each measure call."""
+
+        def measure(self, candidate: Candidate, family: Family) -> Card | None:
+            nonlocal call_count
+            call_count += 1
+            # On the second and third call, verify cards.json has the right count
+            if call_count in (2, 3):
+                with open(tmp_path / "cards.json") as f:
+                    data = json.load(f)
+                expected = call_count - 1  # call 2 -> 1 card, call 3 -> 2 cards
+                assert len(data["cards"]) == expected, (
+                    f"call {call_count}: expected {expected} cards, got {len(data['cards'])}"
+                )
+            return cards_map.get((candidate.name, family))
+
+    bench = SavingCheckBench()
+    given = _make_run_input(candidates, families=families)
+    report = run_selection(given, bench, tmp_path, _now, lambda: False)
+
+    assert report["complete"] is True
+    assert len(report["measured"]) == 4
+
+
+# ── test: KeyboardInterrupt leaves saved cards ───────────────────────────
+
+
+def test_keyboard_interrupt_leaves_saved_cards(tmp_path: Path) -> None:
+    """A KeyboardInterrupt from the bench leaves the cards saved so far."""
+    c1 = _make_candidate("c1")
+    c2 = _make_candidate("c2")
+    candidates = (c1, c2)
+    families = (Family.CONVERSE, Family.REASON, Family.CODE)
+
+    cards_map: dict[tuple[str, Family], Card] = {
+        ("c1", Family.CONVERSE): _make_card("c1", Family.CONVERSE, 0.9),
+        ("c1", Family.REASON): _make_card("c1", Family.REASON, 0.8),
+        ("c2", Family.CONVERSE): _make_card("c2", Family.CONVERSE, 0.7),
+        ("c2", Family.REASON): _make_card("c2", Family.REASON, 0.6),
+        ("c2", Family.CODE): _make_card("c2", Family.CODE, 0.5),
+    }
+
+    call_count = 0
+
+    class KeyboardInterruptBench:
+        def measure(self, candidate: Candidate, family: Family) -> Card | None:
+            nonlocal call_count
+            call_count += 1
+            if call_count == 3:
+                raise KeyboardInterrupt("user interrupted")
+            return cards_map.get((candidate.name, family))
+
+    bench = KeyboardInterruptBench()
+    given = _make_run_input(candidates, families=families)
+
+    with pytest.raises(KeyboardInterrupt, match="user interrupted"):
+        run_selection(given, bench, tmp_path, _now, lambda: False)
+
+    # Two cards saved before the KeyboardInterrupt
+    with open(tmp_path / "cards.json") as f:
+        cards_data = json.load(f)
+    assert len(cards_data["cards"]) == 2

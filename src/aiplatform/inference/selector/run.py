@@ -76,7 +76,7 @@ def run_selection(
 
     Raises:
         ValueError: If candidate names are not unique.
-        Exception: Exceptions from the bench propagate after cards are saved.
+
     """
     started = now()
     measured_ts = _dt_to_iso(started)
@@ -126,17 +126,12 @@ def run_selection(
                 _write_report(folder / "selection.json", report)
                 return report
 
-            try:
-                card = bench.measure(candidate, family)
-            except Exception:
-                # Exception from the bench propagates after the cards so far
-                # were saved
-                save_cards(folder / "cards.json", cards, measured_ts)
-                raise
+            card = bench.measure(candidate, family)
 
             if card is not None:
                 cards.append(card)
                 measured.append([candidate.name, family.value, card.score])
+                save_cards(folder / "cards.json", cards, measured_ts)
 
     # Run completed successfully
     finished = now()
