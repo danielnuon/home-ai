@@ -34,6 +34,8 @@ from control_center.contract.records import (
     DocumentUpload,
     DomainRecord,
     FigureSources,
+    FinanceClose,
+    FinanceCloses,
     Interview,
     InterviewTurn,
     Obligation,
@@ -47,6 +49,12 @@ from control_center.contract.records import (
     StatementImportRequest,
 )
 from control_center.contract.shell import TrashItem
+
+CLOSES = {
+    "2026-09": "# September 2026\n\nMoney in $6,400, money out $3,390.\n",
+    "2026-08": "# August 2026\n\nMoney in $6,400, money out $3,150.\n",
+}
+"""The Owner's made-up monthly closes, newest first; the parents have none."""
 
 
 def _put_record(world: MockWorld, payload: Any) -> None:
@@ -497,6 +505,38 @@ class RecordsDesk:
             rows=rows,
             categories=[*records.CATEGORIES, records.INCOME],
         )
+
+    def finance_closes(self, principal: Principal, step_up: str | None = None) -> FinanceCloses:
+        """The months with a filed close, newest first.
+
+        Args:
+            principal: Whose finances.
+            step_up: Ignored, as in `finance`.
+
+        Returns:
+            The months.
+        """
+        return FinanceCloses(months=list(CLOSES) if principal == "owner" else [])
+
+    def finance_close(
+        self, principal: Principal, month: str, step_up: str | None = None
+    ) -> FinanceClose:
+        """One filed close.
+
+        Args:
+            principal: Whose finances.
+            month: ``YYYY-MM``.
+            step_up: Ignored, as in `finance`.
+
+        Returns:
+            The close as Markdown.
+
+        Raises:
+            NotFoundError: Nothing is filed for that month.
+        """
+        if principal != "owner" or month not in CLOSES:
+            raise NotFoundError("No close is filed for that month.")
+        return FinanceClose(month=month, text=CLOSES[month])
 
     @staticmethod
     def _sources(

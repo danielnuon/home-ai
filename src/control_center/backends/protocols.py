@@ -90,6 +90,8 @@ from control_center.contract.records import (
     DocumentUpload,
     DomainRecord,
     FigureSources,
+    FinanceClose,
+    FinanceCloses,
     Obligation,
     ObligationCreate,
     RecordCreate,
@@ -571,6 +573,16 @@ class PipelineEngine(Protocol):
         self, principal: Principal, figure_id: str, step_up: str | None = None
     ) -> FigureSources:
         """The rows behind one Finance figure."""
+        ...
+
+    def finance_closes(self, principal: Principal, step_up: str | None = None) -> FinanceCloses:
+        """The months with a filed close, newest first."""
+        ...
+
+    def finance_close(
+        self, principal: Principal, month: str, step_up: str | None = None
+    ) -> FinanceClose:
+        """One filed close; `NotFoundError` when that month has none."""
         ...
 
     def import_statement(

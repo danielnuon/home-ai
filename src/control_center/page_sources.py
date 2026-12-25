@@ -129,6 +129,8 @@ SOURCE_LABELS: dict[str, str] = {
     "engine.end_pool_mode": "ending pool mode",
     "engine.figure_sources": "the figure sources",
     "engine.finance": "finance figures",
+    "engine.finance_close": "one monthly close",
+    "engine.finance_closes": "the monthly closes",
     "engine.guide_ask": "asking the guide",
     "engine.import_statement": "importing statements",
     "engine.intervene": "intervening",

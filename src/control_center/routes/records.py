@@ -13,6 +13,8 @@ from control_center.contract.records import (
     DocumentUpload,
     DomainRecord,
     FigureSources,
+    FinanceClose,
+    FinanceCloses,
     InterviewAnswer,
     Obligation,
     ObligationCreate,
@@ -108,6 +110,22 @@ def figure_sources(
 ) -> FigureSources:
     """The rows behind one figure."""
     return backends.engine.figure_sources(principal, figure_id, step_up)
+
+
+@router.get("/finance/{principal}/closes")
+def finance_closes(
+    principal: Principal, backends: BackendsDep, step_up: StepUp = None
+) -> FinanceCloses:
+    """The months with a filed monthly close."""
+    return backends.engine.finance_closes(principal, step_up)
+
+
+@router.get("/finance/{principal}/closes/{month}")
+def finance_close(
+    principal: Principal, month: str, backends: BackendsDep, step_up: StepUp = None
+) -> FinanceClose:
+    """One filed monthly close."""
+    return backends.engine.finance_close(principal, month, step_up)
 
 
 @router.post("/finance/{principal}/imports")
