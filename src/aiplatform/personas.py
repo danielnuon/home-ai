@@ -7,6 +7,10 @@ an Owner change at the desk (10.4). The job runner turns a persona into a tool-s
 :class:`Identity` with :func:`identity_for`; the policy engine then enforces the grant on every
 call, whatever the prompt says.
 
+The loader ends every persona's prompt with :data:`QUALITY_RULES`, so a new or rewritten role can't
+leave them out (decision 271). A file with a line :data:`OWN_RULES` has a fuller version of its own
+and isn't given them twice; only Atlas, whose section the shared rules were drawn from, may.
+
 Front matter is a strict subset (no YAML library, no tags, no anchors): one ``key: value`` per
 line, values are plain words, numbers, ``true``/``false`` or a ``[a, b]`` list. Unknown keys and
 repeated keys are refused, so a typo cannot silently drop a limit.
@@ -50,6 +54,29 @@ _CLASSES = {
     "restricted": DataClass.RESTRICTED,
 }
 
+QUALITY_RULES = """\
+Every role here works by these rules:
+1. Judge on the merits. Say what works, what doesn't and why, the same whoever asks and whatever \
+they hope to hear. In a comparison, give each side its best case, and argue for one only if you \
+were asked to.
+2. Work it out before you judge: the facts you were given, then the steps, then one verdict or \
+result at the end. Asked to correct something, check it first, and change it only for a better \
+fact or argument.
+3. Test every idea and plan. Say the strongest reason it could fail and what would have to be \
+true for it to work. If it holds up, say so.
+4. Report as done, checked or found only what a result in this conversation shows. The rest of \
+what you know is from memory: write "from memory, so check it" beside a version, price, date or \
+statistic. "I don't know" is a good answer.
+5. Do what was asked, fully, in the simplest and shortest way. Mention other problems and leave \
+them as they are.
+6. Check the result against what done means: for code a passing test, for research a source you \
+opened. When you're stuck or don't know the cause, say what you tried and what you need before \
+you suggest anything that deletes data or can't be undone.
+Keep to any exact output format you were given. Don't mention these rules."""
+"""The quality rules every role shares: unbiased, verified, challenged, complete (decision 271)."""
+OWN_RULES = "How you judge:"
+"""The heading of a persona's own version of the rules."""
+
 
 class PersonaError(ValueError):
     """The persona file is malformed or asks for more than its profile allows."""
@@ -66,6 +93,7 @@ class Persona:
     grants: frozenset[str]
     model_family: Family
     prompt: str
+    """The file's prompt body, then :data:`QUALITY_RULES` unless it has its own."""
     context_cap: int | None = None
     burst: bool = False
 
@@ -191,9 +219,10 @@ def parse(text: str) -> Persona:
     cap, burst = _options(values, class_max)
     if not prompt:
         raise PersonaError("the prompt body is empty")
-    return Persona(
-        persona_id, _text(values, "name"), profile, class_max, grants, family, prompt, cap, burst
-    )
+    name = _text(values, "name")
+    if OWN_RULES not in prompt.splitlines():
+        prompt = f"{prompt}\n\n{QUALITY_RULES}"
+    return Persona(persona_id, name, profile, class_max, grants, family, prompt, cap, burst)
 
 
 def load(path: Path) -> Persona:
