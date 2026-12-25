@@ -56,12 +56,9 @@ STANDIN_WORD_DELAY_SECONDS = 0.06
 """Pause between streamed words on the stand-in, as the mock chat streams (8.1)."""
 
 
-def _build_state(jobs: LocalQueue, *, live: bool) -> Callable[[], BuildReport]:
-    """What reads the build's state for Atlas each time it asks; never made up on live data."""
-    asked: Requests = (
-        FileRequests(EXPORT_PATH.with_name(EXPORT_NAME), Outbox()) if live else MockRequests()
-    )
-    return lambda: build_report(jobs, asked, load_build_progress())
+def _build_state(jobs: LocalQueue, requests: Requests) -> Callable[[], BuildReport]:
+    """What reads the build's state for Atlas each time it asks, from what Brain's pages show."""
+    return lambda: build_report(jobs, requests, load_build_progress())
 
 
 def build_mock_backends(
@@ -103,7 +100,10 @@ def build_mock_backends(
     status: StatusAggregator = MockStatusAggregator(world)
     endpoints = None
     jobs: LocalQueue = FileJobs() if live else MockLocalQueue()
-    build = _build_state(jobs, live=live)
+    requests: Requests = (
+        FileRequests(EXPORT_PATH.with_name(EXPORT_NAME), Outbox()) if live else MockRequests()
+    )
+    build = _build_state(jobs, requests)
     if engine == "standin":
         settings = LoopSettings(word_delay_s=STANDIN_WORD_DELAY_SECONDS)
         standin = build_standin(StandInOptions(settings=settings, build=build))
@@ -140,7 +140,7 @@ def build_mock_backends(
         memory=memory,
         releases=releases,
         bus=bus,
-        requests=MockRequests(),  # FileRequests on live data after rq6
+        requests=requests,
         local_queue=jobs,
         personas=FilePersonas(),
         vault=AivaultVault() if live else MockVault(),  # spec v2 7.1

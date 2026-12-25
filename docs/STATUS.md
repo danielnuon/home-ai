@@ -58,7 +58,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   `ob1` to `ob6` add an outbox that Brain writes and the queue checks and empties. The installer
   makes its folder (`ob6`; it needs one more install at the desk). Brain can write a request
   (`ob3`), and the queue checks each file (`ob1`, `ob1c`), stores it (`ob2`) and does so on every
-  pass (`ob5`, `ob5b`). Brain's approvals (`ob4`) are still to come. The Owner reruns
+  pass (`ob5`, `ob5b`). The installed Brain reads the requests
+  and hands over an approval or a cancel (`ob4`, `rq3`, `rq6`); one test joins both sides from
+  the request to the queued tasks (`test_e2e1_request_to_plan.py`). The page stays closed until
+  the idea chat is in. The Owner reruns
   `install-queue.sh` so that a new file wakes the queue; until then it looks every 15 minutes.
 - Nothing starts the integrator or the validator yet. The pass that runs both is written (`fw1`,
   `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. It tells a work item that CI
@@ -150,7 +153,7 @@ worker renews its offline copy of the app on every online visit.
   Brain reads (1,000), so it exports the open ones and the newest finished ones, 600 at most (jx1 to jx3). Restricted jobs keep no excerpts and stay out of the export;
   viewing them with a passkey through the root daemon is not built yet.
   The parts that find private jobs and give them neutral ids are written (`export_privacy.py`, xp1c to xp1f),
-  and so is the part that hides their words in exported text (xp1b, xp1h). The queue's export uses them (xp2):
+  and so is the part that hides their words in exported text (xp1b, xp1h). The queue's export uses them (xp2), also for the requests' notes in `work.json` (xp3):
   a private job shows as "Private task" with its state, times and numbers only.
 
 Every merge is checked in the running Brain after install: the installed version matches `main`,
@@ -254,6 +257,12 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   through Atlas), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
   with the passkey, and the two-week approval rate.
+- **The chat list** (decision 272): grouped by time, found by name, with pin, rename, archive and
+  delete. The pages, the API and the engine's interface (`chat_shelf.py`) are in; what the engine does
+  is queue tasks cl1 to cl7, in that order. Until cl6 is merged Brain shows the list without the "…"
+  menu for these, and until cl7 temporary chats are still not deleted after their 24 hours.
+- **Short messages on a phone** ("Archived", with Undo) had been landing below the screen since
+  PR 301, on every page. They are above the bar again.
 - **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.

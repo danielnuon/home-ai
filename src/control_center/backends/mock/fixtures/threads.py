@@ -13,6 +13,9 @@ LEADS: dict[str, tuple[str, Department, str]] = {
 }
 """Each lead's name, department and pipeline, by its id in Chat."""
 
+QUIET_DAYS = {"yesterday": 1, "Tuesday": 3, "Monday": 4, "Oct 27": 8, "Oct 22": 13, "Oct 20": 15}
+"""Days since something last happened in a thread, by its `since`; others count as today."""
+
 
 def _thread(
     thread_id: str, title: str, lead_id: str, since: str, **facts: str | None
@@ -45,6 +48,7 @@ def _thread(
         principal="owner",
         since=since,
     )
+    record.quiet_days = QUIET_DAYS.get(since, 0)
     record.archived = facts.pop("archived", None) is not None
     for fact, value in facts.items():
         setattr(record, fact, value)

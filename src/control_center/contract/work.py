@@ -318,7 +318,8 @@ class Thread(ContractModel):
     second row for the same decision. `lead_id` is the lead's id in Chat. `branched_from` names
     the conversation a thread was branched from in Chat (spec 15.9.8). `temporary_until` is set on
     a temporary chat: when its transcript is deleted (15.9.6). `learning` is off when the Owner
-    said "Don't learn from this chat".
+    said "Don't learn from this chat". `pinned` keeps a chat at the top of Chat's list, and
+    `last_activity` is when something last happened in it, where the backend knows (decision 272).
     """
 
     id: str
@@ -338,6 +339,8 @@ class Thread(ContractModel):
     branched_from: str | None = None
     temporary_until: datetime | None = None
     learning: bool = True
+    pinned: bool = False
+    last_activity: datetime | None = None
 
 
 class ThreadMove(ContractModel):

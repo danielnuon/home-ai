@@ -5,11 +5,13 @@ the recorded facts each time they are read, as spec 15.8.3 requires of the real 
 """
 
 import secrets
+from datetime import datetime, timedelta
 
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.mock.fixtures import people, work
 from control_center.backends.mock.threads import STATE_ORDER, ThreadRecord, to_thread
 from control_center.backends.mock.world import MockWorld
+from control_center.contract.today import ChatPutAway, DeletedChat
 from control_center.contract.work import (
     Directory,
     Employee,
@@ -30,6 +32,15 @@ SESSION_PAGES = ("live", "today", "work", "directory", "chat")
 
 THREAD_PAGES = (*SESSION_PAGES, "platform")
 """The resources that show thread states or count running sessions."""
+
+KEEP_DAYS = 30
+"""How long a deleted chat can be put back (decision 272)."""
+
+
+def gone_at(record: ThreadRecord) -> datetime | None:
+    """When a deleted chat is gone for good; None for one that isn't deleted."""
+    away = record.put_away
+    return away.at + timedelta(days=KEEP_DAYS) if away and away.how == "deleted" else None
 
 
 class WorkDesk:
@@ -145,7 +156,7 @@ class WorkDesk:
         every = [
             self._shown(record, sessions)
             for record in self._world.threads.values()
-            if include_temporary or record.temporary_until is None
+            if record.put_away is None and (include_temporary or record.temporary_until is None)
         ]
         archived = {record.id for record in self._world.threads.values() if record.archived}
         open_threads = [thread for thread in every if thread.state != "resolved"]
@@ -160,12 +171,13 @@ class WorkDesk:
         )
 
     def _purge_expired(self) -> None:
-        """Delete temporary chats past their time, with their messages (spec 15.9.6)."""
+        """Delete chats past their time: temporary ones (15.9.6) and those deleted long enough."""
         now = self._world.clock()
         expired = [
             record.id
             for record in self._world.threads.values()
-            if record.temporary_until is not None and record.temporary_until <= now
+            if (record.temporary_until is not None and record.temporary_until <= now)
+            or (gone_at(record) or now + timedelta(days=1)) <= now
         ]
         for thread_id in expired:
             del self._world.threads[thread_id]
@@ -174,14 +186,34 @@ class WorkDesk:
         if expired:
             self._world.bus.changed(*THREAD_PAGES)
 
+    def put_away(self, lead_id: str) -> ChatPutAway:
+        """The lead's archived and deleted chats, newest first (decision 272)."""
+        away = sorted(
+            (r for r in self._world.threads.values() if r.put_away and r.lead_id == lead_id),
+            key=lambda r: r.put_away.at if r.put_away else self._world.clock(),
+            reverse=True,
+        )
+        sessions = self.live_tasks()
+        return ChatPutAway(
+            archived=[self._shown(r, sessions) for r in away if gone_at(r) is None],
+            deleted=[
+                DeletedChat(thread=self._shown(r, sessions), gone_at=at)
+                for r in away
+                if (at := gone_at(r)) is not None
+            ],
+            keep_days=KEEP_DAYS,
+        )
+
     def _shown(self, record: ThreadRecord, sessions: list[LiveTask]) -> Thread:
         """The record with its state derived from its sessions and its approval card."""
         approval = self._world.approvals.get(record.approval_id or "")
-        return to_thread(
+        shown = to_thread(
             record,
             [session for session in sessions if session.thread_id == record.id],
             approval_pending=approval is not None and approval.state == "pending",
         )
+        at = self._world.clock() - timedelta(days=record.quiet_days)
+        return shown.model_copy(update={"last_activity": at})
 
     def _thread_record(self, thread_id: str) -> ThreadRecord:
         try:

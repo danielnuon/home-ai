@@ -135,6 +135,8 @@ export function makeThread(overrides: Partial<Thread> = {}): Thread {
     branched_from: null,
     temporary_until: null,
     learning: true,
+    pinned: false,
+    last_activity: null,
     ...overrides,
   };
 }

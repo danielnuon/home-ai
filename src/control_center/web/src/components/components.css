@@ -758,9 +758,54 @@ dl.list.facts {
   gap: var(--space-1);
 }
 
+.thread-item {
+  display: flex;
+  align-items: center;
+}
+
+.thread-heading {
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.thread-heading:first-child {
+  padding-top: 0;
+}
+
+.search-field.chat-find {
+  border-radius: calc(var(--touch) / 2);
+}
+
+.thread-put-away {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
+}
+
+.thread-away {
+  min-height: var(--touch);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-control);
+  color: inherit;
+  text-decoration: none;
+}
+
+.thread-away:hover {
+  background: var(--raised);
+}
+
+.away-row {
+  min-height: 56px;
+}
+
+.away-row .row-title {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
 .thread-row {
   --gap: var(--space-1);
   display: flex;
+  flex: 1;
+  min-width: 0;
   padding: var(--space-3);
   border-radius: var(--radius-card);
   color: inherit;
@@ -801,11 +846,23 @@ dl.list.facts {
   gap: 0;
 }
 
+.shell-phone .thread-item {
+  margin-inline: calc(-1 * var(--space-4));
+  padding-right: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
 .shell-phone .thread-row {
   border-radius: 0;
-  margin-inline: calc(-1 * var(--space-4));
-  padding-inline: var(--space-4);
-  border-bottom: 1px solid var(--line);
+  padding-inline: var(--space-4) var(--space-2);
+}
+
+.shell-phone .thread-heading {
+  padding-inline: 0;
+}
+
+.shell-phone .thread-away {
+  padding-inline: 0;
 }
 
 .chat-head {

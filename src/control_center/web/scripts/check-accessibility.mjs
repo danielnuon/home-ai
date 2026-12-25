@@ -21,6 +21,8 @@ const UNLISTED = [
   "/voice",
   "/idea-chats",
   "/chat?lead=atlas&thread=TH-0216",
+  "/chat?lead=atlas&thread=archived",
+  "/chat?lead=atlas&thread=deleted",
   "/search?q=patel",
   "/docs/infra",
   "/trash",
@@ -113,7 +115,27 @@ const counts = await Promise.all(
     Object.entries(VIEWPORTS).map(([width, viewport]) => scanAll(colorScheme, width, viewport)),
   ),
 );
-const failures = counts.reduce((sum, count) => sum + count, 0);
+
+/**
+ * Whether a short message with Undo stands on a phone's screen. It is drawn outside the frame, where
+ * a size defined on the frame is unknown, and for two days it landed below the screen unnoticed.
+ */
+async function toastIsOnScreen() {
+  const page = await browser.newPage({ viewport: VIEWPORTS.phone, reducedMotion: "reduce" });
+  await page.goto(`${BASE}/chat?lead=atlas`, { waitUntil: "networkidle" });
+  await page.locator(".thread-item .more-button").first().click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  const undo = page.locator(".toast").getByRole("button", { name: "Undo" });
+  const box = await undo.boundingBox();
+  const seen = box !== null && box.y >= 0 && box.y + box.height <= VIEWPORTS.phone.height;
+  if (seen)
+    await undo.click(); // leaves the mock world as it was
+  else process.stderr.write(`\n✗ A toast's Undo is off a phone's screen: ${JSON.stringify(box)}\n`);
+  await page.close();
+  return seen;
+}
+const failures =
+  counts.reduce((sum, count) => sum + count, 0) + ((await toastIsOnScreen()) ? 0 : 1);
 await browser.close();
 
 process.stdout.write(

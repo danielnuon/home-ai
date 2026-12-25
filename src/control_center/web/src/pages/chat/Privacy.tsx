@@ -8,7 +8,7 @@
 import { Brain, EyeOff } from "lucide-react";
 import type { ChatThread, Thread } from "../../api/types";
 import { Switch } from "../../components/Controls";
-import { useMoreMenu } from "../../components/MoreMenu";
+import { useMoreMenu, type MoreAction } from "../../components/MoreMenu";
 import { timeLeft } from "../../design/time";
 import type { useChatControl } from "./Message";
 
@@ -54,19 +54,21 @@ export function TemporaryBanner({ chat, control }: { chat: ChatThread; control: 
   );
 }
 
-/** The "…" menu of an ordinary chat: whether anything may be learned from it. */
-export function ChatMenu({ thread, control }: { thread: Thread; control: Control }) {
+/**
+ * An open chat's "…" menu: `actions` for the chat as a whole, and whether anything may be learned
+ * from it, which a temporary chat never allows.
+ */
+export function ChatMenu(props: { thread: Thread; control: Control; actions: MoreAction[] }) {
+  const { thread, control, actions } = props;
   const learning = thread.learning;
-  const { button, menu } = useMoreMenu(
-    [
-      {
-        label: learning ? "Don't learn from this chat" : "Learn from this chat",
-        icon: learning ? EyeOff : Brain,
-        onSelect: () => void control.run("/learning", { learning: !learning }, "PUT"),
-      },
-    ],
-    thread.title,
-  );
+  const learn: MoreAction = {
+    label: learning ? "Don't learn from this chat" : "Learn from this chat",
+    icon: learning ? EyeOff : Brain,
+    onSelect: () => void control.run("/learning", { learning: !learning }, "PUT"),
+  };
+  const items = thread.temporary_until ? actions : [learn, ...actions];
+  const { button, menu } = useMoreMenu(items, thread.title);
+  if (items.length === 0) return null;
   return (
     <>
       {button}

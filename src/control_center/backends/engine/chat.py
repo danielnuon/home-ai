@@ -16,7 +16,14 @@ from aiplatform.pipeline_engine.store import Turn
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.backends.mock.fixtures import chat as chat_fixtures
 from control_center.backends.mock.fixtures import threads as thread_fixtures
-from control_center.contract.today import ChatLater, ChatLead, ChatMessage, ChatThread
+from control_center.contract.today import (
+    ChatLater,
+    ChatLead,
+    ChatMessage,
+    ChatPutAway,
+    ChatThread,
+    DeletedChat,
+)
 from control_center.contract.work import Thread
 from control_center.events import EventBus
 
@@ -61,6 +68,8 @@ def thread_contract(view: dict[str, Any]) -> Thread:
         branched_from=view["parent_thread"],
         temporary_until=until,
         learning=view["learn"],
+        pinned=bool(view.get("pinned", False)),
+        last_activity=datetime.fromisoformat(view["last_activity"]),
     )
 
 
@@ -102,6 +111,23 @@ class EngineLeadChat:
     def _thread_contract(self, view: dict[str, Any]) -> Thread:
         return thread_contract(view)
 
+    def _put_away(self, listed: dict[str, Any]) -> ChatPutAway | None:
+        """The archived and deleted chats; None until the engine has them (specs cl1 to cl7)."""
+        if "put_away" not in listed:
+            return None
+        away = listed["put_away"]
+        return ChatPutAway(
+            archived=[self._thread_contract(view) for view in away["archived"]],
+            deleted=[
+                DeletedChat(
+                    thread=self._thread_contract(view),
+                    gone_at=datetime.fromisoformat(view["gone_at"]),
+                )
+                for view in away["deleted"]
+            ],
+            keep_days=away["keep_days"],
+        )
+
     def _message(self, lead_id: str, thread_id: str, turn: dict[str, Any]) -> ChatMessage:
         return ChatMessage(
             id=turn["id"],
@@ -123,8 +149,8 @@ class EngineLeadChat:
     def thread(self, lead_id: str, thread_id: str | None = None) -> ChatThread:
         """The lead, its threads from the engine, and the branch on show of the one picked."""
         lead = self._lead(lead_id)
-        views = self._call("chat.threads", lead=lead_id)["threads"]
-        threads = [self._thread_contract(v) for v in views]
+        listed = self._call("chat.threads", lead=lead_id)
+        threads = [self._thread_contract(v) for v in listed["threads"]]
         picked, messages, later = None, [], None
         if thread_id is not None:
             answer = self._call("chat.thread", lead=lead_id, thread=thread_id)
@@ -140,6 +166,7 @@ class EngineLeadChat:
             thread=picked,
             messages=messages,
             later=later,
+            put_away=self._put_away(listed),
         )
 
     def send(
@@ -214,6 +241,41 @@ class EngineLeadChat:
         """Remove a message that was saved for after, unsent."""
         self._call("chat.later_remove", lead=lead_id, thread=thread_id, later=later_id)
         return self.thread(lead_id, thread_id)
+
+    # The chat list (decision 272). Each answers with the list, as no chat may be left open.
+
+    def _listed(self, op: str, lead_id: str, thread_id: str, **fields: Any) -> ChatThread:
+        self._call(op, lead=lead_id, thread=thread_id, **fields)
+        self._bus.changed("chat")
+        return self.thread(lead_id)
+
+    def rename(self, lead_id: str, thread_id: str, title: str) -> ChatThread:
+        """Give a chat another name."""
+        return self._listed("chat.rename", lead_id, thread_id, title=title)
+
+    def pin(self, lead_id: str, thread_id: str, pinned: bool) -> ChatThread:
+        """Keep a chat at the top of the list, or stop."""
+        return self._listed("chat.pin", lead_id, thread_id, pinned=pinned)
+
+    def archive(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Hide a chat from the list until it is put back."""
+        return self._listed("chat.archive", lead_id, thread_id)
+
+    def put_back(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Return an archived or deleted chat to the list."""
+        return self._listed("chat.put_back", lead_id, thread_id)
+
+    def delete(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Delete a chat; it can be put back for 30 days."""
+        return self._listed("chat.delete", lead_id, thread_id)
+
+    def purge(self, lead_id: str, thread_id: str) -> ChatThread:
+        """Delete an already deleted chat for good."""
+        return self._listed("chat.purge", lead_id, thread_id)
+
+    def sweep(self) -> bool:
+        """Delete for good the chats whose time is up; queue task cl7 calls this on a timer."""
+        return bool(self._call("chat.sweep")["gone"])
 
     # Streaming
 

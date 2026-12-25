@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import NoReturn, get_args
+from typing import get_args
 
 from control_center.backends import local_queue, outbox
 from control_center.backends.errors import ConflictError, NotFoundError
@@ -31,18 +31,6 @@ REQUIREMENTS_CAP = 16_000
 """Longer requirements are cut for display and can't be approved here."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; the last task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def _valid_id(raw: dict[str, object]) -> str | None:
     """Return the id if it is a string matching ID_PATTERN, else None."""
     item_id = raw.get("id")
@@ -54,15 +42,17 @@ def _valid_id(raw: dict[str, object]) -> str | None:
 
 
 def _valid_state(raw: dict[str, object]) -> RequestState | None:
-    """Return the state if it is one of RequestState values, else None."""
+    """Return the state if it is one of RequestState, else None."""
     state = raw.get("state")
+    if not isinstance(state, str):
+        return None
     if state not in get_args(RequestState):
         return None
     return state  # type: ignore[return-value]
 
 
 def _compute_digest(raw_req: str, shown_req: str, raw_digest: str) -> str:
-    """Compute the digest: "" unless text is non-blank, unchanged, and hash matches."""
+    """Return the digest if requirements are non-blank, unchanged, and hash matches."""
     if not shown_req.strip():
         return ""
     if raw_req != shown_req:
@@ -236,8 +226,34 @@ class FileRequests:
 
     def approve(self, request_id: str, digest: str) -> None:
         """Hand over the approval of the requirements now shown."""
-        _not_written("rq3-decide")
+        problem, views = self._read()
+        if problem:
+            raise ConflictError(problem)
+        view = None
+        for v in views:
+            if v.id == request_id:
+                view = v
+                break
+        if view is None:
+            raise NotFoundError("No such request.")
+        if view.state != "wait_owner":
+            raise ConflictError("This request isn't waiting for your approval.")
+        if view.digest == "" or view.digest != digest:
+            raise ConflictError("The requirements changed. Read them again.")
+        self._outbox.approve(request_id, digest)
 
     def cancel(self, request_id: str) -> None:
         """Hand over a cancel."""
-        _not_written("rq3-decide")
+        problem, views = self._read()
+        if problem:
+            raise ConflictError(problem)
+        view = None
+        for v in views:
+            if v.id == request_id:
+                view = v
+                break
+        if view is None:
+            raise NotFoundError("No such request.")
+        if view.state in ("merged", "cancelled"):
+            raise ConflictError("This request is already finished.")
+        self._outbox.cancel(request_id)
