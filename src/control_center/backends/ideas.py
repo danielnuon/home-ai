@@ -8,8 +8,9 @@ backend errors, so the routes stay free of rules.
 from typing import cast
 
 from aiplatform.jobs import idea_chat
-from aiplatform.jobs.idea_sessions import IdeaSession, IdeaSessions
+from aiplatform.jobs.idea_sessions import IdeaSession, IdeaSessions, idea_title
 from control_center.backends.errors import ConflictError, NotFoundError, RefusedError
+from control_center.contract import ideas as contract
 from control_center.contract.ideas import (
     IdeaList,
     IdeaRole,
@@ -67,11 +68,32 @@ class SessionIdeas:
 
     def recent(self) -> IdeaList:
         """The newest ``IDEAS_SHOWN`` conversations; the title is ``idea_title`` of the idea."""
-        raise NotImplementedError("written by queue task ia2-session-recent")
+        sessions = self._sessions.recent(contract.IDEAS_SHOWN)
+        ideas = [
+            contract.IdeaRow(
+                id=s.id,
+                title=idea_title(s.idea),
+                state=cast(IdeaState, s.state),
+            )
+            for s in sessions
+        ]
+        return contract.IdeaList(ideas=ideas)
 
     def revise(self, idea_id: str, text: str) -> IdeaView:
         """Add the Owner's change to a framed idea and frame it again."""
-        raise NotImplementedError("written by queue task ia2-session-recent")
+        if not text.strip():
+            raise ConflictError("text is blank")
+        try:
+            session = self._sessions.get(idea_id)
+        except KeyError:
+            raise NotFoundError("No such idea.") from None
+        if session.state != "framed":
+            raise ConflictError("session is not framed")
+        try:
+            session = self._sessions.revise(idea_id, text)
+        except ValueError:
+            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+        return to_view(session)
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation."""
