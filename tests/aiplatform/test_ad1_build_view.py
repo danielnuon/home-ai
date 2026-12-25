@@ -155,7 +155,9 @@ class TestOverview:
             _task(id=f"t{i}", state=st)
             for i, st in enumerate(["running", "pending", "review", "blocked"])
         ]
-        report = _report(tasks=tasks)
+        report = _report(
+            tasks=tasks, counts=dict.fromkeys(["running", "pending", "review", "blocked"], 1)
+        )
         result = answer(report, "overview")
         # counts should have STATE_WORDS text as keys for states that have tasks
         assert result["counts"]["being built"] == 1
@@ -177,7 +179,7 @@ class TestOverview:
     def test_stuck_count(self) -> None:
         """Stuck is 1 when there is one blocked task."""
         tasks = [_task(state="blocked")]
-        report = _report(tasks=tasks)
+        report = _report(tasks=tasks, counts={"blocked": 1})
         result = answer(report, "overview")
         assert result["stuck"] == 1
 
@@ -313,13 +315,13 @@ class TestValueError:
     def test_unknown_view_raises(self) -> None:
         """An unknown view raises ValueError."""
         report = _report()
-        with pytest.raises(ValueError, match="Unknown view"):
+        with pytest.raises(ValueError, match="unknown view"):
             answer(report, "nonexistent")
 
     def test_item_with_empty_string_raises(self) -> None:
         """Item with "" raises ValueError."""
         report = _report()
-        with pytest.raises(ValueError, match="item must be an id"):
+        with pytest.raises(ValueError, match="needs an id"):
             answer(report, "item", item="")
 
 

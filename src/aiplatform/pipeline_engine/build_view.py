@@ -110,121 +110,68 @@ def _clean_text(text: str) -> str:
     return " ".join(text.split())[:TEXT_CAP]
 
 
-def _cut_list(items: list[Any], max_rows: int = MAX_ROWS) -> tuple[list[Any], int]:
-    """Cut a list to MAX_ROWS and return how many are left.
+def _cut_list(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """The first :data:`MAX_ROWS` rows, and how many are left over.
 
     Args:
-        items: The list to cut.
-        max_rows: The maximum number of rows to keep.
+        rows: The rows.
 
     Returns:
-        A tuple of (kept items, number left over).
+        The kept rows and the number of the others.
     """
-    kept = items[:max_rows]
-    more = len(items) - max_rows
-    return kept, more
+    return rows[:MAX_ROWS], max(0, len(rows) - MAX_ROWS)
+
+
+def _asked_by(item: str) -> str:
+    """Who asked for the work with this id."""
+    return "Atlas" if item.startswith(ATLAS_PREFIX) else "Claude, Codex or the factory"
+
+
+def _request_row(request: BuildRequest) -> dict[str, Any]:
+    """One request as Atlas sees it."""
+    return {
+        "id": request.id,
+        "title": _clean_text(request.title),
+        "state": REQUEST_WORDS.get(request.state, request.state),
+        "note": _clean_text(request.note),
+        "asked_by": _asked_by(request.id),
+    }
 
 
 def _overview(report: BuildReport) -> dict[str, Any]:
-    """Build the overview view of the report.
-
-    Args:
-        report: The report.
-
-    Returns:
-        The overview dict.
-    """
-    counts: dict[str, int] = {}
-    for state, word in STATE_WORDS.items():
-        if state in ("done", "cancelled", "superseded"):
-            continue
-        n = sum(1 for t in report.tasks if t.state == state)
-        if n:
-            counts[word] = n
-
-    running_tasks = [t for t in report.tasks if t.state == "running"]
-    running_rows = [task_row(t) for t in running_tasks]
-    stuck = sum(1 for t in report.tasks if t.state == "blocked")
-    needs_owner = []
-    for req in report.requests:
-        if req.state == "wait_owner":
-            needs_owner.append(
-                {
-                    "id": req.id,
-                    "title": _clean_text(req.title),
-                    "state": REQUEST_WORDS.get(req.state, req.state),
-                    "note": _clean_text(req.note),
-                    "asked_by": "Atlas"
-                    if req.id.startswith(ATLAS_PREFIX)
-                    else "Claude, Codex or the factory",
-                }
-            )
-
+    """The overview, after the head that every answer has."""
+    left_out = ("done", "cancelled", "superseded")
+    waiting = [_request_row(r) for r in report.requests if r.state == "wait_owner"]
     return {
-        "as_of": report.updated,
-        "stale": report.stale,
-        "notice": NOTICE,
-        "counts": counts,
+        "counts": {
+            word: report.counts[state]
+            for state, word in STATE_WORDS.items()
+            if state not in left_out and report.counts.get(state)
+        },
         "workers": report.workers,
-        "running": running_rows,
-        "stuck": stuck,
-        "needs_owner": needs_owner,
+        "running": _list_view(report, "running")["tasks"],
+        "stuck": report.counts.get("blocked", 0),
+        "needs_owner": _cut_list(waiting)[0],
         "now": report.now,
-        "next_up": report.next_up,
+        "next_up": list(report.next_up),
     }
 
 
 def _list_view(report: BuildReport, view: str) -> dict[str, Any]:
-    """Build a list view (running, waiting, review, problems).
-
-    Args:
-        report: The report.
-        view: The view name.
-
-    Returns:
-        The list view dict.
-    """
-    states = VIEW_STATES[view]
-    tasks = [t for t in report.tasks if t.state in states]
-    rows, more = _cut_list([task_row(t) for t in tasks])
-    return {"tasks": rows, "more": more}
+    """The tasks of one list view, and how many did not fit."""
+    rows = [task_row(t) for t in report.tasks if t.state in VIEW_STATES[view]]
+    kept, more = _cut_list(rows)
+    return {"tasks": kept, "more": more}
 
 
 def _requests_view(report: BuildReport) -> dict[str, Any]:
-    """Build the requests view.
-
-    Args:
-        report: The report.
-
-    Returns:
-        The requests view dict.
-    """
-    rows = [
-        {
-            "id": req.id,
-            "title": _clean_text(req.title),
-            "state": REQUEST_WORDS.get(req.state, req.state),
-            "note": _clean_text(req.note),
-            "asked_by": "Atlas"
-            if req.id.startswith(ATLAS_PREFIX)
-            else "Claude, Codex or the factory",
-        }
-        for req in report.requests
-    ]
-    rows, more = _cut_list(rows)
-    return {"requests": rows, "more": more}
+    """The requests, and how many did not fit."""
+    kept, more = _cut_list([_request_row(r) for r in report.requests])
+    return {"requests": kept, "more": more}
 
 
-def _plan_view(report: BuildReport, include_problem: bool = False) -> dict[str, Any]:
-    """Build the plan view.
-
-    Args:
-        report: The report.
-        include_problem: Whether to include the problem field.
-
-    Returns:
-        The plan view dict.
-    """
+def _plan_view(report: BuildReport) -> dict[str, Any]:
+    """The plan's step, what follows, and its phases."""
     phases = [
         {
             "name": _clean_text(p.name),
@@ -233,55 +180,19 @@ def _plan_view(report: BuildReport, include_problem: bool = False) -> dict[str, 
         }
         for p in report.phases
     ]
-    result = {
-        "as_of": report.updated,
-        "stale": report.stale,
-        "notice": NOTICE,
+    return {
         "now": report.now,
-        "next_up": report.next_up,
-        "phases": phases,
+        "next_up": list(report.next_up),
+        "phases": _cut_list(phases)[0],
     }
-    if include_problem and report.problem:
-        result["problem"] = report.problem
-    return result
 
 
 def _item_view(report: BuildReport, item: str) -> dict[str, Any]:
-    """Build the item view for a request or task id.
-
-    Args:
-        report: The report.
-        item: The id to look up.
-
-    Returns:
-        The item view dict.
-    """
-    # Check requests first
-    found = None
-    for req in report.requests:
-        if req.id == item:
-            found = {
-                "id": req.id,
-                "title": _clean_text(req.title),
-                "state": REQUEST_WORDS.get(req.state, req.state),
-                "note": _clean_text(req.note),
-                "asked_by": "Atlas"
-                if req.id.startswith(ATLAS_PREFIX)
-                else "Claude, Codex or the factory",
-            }
-            break
-
-    # Check tasks
-    if found is None:
-        for t in report.tasks:
-            if t.id == item:
-                found = task_row(t)
-                break
-
-    # Find tasks whose id starts with item + "-"
+    """The request or task with this id, a request first, and the tasks made from it."""
+    found = [_request_row(r) for r in report.requests if r.id == item]
+    found += [task_row(t) for t in report.tasks if t.id == item]
     tasks = [task_row(t) for t in report.tasks if t.id.startswith(item + "-")]
-
-    return {"found": found, "tasks": tasks}
+    return {"found": found[0] if found else None, "tasks": _cut_list(tasks)[0]}
 
 
 def task_row(task: BuildTask) -> dict[str, str]:
@@ -300,22 +211,13 @@ def task_row(task: BuildTask) -> dict[str, str]:
     Returns:
         The row.
     """
-    if task.data_class not in ("public", "internal"):
-        title = PRIVATE_TITLE
-        why = ""
-    else:
-        title = " ".join(task.title.split())[:TEXT_CAP]
-        why = " ".join(task.why.split())[:TEXT_CAP]
-
-    state_word = STATE_WORDS.get(task.state, task.state)
-    asked_by = "Atlas" if task.id.startswith(ATLAS_PREFIX) else "Claude, Codex or the factory"
-
+    private = task.data_class not in ("public", "internal")
     return {
         "id": task.id,
-        "title": title,
-        "state": state_word,
-        "why": why,
-        "asked_by": asked_by,
+        "title": PRIVATE_TITLE if private else _clean_text(task.title),
+        "state": STATE_WORDS.get(task.state, task.state),
+        "why": "" if private else _clean_text(task.why),
+        "asked_by": _asked_by(task.id),
         "updated": task.updated,
     }
 
@@ -354,28 +256,20 @@ def answer(report: BuildReport, view: str, item: str = "") -> dict[str, Any]:
         ValueError: An unknown ``view``, or ``item`` without an id. The message names the views.
     """
     if view not in VIEWS:
-        raise ValueError(f"Unknown view {view!r}; must be one of {list(VIEWS)}")
-
-    base = {"as_of": report.updated, "stale": report.stale, "notice": NOTICE}
+        raise ValueError(f"unknown view; use one of {', '.join(VIEWS)}")
+    if view == "item" and not item:
+        raise ValueError(f"the view item needs an id; the others are {', '.join(VIEWS[:-1])}")
+    head: dict[str, Any] = {"as_of": report.updated, "stale": report.stale, "notice": NOTICE}
     if report.problem:
-        base["problem"] = report.problem
-        if view == "plan":
-            return _plan_view(report, include_problem=True)
-        return base
-
+        head["problem"] = report.problem
+        if view != "plan":
+            return head
     if view == "overview":
-        result = _overview(report)
-    elif view in ("running", "waiting", "review", "problems"):
-        result = _list_view(report, view)
-    elif view == "requests":
-        result = _requests_view(report)
-    elif view == "plan":
-        result = _plan_view(report)
-    elif view == "item":
-        if item == "":
-            raise ValueError("item must be an id, not empty")
-        result = _item_view(report, item)
-    else:
-        raise ValueError(f"Unknown view {view!r}; must be one of {list(VIEWS)}")
-
-    return result
+        return head | _overview(report)
+    if view == "requests":
+        return head | _requests_view(report)
+    if view == "plan":
+        return head | _plan_view(report)
+    if view == "item":
+        return head | _item_view(report, item)
+    return head | _list_view(report, view)
