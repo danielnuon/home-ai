@@ -28,6 +28,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from aiplatform.aivault import listings
 from aiplatform.ipc import Json
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.index import Index
@@ -59,6 +60,8 @@ AREAS: dict[str, tuple[str, DataClass]] = {
 """The default areas (spec v2 7.1) and each one's class. An area's class decides who sees it."""
 BRAIN_CLASSES = (DataClass.PUBLIC, DataClass.INTERNAL)
 """What Brain may see without a step-up."""
+_HIDDEN_AREAS = tuple(sorted(area for area, (_, cls) in AREAS.items() if cls not in BRAIN_CLASSES))
+"""Areas whose notes stay out of Brain's lists, whatever folder they are in."""
 CLASS_NAMES = {c.name.lower(): c for c in DataClass}
 LISTS = ("open_projects", "overdue", "due_soon", "waiting", "obligations")
 TODAY_LISTS = ("overdue", "due_soon", "waiting")
@@ -341,6 +344,7 @@ class VaultService:
                 "brain.area": self.brain_area,
                 "brain.note": self.brain_note,
                 "brain.today": self.brain_today,
+                "brain.recent": self.brain_recent,
                 "brain.capture": self.brain_capture,
                 "brain.idea": self.brain_idea,
             },
@@ -486,6 +490,21 @@ class VaultService:
             out[name].sort(key=lambda item: (item.get("due") or "9999", str(item.get("rel"))))
             del out[name][TODAY_LIMIT:]
         return out
+
+    def brain_recent(self, request: Json) -> Json:
+        """The newest captures or drafts across Brain's classes, without the restricted areas."""
+        folder = _text(request, "folder", 32)
+        if folder not in listings.RECENT_FOLDERS:
+            raise Refusal("bad_request", "folder must be captures or drafts")
+        found: list[dict[str, Any]] = []
+        for cls in BRAIN_CLASSES:
+            index = self.index(cls)
+            with self._locks[cls]:
+                rows = listings.recent_notes(index.conn, folder, _HIDDEN_AREAS)
+            found.extend(row | {"cls": cls.name.lower()} for row in rows)
+        found.sort(key=lambda row: (row["cls"], row["rel"]))
+        found.sort(key=lambda row: row["written"], reverse=True)
+        return {"notes": found[: listings.RECENT_MAX]}
 
     def brain_capture(self, request: Json) -> Json:
         """A new note in ``<class>/captures/``, for a known area of that class."""

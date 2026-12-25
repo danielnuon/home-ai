@@ -186,3 +186,21 @@ def test_job_ops_and_captures_leave_audit_lines_without_content(vault: VaultServ
     assert events[3]["detail"] == {"path": "projects/roof.md"}
     assert events[1]["detail"] == {"path": "a.md"}
     assert "Secret" not in json.dumps(events) and "Body here" not in json.dumps(events)
+
+
+def test_a_note_without_an_area_does_not_stop_the_index(
+    vault: VaultService, tmp_path: Path
+) -> None:
+    """It shows as an area of its own, and the other areas still update."""
+    notes = class_dir(tmp_path, DataClass.INTERNAL) / "notes"
+    (notes / "plain.md").write_text("# Just text\n")
+    (notes / "bulb.md").write_text(
+        _note("task", "vehicles", "Bulb", status="active", due="2026-12-17")
+    )
+    assert vault.refresh() == [DataClass.INTERNAL]
+    today = vault.handle(BRAIN, {"op": "brain.today"})
+    assert [item["title"] for item in today["overdue"]] == ["Roof", "Bulb"]
+    cards = {
+        card["slug"]: card["name"] for card in vault.handle(BRAIN, {"op": "brain.areas"})["areas"]
+    }
+    assert cards[""] == "No area"

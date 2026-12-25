@@ -32,10 +32,11 @@ export RESTIC_CACHE_DIR=/var/backups/aiplatform/cache
 # excluded. metrics.db is rebuilt, so it is not copied.
 SQLITE_DIRS=(/var/lib/aiplatform /var/aiplatform/gate)
 SQLITE_COPIES=/var/backups/aiplatform/sqlite
-# the vault's own notes; _system/ is left out because the vault service rebuilds it
+# the vault's own notes; _system/ is left out because the vault service rebuilds it, except
+# changes/ (what undo needs), which nothing can rebuild
 VAULT=/Users/owner/Vault
 INTERNAL_SET=(/etc/aiplatform /var/lib/aiplatform /var/aiplatform/gate /var/log/aiplatform/audit "${VAULT}" "${SQLITE_COPIES}")
-EXCLUDES=(--exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' --exclude '*.db-journal' --exclude "${VAULT}/_system")
+EXCLUDES=(--exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' --exclude '*.db-journal' --exclude "${VAULT}/_system/*" --exclude "!${VAULT}/_system/changes")
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 
