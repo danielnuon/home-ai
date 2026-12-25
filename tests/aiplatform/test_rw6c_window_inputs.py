@@ -75,7 +75,7 @@ def test_a_review_task_waits(tmp_path: Path, state: str, waiting: bool) -> None:
 def test_only_a_finished_branch_waits(tmp_path: Path) -> None:
     """A code task counts once its branch can be reviewed."""
     window = _window(tmp_path)
-    task = tq.new_task("a", {}, None)
+    task = tq.new_task("a", {"data_class": "public"}, None)
     window.q.save(task, "queued")
     assert window._waiting() is False
     window.q.save(task | {"state": "review", "branch": "local/a", "sha": "a" * 40}, "review")
@@ -85,7 +85,7 @@ def test_only_a_finished_branch_waits(tmp_path: Path) -> None:
 def test_merged_work_with_a_frontier_verdict_waits(tmp_path: Path) -> None:
     """The frontier file is read: a merged branch in it can be compared."""
     window = _window(tmp_path)
-    task = tq.new_task("a", {}, None) | {"branch": "local/a", "sha": "a" * 40}
+    task = tq.new_task("a", {"data_class": "public"}, None) | {"branch": "local/a", "sha": "a" * 40}
     window.q.save(task | {"state": "done"}, "done")
     assert window._waiting() is False
     line = '{"id": "a", "verdict": "fix"}\n'

@@ -54,6 +54,7 @@ changes to the queue reach the mini without anyone pulling by hand.
 """
 
 import argparse
+import contextlib
 import datetime
 import fcntl
 import json
@@ -71,11 +72,12 @@ import time
 from collections.abc import Callable, Collection
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attention
 import diffcheck
+import export_privacy
 import host_stats
 import local_review
 import occupancy
@@ -809,12 +811,21 @@ class Queue:
         (self.root / "STATUS.md").write_text(render_status(tasks, by_id, counts, self))
         if self.export_dir is None:
             return
+        if not self._export("queue.json", lambda: export_view(self, tasks, by_id, counts)):
+            with contextlib.suppress(OSError):  # the old copy may show a job that is private now
+                (self.export_dir / "queue.json").unlink(missing_ok=True)
+        work = {"version": 1, "updated": now()}
+        self._export("work.json", lambda: work | {"items": work_items.view(self.root)})
+
+    def _export(self, name: str, build: Callable[[], dict[str, Any]]) -> bool:
+        """Write one file for Brain; whether that worked. A fault is logged, never raised."""
+        assert self.export_dir is not None
         try:
-            export_status(self.export_dir, export_view(self, tasks, by_id, counts))
-            work = {"version": 1, "updated": now(), "items": work_items.view(self.root)}
-            export_status(self.export_dir, work, "work.json")
+            export_status(self.export_dir, build(), name)
         except Exception as err:  # noqa: BLE001 (Brain's view is best-effort; it never stops the queue)
             self.log(f"export to {self.export_dir} failed: {err}")
+            return False
+        return True
 
 
 def id_list(value: Any) -> list[str]:
@@ -913,7 +924,10 @@ def merged_ids(root: Path) -> list[str]:
 
 
 def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
-    """A task's initial state from its spec's front matter."""
+    """A task's initial state from its spec's front matter.
+
+    A spec that does not say ``public`` is private, and so is a job that ever was.
+    """
     deps = meta.get("depends_on") or []
     gates = meta.get("gates") or []
     return {
@@ -930,6 +944,8 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
         "job": known(meta.get("job", "code"), JOBS),
         "persona": str(meta.get("persona", "")),
         "data_class": known(meta.get("data_class", "public"), DATA_CLASSES),
+        "was_private": meta.get("data_class") != "public"
+        or bool(old and export_privacy.is_private(old)),
         "attempts": 0,
         "interrupts": 0,
         "pid": None,
@@ -1008,8 +1024,43 @@ def clean_note(value: Any) -> str:
     return clean(text)
 
 
-def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
-    """One task as Brain sees it: an allowlist of fields, never the state file as it is."""
+class Hiding(NamedTuple):
+    """What the export must leave out; ``export_privacy`` has the rules."""
+
+    known: dict[str, Task]
+    private: set[str]
+    salt: bytes
+    words: dict[str, str]
+
+    def ident(self, task_id: Any) -> str:
+        """An id for Brain; a private or unknown one becomes its neutral id."""
+        shown = export_privacy.export_id(str(task_id), self.known, self.private, self.salt)
+        return clean(shown, 64)
+
+    def text(self, value: Any) -> str:
+        """Text without any private job's id or title."""
+        return export_privacy.redact(str(value or ""), self.words)
+
+    def note(self, task_id: Any, value: Any) -> str:
+        """A note of ``task_id`` for Brain: empty when that job is private or unknown."""
+        if task_id not in self.known or task_id in self.private:
+            return ""
+        return clean_note(self.text(value))
+
+
+def hiding(root: Path, tasks: list[Task]) -> Hiding:
+    """The rules for these tasks. Raises OSError when the queue's key can't be trusted."""
+    salt, private = export_privacy.load_salt(root), export_privacy.private_ids(tasks)
+    words = export_privacy.private_words(tasks, private, salt)
+    return Hiding({t["id"]: t for t in tasks}, private, salt, words)
+
+
+def export_task(task: Task, by_id: dict[str, Task], q: Queue, hide: Hiding) -> dict[str, Any]:
+    """One task as Brain sees it: an allowlist of fields, never the state file as it is.
+
+    A private job keeps its state, kind, numbers and times, and loses its words.
+    """
+    private = task["id"] not in hide.known or task["id"] in hide.private
     last = (task.get("history") or [{}])[-1]
     waiting = q.waiting_reason(task, by_id) if task["state"] == "pending" else None
     w = task.get("worker")
@@ -1018,31 +1069,34 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
     else:
         worker_field = None
     return {
-        "id": clean(task["id"], 64),
-        "title": clean(task.get("title") or task["id"]),
+        "id": hide.ident(task["id"]),
+        "title": export_privacy.PRIVATE_TITLE
+        if private
+        else clean(hide.text(task.get("title") or task["id"])),
         "state": clean(task["state"], 16),
         "job": known(task.get("job", "code"), JOBS),
-        "persona": clean(task.get("persona"), 64) or None,
-        "data_class": known(task.get("data_class", "public"), DATA_CLASSES),
-        "waiting": clean(waiting) if waiting else None,
-        "depends_on": [clean(d, 64) for d in task.get("depends_on", [])][:20],
+        "persona": None if private else clean(task.get("persona"), 64) or None,
+        # Also for a job that is private by its links, or Brain would ask for its timeline.
+        "data_class": "restricted" if private else "public",
+        "waiting": ("Waiting" if private else clean(hide.text(waiting))) if waiting else None,
+        "depends_on": [hide.ident(d) for d in task.get("depends_on", [])][:20],
         "priority": int(task.get("priority", 50)),
         "attempts": int(task.get("attempts", 0)),
         "max_attempts": int(task.get("max_attempts", 2)),
         "minutes": int(task.get("minutes", 30)),
-        "branch": clean(task["branch"], 80) if task.get("branch") else None,
-        "replaced_by": [clean(r, 64) for r in task.get("replaced_by", [])][:20],
-        "note": clean_note(task.get("note")),
+        "branch": clean(task["branch"], 80) if task.get("branch") and not private else None,
+        "replaced_by": [hide.ident(r) for r in task.get("replaced_by", [])][:20],
+        "note": hide.note(task["id"], task.get("note")),
         "created": clean(task.get("created"), 40) or None,
         "started": clean(task.get("started"), 40) or None,
         "updated": clean(task.get("updated"), 40) or None,
         "worker": worker_field,
         "last_attempt": {
             "ok": bool(last.get("ok")),
-            "exit_status": clean(last.get("exit_status"), 40) or None,
+            "exit_status": None if private else clean(last.get("exit_status"), 40) or None,
             "steps": int(last.get("steps") or 0),
             "minutes": finite(last.get("minutes")),
-            "note": clean_note(last.get("note")),
+            "note": hide.note(task["id"], last.get("note")),
             "time": clean(last.get("time"), 40) or None,
         }
         if last
@@ -1051,7 +1105,7 @@ def export_task(task: Task, by_id: dict[str, Task], q: Queue) -> dict[str, Any]:
 
 
 def recent_events(
-    path: Path, count: int = EXPORT_EVENTS, hidden: Collection[str] = ()
+    path: Path, hide: Hiding, count: int = EXPORT_EVENTS, hidden: Collection[str] = ()
 ) -> list[dict[str, str]]:
     """The last ``count`` events, newest first, read from the file's tail.
 
@@ -1072,9 +1126,10 @@ def recent_events(
         if len(events) == count:
             break
         if isinstance(event, dict) and not _about_review(event, hidden):
-            keys = ("time", "id", "event")
-            events.append({k: clean(event.get(k), 64) for k in keys})
-            events[-1]["note"] = clean_note(event.get("note"))
+            task_id = str(event.get("id"))
+            row = {k: clean(event.get(k), 64) for k in ("time", "event")}
+            note = hide.note(task_id, event.get("note"))
+            events.append(row | {"id": hide.ident(task_id), "note": note})
     return events
 
 
@@ -1162,13 +1217,18 @@ def hourly_activity(
     return list(buckets.values())
 
 
-def review_lists(root: Path) -> list[dict[str, str]]:
-    """The hand-written ``REVIEW-*.md`` lists in the queue folder, as plain text."""
+def review_lists(root: Path, words: dict[str, str]) -> list[dict[str, str]]:
+    """The hand-written ``REVIEW-*.md`` lists in the queue folder, as plain text.
+
+    A line that names a private job, by a key of ``words``, is left out.
+    """
     out: list[dict[str, str]] = []
     for path in sorted(root.glob("REVIEW-*.md")):
         text = read_plain(path, EXPORT_REVIEW_CAP * 4)
         if text is not None and len(out) < EXPORT_REVIEWS:
-            out.append({"name": clean(path.stem, 64), "text": clean(text, EXPORT_REVIEW_CAP)})
+            name = export_privacy.redact(path.stem, words)
+            text = export_privacy.redact_lines(text, words)
+            out.append({"name": clean(name, 64), "text": clean(text, EXPORT_REVIEW_CAP)})
     return out
 
 
@@ -1213,8 +1273,10 @@ def export_view(
 ) -> dict[str, Any]:
     """Everything Brain's Local agents page shows, built from scratch from allowlisted fields.
 
-    Advisory reviews and the planner's own tasks are left out everywhere.
+    Advisory reviews and the planner's own tasks are left out everywhere, and so are the words of
+    private jobs.
     """
+    hide = hiding(q.root, tasks)
     hidden = {t["id"]: t["state"] for t in tasks if t.get("job") == "review" or t.get("work_step")}
     states = list(hidden.values())
     shown = {k: int(v) - states.count(k) for k, v in counts.items()}
@@ -1224,11 +1286,14 @@ def export_view(
         "version": 1,
         "updated": now(),
         "counts": {clean(k, 16): v for k, v in shown.items() if v},
-        "tasks": [export_task(t, by_id, q) for t in window],
-        "events": recent_events(events, hidden=hidden),
+        "tasks": [export_task(t, by_id, q, hide) for t in window],
+        "events": recent_events(events, hide, hidden=hidden),
         "activity": hourly_activity(events, at, hidden=hidden),
-        "reviews": review_lists(q.root),
-        "attention": attention.rows(q.root, datetime.datetime.now(datetime.UTC)),
+        "reviews": review_lists(q.root, hide.words),
+        "attention": [
+            row | {"detail": clean_note(hide.text(row["detail"]))}
+            for row in attention.rows(q.root, datetime.datetime.now(datetime.UTC))
+        ],
     }
     if q.workers is not None:
         view["workers"] = q.workers
@@ -1367,10 +1432,15 @@ def wait_exporting(
 
 
 def share_timeline(q: Queue, task: Task, trail: Path, *, running: bool) -> None:
-    """Copy the attempt's timeline into Brain's export; a failure is logged, never raised."""
+    """Copy the attempt's timeline into Brain's export; a failure is logged, never raised.
+
+    A private job has none there: its folder would carry the real id.
+    """
     if task.get("job") == "review":  # Brain shows no reviews
         return
     try:
+        if task["id"] in export_privacy.private_ids(q.tasks()):
+            return
         run_export.export_run(q.export_dir, task, task["attempts"], trail, running=running)
     except Exception as err:  # noqa: BLE001 (Brain's view is best-effort; it never stops a job)
         q.log(f"timeline export for {task['id']} failed: {err}")

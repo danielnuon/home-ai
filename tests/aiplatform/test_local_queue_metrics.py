@@ -173,14 +173,18 @@ def test_job_persona_and_class_reach_the_export(tmp_path: Path) -> None:
     """The Jobs page contract: job kind, persona and class are exported per task."""
     q = queue_with(
         tmp_path,
-        a=spec("a", "job: draft\npersona: po-9-ledger\ndata_class: internal\n"),
+        a=spec("a", "job: draft\npersona: po-9-ledger\n"),
         b=spec("b"),
+        c=spec("c", "job: draft\npersona: po-9-ledger\ndata_class: internal\n"),
     )
     by_id = {t["id"]: t for t in q.tasks()}
-    a = tq.export_task(q.load("a"), by_id, q)
-    b = tq.export_task(q.load("b"), by_id, q)
-    assert (a["job"], a["persona"], a["data_class"]) == ("draft", "po-9-ledger", "internal")
+    hide = tq.hiding(q.root, q.tasks())
+    a = tq.export_task(q.load("a"), by_id, q, hide)
+    b = tq.export_task(q.load("b"), by_id, q, hide)
+    assert (a["job"], a["persona"], a["data_class"]) == ("draft", "po-9-ledger", "public")
     assert (b["job"], b["persona"], b["data_class"]) == ("code", None, "public")
+    c = next(t for t in tq.export_view(q, q.tasks(), by_id, {})["tasks"] if t["title"] != "A task")
+    assert (c["job"], c["persona"], c["data_class"]) == ("draft", None, "restricted")
 
 
 def test_unknown_job_or_class_is_marked_unknown(tmp_path: Path) -> None:
@@ -188,8 +192,8 @@ def test_unknown_job_or_class_is_marked_unknown(tmp_path: Path) -> None:
     q = queue_with(tmp_path, a=spec("a", "job: deploy\ndata_class: secret\n"))
     task = q.load("a")
     assert (task["job"], task["data_class"]) == ("unknown", "unknown")
-    export = tq.export_task(task, {"a": task}, q)
-    assert (export["job"], export["data_class"]) == ("unknown", "unknown")
+    export = tq.export_task(task, {"a": task}, q, tq.hiding(q.root, [task]))
+    assert (export["job"], export["data_class"]) == ("unknown", "restricted")
 
 
 def test_retry_after_step_limit_gets_more_steps(tmp_path: Path) -> None:
