@@ -10,12 +10,12 @@ Queue tasks ob3-ob4 write the bodies; the docstrings and constants are the contr
 """
 
 import contextlib
+import json
 import os
 import re
 import secrets
 import threading
 from pathlib import Path
-from typing import NoReturn
 
 from control_center.backends.errors import ConflictError, RefusedError
 
@@ -26,18 +26,6 @@ MAX_REQUEST_CHARS = 16_000
 ID_PATTERN = r"[a-z0-9][a-z0-9-]{0,39}"
 """A work item id: an idea session's, or ``finding-`` and 16 hex digits. Matched with
 ``re.fullmatch``."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 class Outbox:
@@ -77,7 +65,17 @@ class Outbox:
             Where the request will be, for display: ``f"queue/work/{item}/request.md"``.
         """
         self._validate_request(item, text)
-        return self._drop(item, "request", text)
+        return self._drop(item, "request.md", text)
+
+    def _validate_item(self, item: str) -> None:
+        """Refuse an id that can't be part of a file name."""
+        if not re.fullmatch(ID_PATTERN, item):
+            raise RefusedError("invalid work item id")
+
+    def _validate_digest(self, digest: str) -> None:
+        """Refuse anything but 64 lowercase hex digits."""
+        if not re.fullmatch("[0-9a-f]{64}", digest):
+            raise RefusedError("invalid digest")
 
     def _validate_request(self, item: str, text: str) -> None:
         """Validate request arguments, raising RefusedError on bad input.
@@ -89,8 +87,7 @@ class Outbox:
         Raises:
             RefusedError: If item or text is invalid.
         """
-        if not re.fullmatch(ID_PATTERN, item):
-            raise RefusedError("invalid work item id")
+        self._validate_item(item)
         if not text.strip():
             raise RefusedError("request text must not be blank")
         if "\x00" in text:
@@ -125,7 +122,7 @@ class Outbox:
             os.close(fd)
 
     def _drop(self, item: str, kind: str, text: str) -> str:
-        """Atomically write ``<item>.<kind>.md`` in the outbox folder.
+        """Atomically write ``<item>.<kind>`` in the outbox folder.
 
         Writes to a temporary file with random hex name, sets mode 0o644,
         fsyncs, then renames to the final name. Raises ConflictError on
@@ -133,16 +130,16 @@ class Outbox:
 
         Args:
             item: The work item id.
-            kind: The file kind, e.g. ``"request"``.
+            kind: The rest of the file name, e.g. ``"request.md"``.
             text: The UTF-8 text content.
 
         Returns:
-            The display path ``f"queue/work/{item}/{kind}.md"``.
+            The display path ``f"queue/work/{item}/{kind}"``.
 
         Raises:
             ConflictError: If the folder is unreachable or the file already exists.
         """
-        filename = f"{item}.{kind}.md"
+        filename = f"{item}.{kind}"
         final_path = self._folder / filename
 
         with self._lock:
@@ -164,7 +161,7 @@ class Outbox:
                     "Brain couldn't reach the queue's folder. Try again in a minute."
                 ) from exc
 
-        return f"queue/work/{item}/{kind}.md"
+        return f"queue/work/{item}/{kind}"
 
     def approve(self, item: str, digest: str) -> None:
         """Approve the requirements the Owner was shown, as ``<item>.approved.json``.
@@ -176,8 +173,9 @@ class Outbox:
             item: The work item id, matching :data:`ID_PATTERN`.
             digest: 64 lowercase hex digits: the SHA-256 of the exact bytes shown.
         """
-        _ = item, digest
-        _not_written("ob4-brain-decisions")
+        self._validate_item(item)
+        self._validate_digest(digest)
+        self._drop(item, "approved.json", _compact({"version": 1, "digest": digest}))
 
     def cancel(self, item: str) -> None:
         """Cancel a work item, as ``<item>.cancelled.json`` holding ``{"version": 1}``.
@@ -185,5 +183,10 @@ class Outbox:
         Args:
             item: The work item id, matching :data:`ID_PATTERN`.
         """
-        _ = item
-        _not_written("ob4-brain-decisions")
+        self._validate_item(item)
+        self._drop(item, "cancelled.json", _compact({"version": 1}))
+
+
+def _compact(value: dict[str, object]) -> str:
+    """One line of JSON, as the queue's side expects it."""
+    return json.dumps(value, separators=(",", ":")) + "\n"
