@@ -11,14 +11,7 @@ from aiplatform.inference.image_jobs import ImageError, ImageRequest, parse_requ
 
 
 class MfluxEngine:
-    """Wraps an injected render callable to produce images from requests.
-
-    Args:
-        render: A callable that accepts a checked ImageRequest and an output Path.
-
-    Raises:
-        ImageError: If the request is not canonical (fails re-parsing).
-    """
+    """Wraps an injected render callable to produce images from requests."""
 
     def __init__(self, render: Callable[[ImageRequest, Path], None]) -> None:
         """Initialize with the injected render function.
@@ -33,6 +26,8 @@ class MfluxEngine:
 
         Re-checks the request through ``parse_request`` to ensure it is
         canonical, then forwards it once to the injected render function.
+        Any exception raised by the injected render function propagates
+        unchanged.
 
         Args:
             request: The image request to render.
@@ -40,7 +35,6 @@ class MfluxEngine:
 
         Raises:
             ImageError: If the request is not canonical.
-            RuntimeError: If the runner raises an exception (propagated).
         """
         # Rebuild the dict that parse_request expects
         d: dict[str, Any] = asdict(request)
