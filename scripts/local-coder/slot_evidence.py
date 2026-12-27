@@ -6,7 +6,10 @@ interactive-measurement rows and returns a status based on the
 """
 
 from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
 from math import isfinite
+
+_UTC = UTC
 
 
 def _is_valid_number(value: object) -> bool:
@@ -166,3 +169,52 @@ def memory_signal(
         prev_swap = su_val
 
     return "ok"
+
+
+def in_window(
+    rows: Iterable[Mapping[str, object]],
+    start: datetime,
+    end: datetime,
+) -> list[Mapping[str, object]]:
+    """Return rows whose ``time`` key falls in [start, end).
+
+    The ``time`` value must be a string parsable by *datetime.fromisoformat*
+    with an explicit UTC offset.  Comparison is done in UTC.  Rows with
+    missing, naive or unconvertible timestamps are silently dropped.
+
+    Args:
+        rows: An iterable of mappings, each containing a ``time`` string key.
+        start: Inclusive lower bound; must be timezone-aware and earlier than
+            *end*.
+        end: Exclusive upper bound; must be timezone-aware.
+
+    Returns:
+        A new list of rows whose ``time`` falls in [start, end), preserving
+        input order and duplicates.
+
+    Raises:
+        ValueError: If *start* or *end* is naive, or *start* is not earlier
+            than *end*.
+    """
+    if start.tzinfo is None or end.tzinfo is None:
+        raise ValueError("start and end must be timezone-aware")
+    if start >= end:
+        raise ValueError("start must be earlier than end")
+
+    result: list[Mapping[str, object]] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        ts_raw = row.get("time")
+        if not isinstance(ts_raw, str):
+            continue
+        try:
+            ts = datetime.fromisoformat(ts_raw)
+        except (ValueError, TypeError):
+            continue
+        if ts.tzinfo is None:
+            continue
+        # Compare in UTC
+        if start <= ts.astimezone(_UTC) < end:
+            result.append(row)
+    return result
