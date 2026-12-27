@@ -37,33 +37,24 @@ const JUST_FINISHED = 5;
 const NEXT_UP = 3;
 const REQUESTS_SHOWN = 4;
 
+/** The label for the worker count based on reason and pinned status. */
+function workersLabel(reason: string | null, pinned: boolean | null): string | null {
+  if (reason === "pinned" && pinned === true) return "Manual";
+  if (reason === "override" && pinned === true) return "Command line";
+  if (reason === "default" && pinned === false) return "Default";
+  return null;
+}
+
 /** The agent count and what set it, or null when the report is stale or the reason is unknown. */
 function workersInfo(overview: LocalQueueOverview): string | null {
   const workers = overview.workers;
   if (!workers) return null;
   if (overview.stale) return null;
-  const reason = overview.workers_reason;
-  const pinned = overview.workers_pinned;
-  if (reason === "pinned" && pinned === true) {
-    const label = "Manual";
-    if (overview.workers_since) return `${workers} agent ${workers === 1 ? "slot" : "slots"} · ${label} · observed ${ago(overview.workers_since)}`;
-    return `${workers} agent ${workers === 1 ? "slot" : "slots"} · ${label}`;
-  }
-  if (reason === "command_line" && pinned === true) {
-    const label = "Command line";
-    if (overview.workers_since) return `${workers} agent ${workers === 1 ? "slot" : "slots"} · ${label} · observed ${ago(overview.workers_since)}`;
-    return `${workers} agent ${workers === 1 ? "slot" : "slots"} · ${label}`;
-  }
-  if (reason === "default" && pinned === false) {
-    const label = "Default";
-    if (overview.workers_since) return `${workers} agent ${workers === 1 ? "slot" : "slots"} · ${label} · observed ${ago(overview.workers_since)}`;
-    return `${workers} agent ${workers === 1 ? "slot" : "slots"} · ${label}`;
-  }
-  if (overview.workers_since) {
-    const since = new Date(overview.workers_since).getTime();
-    if (Date.now() - since > 24 * 60 * 60 * 1000) return null;
-  }
-  return null;
+  const label = workersLabel(overview.workers_reason, overview.workers_pinned);
+  if (label === null) return null;
+  const count = `${workers} agent ${workers === 1 ? "slot" : "slots"}`;
+  if (overview.workers_since) return `${count} · ${label} · observed ${ago(overview.workers_since)}`;
+  return `${count} · ${label}`;
 }
 
 /** The jobs that failed; the section is there only when one has. */
@@ -83,14 +74,12 @@ function Attention({ overview }: { overview: LocalQueueOverview }) {
 function Glance({ overview }: { overview: LocalQueueOverview }) {
   const { tasks } = overview;
   const next = upNext(tasks);
+  const info = workersInfo(overview);
   const ideas = useOpen("/idea-chats");
   return (
     <>
       <JobsDeck tasks={tasks} workers={overview.workers} />
-      {(() => {
-        const info = workersInfo(overview);
-        return info ? <div className="card muted">{info}</div> : null;
-      })()}
+      {info && <p className="muted">{info}</p>}
       <Numbers overview={overview} />
       {ideas && <Requests limit={REQUESTS_SHOWN} quiet />}
       <div className="jobs-columns">
