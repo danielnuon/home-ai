@@ -54,7 +54,10 @@ def test_the_week_that_ended(root: Path) -> None:
     assert figures["end"] == "2026-12-21T00:00:00+00:00"
     assert (figures["totals"]["review"], figures["occupancy"]["active"]) == (1, 1)
     assert figures["heals"] == {"healed": 1}
-    assert page.read_text() == weekly_numbers.page(figures)
+    # reviewer section is appended after a blank line
+    expected_suffix = "\n## Local reviewer\n\n- No data yet\n"
+    assert page.read_text() == weekly_numbers.page(figures) + expected_suffix
+    assert figures["reviewer"] is None
     page.write_text("kept")
     assert weekly_numbers.write(root, datetime(2026, 12, 27, 23, 59, tzinfo=UTC)) is False
     assert (page.read_text(), weeks(root)) == ("kept", ["2026-W51.json"])

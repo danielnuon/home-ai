@@ -254,6 +254,8 @@ def write(root: Path, now: datetime) -> bool:
         OSError: A write failed, or :data:`FOLDER` is a symbolic link.
     """
     import main_heal
+    import reviewer_rate
+    import seeded_review
     import work_items
 
     today = now.astimezone(dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -268,8 +270,15 @@ def write(root: Path, now: datetime) -> bool:
         tail_rows(root / name) for name in ("metrics.jsonl", "occupancy.jsonl", main_heal.CLOSED)
     )
     figures = numbers(attempts, samples, closed, end)
+    try:
+        text = (root / seeded_review.RESULTS_FILE).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        text = ""
+    figures["reviewer"] = reviewer_rate.figures(text, end.date())
     text = json.dumps(figures, indent=2, allow_nan=False) + "\n"
     folder.mkdir(exist_ok=True)
-    work_items.write_file(root / PAGE, page(figures))
+    work_items.write_file(
+        root / PAGE, page(figures) + "\n" + reviewer_rate.section(figures["reviewer"])
+    )
     work_items.write_file(file, text)
     return True
