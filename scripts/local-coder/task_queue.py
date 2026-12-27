@@ -57,6 +57,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import functools
 import json
 import math
 import os
@@ -67,6 +68,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection
@@ -804,6 +806,61 @@ class Queue:
         review.update(title=f"Review {task_id}", depends_on=[], reviews=task_id)
         review.update(review_sha=commit, review_base=base, review_model=model)
         self.save(review, "queued")
+
+    def add_seed_review(
+        self,
+        task_id: str,
+        seed: seeded_review.Seed,
+        model: str,
+        day: datetime.date,
+    ) -> None:
+        """Queue one blind fixture review and handle a bad build once.
+
+        Args:
+            task_id: The finished code task.
+            seed: The known bug to seed into the review.
+            model: The model name for the review.
+            day: The day the seed was created.
+        """
+        rid = review_job.review_id(task_id)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                change = seeded_review.build(
+                    seed,
+                    "origin/main",
+                    functools.partial(seed_git, REPO, Path(folder) / "index"),
+                )
+            spec = seeded_review.review_text(task_id, change.base, seed.path)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            record = new_task(rid, parse_front("---\nid: review\n---\n"), None)
+            record.update(
+                title=f"Review {task_id}",
+                depends_on=[],
+                reviews=task_id,
+                seed=seed.id,
+                seed_day=day.isoformat(),
+                state="cancelled",
+                event="cancelled",
+                note=f"the known bug {seed.id} could not be built: {type(error).__name__}",
+            )
+            self.save(record, "cancelled")
+            return
+        (self.root / "tasks" / f"{rid}.md").write_text(spec)
+        record = new_task(rid, parse_front(spec), None)
+        record.update(
+            title=f"Review {task_id}",
+            depends_on=[],
+            reviews=task_id,
+            review_sha=change.head,
+            review_base=change.base,
+            review_model=model,
+            seed=seed.id,
+            seed_day=day.isoformat(),
+            seed_path=seed.path,
+            seed_lines=list(change.lines),
+            state="queued",
+        )
+        self.save(record, "queued")
 
     def _review_subject(self, task: Task, commit: str, parent: str) -> tuple[str, str, str]:
         """The base, title and text to review a branch against: its spec, or its whole item."""
