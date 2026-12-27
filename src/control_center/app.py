@@ -21,11 +21,8 @@ from control_center.backends.errors import (
     RefusedError,
     StepUpRequiredError,
 )
-from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.activity import simulate_activity
-from control_center.backends.outbox import Outbox
 from control_center.backends.protocols import Backends
-from control_center.backends.requests import EXPORT_NAME, FileRequests
 from control_center.backends.vault_client import AivaultVault
 from control_center.build import BuildStatus, PageStates, build_status, derive
 from control_center.build_export import publish_build
@@ -148,14 +145,10 @@ def create_app(config: Config) -> FastAPI:
         live=live,
         ops_socket=ops_socket,
         engine_dir=config.engine_dir,
+        queue_export=config.queue_export,
     )
-    if live:  # the queue's export (decision 230) and the vault service where the config says
-        backends = replace(
-            backends,
-            local_queue=FileJobs(config.queue_export),
-            requests=FileRequests(config.queue_export.with_name(EXPORT_NAME), Outbox()),
-            vault=AivaultVault(config.vault_socket),
-        )
+    if live:  # the vault service where the config says
+        backends = replace(backends, vault=AivaultVault(config.vault_socket))
     # Page states follow the backends this Brain actually runs on (decision 250).
     states = derive(backends)
     started_at = datetime.now(UTC)
