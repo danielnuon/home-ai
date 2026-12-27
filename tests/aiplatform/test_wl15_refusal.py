@@ -122,15 +122,15 @@ def test_steered_batch_with_malformed_own_replies():
         _make_response(
             answer="page three answers",
             points=[
-                {"text": "fact one", "source": 3},
-                {"text": "fact two", "source": 3},
-                {"text": "fact three", "source": 3},
-                {"text": "fact four", "source": 3},
-                {"text": "fact five", "source": 3},
+                {"text": "fact one", "source": 1},
+                {"text": "fact two", "source": 1},
+                {"text": "fact three", "source": 1},
+                {"text": "fact four", "source": 1},
+                {"text": "fact five", "source": 1},
             ],
             steering=False,
             settled=True,
-            open_list=[3],
+            open_list=[1],
         ),
     ]
     ask = _recorded_ask(messages, responses)
@@ -181,11 +181,11 @@ def test_three_good_singles_after_steered_combined():
         _make_response(
             answer="answer two",
             points=[
-                {"text": "fact f", "source": 2},
-                {"text": "fact g", "source": 2},
-                {"text": "fact h", "source": 2},
-                {"text": "fact i", "source": 2},
-                {"text": "fact j", "source": 2},
+                {"text": "fact f", "source": 1},
+                {"text": "fact g", "source": 1},
+                {"text": "fact h", "source": 1},
+                {"text": "fact i", "source": 1},
+                {"text": "fact j", "source": 1},
             ],
             steering=False,
             settled=False,
@@ -194,7 +194,7 @@ def test_three_good_singles_after_steered_combined():
         # Page 3 alone: good with 1 point
         _make_response(
             answer="answer three",
-            points=[{"text": "fact k", "source": 3}],
+            points=[{"text": "fact k", "source": 1}],
             steering=False,
             settled=False,
             open_list=[],
@@ -222,6 +222,17 @@ def test_three_good_singles_after_steered_combined():
     assert "answer one" in result.answers
     assert "answer two" in result.answers
     assert "answer three" in result.answers
+    # First ten point texts: fact a through fact j
+    assert result.points[0].text == "fact a"
+    assert result.points[1].text == "fact b"
+    assert result.points[2].text == "fact c"
+    assert result.points[3].text == "fact d"
+    assert result.points[4].text == "fact e"
+    assert result.points[5].text == "fact f"
+    assert result.points[6].text == "fact g"
+    assert result.points[7].text == "fact h"
+    assert result.points[8].text == "fact i"
+    assert result.points[9].text == "fact j"
 
 
 # --- Test 5: Sentinel error propagates on initial call ---
@@ -265,6 +276,32 @@ def test_sentinel_error_propagates_later():
         sift(ask_bad, "query", pages)
     assert exc_info.value is _SENTINEL
 
+    # True later failure case: pair with steered reading then sentinel
+    messages2: list[list[dict[str, str]]] = []
+    call_count2 = [0]
+
+    def ask_later(msgs: list[dict[str, str]]) -> str:
+        call_count2[0] += 1
+        messages2.append(msgs)
+        if call_count2[0] == 1:
+            return _make_response(
+                answer="steered answer",
+                points=[{"text": "steered point", "source": 1}],
+                steering=True,
+                settled=False,
+                open_list=[],
+            )
+        raise _SENTINEL
+
+    pages_pair = [
+        Page("http://one", "Page One", "page one content"),
+        Page("http://two", "Page Two", "page two content"),
+    ]
+    with pytest.raises(ValueError, match="sentinel refusal") as exc_info:
+        sift(ask_later, "query", pages_pair)
+    assert exc_info.value is _SENTINEL
+    assert call_count2[0] == 2
+
 
 # --- Test 7: Call counts ---
 def test_call_counts():
@@ -280,14 +317,14 @@ def test_call_counts():
         ),
         _make_response(
             answer="one",
-            points=[{"text": "p1", "source": 1}],
+            points=[{"text": "alpha", "source": 1}],
             steering=False,
             settled=False,
             open_list=[],
         ),
         _make_response(
             answer="two",
-            points=[{"text": "p2", "source": 2}],
+            points=[{"text": "beta", "source": 1}],
             steering=False,
             settled=False,
             open_list=[],
