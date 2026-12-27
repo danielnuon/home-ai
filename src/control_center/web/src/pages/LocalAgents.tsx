@@ -53,7 +53,8 @@ function workersInfo(overview: LocalQueueOverview): string | null {
   const label = workersLabel(overview.workers_reason, overview.workers_pinned);
   if (label === null) return null;
   const count = `${workers} agent ${workers === 1 ? "slot" : "slots"}`;
-  if (overview.workers_since) return `${count} · ${label} · observed ${ago(overview.workers_since)}`;
+  if (overview.workers_since)
+    return `${count} · ${label} · observed ${ago(overview.workers_since)}`;
   return `${count} · ${label}`;
 }
 
