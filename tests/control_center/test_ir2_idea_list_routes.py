@@ -90,8 +90,11 @@ def test_revise_framed_then_confirm(client: TestClient) -> None:
     assert resp.status_code == 200
     assert resp.json()["state"] == "framed"
 
-    # The last owner turn should be the revise text
+    # The last turn should be the owner's exact change
     turns = resp.json()["turns"]
+    assert turns[-1]["text"] == "Drop the second assumption"
+
+    # The last owner turn should be the revise text
     owner_turns = [t for t in turns if t["role"] == "owner"]
     assert owner_turns[-1]["text"] == "Drop the second assumption"
 
@@ -99,6 +102,63 @@ def test_revise_framed_then_confirm(client: TestClient) -> None:
     resp = client.post(f"/api/v1/idea-chats/{idea_id}/confirm")
     assert resp.status_code == 200
     assert resp.json()["state"] == "confirmed"
+
+
+def test_revise_unknown_idea_404(client: TestClient) -> None:
+    """Revise with an unknown idea id returns 404."""
+    resp = client.post(
+        "/api/v1/idea-chats/nonexistent-id/revise",
+        json={"text": "Drop the second assumption"},
+    )
+    assert resp.status_code == 404
+
+
+def test_revise_confirmed_409(client: TestClient) -> None:
+    """Revise on an already confirmed idea returns 409."""
+    r = client.post("/api/v1/idea-chats", json={"text": "Read a book"})
+    assert r.status_code == 200
+    idea_id = r.json()["id"]
+
+    # Frame then confirm so it's no longer framed
+    client.post(f"/api/v1/idea-chats/{idea_id}/frame")
+    client.post(f"/api/v1/idea-chats/{idea_id}/confirm")
+
+    resp = client.post(
+        f"/api/v1/idea-chats/{idea_id}/revise",
+        json={"text": "Drop the second assumption"},
+    )
+    assert resp.status_code == 409
+
+
+def test_revise_empty_text_422(client: TestClient) -> None:
+    """Revise on a framed idea with empty text returns 422."""
+    r = client.post("/api/v1/idea-chats", json={"text": "Read a book"})
+    assert r.status_code == 200
+    idea_id = r.json()["id"]
+
+    client.post(f"/api/v1/idea-chats/{idea_id}/frame")
+
+    resp = client.post(
+        f"/api/v1/idea-chats/{idea_id}/revise",
+        json={"text": ""},
+    )
+    assert resp.status_code == 422
+
+
+def test_revise_too_long_text_422(client: TestClient) -> None:
+    """Revise on a framed idea with 4001 characters returns 422."""
+    r = client.post("/api/v1/idea-chats", json={"text": "Read a book"})
+    assert r.status_code == 200
+    idea_id = r.json()["id"]
+
+    client.post(f"/api/v1/idea-chats/{idea_id}/frame")
+
+    long_text = "x" * 4001
+    resp = client.post(
+        f"/api/v1/idea-chats/{idea_id}/revise",
+        json={"text": long_text},
+    )
+    assert resp.status_code == 422
 
 
 def test_unknown_idea_404(client: TestClient) -> None:
