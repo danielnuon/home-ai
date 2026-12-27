@@ -36,47 +36,65 @@ def _put(q: Any, task_id: str, state: str, **extra: Any) -> None:
     q.save(q.load(task_id) | {"state": state} | extra, "test")
 
 
-def _simple_runner(claim_order: list[str], active: dict[str, bool], lock: threading.Lock) -> Any:
-    """A runner that records its id and whether it is active."""
-
-    def runner(task: dict[str, Any], base: str, queue: Any) -> dict[str, Any]:
-        with lock:
-            claim_order.append(task["id"])
-            active[task["id"]] = True
-        return {"ok": True, "branch": "local/" + task["id"]}
-
-    return runner
-
-
-def _claim_wrapper(q: Any, claimed: list[str], lock: threading.Lock) -> Any:
-    """Return a wrapper around q.claim that tracks claimed ids."""
+def _claim_wrapper(q: Any, events: list[tuple[str, str]], lock: threading.Lock) -> Any:
+    """Return a wrapper around q.claim that appends to a single ordered event list."""
     original_claim = q.claim
 
     def wrapper(task: dict[str, Any], worker: int | None = None) -> dict[str, Any]:
         with lock:
-            claimed.append(task["id"])
+            events.append(("claim", task["id"]))
         return original_claim(task, worker)
 
     return wrapper
 
 
-def _finish_wrapper(q: Any, finished: list[str], lock: threading.Lock) -> Any:
-    """Return a wrapper around q.finish that tracks finished ids."""
+def _finish_wrapper(q: Any, events: list[tuple[str, str]], lock: threading.Lock) -> Any:
+    """Return a wrapper around q.finish that appends to a single ordered event list."""
     original_finish = q.finish
 
     def wrapper(task: dict[str, Any], outcome: dict[str, Any]) -> None:
         with lock:
-            finished.append(task["id"])
+            events.append(("finish", task["id"]))
         return original_finish(task, outcome)
 
     return wrapper
 
 
+def _replay_events(
+    events: list[tuple[str, str]], directed_ids: list[str]
+) -> tuple[set[str], set[str], set[str]]:
+    """Replay ordered event list and return claimed, finished, active_directed.
+
+    Asserts that each task is claimed at most once, finishes only after
+    claiming, and at most one directed task is active at a time.
+    """
+    claimed_ids: set[str] = set()
+    finished_ids: set[str] = set()
+    active_directed: set[str] = set()
+
+    for event_type, tid in events:
+        if event_type == "claim":
+            assert tid not in claimed_ids, f"Task {tid} claimed more than once"
+            claimed_ids.add(tid)
+            if tid in directed_ids:
+                active_directed.add(tid)
+                assert len(active_directed) <= 1, (
+                    f"Two directed tasks active simultaneously: {active_directed}"
+                )
+        elif event_type == "finish":
+            assert tid in claimed_ids, f"Task {tid} finished without being claimed"
+            finished_ids.add(tid)
+            if tid in active_directed:
+                active_directed.discard(tid)
+
+    return claimed_ids, finished_ids, active_directed
+
+
 def test_supervise_two_directed_at_most_one_at_a_time(tmp_path: Path) -> None:
     """With 4 workers, 6 ordinary and 2 distinct directed tasks, at most one directed runs.
 
-    All 8 tasks are claimed exactly once.  Only one directed task appears in the
-    first four claims.  Across the whole run at most one directed task is active.
+    All 8 tasks are claimed exactly once. Exactly one directed task appears in the
+    first four claims. Across the whole run at most one directed task is active.
     Every task ends in ``review``.
     """
     ordinary_ids = [f"ready-{i}" for i in range(6)]
@@ -95,15 +113,14 @@ def test_supervise_two_directed_at_most_one_at_a_time(tmp_path: Path) -> None:
         if not task.get("depends_on"):
             _put(q, tid, "pending")
 
-    claim_order: list[str] = []
-    claimed: list[str] = []
-    finished: list[str] = []
-    active: dict[str, bool] = {}
+    events: list[tuple[str, str]] = []
     lock = threading.Lock()
 
-    runner = _simple_runner(claim_order, active, lock)
-    q.claim = _claim_wrapper(q, claimed, lock)
-    q.finish = _finish_wrapper(q, finished, lock)
+    def runner(task: dict[str, Any], base: str, queue: Any) -> dict[str, Any]:
+        return {"ok": True, "branch": "local/" + task["id"]}
+
+    q.claim = _claim_wrapper(q, events, lock)
+    q.finish = _finish_wrapper(q, events, lock)
 
     # Patch time so the supervisor loop finishes quickly
     with (
@@ -112,28 +129,26 @@ def test_supervise_two_directed_at_most_one_at_a_time(tmp_path: Path) -> None:
     ):
         tq.supervise(q, workers=4, runner=runner, idle_poll_s=0.01)
 
-    # All 8 claimed exactly once
-    assert sorted(claimed) == sorted(all_ids)
-    for tid in all_ids:
-        assert claimed.count(tid) == 1
+    # Replay the ordered event list to verify constraints
+    claimed_ids, finished_ids, _ = _replay_events(events, directed_ids)
 
-    # Only one directed in the first four claims
-    first_four_directed = [tid for tid in claim_order[:4] if tid in directed_ids]
-    assert len(first_four_directed) <= 1
+    # All 8 claimed exactly once
+    assert claimed_ids == set(all_ids)
+
+    # All tasks finished
+    assert finished_ids == set(all_ids)
+
+    # Exactly one directed in the first four claims
+    first_four_claims = [tid for et, tid in events[:4] if et == "claim"]
+    first_four_directed = [tid for tid in first_four_claims if tid in directed_ids]
+    assert len(first_four_directed) == 1, (
+        f"Expected exactly one directed in first four claims, got {len(first_four_directed)}: "
+        f"{first_four_claims}"
+    )
 
     # All tasks end in review
     for tid in all_ids:
         assert q.load(tid)["state"] == "review", f"Task {tid} is {q.load(tid)['state']}"
-
-    # Verify the claim order: directed tasks should not overlap in active set
-    # Track which directed tasks are "active" (claimed but not finished)
-    active_directed: set[str] = set()
-    for tid in claim_order:
-        if tid in directed_ids:
-            active_directed.add(tid)
-            assert len(active_directed) <= 1, f"Two directed active: {active_directed}"
-        if tid in finished:
-            active_directed.discard(tid)
 
 
 def test_two_workers_prefer_ordinary_over_directed(tmp_path: Path) -> None:
@@ -152,15 +167,13 @@ def test_two_workers_prefer_ordinary_over_directed(tmp_path: Path) -> None:
         if not task.get("depends_on"):
             _put(q, tid, "pending")
 
-    claim_order: list[str] = []
+    events: list[tuple[str, str]] = []
     lock = threading.Lock()
 
     def runner(task: dict[str, Any], base: str, queue: Any) -> dict[str, Any]:
-        with lock:
-            claim_order.append(task["id"])
         return {"ok": True, "branch": "local/" + task["id"]}
 
-    q.claim = _claim_wrapper(q, claim_order, lock)
+    q.claim = _claim_wrapper(q, events, lock)
 
     with (
         unittest.mock.patch("time.monotonic", side_effect=itertools.count(1.0)),
@@ -168,15 +181,20 @@ def test_two_workers_prefer_ordinary_over_directed(tmp_path: Path) -> None:
     ):
         tq.supervise(q, workers=2, runner=runner, idle_poll_s=0.01)
 
-    # First claims should be ordinary tasks, not directed
-    directed_in_first = [tid for tid in claim_order if tid in directed_ids]
+    # Use only q.claim for claim_order (the fake runner no longer appends)
+    claim_order = [tid for et, tid in events if et == "claim"]
 
-    # With 2 workers, the first two claims should be ordinary
+    # All tasks claimed exactly once
+    for tid in all_ids:
+        assert claim_order.count(tid) == 1, f"Task {tid} claimed {claim_order.count(tid)} times"
+
+    # First claims should be ordinary tasks, not directed
     assert claim_order[0] in ordinary_ids
     assert claim_order[1] in ordinary_ids
 
     # All directed tasks should come after all ordinary tasks in the claim order
-    if directed_in_first:
+    directed_in_order = [tid for tid in claim_order if tid in directed_ids]
+    if directed_in_order:
         last_ordinary = max(claim_order.index(tid) for tid in ordinary_ids)
         first_directed = min(claim_order.index(tid) for tid in directed_ids)
         assert first_directed > last_ordinary, (
@@ -204,12 +222,10 @@ def test_plain_choose_fails_directed_test(tmp_path: Path) -> None:
         if not task.get("depends_on"):
             _put(q, tid, "pending")
 
-    claim_order: list[str] = []
+    events: list[tuple[str, str]] = []
     lock = threading.Lock()
 
     def runner(task: dict[str, Any], base: str, queue: Any) -> dict[str, Any]:
-        with lock:
-            claim_order.append(task["id"])
         return {"ok": True, "branch": "local/" + task["id"]}
 
     # Replace directed.pick with plain choose to simulate a broken implementation
@@ -220,7 +236,7 @@ def test_plain_choose_fails_directed_test(tmp_path: Path) -> None:
         """Plain choose without directed awareness - the broken implementation."""
         return choose_fn(list(ready), list(running), free)
 
-    q.claim = _claim_wrapper(q, claim_order, lock)
+    q.claim = _claim_wrapper(q, events, lock)
 
     with (
         unittest.mock.patch("time.monotonic", side_effect=itertools.count(1.0)),
@@ -228,6 +244,9 @@ def test_plain_choose_fails_directed_test(tmp_path: Path) -> None:
         unittest.mock.patch.object(tq.directed, "pick", broken_pick),
     ):
         tq.supervise(q, workers=4, runner=runner, idle_poll_s=0.01)
+
+    # Use only the true q.claim order
+    claim_order = [tid for et, tid in events if et == "claim"]
 
     # With broken pick, both directed tasks may be claimed in the first batch
     # This should violate the "at most one directed in first four" rule
