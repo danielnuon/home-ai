@@ -28,6 +28,47 @@ MAX_BYTES = 8_000_000
 """How much of the end of each file is read; two weeks of attempts are far below it."""
 
 
+def _tail(path: Path) -> bytes:
+    """The last ``MAX_BYTES`` of the file, or ``b""`` on error.
+
+    Opens the file with ``O_RDONLY | O_NOFOLLOW | O_NONBLOCK``. Rejects non-regular
+    files before wrapping. Guarantees exactly one ``os.close`` in a ``finally``.
+    Drops the first line when the file exceeds :data:`MAX_BYTES`.
+    Returns ``b""`` on ``OSError``.
+
+    Args:
+        path: The file.
+
+    Returns:
+        The last :data:`MAX_BYTES` bytes with the first line dropped if the file
+        was larger than :data:`MAX_BYTES`, or ``b""`` on error.
+    """
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return b""
+    try:
+        file = os.fdopen(handle, "rb", closefd=False)
+    except OSError:
+        os.close(handle)
+        return b""
+    try:
+        facts = os.fstat(handle)
+        if not stat.S_ISREG(facts.st_mode):
+            return b""
+        cut = facts.st_size > MAX_BYTES
+        file.seek(max(0, facts.st_size - MAX_BYTES))
+        data = file.read(MAX_BYTES)
+        if cut:
+            idx = data.find(b"\n")
+            if idx != -1:
+                data = data[idx + 1 :]
+        return data
+    finally:
+        file.close()
+        os.close(handle)
+
+
 def tail_rows(path: Path) -> list[dict[str, Any]]:
     """The JSON objects at the end of a JSON-lines file.
 
@@ -39,18 +80,9 @@ def tail_rows(path: Path) -> list[dict[str, Any]]:
         dropped, since it may be half a line. Lines that are not JSON objects are skipped. A
         missing, unreadable or linked file gives an empty list.
     """
-    try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(handle, "rb") as file:
-            facts = os.fstat(handle)
-            if not stat.S_ISREG(facts.st_mode):
-                return []
-            cut = facts.st_size > MAX_BYTES
-            file.seek(max(0, facts.st_size - MAX_BYTES))
-            lines = file.read(MAX_BYTES).split(b"\n")
-    except OSError:
-        return []
-    found = (_object(line) for line in (lines[1:] if cut else lines))
+    data = _tail(path)
+    lines = data.split(b"\n")
+    found = (_object(line) for line in lines)
     return [row for row in found if row is not None]
 
 
@@ -270,10 +302,7 @@ def write(root: Path, now: datetime) -> bool:
         tail_rows(root / name) for name in ("metrics.jsonl", "occupancy.jsonl", main_heal.CLOSED)
     )
     figures = numbers(attempts, samples, closed, end)
-    try:
-        text = (root / seeded_review.RESULTS_FILE).read_text(encoding="utf-8", errors="replace")
-    except FileNotFoundError:
-        text = ""
+    text = _tail(root / seeded_review.RESULTS_FILE).decode("utf-8", errors="replace")
     figures["reviewer"] = reviewer_rate.figures(text, end.date())
     text = json.dumps(figures, indent=2, allow_nan=False) + "\n"
     folder.mkdir(exist_ok=True)

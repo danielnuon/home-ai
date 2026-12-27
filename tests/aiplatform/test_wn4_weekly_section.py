@@ -5,9 +5,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
-import main_heal  # noqa: E402
-import seeded_review  # noqa: E402
-import weekly_numbers  # noqa: E402
+import sys
+
+sys.path.insert(0, str(LOCAL_CODER))
+import main_heal
+import seeded_review
+import weekly_numbers
 
 WEDNESDAY = datetime(2026, 12, 23, 12, tzinfo=UTC)
 
