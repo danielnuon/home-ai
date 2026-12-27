@@ -186,10 +186,11 @@ class ChatEndpoints:
                 for t in turns
                 if t.parent_id == turn.parent_id
                 and t.author == turn.author
-                and not (t.author == "lead" and t.state == "stopped" and t.text == "")
+                and (
+                    t.id == turn.id
+                    or not (t.author == "lead" and t.state == "stopped" and t.text == "")
+                )
             ]
-            if turn.id not in siblings:
-                siblings.append(turn.id)
             out.append(self.turn_view(turn, siblings))
         return out
 

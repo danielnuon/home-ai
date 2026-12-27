@@ -169,31 +169,64 @@ def test_stopped_empty_reply_branching() -> None:
     # Now get the view for the finished reply
     view_list = turns(e, thread_id)
 
-    # Find the finished reply
-    for v in view_list:
-        if v["id"] == reply_id:
-            # Finished reply's siblings is [] (stopped empty excluded) and branch is 1
-            assert v["siblings"] == []
-            assert v["branch"] == 1
-            break
+    # Find the finished reply using next()
+    finished = next(v for v in view_list if v["id"] == reply_id)
+    # Finished reply's siblings is [] (stopped empty excluded) and branch is 1
+    assert finished["siblings"] == []
+    assert finished["branch"] == 1
 
     # A stopped reply with words still counts as a branch
     # Add a stopped reply with words as another sibling
-    e.store.add_turn(session, owner_id, "lead", "some words", state="stopped")
+    stopped_words_id = e.store.add_turn(session, owner_id, "lead", "some words", state="stopped").id
 
     # Now get the view again
     view_list2 = turns(e, thread_id)
 
     # The finished reply now has the stopped-with-words in siblings
-    for v in view_list2:
-        if v["id"] == reply_id:
-            assert len(v["siblings"]) == 2
-            assert v["branch"] == 1
-            break
+    finished2 = next(v for v in view_list2 if v["id"] == reply_id)
+    assert len(finished2["siblings"]) == 2
+    assert finished2["branch"] == 1
 
     # The stopped-with-words reply has both in siblings
-    for v in view_list2:
-        if v["stopped"] and v["text"] == "some words":
-            assert len(v["siblings"]) == 2
-            assert v["branch"] == 2
-            break
+    thread2 = e.store.thread(thread_id)
+    thread2["head_turn"] = stopped_words_id
+    shown_words = e.endpoints._branch_on_show(thread2)
+    stopped_words = next(v for v in shown_words if v["id"] == stopped_words_id)
+    assert len(stopped_words["siblings"]) == 2
+    assert stopped_words["branch"] == 2
+
+
+def test_stopped_empty_lead_then_finished_reply() -> None:
+    """An empty stopped lead then a finished reply beside it: use next() to select each row."""
+    e: StandInEngine = engine()
+    thread_id = chat(e, "Hello")
+    wait_idle(e, thread_id)
+
+    turn_list = turns(e, thread_id)
+    reply_view = turn_list[1]
+    reply_id = reply_view["id"]
+    owner_view = turn_list[0]
+    owner_id = owner_view["id"]
+
+    sessions = e.store.sessions(thread_id)
+    session = sessions[0]
+
+    # Create a stopped empty lead reply (a sibling of the finished reply)
+    empty_id = e.store.add_turn(session, owner_id, "lead", "", state="stopped").id
+
+    # Get the thread dict with head_turn set to the stopped turn id
+    thread = e.store.thread(thread_id)
+    thread["head_turn"] = empty_id
+
+    # Show the stopped empty reply
+    shown = e.endpoints._branch_on_show(thread)
+    empty_shown = next(v for v in shown if v["id"] == empty_id)
+    assert empty_shown["siblings"] == [reply_id, empty_id]
+    assert empty_shown["branch"] == 2
+
+    # Separately show the finished reply
+    thread["head_turn"] = reply_id
+    shown2 = e.endpoints._branch_on_show(thread)
+    finished_shown = next(v for v in shown2 if v["id"] == reply_id)
+    assert finished_shown["siblings"] == []
+    assert finished_shown["branch"] == 1
