@@ -1,6 +1,6 @@
 """Worker setting consistency: pin labels must match running counts."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from control_center.backends.local_queue import parse_export
 from control_center.backends.mock.local_queue import fixture
@@ -70,7 +70,7 @@ class TestPinnedEdgeCases:
     """Workers_pinned varies with pinned type and presence."""
 
     def test_false_override(self) -> None:
-        """pinned is False, reason present: pinned=False."""
+        """pinned is False, reason override: all metadata None."""
         data = export(
             workers=4,
             workers_pinned=False,
@@ -78,25 +78,35 @@ class TestPinnedEdgeCases:
             workers_since=NOW.isoformat(),
         )
         result = parse_export(data, NOW)
-        assert result.workers_pinned is False
+        assert result.workers_pinned is None
+        assert result.workers_reason is None
+        assert result.workers_since is None
 
     def test_false_pin(self) -> None:
-        """pinned is False, no reason: pinned=False."""
+        """pinned is False, reason pinned: all metadata None."""
         data = export(
             workers=4,
             workers_pinned=False,
+            workers_reason="pinned",
+            workers_since=NOW.isoformat(),
         )
         result = parse_export(data, NOW)
-        assert result.workers_pinned is False
+        assert result.workers_pinned is None
+        assert result.workers_reason is None
+        assert result.workers_since is None
 
     def test_true_default(self) -> None:
-        """pinned is True, no reason: pinned=True."""
+        """pinned is True, reason default: all metadata None."""
         data = export(
             workers=4,
             workers_pinned=True,
+            workers_reason="default",
+            workers_since=NOW.isoformat(),
         )
         result = parse_export(data, NOW)
-        assert result.workers_pinned is True
+        assert result.workers_pinned is None
+        assert result.workers_reason is None
+        assert result.workers_since is None
 
     def test_pinned_missing(self) -> None:
         """pinned absent, reason present: pinned=None."""
@@ -158,21 +168,36 @@ class TestWorkersTypeEdgeCases:
 
     def test_workers_string(self) -> None:
         """workers is a string; not a valid int."""
-        data = export(workers="4")
+        data = export(
+            workers="4",
+            workers_pinned=True,
+            workers_reason="pinned",
+            workers_since=NOW.isoformat(),
+        )
         result = parse_export(data, NOW)
         assert result.workers_pinned is None
         assert result.workers_reason is None
 
     def test_workers_list(self) -> None:
         """workers is a list; not a valid int."""
-        data = export(workers=[4])
+        data = export(
+            workers=[4],
+            workers_pinned=True,
+            workers_reason="pinned",
+            workers_since=NOW.isoformat(),
+        )
         result = parse_export(data, NOW)
         assert result.workers_pinned is None
         assert result.workers_reason is None
 
     def test_workers_dict(self) -> None:
         """workers is a dict; not a valid int."""
-        data = export(workers={"count": 4})
+        data = export(
+            workers={"count": 4},
+            workers_pinned=True,
+            workers_reason="pinned",
+            workers_since=NOW.isoformat(),
+        )
         result = parse_export(data, NOW)
         assert result.workers_pinned is None
         assert result.workers_reason is None
@@ -189,6 +214,9 @@ class TestTwoRunningTasks:
         synthetic = export(
             tasks=[first, second],
             workers=1,
+            workers_pinned=True,
+            workers_reason="pinned",
+            workers_since=NOW.isoformat(),
         )
         result = parse_export(synthetic, NOW)
         assert result.workers == 2
@@ -212,4 +240,38 @@ class TestMalformedTimestamp:
         assert result.workers == 4
         assert result.workers_pinned is True
         assert result.workers_reason == "override"
+        assert result.workers_since is None
+
+
+class TestMissingWorkersKeyWithPinnedPair:
+    """Missing workers key with a valid pinned pair."""
+
+    def test_missing_workers_with_valid_pinned(self) -> None:
+        """No workers key but valid pinned pair: all metadata fields None."""
+        data = export(
+            workers_pinned=True,
+            workers_reason="pinned",
+            workers_since=NOW.isoformat(),
+        )
+        result = parse_export(data, NOW)
+        assert result.workers_pinned is None
+        assert result.workers_reason is None
+        assert result.workers_since is None
+
+
+class TestFutureSinceTimestamp:
+    """A valid pinned pair with a future workers_since timestamp."""
+
+    def test_future_since_returns_none(self) -> None:
+        """workers=2 with future timestamp: pinned True, reason pinned, since None."""
+        future = (NOW + timedelta(minutes=6)).isoformat()
+        data = export(
+            workers=2,
+            workers_pinned=True,
+            workers_reason="pinned",
+            workers_since=future,
+        )
+        result = parse_export(data, NOW)
+        assert result.workers_pinned is True
+        assert result.workers_reason == "pinned"
         assert result.workers_since is None
