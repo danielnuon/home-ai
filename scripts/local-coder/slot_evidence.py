@@ -8,11 +8,12 @@ interactive-measurement rows and returns a status based on the
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from math import isfinite
+from typing import TypeGuard
 
 _UTC = UTC
 
 
-def _is_valid_number(value: object) -> bool:
+def _is_valid_number(value: object) -> TypeGuard[int | float]:
     """Return True if *value* is a non-bool numeric that is non-negative."""
     if isinstance(value, bool):
         return False
@@ -85,20 +86,24 @@ def _check_kill(attempts: list[Mapping[str, object]]) -> bool:
 
 def _validate_samples(
     samples: list[Mapping[str, object]],
-) -> list[Mapping[str, object]] | None:
-    """Validate samples; return list or None if any row is invalid."""
+) -> tuple[list[Mapping[str, object]], bool]:
+    """Validate samples; return (valid_list, has_invalid)."""
     result: list[Mapping[str, object]] = []
+    has_invalid = False
     for row in samples:
         if not isinstance(row, Mapping):
-            return None
+            has_invalid = True
+            continue
         pl = row.get("pressure_level")
         if not isinstance(pl, int) or isinstance(pl, bool) or pl not in (1, 2, 4):
-            return None
+            has_invalid = True
+            continue
         su = row.get("swap_used_mb")
         if su is None or not _is_valid_number(su):
-            return None
+            has_invalid = True
+            continue
         result.append(row)
-    return result if len(result) >= 2 else None
+    return result, has_invalid
 
 
 def _validate_attempts(
@@ -117,6 +122,38 @@ def _validate_attempts(
             return None
         result.append(row)
     return result if len(result) > 0 else None
+
+
+def _check_attempts(
+    attempts: list[Mapping[str, object]],
+) -> tuple[bool, bool]:
+    """Return (has_kill, has_invalid) for *attempts*.
+
+    A kill is detected when any attempt has a positive oom_kills or
+    exit_137.  Invalid rows are flagged but do not produce a kill.
+    """
+    has_kill = False
+    has_invalid = False
+    for row in attempts:
+        if not isinstance(row, Mapping):
+            has_invalid = True
+            continue
+        ok = row.get("oom_kills")
+        ex = row.get("exit_137")
+        if (isinstance(ok, int) and not isinstance(ok, bool) and ok > 0) or (
+            isinstance(ex, int) and not isinstance(ex, bool) and ex > 0
+        ):
+            has_kill = True
+        elif (
+            not isinstance(ok, int)
+            or isinstance(ok, bool)
+            or ok < 0
+            or not isinstance(ex, int)
+            or isinstance(ex, bool)
+            or ex < 0
+        ):
+            has_invalid = True
+    return has_kill, has_invalid
 
 
 def memory_signal(
@@ -150,25 +187,28 @@ def memory_signal(
 
     if _check_pressure(sample_list):
         return "pressure"
-    if _check_kill(attempt_list):
+
+    if not attempt_list:
+        return "unknown"
+
+    has_kill, has_invalid_attempt = _check_attempts(attempt_list)
+    if has_kill:
         return "kill"
 
-    valid_samples = _validate_samples(sample_list)
-    if valid_samples is None:
+    valid_samples, has_invalid_sample = _validate_samples(sample_list)
+
+    if len(valid_samples) < 2:
         return "unknown"
 
-    valid_attempts = _validate_attempts(attempt_list)
-    if valid_attempts is None:
-        return "unknown"
-
-    prev_swap: float | None = None
+    prev_swap: int | float | None = None
     for row in valid_samples:
-        su_val = float(row["swap_used_mb"])
+        su_val = row["swap_used_mb"]
+        assert _is_valid_number(su_val)
         if prev_swap is not None and su_val > prev_swap:
             return "swap"
         prev_swap = su_val
 
-    return "ok"
+    return "ok" if not has_invalid_sample and not has_invalid_attempt else "unknown"
 
 
 def in_window(
