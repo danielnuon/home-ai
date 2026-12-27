@@ -5,17 +5,28 @@ from collections.abc import Iterable, Mapping
 from statistics import median
 
 
-def _valid_timing(row: Mapping[str, object]) -> float | None:
-    """Return throughput if row has valid timing, else None."""
+def _valid_counts(row: Mapping[str, object]) -> tuple[int, int] | None:
+    """Return (tokens_out, decode_ms) if both are valid ints in range, else None."""
     tokens_out = row.get("tokens_out")
     decode_ms = row.get("decode_ms")
-    if any(isinstance(v, bool) or not isinstance(v, int) for v in (tokens_out, decode_ms)):
+    if isinstance(tokens_out, bool) or not isinstance(tokens_out, int):
         return None
-    if tokens_out < 0 or decode_ms <= 0:
+    if isinstance(decode_ms, bool) or not isinstance(decode_ms, int):
         return None
     max_i64 = 2**63 - 1
-    if tokens_out > max_i64 or decode_ms > max_i64:
+    if tokens_out < 0 or tokens_out > max_i64:
         return None
+    if decode_ms < 1 or decode_ms > max_i64:
+        return None
+    return (tokens_out, decode_ms)
+
+
+def _valid_timing(row: Mapping[str, object]) -> float | None:
+    """Return throughput if row has valid timing, else None."""
+    counts = _valid_counts(row)
+    if counts is None:
+        return None
+    tokens_out, decode_ms = counts
     return tokens_out * 1000 / decode_ms
 
 
@@ -146,18 +157,14 @@ def work_rates(
 
 def _aggregate_row_valid(row: Mapping[str, object], n: int) -> tuple[int, int, int] | None:
     """Validate a completed row and return (tokens_out, decode_ms, max_streams) or None."""
-    tokens_out = row.get("tokens_out")
-    decode_ms = row.get("decode_ms")
+    counts = _valid_counts(row)
+    if counts is None:
+        return None
+    tokens_out, decode_ms = counts
     max_streams = row.get("max_streams")
-    if any(isinstance(v, bool) or not isinstance(v, int) for v in (tokens_out, decode_ms)):
+    if isinstance(max_streams, bool) or not isinstance(max_streams, int):
         return None
-    if tokens_out < 0 or decode_ms <= 0:
-        return None
-    if tokens_out > 2**63 - 1 or decode_ms > 2**63 - 1:
-        return None
-    if isinstance(max_streams, bool):
-        return None
-    if not isinstance(max_streams, int) or not (1 <= max_streams <= n):
+    if not (1 <= max_streams <= n):
         return None
     return (tokens_out, decode_ms, max_streams)
 
