@@ -206,13 +206,12 @@ _VULTURE_LINE = re.compile(
 )
 
 
-def _truncate_sha(text: str, limit_key: str, full_text: str) -> str:
+def _truncate_sha(text: str, limit_key: str) -> str:
     """Cut *text* to *limit_key* and append SHA-256 fingerprint if over limit.
 
     Args:
         text: The text to possibly truncate.
         limit_key: The LIMITS key for the max length.
-        full_text: The full original text used to compute the SHA-256.
 
     Returns:
         The truncated text, suffixed with ``#`` and 12 hex chars of the hash
@@ -221,7 +220,7 @@ def _truncate_sha(text: str, limit_key: str, full_text: str) -> str:
     max_len = LIMITS.get(limit_key, len(text))
     if len(text) <= max_len:
         return text
-    h = hashlib.sha256(full_text.encode()).hexdigest()[:12]
+    h = hashlib.sha256(text.encode()).hexdigest()[:12]
     suffix = "#" + h
     return text[: max_len - len(suffix)] + suffix
 
@@ -258,14 +257,15 @@ def vulture_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
         key = (path, message)
         if key in seen:
             continue
+        seen[key] = None
 
         is_100 = conf == 100
         severity = 2 if is_100 else 3
         confidence = 5 if is_100 else 1
 
         rule_text = f"vulture:{message}"
-        rule = _truncate_sha(rule_text, "rule", text)
-        title = _truncate_sha(message, "title", text)
+        rule = _truncate_sha(rule_text, "rule")
+        title = _truncate_sha(message, "title")
 
         # evidence: line without its line number
         evidence_line = _scrub(line)
@@ -279,6 +279,8 @@ def vulture_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
             evidence_val = rest[colon_idx + 2 :] if colon_idx >= 0 else rest
         else:
             evidence_val = evidence_line
+
+        evidence_val = _cut(evidence_val, "item")
 
         record: dict[str, Any] = {
             "rule": rule,
@@ -361,8 +363,8 @@ def pytest_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
         if node in seen_nodes:
             continue
 
-        rule = _truncate_sha(rule, "rule", text)
-        title = _truncate_sha(title, "title", text)
+        rule = _truncate_sha(rule, "rule")
+        title = _truncate_sha(title, "title")
 
         seen_nodes[node] = {
             "rule": rule,
