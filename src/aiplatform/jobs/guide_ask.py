@@ -8,7 +8,7 @@ helper that extracts the distinct source paths of the passages actually sent.
 import json
 from collections.abc import Mapping, Sequence
 
-from .guide_context import guide_context
+from .guide_context import guide_context, selected_passages
 
 MAX_QUESTION: int = 1_000
 CONTEXT_BUDGET: int = 6_000
@@ -34,35 +34,12 @@ def labels(hits: Sequence[Mapping[str, str]]) -> tuple[str, ...]:
         those hits whose passage fits inside the context budget.
     """
     budget = CONTEXT_BUDGET
-    seen: set[tuple[str, str]] = set()
-    unique: list[Mapping[str, str]] = []
-    for hit in hits:
-        pair = (hit["title"], hit["content"])
-        if pair not in seen:
-            seen.add(pair)
-            unique.append(hit)
-
-    result_parts: list[str] = []
-    total_len = 0
-    in_context: list[Mapping[str, str]] = []
-    for i, hit in enumerate(unique):
-        passage = f"[{hit['title']}]\n{hit['content']}"
-        if i == 0:
-            if len(passage) > budget:
-                return ()
-            total_len = len(passage)
-            result_parts.append(passage)
-            in_context.append(hit)
-        else:
-            needed = 2 + len(passage)
-            if total_len + needed > budget:
-                break
-            total_len += needed
-            result_parts.append(passage)
-            in_context.append(hit)
+    selected = selected_passages(hits, budget)
+    if not selected:
+        return ()
 
     seen_labels: list[str] = []
-    for hit in in_context:
+    for hit, _ in selected:
         p = hit["path"]
         if p not in seen_labels:
             seen_labels.append(p)
@@ -79,7 +56,7 @@ def guide_messages(
 
     Args:
         question: The user's question (1 to 1000 characters after stripping).
-        page: The closest page path (cut to 200 chars; prefixed with "/" if needed).
+        page: The closest page path (cut to 200 chars; falls back to "/" if no leading slash).
         context: Optional context string (cut to 200 chars; None becomes "").
         hits: An iterable of passage dicts with ``title``, ``content`` and
             ``path`` keys.
