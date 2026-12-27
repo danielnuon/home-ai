@@ -290,10 +290,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   the planted-instruction check (`wl17`) on the real model.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
   Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
-  installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through
-  Atlas uses one worker at most and merges only with a verdict from Claude or Codex for the exact
-  commit. ad9a, which decides what counts as such work and whether it may merge
-  (`scripts/local-coder/directed.py`), is written but not connected. The cards' text and storage are
+  installed Brain. Sending still needs the remaining tools and approval card. The queue gives
+  work sent through Atlas at most one worker and gives ordinary work first choice (ad9a to
+  ad11, `scripts/local-coder/directed.py`). The queue and integrator both require Claude or
+  Codex to approve the exact commit, even after a split. The cards' text and storage are
   written too (ad4a, ad4b, `pipeline_engine/build_orders.py`); the tool, routes and service follow
   (ad5 to ad7b): Atlas proposes, and only the Owner's tap sends. Last comes the card in chat (ad8a,
   ad8b), whose picture the Owner approved.
