@@ -136,7 +136,8 @@ worker renews its offline copy of the app on every online visit.
 - Restricted finance (v1 Phase 10): restricted store, CSV/OFX import from Brain (decision 255),
   figures, holdings; Finance page is read-only behind the passkey (decision 252, PR 175).
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
-  1 to 8 workers (two-worker fallback; the supervisor rereads `queue/workers` without restarting (ac1)).
+  one to eight workers (two-worker default; the supervisor rereads `queue/workers` without
+  restarting (ac1)). The queue pushes `local/<id>` branches for review.
   Specs can carry `gates:` so they sit
   in the queue until a condition is met: `done:<id>` (that task reviewed and merged) or a named
   gate opened by writing `queue/gates/<name>` once its condition is checked. A spec is checked when it arrives (`spec_check.py`: valid YAML, real paths) and blocked at once if it can't work; retries carry advice when the agent edited files it may not, and a step-limit failure gets one extra attempt.
@@ -191,10 +192,10 @@ fixtures set distinct initial times so those checks work on coarse temporary fil
 The parallel-agent benchmark runner (`scripts/local-coder/bench_parallel.py`) is ready. Batched
 decode is built (mb3c to mb11): with `--batch-decode` the model service decodes concurrent streams
 in one batch, and a failed batch is replaced by a fresh one. The MLX LaunchAgent requests batched
-decode with eight streams. Benchmarked on this Mac with the fixed 12 tasks at 2, 3 and 4 workers.
-Automatic allocation is off (see `architecture/adr/0002-dynamic-agent-slots.md`); the four-worker
-reference stays in use during the pass-rate check after a five-worker trial underperformed.
-`task_queue.py` passes its own type check (ty1). `make lint` does not type-check `scripts/`, so a
+decode with eight streams. The fixed 12-task benchmark ran with two, three and four workers
+on this Mac.
+Automatic allocation is off (see [ADR 0002](architecture/adr/0002-dynamic-agent-slots.md));
+the four-worker reference stays in use during the pass-rate check after a five-worker trial
 spec that edits that file carries the `mypy` check itself.
 
 Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds the submitted copies.
