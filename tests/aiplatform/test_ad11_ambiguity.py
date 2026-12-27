@@ -1,0 +1,127 @@
+"""Tests for rejecting mixed or malformed origin records before considering an approval.
+
+Verifies that ``_review_snapshot`` raises ValueError for contradictory duplicate
+non-candidate ids, malformed origin fields, and other ambiguous snapshot inputs.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from tests.aiplatform.test_ad11_verdict_binding import (
+    _make_row,
+    _write_status,
+    integrator,
+)
+
+
+class TestAmbiguousDuplicateIds:
+    """Reject contradictory duplicate non-candidate ids with an approved child."""
+
+    def test_duplicate_id_with_review_none_and_done(self, tmp_path: Path) -> None:
+        """A review parent with review=None and a done copy raise ValueError."""
+        rows = [
+            _make_row("dup-1", state="review", review=None),
+            _make_row("dup-1", state="done"),
+            _make_row("child-1", depends_on=["dup-1"]),
+        ]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_duplicate_id_done_then_review_none(self, tmp_path: Path) -> None:
+        """Same duplicate reversed: done copy first, review parent second."""
+        rows = [
+            _make_row("dup-1", state="done"),
+            _make_row("dup-1", state="review", review=None),
+            _make_row("child-1", depends_on=["dup-1"]),
+        ]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_duplicate_predecessor_replaced_by_child(self, tmp_path: Path) -> None:
+        """Duplicate id where predecessor replaced_by points at the child in only one row."""
+        rows = [
+            _make_row("dup-2", state="review", review=None),
+            _make_row("dup-2", state="done", replaced_by=["child-2"]),
+            _make_row("child-2", depends_on=["dup-2"]),
+        ]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+
+class TestMalformedOriginFields:
+    """Reject snapshot rows with malformed origin fields."""
+
+    def test_depends_on_as_string(self, tmp_path: Path) -> None:
+        """depends_on as a string instead of a list raises ValueError."""
+        row = _make_row("bad-1", depends_on="parent-1")
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_replaced_by_as_string(self, tmp_path: Path) -> None:
+        """replaced_by as a string instead of a list raises ValueError."""
+        row = _make_row("bad-2", replaced_by="other-1")
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_depends_on_list_with_non_string(self, tmp_path: Path) -> None:
+        """depends_on list with a non-string element raises ValueError."""
+        row = _make_row("bad-3", depends_on=["valid", 42])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_from_atlas_as_integer(self, tmp_path: Path) -> None:
+        """from_atlas equal to integer 0 rather than bool raises ValueError."""
+        row = _make_row("bad-4", from_atlas=0)
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_work_item_as_list(self, tmp_path: Path) -> None:
+        """work_item supplied as a list instead of a string raises ValueError."""
+        row = _make_row("bad-5", work_item=["item-1", "item-2"])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+
+class TestValidOriginFields:
+    """Accept valid None, empty lists, and bool False for origin fields."""
+
+    def test_none_absent_fields(self, tmp_path: Path) -> None:
+        """None for absent origin fields should allow ordinary work."""
+        row = _make_row("ok-1", depends_on=None, replaced_by=None, from_atlas=None)
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        result = integrator._review_snapshot(status_path)
+        assert len(result) == 1
+
+    def test_empty_lists(self, tmp_path: Path) -> None:
+        """Ordinary empty lists for origin fields should allow ordinary work."""
+        row = _make_row("ok-2", depends_on=[], replaced_by=[], work_item=[])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        result = integrator._review_snapshot(status_path)
+        assert len(result) == 1
+
+    def test_from_atlas_false(self, tmp_path: Path) -> None:
+        """A genuine bool False for from_atlas should allow ordinary work."""
+        row = _make_row("ok-3", from_atlas=False)
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        result = integrator._review_snapshot(status_path)
+        assert len(result) == 1
