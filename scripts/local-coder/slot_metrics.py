@@ -9,9 +9,7 @@ def _valid_timing(row: Mapping[str, object]) -> float | None:
     """Return throughput if row has valid timing, else None."""
     tokens_out = row.get("tokens_out")
     decode_ms = row.get("decode_ms")
-    if isinstance(tokens_out, bool) or isinstance(decode_ms, bool):
-        return None
-    if not isinstance(tokens_out, int) or not isinstance(decode_ms, int):
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (tokens_out, decode_ms)):
         return None
     if tokens_out < 0 or decode_ms <= 0:
         return None
@@ -142,3 +140,75 @@ def work_rates(
     first_pass_fraction = None if first_attempts == 0 else first_accepted / first_attempts
 
     return (completed, accepted, first_attempts, accepted_per_hour, first_pass_fraction)
+
+
+def _aggregate_row_valid(row: Mapping[str, object], n: int) -> tuple[int, int, int] | None:
+    """Validate a completed row and return (tokens_out, decode_ms, max_streams) or None."""
+    tokens_out = row.get("tokens_out")
+    decode_ms = row.get("decode_ms")
+    max_streams = row.get("max_streams")
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (tokens_out, decode_ms)):
+        return None
+    if tokens_out < 0 or decode_ms <= 0:
+        return None
+    if tokens_out > 2**63 - 1 or decode_ms > 2**63 - 1:
+        return None
+    if isinstance(max_streams, bool):
+        return None
+    if not isinstance(max_streams, int) or not (1 <= max_streams <= n):
+        return None
+    return (tokens_out, decode_ms, max_streams)
+
+
+def aggregate_rate(rows: Iterable[Mapping[str, object]], n: int) -> float | None:
+    """Estimate combined decode throughput under saturation of n workers.
+
+    Uses the same filters as stream_rates (job == 'code', lane == 'local',
+    result 'review' or 'failed'). Requires every completed row to have valid
+    non-negative integer tokens_out, positive integer decode_ms (not bool,
+    bounded by signed 64-bit), and a plain integer max_streams in 1..n.
+    Returns None if any completed row is invalid, if there are no qualifying
+    rows, or if no attempt reached n streams. Computes n * 1000 *
+    SUM(tokens_out) / SUM(decode_ms) over all completed rows.
+
+    Args:
+        rows: Iterable of row mappings from the trial window.
+        n: The number of simultaneous workers to verify saturation against.
+
+    Returns:
+        The combined decode throughput in tokens per second, or None.
+
+    Raises:
+        ValueError: If n is not a plain int in 1..8.
+    """
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1 or n > 8:
+        raise ValueError("n must be a plain int in 1..8")
+
+    completed = 0
+    total_tokens = 0
+    total_decode_ms = 0
+    reached_n = False
+
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        if row.get("job") != "code":
+            continue
+        if row.get("lane") != "local":
+            continue
+        if row.get("result") not in ("review", "failed"):
+            continue
+        validated = _aggregate_row_valid(row, n)
+        if validated is None:
+            return None
+        completed += 1
+        tokens_out, decode_ms, max_streams = validated
+        total_tokens += tokens_out
+        total_decode_ms += decode_ms
+        if max_streams == n:
+            reached_n = True
+
+    if completed == 0 or not reached_n:
+        return None
+
+    return n * 1000 * total_tokens / total_decode_ms
