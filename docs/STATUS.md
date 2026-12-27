@@ -56,6 +56,11 @@ Brain withholds the command when the release id is invalid. The
 [desk runbook](../scripts/install/RUNBOOK.md) also covers a manual update to the latest main.
 Live verification of the new card follows installation.
 
+
+When an update card includes `factory_items`, the list shows each task, its risk level,
+the short commit hash, and whether Claude also audited it (fd1, fd2, fd7). This data
+still comes from the watcher and verified merge history.
+
 ## Installed and running on the Mac
 
 - Core services: secrets broker, tamper-evident audit log, watchdog, task store (v1 Phase 1).
