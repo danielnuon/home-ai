@@ -214,10 +214,10 @@ def _step_down(current: int) -> int:
     return max(1, current - 1)
 
 
-def _classify(current: int, memory: str, chat: str, verdict: str) -> tuple[int, str]:
+def _classify(current: int, memory: str, chat: str, verdict: str) -> tuple[int, str] | None:
     """Classify the action based on memory, chat, and verdict.
 
-    Returns (new_count, reason) for step-down or evidence cases.
+    Returns (new_count, reason) for step-down or evidence cases, or None if all signals are good.
 
     Args:
         current: Current agent count.
