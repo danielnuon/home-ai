@@ -6,7 +6,9 @@ directed-priority rule.
 """
 
 import importlib.util
+import itertools
 import threading
+import unittest.mock
 from pathlib import Path
 from typing import Any
 
@@ -105,10 +107,8 @@ def test_supervise_two_directed_at_most_one_at_a_time(tmp_path: Path) -> None:
 
     # Patch time so the supervisor loop finishes quickly
     with (
-        __import__("unittest.mock").mock.patch(
-            "time.monotonic", side_effect=__import__("itertools").count(1.0)
-        ),
-        __import__("unittest.mock").mock.patch("time.sleep", return_value=None),
+        unittest.mock.patch("time.monotonic", side_effect=itertools.count(1.0)),
+        unittest.mock.patch("time.sleep", return_value=None),
     ):
         tq.supervise(q, workers=4, runner=runner, idle_poll_s=0.01)
 
@@ -163,16 +163,13 @@ def test_two_workers_prefer_ordinary_over_directed(tmp_path: Path) -> None:
     q.claim = _claim_wrapper(q, claim_order, lock)
 
     with (
-        __import__("unittest.mock").mock.patch(
-            "time.monotonic", side_effect=__import__("itertools").count(1.0)
-        ),
-        __import__("unittest.mock").mock.patch("time.sleep", return_value=None),
+        unittest.mock.patch("time.monotonic", side_effect=itertools.count(1.0)),
+        unittest.mock.patch("time.sleep", return_value=None),
     ):
         tq.supervise(q, workers=2, runner=runner, idle_poll_s=0.01)
 
     # First claims should be ordinary tasks, not directed
     directed_in_first = [tid for tid in claim_order if tid in directed_ids]
-    [tid for tid in claim_order if tid in ordinary_ids]
 
     # With 2 workers, the first two claims should be ordinary
     assert claim_order[0] in ordinary_ids
@@ -217,18 +214,18 @@ def test_plain_choose_fails_directed_test(tmp_path: Path) -> None:
 
     # Replace directed.pick with plain choose to simulate a broken implementation
 
-    def broken_pick(ready, running, free, workers, by_id, choose_fn):
+    def broken_pick(
+        ready: list[Any], running: list[Any], free: int, workers: int, by_id: Any, choose_fn: Any
+    ) -> list[Any]:
         """Plain choose without directed awareness - the broken implementation."""
         return choose_fn(list(ready), list(running), free)
 
     q.claim = _claim_wrapper(q, claim_order, lock)
 
     with (
-        __import__("unittest.mock").mock.patch(
-            "time.monotonic", side_effect=__import__("itertools").count(1.0)
-        ),
-        __import__("unittest.mock").mock.patch("time.sleep", return_value=None),
-        __import__("unittest.mock").mock.patch.object(tq.directed, "pick", broken_pick),
+        unittest.mock.patch("time.monotonic", side_effect=itertools.count(1.0)),
+        unittest.mock.patch("time.sleep", return_value=None),
+        unittest.mock.patch.object(tq.directed, "pick", broken_pick),
     ):
         tq.supervise(q, workers=4, runner=runner, idle_poll_s=0.01)
 
