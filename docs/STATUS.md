@@ -162,6 +162,14 @@ the feature shows and works, and unbuilt parts are flagged as not built.
 
 ## Local queue and handoff
 
+
+The System build widget and Atlas share `src/control_center/data/build_progress.json` as a
+plan snapshot for the installed release. When a PR changes a phase, blocker or next step,
+the reviewer should include the matching plan update with the date and run
+`test_build_progress.py`. Only publish slice totals when they can be verified. Use the live
+queue for workload and do not equate a review branch to a merge or implementation counts to
+product completion.
+
 Codex and Claude send review findings back to the mini for bounded fixes and regression
 tests. Keep the original task open and record each follow-up id in the private handoff.
 See the [review and rework procedure](../scripts/local-coder/README.md#review-and-rework)
