@@ -2852,6 +2852,41 @@ def restart_requested(root: Path) -> bool:
     return (root / "control" / "supervisor.restart").is_file()
 
 
+def worker_setting(root: Path, override: int | None = None) -> tuple[int, str]:
+    """Determine the worker count and its origin.
+
+    When *override* is not None, validate it is a plain int in bounds and
+    return ``(override, 'override')`` without reading any file.  Otherwise
+    read ``<root>/workers``; a valid integer in 1..WORKERS_MAX is returned
+    as ``(value, 'pinned')``.  Missing, unreadable, or invalid files yield
+    ``(WORKERS_DEFAULT, 'default')``.
+
+    Args:
+        root: The queue folder.
+        override: An explicit worker count that bypasses the file.
+
+    Returns:
+        A tuple of the worker count and its origin string.
+
+    Raises:
+        ValueError: *override* is not a valid int in 1..WORKERS_MAX.
+    """
+    if override is not None:
+        if isinstance(override, bool) or not isinstance(override, int):
+            raise ValueError(f"override must be a plain int, got {override!r}")
+        if not (1 <= override <= WORKERS_MAX):
+            raise ValueError(f"override must be between 1 and {WORKERS_MAX}, got {override}")
+        return (override, "override")
+
+    try:
+        value = int((root / "workers").read_text().strip())
+    except (OSError, ValueError):
+        return (WORKERS_DEFAULT, "default")
+    if 1 <= value <= WORKERS_MAX:
+        return (value, "pinned")
+    return (WORKERS_DEFAULT, "default")
+
+
 def worker_count(root: Path) -> int:
     """Parallel tasks to run: the number in ``<root>/workers``, else :data:`WORKERS_DEFAULT`.
 
@@ -2865,11 +2900,7 @@ def worker_count(root: Path) -> int:
     Returns:
         The worker count.
     """
-    try:
-        value = int((root / "workers").read_text().strip())
-    except (OSError, ValueError):
-        return WORKERS_DEFAULT
-    return value if 1 <= value <= WORKERS_MAX else WORKERS_DEFAULT
+    return worker_setting(root)[0]
 
 
 def main() -> None:
