@@ -57,26 +57,37 @@ def test_invalid_reason_private_sentinel() -> None:
     """An invalid reason like 'PRIVATE SENTINEL' yields None and is absent from JSON."""
     data = export(workers_reason="PRIVATE SENTINEL")
     view = parse_export(data, NOW)
+    assert view.workers_pinned is None
     assert view.workers_reason is None
     assert "PRIVATE SENTINEL" not in view.model_dump_json()
 
 
 def test_invalid_reason_list() -> None:
     """A list as workers_reason yields None and is absent from JSON."""
-    data = export(workers_reason=["a", "b"])
+    data = export(
+        workers=2,
+        workers_pinned=True,
+        workers_reason=["LIST_MARKER_OAK", "LIST_MARKER_PINE"],
+    )
     view = parse_export(data, NOW)
+    assert view.workers_pinned is None
     assert view.workers_reason is None
-    assert "a" not in view.model_dump_json()
-    assert "b" not in view.model_dump_json()
+    assert "LIST_MARKER_OAK" not in view.model_dump_json()
+    assert "LIST_MARKER_PINE" not in view.model_dump_json()
 
 
 def test_invalid_reason_mapping() -> None:
     """A mapping as workers_reason yields None and is absent from JSON."""
-    data = export(workers_reason={"key": "value"})
+    data = export(
+        workers=2,
+        workers_pinned=True,
+        workers_reason={"LIST_MARKER_MAP_KEY": "LIST_MARKER_MAP_VALUE"},
+    )
     view = parse_export(data, NOW)
+    assert view.workers_pinned is None
     assert view.workers_reason is None
-    assert "key" not in view.model_dump_json()
-    assert "value" not in view.model_dump_json()
+    assert "LIST_MARKER_MAP_KEY" not in view.model_dump_json()
+    assert "LIST_MARKER_MAP_VALUE" not in view.model_dump_json()
 
 
 # ── Invalid pinned types ───────────────────────────────────────────────────
@@ -84,37 +95,62 @@ def test_invalid_reason_mapping() -> None:
 
 def test_invalid_pinned_int_1() -> None:
     """An int 1 for workers_pinned yields None."""
-    data = export(workers_pinned=1)
+    data = export(
+        workers=2,
+        workers_reason="pinned",
+        workers_pinned=1,
+    )
     view = parse_export(data, NOW)
     assert view.workers_pinned is None
+    assert view.workers_reason is None
 
 
 def test_invalid_pinned_int_0() -> None:
     """An int 0 for workers_pinned yields None."""
-    data = export(workers_pinned=0)
+    data = export(
+        workers=2,
+        workers_reason="pinned",
+        workers_pinned=0,
+    )
     view = parse_export(data, NOW)
     assert view.workers_pinned is None
+    assert view.workers_reason is None
 
 
 def test_invalid_pinned_string_false() -> None:
     """The string 'false' for workers_pinned yields None."""
-    data = export(workers_pinned="false")
+    data = export(
+        workers=2,
+        workers_reason="pinned",
+        workers_pinned="false",
+    )
     view = parse_export(data, NOW)
     assert view.workers_pinned is None
+    assert view.workers_reason is None
 
 
 def test_invalid_pinned_list() -> None:
     """A list for workers_pinned yields None."""
-    data = export(workers_pinned=[])
+    data = export(
+        workers=2,
+        workers_reason="pinned",
+        workers_pinned=[],
+    )
     view = parse_export(data, NOW)
     assert view.workers_pinned is None
+    assert view.workers_reason is None
 
 
 def test_invalid_pinned_dict() -> None:
     """A dict for workers_pinned yields None."""
-    data = export(workers_pinned={})
+    data = export(
+        workers=2,
+        workers_reason="pinned",
+        workers_pinned={},
+    )
     view = parse_export(data, NOW)
     assert view.workers_pinned is None
+    assert view.workers_reason is None
 
 
 # ── Invalid timestamp ──────────────────────────────────────────────────────
@@ -122,14 +158,24 @@ def test_invalid_pinned_dict() -> None:
 
 def test_invalid_timestamp() -> None:
     """An invalid timestamp for workers_since yields None."""
-    data = export(workers_since="not-a-date")
+    data = export(
+        workers=2,
+        workers_pinned=True,
+        workers_reason="pinned",
+        workers_since="not-a-date",
+    )
     view = parse_export(data, NOW)
     assert view.workers_since is None
 
 
 def test_invalid_timestamp_none() -> None:
     """None as workers_since yields None."""
-    data = export(workers_since=None)
+    data = export(
+        workers=2,
+        workers_pinned=True,
+        workers_reason="pinned",
+        workers_since=None,
+    )
     view = parse_export(data, NOW)
     assert view.workers_since is None
 
