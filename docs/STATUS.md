@@ -278,7 +278,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   was cut says how many jobs there are.
 - **Known-bug check for the local reviewer**: `scripts/local-coder/seeded_review.py` can read the
   known bugs, build the change that hides one, decide which the local reviewer caught and print the
-  report (se1 to se4). The queue wiring (se5, se6) comes next.
+  report (se1 to se4). For the reviewed se5 batch, the queue records the outcome of a known example
+  separately from a verdict on a real task. Planning examples is still pending in se6. No live
+  validation, enablement or measured quality claims.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the
