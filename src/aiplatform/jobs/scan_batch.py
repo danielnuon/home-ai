@@ -70,12 +70,12 @@ def _add_findings(
             seen[fp] = record
 
 
-def run(
-    check_runner: Callable[[Check], tuple[int, tuple[FindingRecord, ...]]],
+def scan_batch(
+    run: Callable[[Check], tuple[int, tuple[FindingRecord, ...]]],
 ) -> tuple[tuple[FindingRecord, ...], tuple[str, ...]]:
     """Collect register candidates from each offline check through injected adapters.
 
-    Calls the injected *check_runner* once per Check returned by ``checks()``,
+    Calls the injected *run* once per Check returned by ``checks()``,
     accumulating distinct findings in first-seen order by fingerprint.  Tools
     that produced untrustworthy results are collected separately.
 
@@ -88,8 +88,10 @@ def run(
     A nonzero exit code that did yield typed findings is a completed run and its
     findings are kept.  A zero exit with findings is also kept.
 
+    Other exceptions from the runner propagate immediately.
+
     Args:
-        check_runner: A callable that accepts a ``Check`` and returns
+        run: A callable that accepts a ``Check`` and returns
             ``(exit_code, findings)``.
 
     Returns:
@@ -97,11 +99,6 @@ def run(
         is a tuple of distinct ``FindingRecord`` objects in first-seen order and
         *untrustworthy_tools* is the ordered list of tool names that produced
         untrustworthy results.
-
-    Raises:
-        Exception: Any exception from *check_runner* that is not
-            ``OSError``, ``TimeoutError``, or a bad-exit-type error is
-            propagated immediately.
     """
     all_checks = checks()
     seen: dict[str, FindingRecord] = {}
@@ -109,7 +106,7 @@ def run(
 
     for check in all_checks:
         try:
-            exit_code, findings = check_runner(check)
+            exit_code, findings = run(check)
         except (OSError, TimeoutError):
             untrustworthy.append(check.name)
             continue
