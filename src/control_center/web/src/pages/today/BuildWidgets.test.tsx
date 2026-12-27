@@ -113,3 +113,151 @@ test("the widget opens the System build page", async () => {
     "/build-progress",
   );
 });
+
+test("on desktop the widget shows Plan updated date exactly once and no live-dot under build focus", async () => {
+  desktop(true);
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget />);
+  const dates = await screen.findAllByText("Plan updated 2026-12-11");
+  expect(dates).toHaveLength(1);
+  const buildFocus = screen.getByRole("heading", { name: "System build" }).closest(".build-focus");
+  expect(buildFocus?.querySelector(".live-dot")).toBeNull();
+});
+
+test("on a phone the widget shows Plan updated date exactly once and no live-dot under build focus", async () => {
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget />);
+  const dates = await screen.findAllByText("Plan updated 2026-12-11");
+  expect(dates).toHaveLength(1);
+  const buildFocus = screen.getByRole("heading", { name: "System build" }).closest(".build-focus");
+  expect(buildFocus?.querySelector(".live-dot")).toBeNull();
+});
+
+test("existing phase counts are still present on desktop", async () => {
+  desktop(true);
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget />);
+  const widget = (await screen.findByRole("heading", { name: "System build" })).closest(".build-card");
+  expect(within(widget!).getByText("1 of 3 phases")).toBeInTheDocument();
+  const rail = screen.getByRole("list", { name: "Build phases" });
+  expect(within(rail).getByText("Phase 11 Development pipeline: being built, 2 of 11 slices")).toBeInTheDocument();
+});
+
+test("on a phone the widget does not expand the next steps list", async () => {
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget />);
+  expect(await screen.findByText("1 of 3 phases")).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Build phases" })).toBeInTheDocument();
+  expect(screen.queryByText("11.4 no code before G4")).toBeNull();
+});
+
+test("SystemBuild with null slice counts, a distinct focus note, and two next steps renders correctly", async () => {
+  const progressWithNullSlices: BuildProgress = {
+    updated: "2026-12-11",
+    focus: { phase: "11", slice: "11.2", title: "Work items on the boards", note: "Review pending for API contract" },
+    next: ["11.4 no code before G4", "12.1 design review"],
+    phases: [
+      {
+        id: "1",
+        name: "Core services",
+        about: "What it builds.",
+        state: "done",
+        slices_done: null,
+        slices_total: null,
+        note: "",
+      },
+      {
+        id: "7",
+        name: "Voice",
+        about: "What it builds.",
+        state: "optional",
+        slices_done: null,
+        slices_total: null,
+        note: "",
+      },
+      {
+        id: "11",
+        name: "Development pipeline",
+        about: "What it builds.",
+        state: "building",
+        slices_done: null,
+        slices_total: null,
+        note: "",
+      },
+      {
+        id: "12",
+        name: "Ideation pipeline",
+        about: "What it builds.",
+        state: "waiting",
+        slices_done: 1,
+        slices_total: 5,
+        note: "",
+      },
+    ],
+  };
+  fakeServer({ "GET /api/v1/build-progress": () => progressWithNullSlices });
+  renderPage(<SystemBuild />, "/build-progress");
+  const focus = (await screen.findByRole("heading", { name: "Being built" })).closest("section") as HTMLElement;
+  expect(within(focus).getByText("Building now")).toBeInTheDocument();
+  expect(within(focus).getByText("Review pending for API contract")).toBeInTheDocument();
+  expect(within(focus).queryByText(/of \d+ slices merged/)).toBeNull();
+  expect(within(focus).queryByText(/In progress/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Plan updated 2026-12-11")).toBeInTheDocument();
+  const dateElements = await screen.findAllByText("Plan updated 2026-12-11");
+  expect(dateElements).toHaveLength(1);
+  const nextStepsSection = screen.getByRole("heading", { name: "Next steps" }).closest("section") as HTMLElement;
+  expect(within(nextStepsSection).getByText("11.4 no code before G4")).toBeInTheDocument();
+  expect(within(nextStepsSection).getByText("12.1 design review")).toBeInTheDocument();
+});
+
+test("SystemBuild with null slice counts uses accessible scopes to verify Building now", async () => {
+  const progressWithNullSlices: BuildProgress = {
+    updated: "2026-12-11",
+    focus: { phase: "11", slice: "11.2", title: "Work items on the boards", note: "Review pending for API contract" },
+    next: ["11.4 no code before G4", "12.1 design review"],
+    phases: [
+      {
+        id: "1",
+        name: "Core services",
+        about: "What it builds.",
+        state: "done",
+        slices_done: null,
+        slices_total: null,
+        note: "",
+      },
+      {
+        id: "7",
+        name: "Voice",
+        about: "What it builds.",
+        state: "optional",
+        slices_done: null,
+        slices_total: null,
+        note: "",
+      },
+      {
+        id: "11",
+        name: "Development pipeline",
+        about: "What it builds.",
+        state: "building",
+        slices_done: null,
+        slices_total: null,
+        note: "",
+      },
+      {
+        id: "12",
+        name: "Ideation pipeline",
+        about: "What it builds.",
+        state: "waiting",
+        slices_done: 1,
+        slices_total: 5,
+        note: "",
+      },
+    ],
+  };
+  fakeServer({ "GET /api/v1/build-progress": () => progressWithNullSlices });
+  renderPage(<SystemBuild />, "/build-progress");
+  const building = await screen.findByRole("heading", { name: "Being built" });
+  const focusSection = within(building.closest("section") as HTMLElement);
+  expect(focusSection.getByText("Building now")).toBeInTheDocument();
+  expect(focusSection.getByText("Review pending for API contract")).toBeInTheDocument();
+});
