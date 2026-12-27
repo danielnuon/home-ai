@@ -98,10 +98,24 @@ def test_only_the_supervisor_reads_the_outbox(
     monkeypatch.setattr(tq, "OUTBOX_DIR", outbox)
     monkeypatch.setattr(tq, "EXPORT_DIR", tmp_path / "export")
     monkeypatch.setattr(tq, "Window", lambda _q: None)
+    plan_work_calls: list[bool] = []
+    plan_root: Path | None = None
+
+    def _record_plan_work(q: object) -> None:
+        """Record whether the synthetic request already exists in work."""
+        nonlocal plan_root
+        plan_root = q.root
+        plan_work_calls.append((q.root / "work" / "idea-a" / "request.md").exists())
+
+    monkeypatch.setattr(tq, "plan_work", _record_plan_work)
+    monkeypatch.setattr(tq, "update_ready", lambda _worktree: None)
     monkeypatch.setattr(sys, "argv", ["task_queue", command, "--root", str(tmp_path / "q")])
     tq.main()
     assert (outbox / "idea-a.request.md").exists() is not read
     assert (tmp_path / "q" / "work" / "idea-a").exists() is read
+    assert plan_work_calls == ([True] if command == "run" else [])
+    assert plan_root is not None if command == "run" else plan_root is None
+    assert not list((tmp_path / "q" / "tasks").glob("*.md"))
 
 
 def test_a_decision_wakes_the_queue() -> None:
