@@ -87,7 +87,8 @@ def write_frontier(q: Any, id_val: str, reviewer: str, sha_val: str, verdict: st
 def test_atlas_review_requires_frontier(q: Any) -> None:
     """With the switch file and a local review that approves, step_items does not set review.
     After a frontier line with verdict as_is, reviewer claude and the sha, it sets approve.
-    With reviewer codex too; with another sha not.
+    A matching fix removes the approval; codex can reapprove from scratch.
+    A wrong sha also removes the approval.
     """
     built(q, ATLAS_ITEM, ATLAS_CHAIN, local_review=APPROVES)
     switch = q.root / "reviews.enabled"
@@ -98,14 +99,18 @@ def test_atlas_review_requires_frontier(q: Any) -> None:
     write_frontier(q, ATLAS_CHAIN[-1], "claude", SHA, "as_is")
     tq.step_items(q)
     assert reviews(q, ATLAS_CHAIN) == [None, None, None, "approve"]
-    # codex with correct sha also works
+    # matching fix removes the approval
+    write_frontier(q, ATLAS_CHAIN[-1], "claude", SHA, "fix")
+    tq.step_items(q)
+    assert reviews(q, ATLAS_CHAIN) == [None] * 4
+    # codex with correct sha reapproves from scratch
     write_frontier(q, ATLAS_CHAIN[-1], "codex", SHA, "as_is")
     tq.step_items(q)
     assert reviews(q, ATLAS_CHAIN) == [None, None, None, "approve"]
     # wrong sha does not change anything
     write_frontier(q, ATLAS_CHAIN[-1], "claude", "b" * 40, "as_is")
     tq.step_items(q)
-    assert reviews(q, ATLAS_CHAIN) == [None, None, None, "approve"]
+    assert reviews(q, ATLAS_CHAIN) == [None] * 4
 
 
 def test_idea_approved_without_frontier(q: Any) -> None:
@@ -167,28 +172,29 @@ def test_claim_from_atlas(q: Any) -> None:
 
 
 def test_supervise_atlas_one_at_a_time() -> None:
-    """supervise with 4 workers and a runner that records what it starts:
-    with six other ready tasks and two directed ones, never more than one
-    directed task runs at once, and one starts before the others are finished.
+    """directed.pick checks: with six other ready tasks and two directed ones,
+    never more than one directed task runs at once, and one starts before the
+    others are finished. Separate tests call supervise.
     """
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "q3"
         q3 = tq.Queue(root)
 
-        # Create 6 regular ready tasks
+        # Create 6 regular ready tasks with distinct ids
         for i in range(6):
             spec_text = f"---\nid: ready-{i}\ndata_class: public\n---\n# Ready {i}\n\nBody."
             (q3.root / "inbox" / f"ready-{i}.md").write_text(spec_text)
 
-        # Create 2 atlas directed tasks
-        for i in range(2):
-            spec_text = f"---\nid: atlas-1-1c\ndata_class: public\n---\n# Atlas task {i}\n\nBody."
-            (q3.root / "inbox" / "atlas-1-1c.md").write_text(spec_text)
+        # Create 2 atlas directed tasks with distinct filenames
+        spec_text_a = "---\nid: atlas-1-1c\ndata_class: public\n---\n# Atlas task A\n\nBody."
+        (q3.root / "inbox" / "atlas-1-1c.md").write_text(spec_text_a)
+        spec_text_b = "---\nid: atlas-1-1c-alt\ndata_class: public\n---\n# Atlas task B\n\nBody."
+        (q3.root / "inbox" / "atlas-1-1c-alt.md").write_text(spec_text_b)
 
         q3.ingest()
 
         # Mark atlas tasks as ready (pending)
-        for tid in ["atlas-1-1c"]:
+        for tid in ["atlas-1-1c", "atlas-1-1c-alt"]:
             put(q3, tid, state="pending")
 
         # Make all tasks eligible (pending with no deps)
@@ -201,9 +207,13 @@ def test_supervise_atlas_one_at_a_time() -> None:
         eligible = q3.eligible()
         ready = tq._startable(eligible, None, "code")
 
-        # Count directed vs non-directed
-        [t for t in ready if tq.directed.directed(t["id"], by_id)]
-        [t for t in ready if not tq.directed.directed(t["id"], by_id)]
+        # Assert both directed tasks are eligible
+        directed_ids = [t["id"] for t in ready if tq.directed.directed(t["id"], by_id)]
+        assert set(directed_ids) == {"atlas-1-1c", "atlas-1-1c-alt"}
+
+        # Assert six ordinary tasks are also eligible
+        ordinary_ids = [t["id"] for t in ready if not tq.directed.directed(t["id"], by_id)]
+        assert len(ordinary_ids) == 6
 
         # Test pick: with 4 workers, 6 non-directed and 2 directed
         # pick should not start more than 1 directed at a time
