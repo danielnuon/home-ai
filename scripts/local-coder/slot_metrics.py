@@ -14,10 +14,7 @@ def _valid_timing(row: Mapping[str, object]) -> float | None:
     if tokens_out < 0 or decode_ms <= 0:
         return None
     max_i64 = 2**63 - 1
-    min_i64 = -(2**63)
     if tokens_out > max_i64 or decode_ms > max_i64:
-        return None
-    if tokens_out < min_i64 or decode_ms < min_i64:
         return None
     return tokens_out * 1000 / decode_ms
 
@@ -108,15 +105,18 @@ def work_rates(
         first_pass_fraction).
 
     Raises:
-        ValueError: If wall_seconds is nonpositive, nonnumeric, bool, or
-            nonfinite.
+        ValueError: If wall_seconds is nonpositive, nonnumeric, bool,
+            unrepresentable, or produces a nonfinite rate.
     """
     if isinstance(wall_seconds, bool):
         raise ValueError("wall_seconds must not be a bool")
     if not isinstance(wall_seconds, (int, float)):
         raise ValueError("wall_seconds must be numeric")
-    if not math.isfinite(wall_seconds):
-        raise ValueError("wall_seconds must be finite")
+    try:
+        if not math.isfinite(wall_seconds):
+            raise ValueError("wall_seconds must be finite")
+    except OverflowError:
+        raise ValueError("wall_seconds must be finite") from None
     if wall_seconds <= 0:
         raise ValueError("wall_seconds must be positive")
 
@@ -136,7 +136,9 @@ def work_rates(
         first_attempts += counters[2]
         first_accepted += counters[3]
 
-    accepted_per_hour = accepted / (wall_seconds / 3600)
+    accepted_per_hour = accepted * 3600 / wall_seconds
+    if not math.isfinite(accepted_per_hour):
+        raise ValueError("accepted_per_hour must be finite")
     first_pass_fraction = None if first_attempts == 0 else first_accepted / first_attempts
 
     return (completed, accepted, first_attempts, accepted_per_hour, first_pass_fraction)
