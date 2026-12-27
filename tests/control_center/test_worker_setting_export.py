@@ -42,6 +42,7 @@ def test_old_export_without_worker_fields() -> None:
 def test_workers_pinned_false_and_default_reason() -> None:
     """A valid False and 'default' stay False and 'default'."""
     data = export(
+        workers=2,
         workers_pinned=False,
         workers_reason="default",
     )
@@ -55,7 +56,11 @@ def test_workers_pinned_false_and_default_reason() -> None:
 
 def test_invalid_reason_private_sentinel() -> None:
     """An invalid reason like 'PRIVATE SENTINEL' yields None and is absent from JSON."""
-    data = export(workers_reason="PRIVATE SENTINEL")
+    data = export(
+        workers=2,
+        workers_pinned=True,
+        workers_reason="PRIVATE SENTINEL",
+    )
     view = parse_export(data, NOW)
     assert view.workers_pinned is None
     assert view.workers_reason is None
