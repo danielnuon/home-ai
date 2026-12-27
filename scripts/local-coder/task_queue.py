@@ -2800,6 +2800,42 @@ class Window:
         return bool(local_review.candidates(tasks, _frontier(self.q)))
 
 
+def plan_seeds(q: "Queue", loaded: list[str]) -> None:
+    """Seed known-bug reviews using spare reviewer slots.
+
+    Pick a reviewer from *loaded*, count pending/running review rows, subtract
+    from local_review.MAX_OPEN and stop if room is below 1.  Load the seed
+    catalog, index by id, use today's date and call add_seed_review for each
+    pair from seeded_review.due.
+
+    Args:
+        q: The queue to add seeded reviews to.
+        loaded: Names of the models currently loaded.
+    """
+    model = local_review.pick_reviewer(loaded, local_review.DEFAULT_CODER)
+    if model is None:
+        return
+    tasks = q.tasks()
+    open_count = sum(
+        1 for t in tasks if t.get("job") == "review" and t.get("state") in ("pending", "running")
+    )
+    room = local_review.MAX_OPEN - open_count
+    if room < 1:
+        return
+    seeds = seeded_review.load_seeds(HERE.parent.parent)
+    seed_by_id = {s.id: s for s in seeds}
+    day = datetime.date.today()
+    all_ids = {t["id"] for t in tasks}
+    pairs = seeded_review.due(
+        list(seed_by_id.keys()),
+        day,
+        all_ids,
+        room,
+    )
+    for task_id, seed_id in pairs:
+        q.add_seed_review(task_id, seed_by_id[seed_id], model, day)
+
+
 def plan_reviews(q: "Queue") -> None:
     """Add advisory reviews of finished branches while a reviewer model is loaded.
 
@@ -2810,6 +2846,10 @@ def plan_reviews(q: "Queue") -> None:
         loaded = shim.loaded_models()
         if not any(name in loaded for name, _repo in local_review.REVIEWERS):
             return
+        try:
+            plan_seeds(q, loaded)
+        except Exception as err:  # noqa: BLE001
+            q.log(f"planning seeds failed: {type(err).__name__}")
         by_id = _by_id(q)
         inner = work_items.not_reviewed_alone(q.root, by_id)
         alone = [task for task_id, task in by_id.items() if task_id not in inner]
