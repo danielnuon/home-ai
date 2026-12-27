@@ -81,11 +81,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
   (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The queue
   exports the rows (`at1`, `at2`, `at2t`); nothing shows them yet.
-- Nothing adds up the queue's numbers for the tuning stage. `wn1` through `wn4` now
-  produce per-week JSON and Markdown (`weekly_numbers.py`) plus the reviewer's count of
-  known defects for the latest model. The supervisor writes this when it stops, at most once
-  per completed week, letting a person review the batch as a source change. A rolled-back
-  install now names the check that failed (`ap1`).
+- When the supervisor stops, `weekly_numbers.py` writes a JSON file and a short report at
+  most once per completed week (wn1 through wn4). The report includes how many known defects
+  the latest reviewer model caught. A rolled-back install names the check that failed (ap1).
 - The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
   passkey rule as the Finance page (`finance_closes.py`). The scheduler daemon reads them (`mr1`,
   `mr2`, `mr1f`); Brain's routes (`mr3`) come next, and the page itself waits for a picture.
