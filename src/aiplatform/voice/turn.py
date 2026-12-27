@@ -19,7 +19,9 @@ def dictate(
     Calls ``transcribe(audio_path, primary)`` first.  On ``TimeoutError`` or
     ``ConnectionError`` the call is retried once with ``transcribe(audio_path,
     fallback)``.  All other exceptions from *primary* and all exceptions from
-    *fallback* are propagated unchanged.
+    *fallback* are propagated unchanged.  A missing *audio_path* raises
+    ``FileNotFoundError`` before any runner is called and a failed fallback
+    propagates its exception.
 
     Args:
         audio_path: Path to a WAV/FLAC audio file.
@@ -28,12 +30,6 @@ def dictate(
 
     Returns:
         The transcribed text string.
-
-    Raises:
-        FileNotFoundError: If *audio_path* does not exist.
-        TimeoutError: If both primary and fallback raise ``TimeoutError``.
-        ConnectionError: If both primary and fallback raise ``ConnectionError``.
-        Exception: Any other exception from *primary* or *fallback* is propagated.
     """
     try:
         return transcribe(audio_path, primary)
