@@ -290,6 +290,7 @@ class Queue:
         self.outbox_dir = outbox_dir  # what Brain leaves here is collected; None: nothing is
         self.outbox_said: set[str] = set()  # the lines of the last pass, not logged twice
         self.workers: int | None = None  # jobs at once; None until a supervisor starts
+        self.worker_observation: tuple[int, str, str] | None = None  # (count, reason, timestamp)
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
         self._mutex = threading.Lock()
@@ -2901,6 +2902,28 @@ def worker_count(root: Path) -> int:
         The worker count.
     """
     return worker_setting(root)[0]
+
+
+def observe_workers(q: Queue, override: int | None = None) -> int:
+    """Observe the current worker count and record it with its origin.
+
+    Calls :func:`worker_setting` exactly once to obtain ``(count, reason)``.
+    Stores ``q.worker_observation = (count, reason, now())`` only when the
+    attribute is not yet set or the ``(count, reason)`` pair has changed,
+    then returns *count*.
+
+    Args:
+        q: The queue whose workers are being observed.
+        override: Passed through to :func:`worker_setting`.
+
+    Returns:
+        The worker count.
+    """
+    count, reason = worker_setting(q.root, override)
+    prev = getattr(q, "worker_observation", None)
+    if prev is None or prev[0:2] != (count, reason):
+        q.worker_observation = (count, reason, now())
+    return count
 
 
 def main() -> None:
