@@ -211,6 +211,14 @@ def memory_signal(
     return "ok" if not has_invalid_sample and not has_invalid_attempt else "unknown"
 
 
+def _to_utc(dt: datetime) -> datetime:
+    """Convert *dt* to UTC, raising ``ValueError`` on conversion failure."""
+    try:
+        return dt.astimezone(_UTC)
+    except (OverflowError, ValueError):
+        raise ValueError(f"cannot convert {dt!r} to UTC") from None
+
+
 def in_window(
     rows: Iterable[Mapping[str, object]],
     start: datetime,
@@ -234,11 +242,13 @@ def in_window(
 
     Raises:
         ValueError: If *start* or *end* is naive, or *start* is not earlier
-            than *end*.
+            than *end*, or bounds cannot be converted to UTC.
     """
     if start.tzinfo is None or end.tzinfo is None:
         raise ValueError("start and end must be timezone-aware")
-    if start >= end:
+    start_utc = _to_utc(start)
+    end_utc = _to_utc(end)
+    if start_utc >= end_utc:
         raise ValueError("start must be earlier than end")
 
     result: list[Mapping[str, object]] = []
@@ -254,7 +264,10 @@ def in_window(
             continue
         if ts.tzinfo is None:
             continue
-        # Compare in UTC
-        if start <= ts.astimezone(_UTC) < end:
+        try:
+            ts_utc = _to_utc(ts)
+        except ValueError:
+            continue
+        if start_utc <= ts_utc < end_utc:
             result.append(row)
     return result
