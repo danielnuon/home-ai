@@ -138,6 +138,9 @@ worker renews its offline copy of the app on every online visit.
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
   one to eight workers (two-worker default; the supervisor rereads `queue/workers` without
   restarting (ac1)). The queue pushes `local/<id>` branches for review.
+  Brain's Jobs page shows agent slots and what set them (Manual, Command line or Default) from a fresh report.
+  Observed is when the supervisor first saw this combination.
+  A stale report omits the setting.
   Specs can carry `gates:` so they sit
   in the queue until a condition is met: `done:<id>` (that task reviewed and merged) or a named
   gate opened by writing `queue/gates/<name>` once its condition is checked. A spec is checked when it arrives (`spec_check.py`: valid YAML, real paths) and blocked at once if it can't work; retries carry advice when the agent edited files it may not, and a step-limit failure gets one extra attempt.
