@@ -1347,6 +1347,11 @@ def export_view(
     }
     if q.workers is not None:
         view["workers"] = q.workers
+        obs = getattr(q, "worker_observation", None)
+        if obs is not None and obs[0] == q.workers and obs[1] in ("pinned", "override", "default"):
+            view["workers_pinned"] = obs[1] != "default"
+            view["workers_reason"] = obs[1]
+            view["workers_since"] = obs[2]
     return view
 
 
@@ -2931,7 +2936,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("command", choices=["run", "status"])
     ap.add_argument("--root", type=Path, default=ROOT)
-    ap.add_argument("--workers", type=int, default=None, help="default: <root>/workers, else 2")
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        choices=range(1, WORKERS_MAX + 1),
+        help="default: <root>/workers, else 2",
+    )
     args = ap.parse_args()
     # Only the supervisor writes Brain's export: `status` doesn't know the worker count.
     q = Queue(
@@ -2947,7 +2958,7 @@ def main() -> None:
     q.log(f"supervisor start, pid {os.getpid()}")
     for folder in (q.root / "runs", EXPORT_DIR / "runs"):
         run_export.prune(folder)  # timelines are kept 90 days (decision 257)
-    workers = args.workers if args.workers is not None else worker_count(q.root)
+    workers = observe_workers(q, args.workers)
     q.log(f"workers: {workers}")
     supervise(
         q,
@@ -2956,7 +2967,7 @@ def main() -> None:
         update_check=lambda: update_ready(HERE.parent.parent),
         planner=plan_work,
         window=Window(q),
-        count=None if args.workers is not None else lambda: worker_count(q.root),
+        count=None if args.workers is not None else lambda: observe_workers(q),
     )
     q.log("supervisor idle; exiting")
     lock.close()
