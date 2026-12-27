@@ -702,7 +702,10 @@ test("legacy reports without reason do not claim the current setting", async () 
 
 test("a fresh report with yesterday workers_since still shows observed", async () => {
   const yesterday = new Date(Date.now() - 86400_000).toISOString();
-  queueAnd({}, { workers: 4, workers_pinned: true, workers_reason: "pinned", workers_since: yesterday });
+  queueAnd(
+    {},
+    { workers: 4, workers_pinned: true, workers_reason: "pinned", workers_since: yesterday },
+  );
   renderPage(<LocalAgents />, "/agents");
   expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
   expect(screen.getByText(/4 agent slots · Manual · observed/)).toBeInTheDocument();
@@ -721,4 +724,5 @@ test("unknown reason PRIVATE SENTINEL does not claim the current setting", async
   expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
   expect(screen.queryByText(/4 agent slots · Manual/)).not.toBeInTheDocument();
   expect(screen.queryByText("PRIVATE SENTINEL")).not.toBeInTheDocument();
+  expect(document.body.textContent).not.toContain("PRIVATE SENTINEL");
 });
