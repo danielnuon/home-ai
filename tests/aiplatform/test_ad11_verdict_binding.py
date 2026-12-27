@@ -142,7 +142,7 @@ class TestAtlasVerdictBinding:
         assert result == []
 
     def test_verdict_fix_blocks(self, tmp_path: Path) -> None:
-        """Verdict fix blocks the Atlas task even with correct SHA and reviewer."""
+        """A fix verdict blocks the Atlas task even with correct SHA and reviewer."""
         verdicts_path = tmp_path / "frontier-reviews.jsonl"
         _write_verdicts(
             verdicts_path,
@@ -276,7 +276,7 @@ class TestAtlasVerdictBinding:
         assert ids == {"ob2"}
 
     def test_last_valid_decision_wins(self, tmp_path: Path) -> None:
-        """The last valid decision wins over a previous as_is verdict."""
+        """Two approvals of the same task: the last valid decision passes."""
         verdicts_path = tmp_path / "frontier-reviews.jsonl"
         _write_verdicts(
             verdicts_path,
@@ -353,7 +353,7 @@ class TestAtlasVerdictBinding:
         assert result == []
 
     def test_dependency_on_unmerged_atlas_task(self, tmp_path: Path) -> None:
-        """A task depending on an unmerged atlas task is blocked even when parent is not a candidate."""
+        """A child depends on a merged (done) atlas parent: child passes when parent is done."""
         verdicts_path = tmp_path / "frontier-reviews.jsonl"
         _write_verdicts(
             verdicts_path,
@@ -377,3 +377,196 @@ class TestAtlasVerdictBinding:
         result = integrator._review_snapshot(status_path)
         ids = {t.id for t in result}
         assert ids == {"child-task"}
+
+    def test_as_is_then_fix_blocks(self, tmp_path: Path) -> None:
+        """A valid as_is followed by a valid fix of the same SHA by Codex yields []."""
+        verdicts_path = tmp_path / "frontier-reviews.jsonl"
+        _write_verdicts(
+            verdicts_path,
+            [
+                json.dumps(
+                    {
+                        "id": "atlas-1-note",
+                        "verdict": "as_is",
+                        "sha": VALID_SHA,
+                        "reviewer": "codex",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "id": "atlas-1-note",
+                        "verdict": "fix",
+                        "sha": VALID_SHA,
+                        "reviewer": "codex",
+                    }
+                ),
+            ],
+        )
+        rows = [_make_row("atlas-1-note", sha=VALID_SHA)]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        result = integrator._review_snapshot(status_path)
+        assert result == []
+
+    def test_fix_then_as_is_passes(self, tmp_path: Path) -> None:
+        """A valid fix followed by a valid as_is of the same SHA by Claude passes."""
+        verdicts_path = tmp_path / "frontier-reviews.jsonl"
+        _write_verdicts(
+            verdicts_path,
+            [
+                json.dumps(
+                    {
+                        "id": "atlas-1-note",
+                        "verdict": "fix",
+                        "sha": VALID_SHA,
+                        "reviewer": "claude",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "id": "atlas-1-note",
+                        "verdict": "as_is",
+                        "sha": VALID_SHA,
+                        "reviewer": "claude",
+                    }
+                ),
+            ],
+        )
+        rows = [_make_row("atlas-1-note", sha=VALID_SHA)]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        result = integrator._review_snapshot(status_path)
+        ids = {t.id for t in result}
+        assert ids == {"atlas-1-note"}
+
+    def test_child_blocked_parent_review_no_approval(self, tmp_path: Path) -> None:
+        """An approved child depending on atlas-parent with review=None is blocked."""
+        verdicts_path = tmp_path / "frontier-reviews.jsonl"
+        _write_verdicts(
+            verdicts_path,
+            [
+                json.dumps(
+                    {
+                        "id": "atlas-parent",
+                        "verdict": "as_is",
+                        "sha": VALID_SHA,
+                        "reviewer": "claude",
+                    }
+                )
+            ],
+        )
+        rows = [
+            _make_row("atlas-parent", sha=VALID_SHA, state="review", review=None),
+            _make_row("child-task", sha=VALID_SHA, depends_on=["atlas-parent"]),
+        ]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        result = integrator._review_snapshot(status_path)
+        assert result == []
+
+    def test_child_blocked_parent_has_verdict_child_none(self, tmp_path: Path) -> None:
+        """A child with no verdict is blocked when its parent has the correct verdict."""
+        verdicts_path = tmp_path / "frontier-reviews.jsonl"
+        _write_verdicts(
+            verdicts_path,
+            [
+                json.dumps(
+                    {
+                        "id": "atlas-parent",
+                        "verdict": "as_is",
+                        "sha": VALID_SHA,
+                        "reviewer": "claude",
+                    }
+                )
+            ],
+        )
+        rows = [
+            _make_row("atlas-parent", sha=VALID_SHA),
+            _make_row("child-task", sha=VALID_SHA, depends_on=["atlas-parent"]),
+        ]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        result = integrator._review_snapshot(status_path)
+        ids = {t.id for t in result}
+        assert ids == {"atlas-parent"}
+
+    def test_child_passes_with_own_verdict(self, tmp_path: Path) -> None:
+        """A child is allowed when it has its own correct verdict."""
+        verdicts_path = tmp_path / "frontier-reviews.jsonl"
+        _write_verdicts(
+            verdicts_path,
+            [
+                json.dumps(
+                    {
+                        "id": "atlas-parent",
+                        "verdict": "as_is",
+                        "sha": VALID_SHA,
+                        "reviewer": "claude",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "id": "child-task",
+                        "verdict": "as_is",
+                        "sha": VALID_SHA,
+                        "reviewer": "codex",
+                    }
+                ),
+            ],
+        )
+        rows = [
+            _make_row("atlas-parent", sha=VALID_SHA),
+            _make_row("child-task", sha=VALID_SHA, depends_on=["atlas-parent"]),
+        ]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        result = integrator._review_snapshot(status_path)
+        ids = {t.id for t in result}
+        assert ids == {"atlas-parent", "child-task"}
+
+    def test_split_origin_blocked_via_replaced_by(self, tmp_path: Path) -> None:
+        """A child depending on a superseded parent via replaced_by is blocked."""
+        verdicts_path = tmp_path / "frontier-reviews.jsonl"
+        _write_verdicts(
+            verdicts_path,
+            [
+                json.dumps(
+                    {
+                        "id": "atlas-parent",
+                        "verdict": "as_is",
+                        "sha": VALID_SHA,
+                        "reviewer": "claude",
+                    }
+                )
+            ],
+        )
+        rows = [
+            _make_row("atlas-parent", sha=VALID_SHA, state="superseded", replaced_by=["atlas-new"]),
+            _make_row("child-task", sha=VALID_SHA, depends_on=["atlas-parent"]),
+        ]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        result = integrator._review_snapshot(status_path)
+        assert result == []
+
+    def test_work_item_atlas_blocked(self, tmp_path: Path) -> None:
+        """A task with work_item starting atlas- is blocked without correct verdict."""
+        verdicts_path = tmp_path / "frontier-reviews.jsonl"
+        _write_verdicts(
+            verdicts_path,
+            [
+                json.dumps(
+                    {
+                        "id": "my-task",
+                        "verdict": "fix",
+                        "sha": VALID_SHA,
+                        "reviewer": "claude",
+                    }
+                )
+            ],
+        )
+        rows = [_make_row("my-task", sha=VALID_SHA, work_item="atlas-something")]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
+        result = integrator._review_snapshot(status_path)
+        assert result == []
