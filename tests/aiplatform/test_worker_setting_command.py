@@ -37,6 +37,35 @@ def _reset_fake_supervise() -> None:
     _fake_supervise.initial_count = None  # type: ignore[attr-defined]
 
 
+# -- shared autouse fixture ------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _isolate_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Isolate every test with tmp_path-backed globals and safe fakes.
+
+    Replaces tq.ROOT, EXPORT_DIR, OUTBOX_DIR under *tmp_path* and patches
+    supervise, take_lock, run_export.prune, Window and restart_requested.
+    The default fake *supervise* raises immediately so that any test which
+    forgets its own patch does not start a real supervisor.
+    """
+    exported_dir = tmp_path / "exported"
+    outbox_dir = tmp_path / "outbox"
+    monkeypatch.setattr(tq, "ROOT", tmp_path)
+    monkeypatch.setattr(tq, "EXPORT_DIR", exported_dir)
+    monkeypatch.setattr(tq, "OUTBOX_DIR", outbox_dir)
+
+    def _fail_supervise(*args, **kwargs):
+        """Fail immediately on unexpected startup."""
+        raise RuntimeError("supervise was called without a proper test patch")
+
+    monkeypatch.setattr(tq, "supervise", _fail_supervise)
+    monkeypatch.setattr(tq, "take_lock", _inert_lock)
+    monkeypatch.setattr(tq.run_export, "prune", lambda *a, **kw: None)
+    monkeypatch.setattr(tq, "Window", lambda *a, **kw: None)
+    monkeypatch.setattr(tq, "restart_requested", lambda *a, **kw: False)
+
+
 # -- main exercise: 'run --root TMP' with workers file containing 3 --------
 
 
@@ -147,33 +176,39 @@ def test_run_with_override_workers(tmp_path: Path) -> None:
 # -- argparse rejects 0 and 9 without starting anything -------------------
 
 
-def test_argparse_rejects_zero_workers(capsys: pytest.CaptureFixture) -> None:
+def test_argparse_rejects_zero_workers(capsys: pytest.CaptureFixture, tmp_path: Path) -> None:
     """Argparse rejects --workers 0 without starting anything."""
     _reset_fake_supervise()
-    exported = Path("/tmp/empty")
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir(exist_ok=True)
     with (
-        patch.object(sys, "argv", ["task_queue.py", "run", "--workers", "0"]),
-        patch.object(tq, "EXPORT_DIR", exported),
-        patch.object(tq, "OUTBOX_DIR", exported),
-        pytest.raises(SystemExit),
+        patch.object(
+            sys, "argv", ["task_queue.py", "run", "--root", str(empty_dir), "--workers", "0"]
+        ),
+        pytest.raises(SystemExit) as exc,
     ):
         tq.main()
+
+    assert exc.value.code == 2
 
     # supervise should not have been called at all
     assert _fake_supervise.initial_workers is None
 
 
-def test_argparse_rejects_nine_workers(capsys: pytest.CaptureFixture) -> None:
+def test_argparse_rejects_nine_workers(capsys: pytest.CaptureFixture, tmp_path: Path) -> None:
     """Argparse rejects --workers 9 (over MAX) without starting anything."""
     _reset_fake_supervise()
-    exported = Path("/tmp/empty")
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir(exist_ok=True)
     with (
-        patch.object(sys, "argv", ["task_queue.py", "run", "--workers", "9"]),
-        patch.object(tq, "EXPORT_DIR", exported),
-        patch.object(tq, "OUTBOX_DIR", exported),
-        pytest.raises(SystemExit),
+        patch.object(
+            sys, "argv", ["task_queue.py", "run", "--root", str(empty_dir), "--workers", "9"]
+        ),
+        pytest.raises(SystemExit) as exc,
     ):
         tq.main()
+
+    assert exc.value.code == 2
 
     # supervise should not have been called at all
     assert _fake_supervise.initial_workers is None
@@ -187,12 +222,23 @@ def test_worker_setting_override_no_file_access(tmp_path: Path) -> None:
     workers_file = tmp_path / "workers"
     workers_file.write_text("99")
 
-    sentinel = Path("/tmp/nonexistent_sentinel_42a8b7c9")
+    sentinel = tmp_path / "sentinel"
     assert not sentinel.exists()
 
-    count, origin = tq.worker_setting(tmp_path, override=5)
-    assert count == 5
-    assert origin == "override"
+    # Real no-read proof: patch the file read with a raising spy only
+    # during the override call, then assert the spy was never called.
+    call_count = [0]
+
+    def _raising_read_text(*args, **kwargs):
+        call_count[0] += 1
+        raise OSError("file read must not happen")
+
+    with patch.object(Path, "read_text", side_effect=_raising_read_text):
+        count, origin = tq.worker_setting(tmp_path, override=5)
+        assert count == 5
+        assert origin == "override"
+        assert call_count[0] == 0
+
     # The file should still contain its original content
     assert workers_file.read_text() == "99"
 
