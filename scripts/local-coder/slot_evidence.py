@@ -53,3 +53,116 @@ def chat_signal(rows: Iterable[Mapping[str, object]]) -> str:
     if not saw_row or unknown:
         return "unknown"
     return "ok"
+
+
+def _check_pressure(samples: list[Mapping[str, object]]) -> bool:
+    """Return True if any sample has pressure_level 2 or 4."""
+    for row in samples:
+        if not isinstance(row, Mapping):
+            continue
+        pl = row.get("pressure_level")
+        if isinstance(pl, int) and not isinstance(pl, bool) and pl in (2, 4):
+            return True
+    return False
+
+
+def _check_kill(attempts: list[Mapping[str, object]]) -> bool:
+    """Return True if any attempt has positive oom_kills or exit_137."""
+    for row in attempts:
+        if not isinstance(row, Mapping):
+            continue
+        ok = row.get("oom_kills")
+        ex = row.get("exit_137")
+        if isinstance(ok, int) and not isinstance(ok, bool) and ok > 0:
+            return True
+        if isinstance(ex, int) and not isinstance(ex, bool) and ex > 0:
+            return True
+    return False
+
+
+def _validate_samples(
+    samples: list[Mapping[str, object]],
+) -> list[Mapping[str, object]] | None:
+    """Validate samples; return list or None if any row is invalid."""
+    result: list[Mapping[str, object]] = []
+    for row in samples:
+        if not isinstance(row, Mapping):
+            return None
+        pl = row.get("pressure_level")
+        if not isinstance(pl, int) or isinstance(pl, bool) or pl not in (1, 2, 4):
+            return None
+        su = row.get("swap_used_mb")
+        if su is None or not _is_valid_number(su):
+            return None
+        result.append(row)
+    return result if len(result) >= 2 else None
+
+
+def _validate_attempts(
+    attempts: list[Mapping[str, object]],
+) -> list[Mapping[str, object]] | None:
+    """Validate attempts; return list or None if any row is invalid."""
+    result: list[Mapping[str, object]] = []
+    for row in attempts:
+        if not isinstance(row, Mapping):
+            return None
+        ok = row.get("oom_kills")
+        if not isinstance(ok, int) or isinstance(ok, bool) or ok < 0:
+            return None
+        ex = row.get("exit_137")
+        if not isinstance(ex, int) or isinstance(ex, bool) or ex < 0:
+            return None
+        result.append(row)
+    return result if len(result) > 0 else None
+
+
+def memory_signal(
+    samples: Iterable[Mapping[str, object]], attempts: Iterable[Mapping[str, object]]
+) -> str:
+    """Return a memory-trial status from *samples* and *attempts*.
+
+    Reads ``pressure_level`` (1=normal, 2=warning, 4=critical),
+    ``swap_used_mb`` (finite non-negative int/float, not bool) from samples,
+    and ``oom_kills`` / ``exit_137`` (plain non-negative ints) from attempts.
+
+    Known alarms take precedence over unknowns, regardless of row order.
+
+    Args:
+        samples: An iterable of mappings, each representing one occupancy
+            sample in chronological order within the trial window.
+        attempts: An iterable of mappings, each representing one attempt
+            record within the trial window.
+
+    Returns:
+        ``'pressure'`` if any sample has pressure_level 2 or 4.
+        ``'kill'`` if any attempt has a positive oom_kills or exit_137.
+        ``'swap'`` if any valid swap_used_mb exceeds the preceding valid
+            swap sample (even after a decrease).
+        ``'unknown'`` if fewer than two valid samples, no attempts, any
+            missing/invalid field or malformed row.
+        ``'ok'`` otherwise.
+    """
+    sample_list = list(samples)
+    attempt_list = list(attempts)
+
+    if _check_pressure(sample_list):
+        return "pressure"
+    if _check_kill(attempt_list):
+        return "kill"
+
+    valid_samples = _validate_samples(sample_list)
+    if valid_samples is None:
+        return "unknown"
+
+    valid_attempts = _validate_attempts(attempt_list)
+    if valid_attempts is None:
+        return "unknown"
+
+    prev_swap: float | None = None
+    for row in valid_samples:
+        su_val = float(row["swap_used_mb"])
+        if prev_swap is not None and su_val > prev_swap:
+            return "swap"
+        prev_swap = su_val
+
+    return "ok"
