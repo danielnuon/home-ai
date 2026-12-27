@@ -202,7 +202,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   Capture, Today and Jobs against the running service before recording Phase 2 acceptance.
 - **Live vault updates**: Brain now watches the vault service and refreshes Areas, notes and Today
   within about 3 seconds of a change, and a failed index pass is retried in full (ve1 to ve5, ve7).
-  The watcher now survives a refusal (ve8). Queued: ve9 and ve10 (notice an edit that keeps its timestamp).
+  The watcher now survives a refusal (ve8).
+  ve9 compares a content digest during a scan so an edit that preserves modification time can still
+  be indexed. ve10, noticing that a new scan is needed, is separate work.
 - **Restricted areas after the passkey** (vs2b to vs4): the code is reviewed and waits for vs5, which
   repairs one client test.
 - **Page states for the release check**: the writer and its settings are in (vl7, vl8, vl13, vl14) and
