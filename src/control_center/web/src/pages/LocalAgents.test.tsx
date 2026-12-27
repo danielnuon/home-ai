@@ -91,6 +91,9 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
   finished_total: 2,
   events: [{ time: NOW, task: "i1", event: "claimed", note: "attempt 1" }],
   workers: 2,
+  workers_pinned: null,
+  workers_reason: null,
+  workers_since: null,
   activity: [
     { hour: NOW, started: 2, finished: 3, failed: 1, ran: 1, minutes: 20 },
     {
