@@ -1,0 +1,118 @@
+"""Check that local-code attempts are safely covered exactly once.
+
+Given attempts already filtered into a measurement interval, return True only when
+at least one local code completion exists and every such completion is covered
+exactly once without overlap with a different slot count.
+"""
+
+import math
+from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
+from typing import cast
+
+
+def _is_completion(row: Mapping[str, object]) -> bool:
+    """Return True when lane, job, and result match a local code completion."""
+    return (
+        row.get("lane") == "local"
+        and row.get("job") == "code"
+        and row.get("result") in ("review", "failed")
+    )
+
+
+def _validate_id(attempt: object) -> bool:
+    """Return True when attempt is a plain positive integer."""
+    if isinstance(attempt, bool):
+        return False
+    return isinstance(attempt, int) and attempt >= 1
+
+
+def _validate_wall_s(wall_s: object) -> bool:
+    """Return True when wall_s is a finite positive number."""
+    if isinstance(wall_s, bool):
+        return False
+    if not isinstance(wall_s, (int, float)):
+        return False
+    return wall_s > 0 and math.isfinite(wall_s)
+
+
+def _validate_finish(finish_str: object, stable_since: datetime, wall_s: float) -> bool:
+    """Return True when finish is an aware ISO string within bounds."""
+    if not isinstance(finish_str, str):
+        return False
+    try:
+        finish = datetime.fromisoformat(finish_str)
+    except (ValueError, TypeError):
+        return False
+    if finish.tzinfo is None or finish.tzinfo != UTC:
+        return False
+    try:
+        elapsed = (finish - stable_since).total_seconds()
+    except (TypeError, OverflowError, ValueError):
+        return False
+    return elapsed >= wall_s + 1
+
+
+def _validate_completion(row: Mapping[str, object], stable_since: datetime) -> bool:
+    """Return True when a completion row passes all field validations."""
+    completion_id = row.get("id")
+    if not isinstance(completion_id, str) or not completion_id.strip():
+        return False
+    attempt = row.get("attempt")
+    if not _validate_id(attempt):
+        return False
+    wall_s = row.get("wall_s")
+    if not _validate_wall_s(wall_s):
+        return False
+    finish_str = row.get("finish")
+    return _validate_finish(finish_str, stable_since, cast(float, wall_s))
+
+
+def covers_attempts(rows: Iterable[Mapping[str, object]], stable_since: datetime) -> bool:
+    """Return True when local-code completions are safely covered exactly once.
+
+    A local code completion is a row with lane "local", job "code", and
+    result "review" or "failed".  Each must have a nonblank string id, a
+    plain positive integer attempt, an aware ISO finish time, and a finite
+    positive wall_s (never bool).  The elapsed seconds between stable_since
+    and finish must be at least wall_s + 1.  Duplicate (id, attempt) pairs
+    are rejected.  Non-mapping rows are ignored.  Returns False on any
+    malformed data.
+
+    Parameters
+    ----------
+    rows : Iterable[Mapping[str, object]]
+        Attempts already filtered by finish time into a measurement interval.
+    stable_since : datetime
+        UTC instant when the count was verified stable.
+
+    Returns:
+    -------
+    bool
+        True only if at least one local code completion exists and every
+        such completion is safely covered exactly once.
+    """
+    seen: set[tuple[str, int]] = set()
+    has_completion = False
+
+    for row in rows:
+        if not isinstance(row, Mapping):
+            return False
+
+        if not _is_completion(row):
+            continue
+
+        if not _validate_completion(row, stable_since):
+            return False
+
+        id_val = row["id"]
+        attempt_val = row["attempt"]
+        assert isinstance(id_val, str)
+        assert isinstance(attempt_val, int)
+        key = (id_val, attempt_val)
+        if key in seen:
+            return False
+        seen.add(key)
+        has_completion = True
+
+    return has_completion
