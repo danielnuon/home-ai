@@ -193,9 +193,10 @@ The parallel-agent benchmark runner (`scripts/local-coder/bench_parallel.py`) is
 decode is built (mb3c to mb11): with `--batch-decode` the model service decodes concurrent streams
 in one batch, and a failed batch is replaced by a fresh one. The MLX LaunchAgent requests batched
 decode with eight streams. The fixed 12-task benchmark ran with two, three and four workers
-on this Mac.
-Automatic allocation is off (see [ADR 0002](architecture/adr/0002-dynamic-agent-slots.md));
-the four-worker reference stays in use during the pass-rate check after a five-worker trial
+on this Mac. The four-worker reference stays in use during the pass-rate check after a
+five-worker trial underperformed. Automatic allocation is off. See the proposal in
+[ADR 0002](architecture/adr/0002-dynamic-agent-slots.md).
+`task_queue.py` passes its own type check (ty1). `make lint` does not type-check `scripts/`, so a
 spec that edits that file carries the `mypy` check itself.
 
 Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds the submitted copies.
