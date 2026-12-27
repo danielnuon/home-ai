@@ -70,20 +70,6 @@ def _check_pressure(samples: list[Mapping[str, object]]) -> bool:
     return False
 
 
-def _check_kill(attempts: list[Mapping[str, object]]) -> bool:
-    """Return True if any attempt has positive oom_kills or exit_137."""
-    for row in attempts:
-        if not isinstance(row, Mapping):
-            continue
-        ok = row.get("oom_kills")
-        ex = row.get("exit_137")
-        if isinstance(ok, int) and not isinstance(ok, bool) and ok > 0:
-            return True
-        if isinstance(ex, int) and not isinstance(ex, bool) and ex > 0:
-            return True
-    return False
-
-
 def _validate_samples(
     samples: list[Mapping[str, object]],
 ) -> tuple[list[Mapping[str, object]], bool]:
@@ -104,24 +90,6 @@ def _validate_samples(
             continue
         result.append(row)
     return result, has_invalid
-
-
-def _validate_attempts(
-    attempts: list[Mapping[str, object]],
-) -> list[Mapping[str, object]] | None:
-    """Validate attempts; return list or None if any row is invalid."""
-    result: list[Mapping[str, object]] = []
-    for row in attempts:
-        if not isinstance(row, Mapping):
-            return None
-        ok = row.get("oom_kills")
-        if not isinstance(ok, int) or isinstance(ok, bool) or ok < 0:
-            return None
-        ex = row.get("exit_137")
-        if not isinstance(ex, int) or isinstance(ex, bool) or ex < 0:
-            return None
-        result.append(row)
-    return result if len(result) > 0 else None
 
 
 def _check_attempts(
@@ -188,17 +156,11 @@ def memory_signal(
     if _check_pressure(sample_list):
         return "pressure"
 
-    if not attempt_list:
-        return "unknown"
-
     has_kill, has_invalid_attempt = _check_attempts(attempt_list)
     if has_kill:
         return "kill"
 
     valid_samples, has_invalid_sample = _validate_samples(sample_list)
-
-    if len(valid_samples) < 2:
-        return "unknown"
 
     prev_swap: int | float | None = None
     for row in valid_samples:
@@ -208,7 +170,12 @@ def memory_signal(
             return "swap"
         prev_swap = su_val
 
-    return "ok" if not has_invalid_sample and not has_invalid_attempt else "unknown"
+    if len(valid_samples) < 2:
+        return "unknown"
+
+    return (
+        "ok" if not has_invalid_sample and not has_invalid_attempt and attempt_list else "unknown"
+    )
 
 
 def _to_utc(dt: datetime) -> datetime:

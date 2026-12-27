@@ -1,10 +1,11 @@
 """Tests for memory_signal swap detection with gaps and chat_signal thresholds."""
 
+import importlib
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
-slot_evidence = __import__("importlib").import_module("slot_evidence")
+slot_evidence = importlib.import_module("slot_evidence")
 
 
 class TestSwapAroundMalformedRow:
@@ -21,12 +22,37 @@ class TestSwapAroundMalformedRow:
         assert slot_evidence.memory_signal(samples, attempts) == "swap"
 
     def test_swap_with_no_attempts(self) -> None:
-        """No attempts yields unknown even with valid samples."""
+        """Swap is detected with no attempts when samples show a rise."""
         samples = [
             {"pressure_level": 1, "swap_used_mb": 10},
             {"pressure_level": 1, "swap_used_mb": 11},
         ]
+        assert slot_evidence.memory_signal(samples, []) == "swap"
+
+    def test_no_attempt_flat_returns_unknown(self) -> None:
+        """No attempts with flat swap returns unknown."""
+        samples = [
+            {"pressure_level": 1, "swap_used_mb": 10},
+            {"pressure_level": 1, "swap_used_mb": 10},
+        ]
         assert slot_evidence.memory_signal(samples, []) == "unknown"
+
+    def test_swap_rise_across_gap_before_completion(self) -> None:
+        """Swap rise across a gap before first completion is detected."""
+        samples = [
+            {"pressure_level": 1, "swap_used_mb": 10},
+            {"pressure_level": 1, "swap_used_mb": "bad"},
+            {"pressure_level": 1, "swap_used_mb": 11},
+        ]
+        assert slot_evidence.memory_signal(samples, []) == "swap"
+
+    def test_pressure_alarm_without_attempts(self) -> None:
+        """Pressure alarm is detected without attempts."""
+        samples = [
+            {"pressure_level": 2, "swap_used_mb": 10},
+            {"pressure_level": 1, "swap_used_mb": 11},
+        ]
+        assert slot_evidence.memory_signal(samples, []) == "pressure"
 
     def test_swap_despite_invalid_kill_count(self) -> None:
         """Swap is detected when attempts have invalid oom_kills."""
@@ -83,11 +109,11 @@ class TestLargeIntComparison:
         assert slot_evidence.memory_signal(samples, attempts) == "unknown"
 
 
-class TestPrecedence:
-    """Kill and pressure take precedence over swap."""
+class TestPressureAndKill:
+    """Pressure and kill alarm precedence tests."""
 
-    def test_pressure_takes_precedence_over_swap(self) -> None:
-        """Pressure alarm takes precedence over swap."""
+    def test_pressure_with_valid_samples(self) -> None:
+        """Pressure is detected with valid samples and attempts."""
         samples = [
             {"pressure_level": 2, "swap_used_mb": 10},
             {"pressure_level": 1, "swap_used_mb": 11},
