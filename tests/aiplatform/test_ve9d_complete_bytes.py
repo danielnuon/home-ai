@@ -5,6 +5,7 @@ succeeds, one byte over fails with a generic problem, and a guarded reader
 that returns at most 37 bytes per os.read still indexes correctly.
 """
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -72,50 +73,77 @@ class TestCompleteBytesExactLimit:
         assert len(hits) == 1
         assert hits[0].rel == "notes/doc.md"
 
+        # The indexed digest covers every byte of the file
+        rows = index.conn.execute(
+            "SELECT digest, body FROM notes WHERE rel = ?", ("notes/doc.md",)
+        ).fetchall()
+        assert len(rows) == 1
+        stored_digest, _stored_body = rows[0]
+
+        file_path = root / "internal" / "notes" / "doc.md"
+        actual_bytes = file_path.read_bytes()
+        expected_digest = hashlib.sha256(actual_bytes).hexdigest()
+        assert stored_digest == expected_digest
+
 
 class TestCompleteBytesOverLimit:
     """A note one byte over MAX_NOTE_BYTES is rejected."""
 
     def test_one_byte_over_fails(self, tmp_path: Path) -> None:
         """A note exceeding MAX_NOTE_BYTES by one byte is rejected with a problem."""
-        base = _note_content("Over Limit Note", "content")
-        body = "x" * (MAX_NOTE_BYTES - len(base.encode("utf-8")) + 1)
-        full_text = base + body
-        assert len(full_text.encode("utf-8")) == MAX_NOTE_BYTES + 1
+        # Build a synthetic note of exactly MAX_NOTE_BYTES containing
+        # baseline-term, the Over Limit Note title, and content marker.
+        preamble = _note_content("Over Limit Note", "baseline-term content")
+        filler = "x" * (MAX_NOTE_BYTES - len(preamble.encode("utf-8")))
+        full_text = preamble + filler
+        assert len(full_text.encode("utf-8")) == MAX_NOTE_BYTES
 
         root = _make_vault(
             tmp_path,
             DataClass.INTERNAL,
             {"doc.md": full_text},
         )
-        _make_index(root, DataClass.INTERNAL)
+        index = _make_index(root, DataClass.INTERNAL)
 
-        # First scan to index a baseline note
-        base_note = _note_content("Baseline Note", "baseline-term")
-        root2 = _make_vault(
-            tmp_path,
-            DataClass.INTERNAL,
-            {"baseline.md": base_note},
-        )
-        # Rebuild vault with both
-        class_path = class_dir(root2, DataClass.INTERNAL)
-        notes_dir = class_path / "notes"
-        (notes_dir / "baseline.md").write_text(base_note, encoding="utf-8")
-        (notes_dir / "doc.md").write_text(full_text, encoding="utf-8")
-
-        index2 = _make_index(root2, DataClass.INTERNAL)
-        report = scan_class(root2, DataClass.INTERNAL, index2)
-
-        assert report.problems == 1
-        assert report.indexed == 0
+        # First scan: the exact-limit note should succeed.
+        report = scan_class(root, DataClass.INTERNAL, index)
+        assert report.indexed == 1
+        assert report.problems == 0
         assert report.unchanged == 0
 
-        # Old note and FTS term are gone
-        old_hits = index2.search("baseline-term")
+        hits = index.search("baseline-term")
+        assert len(hits) == 1
+        assert hits[0].rel == "notes/doc.md"
+
+        # Save mtime_ns before appending.
+        file_path = root / "internal" / "notes" / "doc.md"
+        stat_before = os.stat(file_path)
+        mtime_ns_before = stat_before.st_mtime_ns
+
+        # Append exactly one ASCII space byte.
+        with open(file_path, "ab") as f:
+            f.write(b" ")
+
+        # Restore the original mtime so the timestamp is unchanged.
+        os.utime(file_path, ns=(mtime_ns_before, mtime_ns_before))
+
+        # Assert exact byte count and unchanged timestamp.
+        stat_after = os.stat(file_path)
+        assert stat_after.st_size == MAX_NOTE_BYTES + 1
+        assert stat_after.st_mtime_ns == mtime_ns_before
+
+        # Scan again: now it is over-limit and should fail.
+        report2 = scan_class(root, DataClass.INTERNAL, index)
+        assert report2.problems == 1
+        assert report2.indexed == 0
+        assert report2.unchanged == 0
+
+        # Old note and FTS term are gone.
+        old_hits = index.search("baseline-term")
         assert len(old_hits) == 0
 
-        # Problem message is short and generic, no title or note contents
-        rows = index2.conn.execute(
+        # Problem message is short and generic, no title or note contents.
+        rows = index.conn.execute(
             "SELECT message FROM problems WHERE rel = ?", ("notes/doc.md",)
         ).fetchall()
         assert len(rows) == 1
@@ -148,14 +176,12 @@ class TestCompleteBytesTruncatedRead:
 
         def limited_read(fd: int, n: int) -> bytes:
             """Read at most 37 bytes regardless of n."""
-            data = original_read(fd, n)
-            if len(data) > 37:
-                return data[:37]
-            return data
+            return original_read(fd, min(n, 37))
 
-        monkeypatch.setattr(os, "read", limited_read)
-
-        report = scan_class(root, DataClass.INTERNAL, index)
+        # Scope the monkeypatch with monkeypatch.context around the scan only.
+        with monkeypatch.context() as mp:
+            mp.setattr(os, "read", limited_read)
+            report = scan_class(root, DataClass.INTERNAL, index)
 
         assert report.indexed == 1
         assert report.problems == 0
@@ -170,8 +196,6 @@ class TestCompleteBytesTruncatedRead:
         # Read the actual file bytes and verify digest
         file_path = root / "internal" / "notes" / "doc.md"
         actual_bytes = file_path.read_bytes()
-        import hashlib
-
         expected_digest = hashlib.sha256(actual_bytes).hexdigest()
         assert stored_digest == expected_digest
 
