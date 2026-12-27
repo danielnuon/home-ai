@@ -671,3 +671,46 @@ test("a finished list that was cut says how many there are", async () => {
   expect(await screen.findByRole("link", { name: "Finished 869" })).toBeInTheDocument();
   expect(screen.getByText(/The newest 2 of 869\./)).toBeInTheDocument();
 });
+
+test("workers_pinned true with reason pinned shows Manual with agent slots", async () => {
+  queueAnd({}, { workers: 4, workers_pinned: true, workers_reason: "pinned", workers_since: NOW });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+  expect(screen.getByText(/4 agent slots · Manual/)).toBeInTheDocument();
+});
+
+test("workers_reason command line shows Command line with agent slot", async () => {
+  queueAnd({}, { workers: 1, workers_reason: "command_line" });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+  expect(screen.getByText(/1 agent slot · Command line/)).toBeInTheDocument();
+});
+
+test("default pinned false shows Default with agent slots", async () => {
+  queueAnd({}, { workers: 2, workers_pinned: false });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+  expect(screen.getByText(/2 agent slots · Default/)).toBeInTheDocument();
+});
+
+test("old reports with workers_since in the past do not claim the current setting", async () => {
+  const oldSince = new Date(Date.now() - 86400_000).toISOString();
+  queueAnd({}, { workers: 4, workers_pinned: true, workers_reason: "pinned", workers_since: oldSince });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+  expect(screen.queryByText(/4 agent slots · Manual/)).not.toBeInTheDocument();
+});
+
+test("stale reports do not claim the current setting", async () => {
+  queueAnd({}, { stale: true, workers: 4, workers_pinned: true, workers_reason: "pinned" });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+  expect(screen.queryByText(/4 agent slots · Manual/)).not.toBeInTheDocument();
+});
+
+test("unknown reason PRIVATE SENTINEL does not claim the current setting", async () => {
+  queueAnd({}, { workers: 4, workers_pinned: true, workers_reason: "PRIVATE SENTINEL" });
+  renderPage(<LocalAgents />, "/agents");
+  expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+  expect(screen.queryByText(/4 agent slots · Manual/)).not.toBeInTheDocument();
+});
