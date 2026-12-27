@@ -56,7 +56,10 @@ class TestPytestBasic:
 
     def test_failed_with_message(self) -> None:
         """A FAILED line with a message produces a record."""
-        text = "FAILED tests/x.py::test_a - assertion failed"
+        text = (
+            "================ short test summary info ================\n"
+            "FAILED tests/x.py::test_a - assertion failed"
+        )
         records = pytest_records(text, "test-repo")
         assert len(records) == 1
         rec = records[0]
@@ -73,7 +76,9 @@ class TestPytestBasic:
 
     def test_failed_without_message(self) -> None:
         """A FAILED line without a message produces a record."""
-        text = "FAILED tests/x.py::test_a"
+        text = (
+            "================ short test summary info ================\nFAILED tests/x.py::test_a"
+        )
         records = pytest_records(text, "test-repo")
         assert len(records) == 1
         rec = records[0]
@@ -82,7 +87,10 @@ class TestPytestBasic:
 
     def test_failed_parametrized_id_with_spaces(self) -> None:
         """A parametrized id that contains spaces is handled."""
-        text = "FAILED tests/x.py::test_a[1] - assertion failed"
+        text = (
+            "================ short test summary info ================\n"
+            "FAILED tests/x.py::test_a[1] - assertion failed"
+        )
         records = pytest_records(text, "test-repo")
         assert len(records) == 1
         rec = records[0]
@@ -91,7 +99,7 @@ class TestPytestBasic:
 
     def test_error_for_file(self) -> None:
         """An ERROR line for a file produces a record with rule pytest:collection."""
-        text = "ERROR tests/x.py"
+        text = "================ short test summary info ================\nERROR tests/x.py"
         records = pytest_records(text, "test-repo")
         assert len(records) == 1
         rec = records[0]
@@ -101,7 +109,10 @@ class TestPytestBasic:
 
     def test_error_with_colon(self) -> None:
         """An ERROR line with :: in the node."""
-        text = "ERROR tests/x.py::test_b - setup error"
+        text = (
+            "================ short test summary info ================\n"
+            "ERROR tests/x.py::test_b - setup error"
+        )
         records = pytest_records(text, "test-repo")
         assert len(records) == 1
         rec = records[0]
@@ -112,6 +123,7 @@ class TestPytestBasic:
     def test_repeated_line(self) -> None:
         """A repeated FAILED line gives one record."""
         text = (
+            "================ short test summary info ================\n"
             "FAILED tests/x.py::test_a - assertion failed\n"
             "FAILED tests/x.py::test_a - assertion failed"
         )
@@ -126,7 +138,10 @@ class TestPytestBasic:
 
     def test_evidence_is_exactly_node_id(self) -> None:
         """The evidence of a failure is exactly the node id."""
-        text = "FAILED tests/x.py::test_a - assertion failed"
+        text = (
+            "================ short test summary info ================\n"
+            "FAILED tests/x.py::test_a - assertion failed"
+        )
         records = pytest_records(text, "test-repo")
         assert len(records) == 1
         assert records[0].evidence == ("tests/x.py::test_a",)
@@ -139,13 +154,79 @@ class TestLongTruncation:
         """Two 300-character test names that differ only at the end have different fingerprints."""
         name1 = "test_" + "a" * 290 + "b"
         name2 = "test_" + "a" * 290 + "c"
-        text1 = f"FAILED tests/x.py::{name1} - msg"
-        text2 = f"FAILED tests/x.py::{name2} - msg"
+        text1 = (
+            "================ short test summary info ================\n"
+            f"FAILED tests/x.py::{name1} - msg"
+        )
+        text2 = (
+            "================ short test summary info ================\n"
+            f"FAILED tests/x.py::{name2} - msg"
+        )
         records1 = pytest_records(text1, "test-repo")
         records2 = pytest_records(text2, "test-repo")
         assert len(records1) == 1
         assert len(records2) == 1
         assert records1[0].fingerprint != records2[0].fingerprint
+
+
+class TestPytestHeadings:
+    """Pytest heading handling and edge cases."""
+
+    def test_missing_heading_still_works(self) -> None:
+        """Without a heading, all FAILED/ERROR lines are processed."""
+        text = "FAILED tests/x.py::test_a - assertion failed"
+        records = pytest_records(text, "test-repo")
+        assert len(records) == 1
+        rec = records[0]
+        assert rec.rule == "pytest:test_a"
+        assert rec.detail == "assertion failed"
+
+    def test_two_headings_only_after_last(self) -> None:
+        """Only lines after the last heading are processed."""
+        text = (
+            "================ short test summary info ================\n"
+            "FAILED tests/x.py::test_a - before heading\n"
+            "================ short test summary info ================\n"
+            "FAILED tests/x.py::test_b - after heading\n"
+        )
+        records = pytest_records(text, "test-repo")
+        assert len(records) == 1
+        assert records[0].rule == "pytest:test_b"
+
+    def test_error_before_heading_ignored(self) -> None:
+        """ERROR lines before the heading are excluded."""
+        text = (
+            "ERROR tests/x.py::test_a - collection error\n"
+            "================ short test summary info ================\n"
+            "FAILED tests/x.py::test_b - assertion failed\n"
+        )
+        records = pytest_records(text, "test-repo")
+        assert len(records) == 1
+        assert records[0].rule == "pytest:test_b"
+
+    def test_5000_char_message_clipped_to_4000(self) -> None:
+        """A 5000-character message produces a 4000-character detail."""
+        long_msg = "x" * 5000
+        text = (
+            "================ short test summary info ================\n"
+            f"FAILED tests/x.py::test_a - {long_msg}"
+        )
+        records = pytest_records(text, "test-repo")
+        assert len(records) == 1
+        assert len(records[0].detail) == 4000
+
+    def test_600_char_node_clipped_to_500(self) -> None:
+        """A 600-character node id is clipped to 500 characters."""
+        long_node = "test_" + "a" * 595
+        assert len(long_node) == 600
+        text = (
+            "================ short test summary info ================\n"
+            f"FAILED tests/x.py::{long_node} - msg"
+        )
+        records = pytest_records(text, "test-repo")
+        assert len(records) == 1
+        assert len(records[0].evidence) == 1
+        assert len(records[0].evidence[0]) == 500
 
 
 class TestUnsafePaths:

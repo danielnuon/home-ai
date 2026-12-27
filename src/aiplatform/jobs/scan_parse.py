@@ -304,15 +304,52 @@ def vulture_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     return tuple(results)
 
 
-_PYTEST_FAILED = re.compile(r"^FAILED (?P<node>.+?)(?: - (?P<message>.+))?$")
-_PYTEST_ERROR = re.compile(r"^ERROR (?P<node>.+?)(?: - (?P<message>.+))?$")
+_HEADING = re.compile(r"^={2,}\s*(.+?)\s*={2,}$")
+
+
+def _parse_pytest_prefix(prefix: str) -> tuple[str, str, str] | None:
+    """Parse a FAILED or ERROR prefix into (node, path, rule_part).
+
+    Returns None when *prefix* is neither FAILED nor ERROR, or when
+    a FAILED node lacks ``::``.
+
+    Args:
+        prefix: The text before " - " in a pytest short-summary line.
+
+    Returns:
+        A tuple of (node, path, rule_part) or ``None``.
+    """
+    if prefix.startswith("FAILED "):
+        node = prefix[7:]
+        if "::" not in node:
+            return None
+        path = node.split("::")[0]
+        rule_part = node[node.index("::") + 2 :]
+        return node, path, rule_part
+
+    if prefix.startswith("ERROR "):
+        node = prefix[6:]
+        if "::" in node:
+            path = node.split("::")[0]
+            rule_part = node[node.index("::") + 2 :]
+        else:
+            path = node
+            rule_part = "collection"
+        return node, path, rule_part
+
+    return None
 
 
 def pytest_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     """Parse pytest short-summary output into FindingRecord tuples.
 
-    Only lines starting with ``FAILED `` or ``ERROR `` are considered.
-    Failed nodes must contain ``::``.  Duplicate node ids produce one record.
+    Only lines after the last pytest heading (a line of ``=`` surrounding
+    ``short test summary info``) are considered.  Lines before the heading
+    are ignored even if they look like ``FAILED`` or ``ERROR`` lines.
+    Failed nodes must contain ``::``.  Duplicate node ids produce one
+    record.  Node identifiers longer than 2000 characters are skipped.
+    The detail field is clipped to ``LIMITS['detail']`` and the evidence
+    node id is clipped to ``LIMITS['item']`` via ``_cut``.
 
     Args:
         text: The short-summary portion of pytest output.
@@ -323,66 +360,60 @@ def pytest_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     """
     seen_nodes: dict[str, dict[str, Any]] = {}
 
-    for raw_line in text.splitlines():
+    lines = text.splitlines()
+
+    # Find the last pytest heading line index
+    heading_idx = -1
+    for i, raw_line in enumerate(lines):
+        stripped = raw_line.strip().strip("=").strip()
+        if stripped == "short test summary info":
+            heading_idx = i
+
+    for i, raw_line in enumerate(lines):
+        # Skip lines at or before the last heading
+        if heading_idx >= 0 and i <= heading_idx:
+            continue
+
         line = _scrub(raw_line)
 
-        m = _PYTEST_FAILED.match(line)
-        if m is not None:
-            node = m.group("node")
-            message = m.group("message") or ""
-            if "::" not in node:
-                continue
-            path = node.split("::")[0]
-            rule_part = node[node.index("::") + 2 :]
-            rule = f"pytest:{rule_part}"
-            title = f"{node} fails"
-            detail = message
-            evidence = node
-            cat = "bug"
-            severity, confidence, br, eff = 4, 5, 3, 2
+        # Partition at first " - " to get prefix and message
+        prefix, _, message = line.partition(" - ")
 
-        else:
-            m = _PYTEST_ERROR.match(line)
-            if m is None:
-                continue
-            node = m.group("node")
-            message = m.group("message") or ""
-            if "::" in node:
-                path = node.split("::")[0]
-                rule_part = node[node.index("::") + 2 :]
-            else:
-                path = node
-                rule_part = "collection"
-            rule = f"pytest:{rule_part}"
-            title = f"{node} fails"
-            detail = message
-            evidence = node
-            cat = "bug"
-            severity, confidence, br, eff = 4, 5, 3, 2
+        info = _parse_pytest_prefix(prefix)
+        if info is None:
+            continue
+
+        node, path, rule_part = info
+
+        # Skip nodes longer than 2000 chars
+        if len(node) > 2000:
+            continue
+
+        message = message.strip()
 
         if node in seen_nodes:
             continue
 
-        rule = _truncate_sha(rule, "rule")
-        title = _truncate_sha(title, "title")
+        rule = _truncate_sha(f"pytest:{rule_part}", "rule")
+        title = _truncate_sha(f"{node} fails", "title")
 
         seen_nodes[node] = {
             "rule": rule,
-            "category": cat,
+            "category": "bug",
             "title": title,
-            "detail": detail,
+            "detail": _cut(message, "detail"),
             "location": path,
-            "severity": severity,
-            "confidence": confidence,
-            "blast_radius": br,
-            "effort": eff,
-            "evidence": [evidence],
+            "severity": 4,
+            "confidence": 5,
+            "blast_radius": 3,
+            "effort": 2,
+            "evidence": [_cut(node, "item")],
         }
 
     results: list[FindingRecord] = []
-    for info in seen_nodes.values():
+    for record_info in seen_nodes.values():
         try:
-            parsed = parse_record(json.dumps(info, ensure_ascii=False), repo)
+            parsed = parse_record(json.dumps(record_info, ensure_ascii=False), repo)
             results.append(parsed)
         except ValueError:
             pass
