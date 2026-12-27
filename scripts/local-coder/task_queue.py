@@ -2864,6 +2864,49 @@ def restart_requested(root: Path) -> bool:
     return (root / "control" / "supervisor.restart").is_file()
 
 
+def seed_git(repo: Path, index: Path, *args: str, stdin: str = "") -> str:
+    """Run a git command in ``repo`` with a disposable index and fixed identity.
+
+    ``env`` is a copy of ``os.environ`` with the following overrides:
+
+    - ``GIT_INDEX_FILE`` set to ``str(index)``
+    - ``GIT_AUTHOR_NAME`` and ``GIT_COMMITTER_NAME`` both set to ``"queue"``
+    - ``GIT_AUTHOR_EMAIL`` and ``GIT_COMMITTER_EMAIL`` both set to ``"queue@localhost"``
+    - ``GIT_AUTHOR_DATE`` and ``GIT_COMMITTER_DATE`` both set to ``"2026-01-01T00:00:00Z"``
+
+    The command is ``git -C <repo>`` followed by ``*args``. ``stdin`` is passed
+    as ``input`` (default ``""``). The call never uses ``shell=True``. On failure
+    it raises ``subprocess.CalledProcessError``. The call has a 60-second timeout.
+    The returned string is the unstripped stdout.
+
+    Args:
+        repo: The repository path.
+        index: The disposable index path.
+        *args: Git subcommand and arguments.
+        stdin: Standard input for the command (default ``""``).
+
+    Returns:
+        The command's stdout unchanged.
+    """
+    env = os.environ.copy()
+    env["GIT_INDEX_FILE"] = str(index)
+    env["GIT_AUTHOR_NAME"] = "queue"
+    env["GIT_COMMITTER_NAME"] = "queue"
+    env["GIT_AUTHOR_EMAIL"] = "queue@localhost"
+    env["GIT_COMMITTER_EMAIL"] = "queue@localhost"
+    env["GIT_AUTHOR_DATE"] = "2026-01-01T00:00:00Z"
+    env["GIT_COMMITTER_DATE"] = "2026-01-01T00:00:00Z"
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+        env=env,
+    ).stdout
+
+
 def worker_count(root: Path) -> int:
     """Parallel tasks to run: the number in ``<root>/workers``, else :data:`WORKERS_DEFAULT`.
 
