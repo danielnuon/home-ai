@@ -5,25 +5,25 @@ scaling step should pass based on comparable first-attempt window measurements.
 No live changes, no I/O, no state.
 """
 
+import sys
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 
 
-def _is_valid_number(value: object, allow_bool: bool = False) -> bool:
+def _is_valid_number(value: object) -> bool:
     """Return True if *value* is a finite non-negative int or float.
 
     Args:
         value: The value to check.
-        allow_bool: If False (default), reject bools even though they are ints.
 
     Returns:
         True if the value is a valid number.
     """
-    if allow_bool and isinstance(value, bool):
-        return True
     if isinstance(value, bool):
         return False
     if not isinstance(value, (int, float)):
+        return False
+    if isinstance(value, int) and (value > sys.float_info.max or value < 0):
         return False
     if not isfinite(value):
         return False
@@ -74,7 +74,7 @@ def trial_verdict(  # noqa: PLR0913,PLR0912,PLR0911,C901,PLR0917
 
     # Validate all float args: finite non-negative, no bools
     for _arg_val in (speed_ratio, hourly_ratio, baseline_pass, trial_pass, median_tps):
-        if not _is_valid_number(_arg_val, allow_bool=False):
+        if not _is_valid_number(_arg_val):
             return "unknown"
 
     # Pass rates must be <= 1
