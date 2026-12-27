@@ -4,7 +4,6 @@ Provides ``load_passages`` to read approved files and ``GuideLibrary``
 to index them and answer queries via Wayfinder search.
 """
 
-import contextlib
 import os
 import re
 import stat
@@ -59,12 +58,44 @@ def _strip_front_matter(text: str) -> str:
         The text with the front-matter block removed, if present.
     """
     lines = text.split("\n")
-    if not lines or lines[0] != "---":
+    stripped_lines = [line.rstrip("\r") for line in lines]
+    if not stripped_lines or stripped_lines[0] != "---":
         return text
-    for i in range(1, len(lines)):
-        if lines[i] == "---":
+    for i in range(1, len(stripped_lines)):
+        if stripped_lines[i] == "---":
             return "\n".join(lines[i + 1 :])
     return text
+
+
+def _read_file_bytes(fd: int) -> bytes | None:
+    """Read file descriptor bytes to EOF, bounded by MAX_DOC_BYTES + 1.
+
+    Reads in a loop up to MAX_DOC_BYTES + 1 total bytes.  Returns
+    ``None`` if the file is over the limit or on any I/O error.
+
+    Args:
+        fd: An open file descriptor.
+
+    Returns:
+        The file bytes, or ``None`` if over-limit or an error occurred.
+    """
+    total = 0
+    raw = bytearray()
+    while True:
+        remaining = MAX_DOC_BYTES + 1 - total
+        if remaining <= 0:
+            break
+        try:
+            chunk = os.read(fd, remaining)
+        except OSError:
+            return None
+        if not chunk:
+            break
+        raw.extend(chunk)
+        total += len(chunk)
+        if total > MAX_DOC_BYTES:
+            return None
+    return bytes(raw)
 
 
 def load_passages(root: Path) -> list[dict[str, str]]:
@@ -86,6 +117,7 @@ def load_passages(root: Path) -> list[dict[str, str]]:
     passages: list[dict[str, str]] = []
     for label, rel_path in APPROVED:
         full_path = root / rel_path
+        fd: int | None = None
         try:
             fd = os.open(str(full_path), os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY)
         except OSError:
@@ -93,20 +125,18 @@ def load_passages(root: Path) -> list[dict[str, str]]:
         try:
             st = os.fstat(fd)
             if not stat_is_regular(st):
-                os.close(fd)
                 continue
             if st.st_size > MAX_DOC_BYTES:
-                os.close(fd)
                 continue
-            raw = os.read(fd, MAX_DOC_BYTES + 1)
-            os.close(fd)
-            if len(raw) > MAX_DOC_BYTES:
+            raw = _read_file_bytes(fd)
+            if raw is None:
                 continue
             text = raw.decode("utf-8")
         except (OSError, UnicodeDecodeError):
-            with contextlib.suppress(OSError):
-                os.close(fd)
             continue
+        finally:
+            if fd is not None:
+                os.close(fd)
         text = _strip_front_matter(text)
         if not text:
             continue
@@ -171,4 +201,6 @@ class GuideLibrary:
             return []
 
         search_query = " ".join(words)
-        return wayfinder.search(self._index, search_query, k)
+        results = wayfinder.search(self._index, search_query, k)
+        # Return independent dict copies so editing one cannot affect future calls
+        return [dict(r) for r in results]
