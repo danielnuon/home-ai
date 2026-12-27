@@ -4,6 +4,7 @@ import importlib.util
 import plistlib
 import sys
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 
@@ -14,6 +15,12 @@ tq = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(tq)
 
 MARKER = "made-up-marker"
+
+
+class _QueueRoot(Protocol):
+    """Private protocol for the queue root."""
+
+    root: Path
 
 
 @pytest.fixture
@@ -101,7 +108,7 @@ def test_only_the_supervisor_reads_the_outbox(
     plan_work_calls: list[bool] = []
     plan_root: Path | None = None
 
-    def _record_plan_work(q: object) -> None:
+    def _record_plan_work(q: _QueueRoot) -> None:
         """Record whether the synthetic request already exists in work."""
         nonlocal plan_root
         plan_root = q.root
