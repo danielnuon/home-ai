@@ -174,7 +174,14 @@ merge on `origin/main` and its CI run before applying controls. The private `HAN
 to the checkout records the active worktrees, outstanding checks and queue gates for the next
 Codex or Claude session. Keep that file and the queue's run logs off GitHub.
 
+The offline slot_metrics.py and agent_slots.py functions compare a measured trial against its
+preceding count and use four workers as the fixed quality baseline. The combined decode estimate
+is only a proxy. Automatic allocation is off. At least twenty comparable completions are required
+before moving up. This lets a person manually verify slot changes without relying on an allocator.
+See the proposal at architecture/adr/0002-dynamic-agent-slots.md for the full targets.
+
 | Batch | State |
+
 | --- | --- |
 | Diff checks | dc2–dc4 and the correction retain the protected-path and pattern functions, including for one-shot iterators. The test fixtures for brief and vault routes now use isolated paths. |
 | Factory | The GitHub client, ledger and review selection are implemented. Review and rework specs and post-install evidence are implemented. The queue integration plan still needs mu4 on main. Review its drafts before dispatching any code. |
