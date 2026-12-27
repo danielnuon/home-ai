@@ -36,17 +36,30 @@ class TestRescanPopulatedOldIndex:
         idx = _make_index_old(tmp_path, DataClass.INTERNAL)
         idx.conn.execute(
             "INSERT INTO notes (rel, type, title, body, mtime) VALUES (?, ?, ?, ?, ?)",
-            ("doc.md", "note", "Test Note", "stale body text", original_mtime),
+            ("notes/doc.md", "note", "Test Note", "stale body text", original_mtime),
         )
 
         # Run migrate twice on the same index
         idx.migrate()
         idx.migrate()
 
+        # After migrate: exactly one row for notes/doc.md with original mtime,
+        # exact original stored body, and digest empty string.
+        rows = idx.conn.execute(
+            "SELECT rel, mtime, body, digest FROM notes WHERE rel = ?",
+            ("notes/doc.md",),
+        ).fetchall()
+        assert len(rows) == 1
+        assert rows[0][0] == "notes/doc.md"
+        assert rows[0][1] == original_mtime
+        assert rows[0][2] == "stale body text"
+        assert rows[0][3] == ""
+
         # Scan: should detect the file as changed (digest differs) and update once
         report = scan_class(tmp_path, DataClass.INTERNAL, idx)
         assert report.indexed == 1
         assert report.unchanged == 0
+        assert report.removed == 0
 
         # Verify the digest stored is sha256 of the complete raw file bytes
         expected_digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
@@ -59,6 +72,7 @@ class TestRescanPopulatedOldIndex:
         report = scan_class(tmp_path, DataClass.INTERNAL, idx)
         assert report.indexed == 0
         assert report.unchanged == 1
+        assert report.removed == 0
 
         # The search word from the note body must be visible
         search_result = idx.conn.execute(
@@ -82,15 +96,28 @@ class TestRescanPopulatedOldIndex:
         idx = _make_index_old(tmp_path, DataClass.INTERNAL)
         idx.conn.execute(
             "INSERT INTO notes (rel, type, title, body, mtime) VALUES (?, ?, ?, ?, ?)",
-            ("doc.md", "note", "Test Note", first_body, os.stat(file_path).st_mtime),
+            ("notes/doc.md", "note", "Test Note", first_body, os.stat(file_path).st_mtime),
         )
         idx.migrate()
         idx.migrate()
+
+        # After migrate: exactly one row for notes/doc.md with original mtime,
+        # exact original stored body, and digest empty string.
+        rows = idx.conn.execute(
+            "SELECT rel, mtime, body, digest FROM notes WHERE rel = ?",
+            ("notes/doc.md",),
+        ).fetchall()
+        assert len(rows) == 1
+        assert rows[0][0] == "notes/doc.md"
+        assert rows[0][1] == os.stat(file_path).st_mtime
+        assert rows[0][2] == first_body
+        assert rows[0][3] == ""
 
         # Scan to index the first note
         report = scan_class(tmp_path, DataClass.INTERNAL, idx)
         assert report.indexed == 1
         assert report.unchanged == 0
+        assert report.removed == 0
 
         # Verify first word is present
         r = idx.conn.execute("SELECT rel FROM notes_fts WHERE notes_fts MATCH 'jumps'").fetchall()
@@ -120,6 +147,7 @@ class TestRescanPopulatedOldIndex:
         report = scan_class(tmp_path, DataClass.INTERNAL, idx)
         assert report.indexed == 1
         assert report.unchanged == 0
+        assert report.removed == 0
 
         # Verify digest updated
         expected_digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
@@ -145,6 +173,7 @@ class TestRescanPopulatedOldIndex:
         report = scan_class(tmp_path, DataClass.INTERNAL, idx)
         assert report.indexed == 0
         assert report.unchanged == 1
+        assert report.removed == 0
 
 
 class TestMigrateSourceHash:
