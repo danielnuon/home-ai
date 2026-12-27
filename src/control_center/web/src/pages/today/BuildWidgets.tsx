@@ -77,15 +77,17 @@ export function Focus({ progress }: { progress: BuildProgress }) {
   return (
     <div className="stack build-focus" style={{ ["--gap" as string]: "var(--space-1)" }}>
       <span className="muted small">
-        <span className="live-dot" aria-hidden="true" />
-        Now · Phase {progress.focus.phase}, slice {progress.focus.slice}
+        Phase {progress.focus.phase}, slice {progress.focus.slice}
       </span>
       <span className="row-title">{progress.focus.title}</span>
-      {phase?.slices_total != null && (
+      {phase?.slices_total != null ? (
         <span className="muted small">
           {phase.slices_done} of {phase.slices_total} slices merged
         </span>
+      ) : (
+        <span className="muted small">In progress</span>
       )}
+      <span className="muted tiny">Plan updated {progress.updated}</span>
     </div>
   );
 }
@@ -128,9 +130,7 @@ function BuildFull({ progress }: { progress: BuildProgress }) {
             </ul>
           </div>
         </div>
-        <span className="muted tiny">
-          Shown until the system is built · updated {progress.updated}
-        </span>
+        <span className="muted tiny">Shown until the system is built</span>
       </div>
     </Section>
   );

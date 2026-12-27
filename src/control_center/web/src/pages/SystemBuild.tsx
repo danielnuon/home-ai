@@ -64,10 +64,22 @@ function Phases({ progress }: { progress: BuildProgress }) {
       <div className="card stack build-card">
         <Focus progress={progress} />
         <PhaseRail progress={progress} />
+        {progress.focus.note && (
+          <p className="muted small">{progress.focus.note}</p>
+        )}
         <span className="muted small">
-          {done} of {total} required phases done · updated {progress.updated}
+          {done} of {total} required phases done
         </span>
       </div>
+      {progress.next.length > 0 && (
+        <Section title="Next steps">
+          <ul className="build-list small">
+            {progress.next.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </Section>
+      )}
       {GROUPS.map(({ state, title }) => {
         const phases = progress.phases.filter((phase) => phase.state === state);
         if (phases.length === 0) return null;
