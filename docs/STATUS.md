@@ -248,8 +248,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
 - **Proactive Atlas** (decision 265, spec v2 §15): mostly not built, and it waits for the first
-  working version. Written, but not joined to anything yet: the candidate rules (ag5), the gate's
-  `vault.apply` for the vault service only (ag7) and the times to look (ag15, ag15b). Atlas may look and suggest; every change needs an approval and has an undo.
+  working version. Written, but not joined to anything yet: the candidate rules (ag5),
+  the selection of up to 20 notes across rules per turn (ag6), the gate's
+  `vault.apply` for the vault service only (ag7) and the times to look (ag15, ag15b).
+  The job still needs wiring. Atlas may look and suggest; every change needs an approval
+  and has an undo.
   Its persona file no longer grants any tool that changes something. The vault's change journal comes
   first (uc1 to uc9). The Owner approved the pictures, and the rest is specified for the queue behind
   the first-version work: the suggestion store and exact edits (ag1 to ag4), candidate rules (ag5,
