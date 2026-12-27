@@ -49,7 +49,11 @@ export function PhaseRail({ progress }: { progress: BuildProgress }) {
           className={`phase phase-${phase.state}${phase.id === progress.focus.phase ? " focus" : ""}`}
           title={phaseWords(phase)}
         >
-          <span className="phase-step" aria-hidden="true">
+          <span
+            className="phase-step"
+            aria-hidden="true"
+            data-unmeasured={phase.state === "building" && phase.slices_total === null ? "" : undefined}
+          >
             <span style={{ transform: `scaleY(${share(phase)})` }} />
           </span>
           <span className="phase-id" aria-hidden="true">

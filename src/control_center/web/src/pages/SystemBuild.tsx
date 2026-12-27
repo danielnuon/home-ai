@@ -64,9 +64,7 @@ function Phases({ progress }: { progress: BuildProgress }) {
       <div className="card stack build-card">
         <Focus progress={progress} />
         <PhaseRail progress={progress} />
-        {progress.focus.note && (
-          <p className="muted small">{progress.focus.note}</p>
-        )}
+        {progress.focus.note && <p className="muted small">{progress.focus.note}</p>}
         <span className="muted small">
           {done} of {total} required phases done
         </span>
