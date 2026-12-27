@@ -9,8 +9,6 @@ from fractions import Fraction
 _VALID_RESULTS = frozenset(("review", "failed"))
 _VALID_RISKS = frozenset(("R0", "R1", "R2"))
 
-_RETRY = object()
-
 
 def _validate_pair(val: object) -> bool:
     """Return True when *val* is a pair of plain ints with valid bounds."""
@@ -68,25 +66,9 @@ def matched_quality(
     return float(baseline_frac), float(reweighted)
 
 
-def _is_valid_row(row: object) -> bool:
-    """Return True when *row* is a valid code/local/review-or-failed row."""
-    if not isinstance(row, Mapping):
-        return False
-    return (
-        row.get("job") == "code"
-        and row.get("lane") == "local"
-        and row.get("result") in _VALID_RESULTS
-    )
-
-
 def _is_plain_positive_int(val: object) -> bool:
     """Return True when *val* is a plain int (not bool) >= 1."""
     return isinstance(val, int) and not isinstance(val, bool) and val >= 1
-
-
-def _is_first_attempt(val: object) -> bool:
-    """Return True when *val* is a plain int equal to 1."""
-    return isinstance(val, int) and not isinstance(val, bool) and val == 1
 
 
 def _is_nonempty_str(val: object) -> bool:
@@ -96,31 +78,46 @@ def _is_nonempty_str(val: object) -> bool:
 
 def _is_valid_risk(val: object) -> bool:
     """Return True when *val* is one of R0, R1 or R2."""
-    return val in _VALID_RISKS
+    return isinstance(val, str) and val in _VALID_RISKS
+
+
+def _row_matches_filter(row: Mapping[str, object]) -> bool:
+    """Return True when *row* has job=code, lane=local, result valid."""
+    job = row.get("job")
+    lane = row.get("lane")
+    result_val = row.get("result")
+    if not isinstance(job, str) or job != "code":
+        return False
+    if not isinstance(lane, str) or lane != "local":
+        return False
+    return isinstance(result_val, str) and result_val in _VALID_RESULTS
 
 
 def _process_row(
-    row: Mapping[str, object], risks: Mapping[str, str], seen: set[str]
-) -> tuple[str, bool] | object | None:
-    """Process a single row.
+    row: Mapping[str, object],
+    seen: set[str],
+    risks: Mapping[str, str],
+) -> tuple[str, bool] | None:
+    """Process one row for first-attempt processing.
 
     Returns (risk, is_review) for valid first attempts,
-    None for invalid rows, or _RETRY for non-first-attempts.
+    None for rows to skip (missing id, missing risk, duplicate id).
     """
-    if not _is_valid_row(row):
+    task_id = row.get("id")
+    if not _is_nonempty_str(task_id):
         return None
-    attempt = row.get("attempt")
-    if not _is_plain_positive_int(attempt):
+    assert isinstance(task_id, str)
+    if task_id in seen:
         return None
-    if _is_first_attempt(attempt):
-        task_id = row["id"]
-        if _is_nonempty_str(task_id) and task_id not in seen:
-            risk = risks.get(task_id)
-            if _is_valid_risk(risk):
-                seen.add(task_id)
-                return risk, row["result"] == "review"
+
+    risk = risks.get(task_id)
+    if not _is_valid_risk(risk):
         return None
-    return _RETRY
+    assert isinstance(risk, str)
+
+    seen.add(task_id)
+    is_review: bool = row.get("result") == "review"
+    return risk, is_review
 
 
 def risk_mix(
@@ -147,11 +144,22 @@ def risk_mix(
     risk_counts: dict[str, list[int]] = {}
 
     for row in rows:
-        result = _process_row(row, risks, seen)
-        if result is _RETRY:
+        if not isinstance(row, Mapping):
+            return None
+
+        if not _row_matches_filter(row):
             continue
+
+        attempt = row.get("attempt")
+        if not _is_plain_positive_int(attempt):
+            return None
+        if attempt != 1:
+            continue
+
+        result = _process_row(row, seen, risks)
         if result is None:
             return None
+
         risk, is_review = result
         if risk not in risk_counts:
             risk_counts[risk] = [0, 0]
@@ -162,4 +170,4 @@ def risk_mix(
     if not seen:
         return None
 
-    return {k: tuple(v) for k, v in risk_counts.items()}
+    return {k: (v[0], v[1]) for k, v in risk_counts.items()}
