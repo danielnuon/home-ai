@@ -4,11 +4,68 @@ Pure computation: no I/O, no side effects.
 """
 
 from collections.abc import Iterable, Mapping
+from fractions import Fraction
 
 _VALID_RESULTS = frozenset(("review", "failed"))
 _VALID_RISKS = frozenset(("R0", "R1", "R2"))
 
 _RETRY = object()
+
+
+def _validate_pair(val: object) -> bool:
+    """Return True when *val* is a pair of plain ints with valid bounds."""
+    if not isinstance(val, tuple) or len(val) != 2:
+        return False
+    attempts, reviews = val
+    if not (isinstance(attempts, int) and not isinstance(attempts, bool)):
+        return False
+    if not (isinstance(reviews, int) and not isinstance(reviews, bool)):
+        return False
+    return not (attempts < 1 or attempts > 2**63 - 1 or reviews < 0 or reviews > attempts)
+
+
+def matched_quality(
+    baseline: Mapping[str, tuple[int, int]],
+    trial: Mapping[str, tuple[int, int]],
+) -> tuple[float, float] | None:
+    """Compare first-pass rates with a fixed four-worker baseline.
+
+    Uses risk_mix results to reweight trial fractions by baseline risk shares.
+    Returns (baseline_review_fraction, reweighted_trial_fraction) or None on
+    any validation failure.
+
+    Args:
+        baseline: A fixed reference dict mapping risk levels to
+            ``(attempts, reviews)`` pairs from the four-worker baseline.
+        trial: A trial dict mapping risk levels to
+            ``(attempts, reviews)`` pairs to compare against baseline.
+
+    Returns:
+        A tuple of (baseline_review_fraction, reweighted_trial_fraction)
+        as floats, or None when validation fails.
+    """
+    if not isinstance(baseline, Mapping) or not isinstance(trial, Mapping):
+        return None
+    if not baseline or not trial or set(baseline.keys()) != set(trial.keys()):
+        return None
+    for key in baseline:
+        if key not in _VALID_RISKS:
+            return None
+        if not _validate_pair(baseline[key]) or not _validate_pair(trial[key]):
+            return None
+    baseline_total_attempts = sum(Fraction(baseline[k][0]) for k in baseline)
+    baseline_total_reviews = sum(Fraction(baseline[k][1]) for k in baseline)
+    if baseline_total_attempts == 0:
+        return None
+    baseline_frac = baseline_total_reviews / baseline_total_attempts
+    reweighted = Fraction(0)
+    for risk in baseline:
+        trial_attempts = Fraction(trial[risk][0])
+        trial_reviews = Fraction(trial[risk][1])
+        trial_frac = trial_reviews / trial_attempts
+        baseline_share = Fraction(baseline[risk][0]) / baseline_total_attempts
+        reweighted += trial_frac * baseline_share
+    return float(baseline_frac), float(reweighted)
 
 
 def _is_valid_row(row: object) -> bool:
