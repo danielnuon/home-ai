@@ -1,5 +1,7 @@
 """Tests for candidate_turns.choose (queue ag6d-crowded-pages)."""
 
+from collections import Counter
+
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -165,19 +167,152 @@ def test_each_candidate_appears_within_bounded_turns(found: list[Candidate], tur
         return
 
     # Compute max page_count across all rules
-    from collections import Counter
-
     counts = Counter(one.rule for one in found)
     per_rule = candidates.PER_RULE
     max_page_count = max((c + per_rule - 1) // per_rule for c in counts.values()) if counts else 1
     max_turns = 4 * max_page_count
 
-    all_seen: set[str] = set()
-    for t in range(max_turns):
+    # Verify input is unchanged
+    before = list(found)
+
+    all_seen: set[tuple[str, DataClass, str]] = set()
+    for t in range(turn, turn + max_turns):
         result = choose(found, t)
+        # Every turn has at most 20 candidates
+        assert len(result) <= 20
         for c in result:
-            all_seen.add(c.rel)
+            all_seen.add((c.rule, c.cls, c.rel))
 
     # Every candidate should be seen
-    expected = {c.rel for c in found}
+    expected = {(c.rule, c.cls, c.rel) for c in found}
     assert all_seen == expected
+
+    # None were invented: seen is a subset of expected
+    assert all_seen <= expected
+
+    # Input unchanged
+    assert found == before
+
+
+# ── Independent reference test: rotation from arbitrary turns ─────────────
+
+
+def _rotate_slice(group: list[Candidate], turn: int, per_rule: int) -> list[Candidate]:
+    """Rotate current page of *group* left by cycle mod page length."""
+    page_count = (len(group) + per_rule - 1) // per_rule
+    cycle, page = divmod(turn, page_count)
+    start = page * per_rule
+    current_slice = group[start : start + per_rule]
+    if current_slice:
+        shift = cycle % len(current_slice)
+        return list(current_slice[shift:] + current_slice[:shift])
+    return []
+
+
+def _interleave(
+    pages: list[list[Candidate]], per_rule: int, max_candidates: int
+) -> list[Candidate]:
+    """Interleave pages: first of every page, then second, third, fourth."""
+    result: list[Candidate] = []
+    for place in range(per_rule):
+        for page in pages:
+            if place < len(page):
+                result.append(page[place])
+    return result[:max_candidates]
+
+
+def _reference_choose(found: list[Candidate], turn: int) -> list[Candidate]:
+    """Reference implementation of choose without calling candidates.pick.
+
+    Groups *found* by rule in original encounter order. For each non-empty
+    group compute pages of PER_RULE. Select the current page for *turn*. If
+    total on all current pages exceeds MAX_CANDIDATES rotate each page left
+    by its completed cycle count modulo that page's actual length. Then
+    interleave by taking the first of every page, then second, third,
+    fourth if present, until 20.
+    """
+    per_rule = candidates.PER_RULE
+    max_candidates = candidates.MAX_CANDIDATES
+
+    # Group by rule in RULES order
+    groups: list[list[Candidate]] = []
+    for rule in candidates.RULES:
+        group = [one for one in found if one.rule == rule]
+        if group:
+            groups.append(group)
+
+    # For each group compute current page
+    pages: list[list[Candidate]] = []
+    for group in groups:
+        page_count = (len(group) + per_rule - 1) // per_rule
+        _, page = divmod(turn, page_count)
+        start = page * per_rule
+        current_slice = group[start : start + per_rule]
+        pages.append(current_slice)
+
+    total_on_pages = sum(len(p) for p in pages)
+
+    if total_on_pages <= max_candidates:
+        return _interleave(pages, per_rule, max_candidates)
+
+    # Rotate each page left by cycle mod its length
+    rotated_pages: list[list[Candidate]] = []
+    for group in groups:
+        rotated_pages.append(_rotate_slice(group, turn, per_rule))
+
+    return _interleave(rotated_pages, per_rule, max_candidates)
+
+
+def test_reference_rotation_matches_choose() -> None:
+    """Eight rules of sizes 4,5,8,9,6,3,7,4 with shared rel across classes.
+
+    For each of 25 successive turns compute current page per group of four;
+    only when total exceeds 20 rotate each page left by its completed cycle
+    count modulo that page's actual length. Interleave by taking the first
+    of every page, then second, third, fourth if present, until 20. Assert
+    choose returns that exact order every time.
+    """
+    sizes = [4, 5, 8, 9, 6, 3, 7, 4]
+    found: list[Candidate] = []
+    # Two notes the same rel in different classes
+    rel_counter = 0
+    for rule, size in zip(candidates.RULES, sizes, strict=True):
+        for n in range(size):
+            if rule == "waiting" and n == 0:
+                # Same rel in different class
+                rel_counter += 1
+                found.append(
+                    Candidate(
+                        rule,
+                        DataClass.INTERNAL,
+                        f"notes/shared-{rel_counter:02d}",
+                        "Made up",
+                        "",
+                        "why",
+                    )
+                )
+                rel_counter += 1
+                found.append(
+                    Candidate(
+                        rule,
+                        DataClass.PUBLIC,
+                        f"notes/shared-{rel_counter:02d}",
+                        "Made up",
+                        "",
+                        "why",
+                    )
+                )
+            else:
+                rel_counter += 1
+                found.append(
+                    Candidate(
+                        rule, DataClass.INTERNAL, f"notes/{rule}-{n:02d}", "Made up", "", "why"
+                    )
+                )
+
+    for turn in range(25):
+        expected = _reference_choose(found, turn)
+        result = choose(found, turn)
+        assert result == expected, f"Mismatch at turn {turn}"
+        # Check every turn has at most 20
+        assert len(result) <= 20

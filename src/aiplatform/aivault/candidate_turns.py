@@ -61,7 +61,6 @@ def choose(found: Sequence[candidates.Candidate], turn: int) -> list[candidates.
     # Rotate each current slice left by cycle modulo its length, preserving
     # other positions in a copy of the group.
     rotated_groups: list[list[candidates.Candidate]] = []
-    idx = 0
     for rule in candidates.RULES:
         group = groups[rule]
         if not group:
@@ -80,7 +79,6 @@ def choose(found: Sequence[candidates.Candidate], turn: int) -> list[candidates.
         rotated_group = list(group)
         rotated_group[start : start + per_rule] = rotated_slice
         rotated_groups.append(rotated_group)
-        idx += 1
 
     # Concatenate groups in rule order and pass to pick.
     rotated_found: list[candidates.Candidate] = []
