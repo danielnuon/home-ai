@@ -160,15 +160,20 @@ class TestMalformedId:
         """id with bad format raises ChangeError with no sentinel and __cause__ None."""
         vault = _build_vault(tmp_path)
         record = _valid_record()
+        good_id = record["id"]
         record["id"] = "bad-id"
-        _write_record(vault, record)
+        folder = vault / "_system" / FOLDER
+        folder.mkdir(exist_ok=True)
+        (folder / f"{good_id}.json").write_text(json.dumps(record))
         with pytest.raises(ChangeError, match=r"That change's record can't be read\.$") as exc_info:
             try:
-                load(vault, record["id"])
+                load(vault, good_id)
             except ChangeError as exc:
                 assert exc.__cause__ is None
                 raise
         assert isinstance(exc_info.value, ChangeError)
+        with pytest.raises(ChangeError, match=r"That change isn't recorded\.$"):
+            load(vault, "bad-id")
 
 
 class TestMalformedAction:
