@@ -62,13 +62,15 @@ def test_directory_at_record_path(tmp_path: Path) -> None:
     folder = vault / "_system" / "changes"
     filepath = folder / f"{change.id}.json"
     filepath.unlink()
-    filepath.mkdir()
+    folder.mkdir(exist_ok=True)
+    target = folder / f"{change.id}.json"
+    target.mkdir()
     with pytest.raises(ChangeError, match=r"That change's record can't be read."):
         load(vault, change.id)
 
 
 def test_symlink_at_record_path(tmp_path: Path) -> None:
-    """A symbolic link pointing at valid bytes under tmp_path is rejected."""
+    """A symlink at the record path is rejected with the fixed sentence."""
     vault = _build_vault(tmp_path)
     change = _make_change(
         edits=(Edit(rel="notes/a.md", before=None, after="hello"),),
@@ -76,10 +78,11 @@ def test_symlink_at_record_path(tmp_path: Path) -> None:
     save(vault, change)
     folder = vault / "_system" / "changes"
     target = tmp_path / "target.json"
-    target.write_text(json.dumps({"version": 1}), encoding="utf-8")
     filepath = folder / f"{change.id}.json"
-    filepath.unlink()
+    filepath.rename(target)
     filepath.symlink_to(target)
+    decoded = json.loads(target.read_text(encoding="utf-8"))
+    assert decoded["id"] == change.id
     with pytest.raises(ChangeError, match=r"That change's record can't be read."):
         load(vault, change.id)
 
@@ -109,10 +112,10 @@ def test_duplicate_top_level_keys(tmp_path: Path) -> None:
     folder = vault / "_system" / "changes"
     filepath = folder / f"{change.id}.json"
     raw = filepath.read_text(encoding="utf-8")
-    obj = json.loads(raw)
-    obj["state"] = "duplicate"
-    dup = json.dumps(obj)
-    fixed = '"state":"duplicate",' + dup
+    assert raw.startswith("{")
+    fixed = '{"state":"done",' + raw[1:]
+    assert json.loads(fixed) == json.loads(raw)
+    assert fixed.count('"state"') == 2
     filepath.write_text(fixed, encoding="utf-8")
     with pytest.raises(ChangeError, match=r"That change's record can't be read."):
         load(vault, change.id)
