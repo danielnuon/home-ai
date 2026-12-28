@@ -315,29 +315,44 @@ class TestBudget:
     def test_budget_stops_no_additional_calls(self) -> None:
         """Clock set to exactly 75 seconds after first reading stops without new calls."""
         write = make_write([SEARCH_REPLY])
-        reader = make_reader([READER_REPLY])
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
 
-        # Simulate the first reading at time 0, then advance to exactly 75
-        clock._advance()  # type: ignore[attr-defined]
-        clock._advance()  # type: ignore[attr-defined]
+        def reader(msgs: list[dict[str, str]]) -> str:
+            reader.calls.append(msgs)
+            for _ in range(75):
+                clock._advance()  # type: ignore[attr-defined]
+            return json.dumps({**json.loads(READER_REPLY), "settled": True, "open": [1]})
 
+        reader.calls = []  # type: ignore[attr-defined]
         rounds = Rounds(write, reader, call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
+        assert len(write.calls) == 1
+        assert len(call.calls) == 1
+        assert len(reader.calls) == 1
+        assert result.answers == (READER_ANSWER,)
 
     def test_budget_at_exactly_75_seconds(self) -> None:
         """At exactly BUDGET_S seconds, no new search or page call."""
         write = make_write([SEARCH_REPLY])
-        reader = make_reader([READER_REPLY])
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
-        clock._advance()  # type: ignore[attr-defined]
-        clock._advance()  # type: ignore[attr-defined]
+
+        def reader(msgs: list[dict[str, str]]) -> str:
+            reader.calls.append(msgs)
+            for _ in range(76):
+                clock._advance()  # type: ignore[attr-defined]
+            return json.dumps({**json.loads(READER_REPLY), "settled": True, "open": [1]})
+
+        reader.calls = []  # type: ignore[attr-defined]
         rounds = Rounds(write, reader, call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
+        assert len(write.calls) == 1
+        assert len(call.calls) == 1
+        assert len(reader.calls) == 1
+        assert result.answers == (READER_ANSWER,)
 
 
 class TestRecordedCalls:
@@ -346,7 +361,7 @@ class TestRecordedCalls:
     def test_write_receives_correct_messages(self) -> None:
         """Write receives messages with the question and today's date."""
         write = make_write([SEARCH_REPLY])
-        reader = make_reader([READER_REPLY])
+        reader = make_reader([json.dumps({**json.loads(READER_REPLY), "settled": True})])
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
         rounds = Rounds(write, reader, call, clock)
@@ -358,11 +373,13 @@ class TestRecordedCalls:
         assert msgs[1]["role"] == "user"
         assert "2026-01-02" in msgs[1]["content"]
         assert "owner question" in msgs[1]["content"]
+        assert len(call.calls) == 1
+        assert len(reader.calls) == 1
 
     def test_call_receives_search_request(self) -> None:
         """Call receives the search request dict."""
         write = make_write([SEARCH_REPLY])
-        reader = make_reader([READER_REPLY])
+        reader = make_reader([json.dumps({**json.loads(READER_REPLY), "settled": True})])
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
         rounds = Rounds(write, reader, call, clock)
@@ -371,11 +388,13 @@ class TestRecordedCalls:
         req = call.calls[0]
         assert req["op"] == "search"
         assert req["query"] == "oak"
+        assert len(write.calls) == 1
+        assert len(reader.calls) == 1
 
     def test_reader_receives_correct_messages(self) -> None:
         """Reader receives messages with the question and pages."""
         write = make_write([SEARCH_REPLY])
-        reader = make_reader([READER_REPLY])
+        reader = make_reader([json.dumps({**json.loads(READER_REPLY), "settled": True})])
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
         rounds = Rounds(write, reader, call, clock)
@@ -387,3 +406,5 @@ class TestRecordedCalls:
         assert "Question: oak" in msgs[1]["content"]
         assert "Oak" in msgs[1]["content"]
         assert "Fresh" in msgs[1]["content"]
+        assert len(write.calls) == 1
+        assert len(call.calls) == 1
