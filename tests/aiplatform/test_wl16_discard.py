@@ -178,15 +178,36 @@ def test_one_search_suspect_page_ignored():
 def test_two_searches_one_unread():
     """Two searches with just one unread batch reports unread False."""
     history = _make_call_history()
-    call_fn = _call_factory(history, _CLEAN_PAGE)
+    queries = iter(["oak", "maple"])
+    search_count = [0]
+
+    def call_fn(req):
+        history["calls"].append(req)
+        if req["op"] == "search":
+            page = _CLEAN_PAGE if req["query"] == "oak" else _GOOD_PAGE
+            return {
+                "ok": True,
+                "sent": req["query"],
+                "pages": [page],
+            }
+        if req["op"] == "open":
+            return {
+                "ok": True,
+                "page": {
+                    "url": req["url"],
+                    "title": "Oak",
+                    "text": "Fresh",
+                },
+            }
+        return {"ok": False, "error": "unknown"}
 
     reader_calls = []
 
     def reader_v2(msgs):
         history["calls"].append({"reader": msgs})
         reader_calls.append(len(reader_calls))
-        # First search: normal result, not settled
         if len(reader_calls) == 1:
+            # First search: normal result, not settled
             reply = {
                 "answer": "First search results",
                 "points": [
@@ -196,33 +217,28 @@ def test_two_searches_one_unread():
                 "settled": False,
                 "open": [],
             }
-        # Second search: reader returns malformed twice on first try
-        elif len(reader_calls) == 2:
-            # Return malformed JSON
-            return "not json at all"
         else:
-            # Second try succeeds
-            reply = {
-                "answer": "Second search results",
-                "points": [
-                    {"text": "More oak content", "source": 1},
-                ],
-                "steering": False,
-                "settled": True,
-                "open": [],
-            }
+            # Second search: both attempts return malformed JSON
+            return "not json at all"
         return json.dumps(reply)
 
     clock = _fixed_clock(0.0)
+
+    def write_fn(msgs):
+        search_count[0] += 1
+        if search_count[0] <= 2:
+            return json.dumps(
+                {
+                    "kind": "search",
+                    "query": next(queries),
+                    "when": "any",
+                    "near_home": False,
+                }
+            )
+        return json.dumps({"kind": None})
+
     rounds = Rounds(
-        write=lambda msgs: json.dumps(
-            {
-                "kind": "search",
-                "query": "oak",
-                "when": "any",
-                "near_home": False,
-            }
-        ),
+        write=write_fn,
         reader=reader_v2,
         call=call_fn,
         clock=clock,
@@ -232,7 +248,7 @@ def test_two_searches_one_unread():
     result = rounds.run(["owner question"], links, date(2026, 1, 2))
 
     assert result.unread is False
-    assert result.settled is True
+    assert result.settled is False
 
 
 # ---------------------------------------------------------------------------
@@ -382,22 +398,54 @@ def test_suspect_page_discards_all_suspect_data():
 def test_two_searches_no_unread():
     """Two searches with both reading successfully reports unread False."""
     history = _make_call_history()
-    call_fn = _call_factory(history, _CLEAN_PAGE)
+    queries = iter(["oak", "maple"])
+
+    def call_fn(req):
+        history["calls"].append(req)
+        if req["op"] == "search":
+            page = _CLEAN_PAGE if req["query"] == "oak" else _GOOD_PAGE
+            return {
+                "ok": True,
+                "sent": req["query"],
+                "pages": [page],
+            }
+        if req["op"] == "open":
+            return {
+                "ok": True,
+                "page": {
+                    "url": req["url"],
+                    "title": "Oak",
+                    "text": "Fresh",
+                },
+            }
+        return {"ok": False, "error": "unknown"}
 
     reader_calls = []
 
     def reader_v2(msgs):
         history["calls"].append({"reader": msgs})
         reader_calls.append(len(reader_calls))
-        reply = {
-            "answer": f"Search result {len(reader_calls)}",
-            "points": [
-                {"text": "Content from oak", "source": 1},
-            ],
-            "steering": False,
-            "settled": len(reader_calls) >= 2,
-            "open": [],
-        }
+        if len(reader_calls) == 1:
+            reply = {
+                "answer": "First search results",
+                "points": [
+                    {"text": "Fresh content from oak", "source": 1},
+                ],
+                "steering": False,
+                "settled": False,
+                "open": [],
+            }
+        else:
+            # Second search: valid settled result
+            reply = {
+                "answer": "Second search results",
+                "points": [
+                    {"text": "Good content from maple", "source": 1},
+                ],
+                "steering": False,
+                "settled": True,
+                "open": [],
+            }
         return json.dumps(reply)
 
     clock = _fixed_clock(0.0)
@@ -405,7 +453,7 @@ def test_two_searches_no_unread():
         write=lambda msgs: json.dumps(
             {
                 "kind": "search",
-                "query": "oak",
+                "query": next(queries, "oak"),
                 "when": "any",
                 "near_home": False,
             }
