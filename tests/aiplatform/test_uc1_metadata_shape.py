@@ -57,8 +57,8 @@ class TestMalformedRecords:
         [
             lambda: {"edits": [], "id": "chg-20250101-000000-aaaaaa"},
             lambda: [1, 2, 3],
-            lambda: {"version": True, "id": "chg-20250101-000000-aaaaaa"},
-            lambda: {"version": 2, "id": "chg-20250101-000000-aaaaaa"},
+            lambda: {**_make_valid_record(), "version": True},
+            lambda: {**_make_valid_record(), "version": 2},
             lambda: {
                 **_make_valid_record(),
                 "actor": "unknown_actor",
@@ -90,10 +90,7 @@ class TestMalformedRecords:
                 **_make_valid_record(),
                 "extra_key": "extra_value",
             },
-            lambda: {
-                **_make_valid_record("chg-20250101-000000-bbbbbb"),
-                "id": "chg-20250101-000000-aaaaaa",
-            },
+            lambda: _make_valid_record("chg-20250101-000000-bbbbbb"),
             lambda: {
                 **_make_valid_record(),
                 "action": "INVALID ACTION!",
@@ -168,3 +165,8 @@ class TestSecretSentinelPreserved:
         data = json.loads(text)
         data["edits"][0]["after"] = "modified"
         filepath.write_text(json.dumps(data))
+
+        from aiplatform.aivault.changes import load
+
+        result = load(vault, "chg-20250101-000000-aaaaaa")
+        assert result.edits[0].after == "modified"
