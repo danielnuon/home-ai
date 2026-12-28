@@ -230,3 +230,45 @@ def test_stopped_empty_lead_then_finished_reply() -> None:
     finished_shown = next(v for v in shown2 if v["id"] == reply_id)
     assert finished_shown["siblings"] == []
     assert finished_shown["branch"] == 1
+
+
+def test_stopped_empty_lead_between_finished_replies() -> None:
+    """Three siblings: finished, empty stopped, finished; branch 2 on shown stopped."""
+    e: StandInEngine = engine()
+    thread_id = chat(e, "Hello")
+    wait_idle(e, thread_id)
+
+    turn_list = turns(e, thread_id)
+    reply_view = turn_list[1]
+    reply_id = reply_view["id"]
+    owner_view = turn_list[0]
+    owner_id = owner_view["id"]
+
+    sessions = e.store.sessions(thread_id)
+    session = sessions[0]
+
+    # Create an empty stopped lead (middle sibling)
+    empty_id = e.store.add_turn(session, owner_id, "lead", "", state="stopped").id
+
+    # Create another finished lead (last sibling)
+    finished_2_id = e.store.add_turn(
+        session,
+        owner_id,
+        "lead",
+        "words",
+    ).id
+
+    # Show the empty stopped lead: all three in creation order, branch 2
+    thread = e.store.thread(thread_id)
+    thread["head_turn"] = empty_id
+    shown = e.endpoints._branch_on_show(thread)
+    empty_shown = next(v for v in shown if v["id"] == empty_id)
+    assert empty_shown["siblings"] == [reply_id, empty_id, finished_2_id]
+    assert empty_shown["branch"] == 2
+
+    # Show the last finished lead: only the two finished replies, branch 2
+    thread["head_turn"] = finished_2_id
+    shown2 = e.endpoints._branch_on_show(thread)
+    finished_2_shown = next(v for v in shown2 if v["id"] == finished_2_id)
+    assert finished_2_shown["siblings"] == [reply_id, finished_2_id]
+    assert finished_2_shown["branch"] == 2
