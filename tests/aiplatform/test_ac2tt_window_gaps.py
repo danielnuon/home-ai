@@ -28,19 +28,34 @@ def _make_samples(base: datetime, offsets: list[float], running: int) -> list[di
 def test_gap_90_at_first_edge() -> None:
     """Assert True for a gap of exactly 90s at the first edge."""
     samples = _make_samples(BASE + timedelta(seconds=90), [0, 5], 1)
-    assert busy_window(samples, BASE, BASE + timedelta(seconds=180), 1) is True
+    it = iter(samples)
+    result = busy_window(it, BASE, BASE + timedelta(seconds=180), 1)
+    assert result is True
+    last_sample = datetime.fromisoformat(samples[-1]["time"])
+    gap = (BASE + timedelta(seconds=180) - last_sample).total_seconds()
+    assert gap == 85.0
 
 
 def test_gap_90_between_samples() -> None:
     """Assert True for a gap of exactly 90s between samples."""
     samples = _make_samples(BASE + timedelta(seconds=30), [0, 90, 120], 1)
-    assert busy_window(samples, BASE, BASE + timedelta(seconds=210), 1) is True
+    it = iter(samples)
+    result = busy_window(it, BASE, BASE + timedelta(seconds=180), 1)
+    assert result is True
+    last_sample = datetime.fromisoformat(samples[-1]["time"])
+    gap = (BASE + timedelta(seconds=180) - last_sample).total_seconds()
+    assert gap == 30.0
 
 
 def test_gap_90_at_last_edge() -> None:
     """Assert True for a gap of exactly 90s at the last edge."""
-    samples = _make_samples(BASE + timedelta(seconds=30), [0, 90], 1)
-    assert busy_window(samples, BASE, BASE + timedelta(seconds=180), 1) is True
+    samples = _make_samples(BASE + timedelta(seconds=30), [0, 60], 1)
+    it = iter(samples)
+    result = busy_window(it, BASE, BASE + timedelta(seconds=180), 1)
+    assert result is True
+    last_sample = datetime.fromisoformat(samples[-1]["time"])
+    gap = (BASE + timedelta(seconds=180) - last_sample).total_seconds()
+    assert gap == 90.0
 
 
 # --- 91-second gaps (rejection) ---
@@ -49,19 +64,62 @@ def test_gap_90_at_last_edge() -> None:
 def test_gap_91_internal() -> None:
     """Assert False for an internal 91s gap with both end gaps short."""
     samples = _make_samples(BASE + timedelta(seconds=30), [0, 91, 120], 1)
-    assert busy_window(samples, BASE, BASE + timedelta(seconds=210), 1) is False
+    it = iter(samples)
+    result = busy_window(it, BASE, BASE + timedelta(seconds=210), 1)
+    assert result is False
+    last_sample = datetime.fromisoformat(samples[-1]["time"])
+    gap = (BASE + timedelta(seconds=210) - last_sample).total_seconds()
+    assert gap == 60.0
 
 
 def test_gap_91_tail() -> None:
     """Assert False for a 91s tail with all previous gaps short."""
     samples = _make_samples(BASE + timedelta(seconds=30), [0, 60], 1)
-    assert busy_window(samples, BASE, BASE + timedelta(seconds=210), 1) is False
+    it = iter(samples)
+    result = busy_window(it, BASE, BASE + timedelta(seconds=181), 1)
+    assert result is False
+    last_sample = datetime.fromisoformat(samples[-1]["time"])
+    gap = (BASE + timedelta(seconds=181) - last_sample).total_seconds()
+    assert gap == 91.0
 
 
 def test_gap_half_second_tail() -> None:
     """Assert True at a tail of half a second."""
     samples = _make_samples(BASE + timedelta(seconds=30), [0, 60], 1)
-    assert busy_window(samples, BASE, BASE + timedelta(seconds=120), 1) is True
+    it = iter(samples)
+    result = busy_window(it, BASE, BASE + timedelta(seconds=90.5), 1)
+    assert result is True
+    last_sample = datetime.fromisoformat(samples[-1]["time"])
+    gap = (BASE + timedelta(seconds=90.5) - last_sample).total_seconds()
+    assert gap == 0.5
+
+
+# --- 90.000001-second last gap (rejection) ---
+
+
+def test_gap_90_000001_last() -> None:
+    """Assert False for a last gap of 90.000001s."""
+    samples = _make_samples(BASE + timedelta(seconds=30), [0, 60], 1)
+    it = iter(samples)
+    result = busy_window(it, BASE, BASE + timedelta(seconds=180.000001), 1)
+    assert result is False
+    last_sample = datetime.fromisoformat(samples[-1]["time"])
+    gap = (BASE + timedelta(seconds=180.000001) - last_sample).total_seconds()
+    assert gap == 90.000001
+
+
+# --- 91-second first gap followed by short remaining gaps ---
+
+
+def test_gap_91_first_then_short() -> None:
+    """Assert False for a 91s first gap with short remaining gaps."""
+    samples = _make_samples(BASE + timedelta(seconds=91), [0, 5], 1)
+    it = iter(samples)
+    result = busy_window(it, BASE, BASE + timedelta(seconds=180), 1)
+    assert result is False
+    last_sample = datetime.fromisoformat(samples[-1]["time"])
+    gap = (BASE + timedelta(seconds=180) - last_sample).total_seconds()
+    assert gap == 84.0
 
 
 # --- Invalid first two timestamps ---
