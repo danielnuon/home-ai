@@ -65,14 +65,23 @@ def _extract_json(reply: str) -> str:
     """
     stripped = reply.strip()
     fence = _FENCE.fullmatch(stripped)
-    return fence.group(1) if fence else stripped
+    if fence:
+        return fence.group(1)
+    return stripped
 
 
 def _check_keys(obj: dict[str, object]) -> None:
-    """Check that the dict has exactly the required keys."""
-    required_keys = {"real", "failing_test", "recommendation"}
-    if set(obj.keys()) != required_keys:
-        raise ValueError("missing or extra keys")
+    """Validate that the object contains exactly the required keys."""
+    expected = {"real", "failing_test", "recommendation"}
+    if set(obj.keys()) != expected:
+        missing = expected - set(obj.keys())
+        extra = set(obj.keys()) - expected
+        parts = []
+        if missing:
+            parts.append(f"missing {missing}")
+        if extra:
+            parts.append(f"extra {extra}")
+        raise ValueError("; ".join(parts))
 
 
 def _check_real(obj: dict[str, object]) -> bool:
@@ -88,6 +97,10 @@ def _check_failing_test(obj: dict[str, object]) -> str:
     failing_test = obj["failing_test"]
     if not isinstance(failing_test, str):
         raise ValueError("'failing_test' is not a string")
+    if _CONTROL.search(failing_test):
+        raise ValueError("'failing_test' contains control characters")
+    if "\n" in failing_test:
+        raise ValueError("'failing_test' contains newlines")
     failing_test = failing_test.strip()
     if len(failing_test) > 300:
         raise ValueError("'failing_test' exceeds 300 characters")
@@ -99,13 +112,13 @@ def _check_recommendation(obj: dict[str, object]) -> str:
     recommendation = obj["recommendation"]
     if not isinstance(recommendation, str):
         raise ValueError("'recommendation' is not a string")
+    if _CONTROL.search(recommendation):
+        raise ValueError("'recommendation' contains control characters")
     recommendation = recommendation.strip()
     if not recommendation:
         raise ValueError("'recommendation' is blank")
     if len(recommendation) > 1_000:
         raise ValueError("'recommendation' exceeds 1,000 characters")
-    if _CONTROL.search(recommendation):
-        raise ValueError("'recommendation' contains control characters")
     return recommendation
 
 
