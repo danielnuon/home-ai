@@ -72,8 +72,7 @@ class TestReadErrorNoPartialIndex:
         # Get the inode of the bad file before scanning
         notes_dir = root / "internal" / "notes"
         bad_path = notes_dir / "bad.md"
-        bad_ino = os.fstat(os.open(bad_path, os.O_RDONLY)).st_ino
-        os.close(bad_ino)  # close the temp fd
+        bad_ino = bad_path.stat().st_ino
 
         call_count = [0]
 
@@ -83,7 +82,7 @@ class TestReadErrorNoPartialIndex:
                 call_count[0] += 1
                 if call_count[0] == 1:
                     # First read: return at most 29 bytes (partial front matter)
-                    return b"---\ntype: note\ntitle: Bad\n"
+                    return original_os_read(fd, min(nbytes, 29))
                 # Second call: raise OSError with a sentinel
                 raise OSError(5, "Input/output error")
             # Good file: normal read
@@ -95,6 +94,7 @@ class TestReadErrorNoPartialIndex:
         with monkeypatch.context() as mp:
             mp.setattr("os.read", patched_os_read)
             report = scan_class(root, DataClass.INTERNAL, index)
+            assert call_count[0] == 2, f"Expected 2 calls, got {call_count[0]}"
 
         # Verify: bad note was skipped exactly once
         assert report.skipped == 1, f"Expected 1 skipped, got {report.skipped}"
