@@ -9,9 +9,36 @@ is built.
 
 from typing import Literal
 
+from pydantic import Field
+
 from control_center.contract.base import ContractModel
 
 PhaseState = Literal["done", "building", "waiting", "optional"]
+
+
+class BuildMilestone(ContractModel):
+    """One acceptance milestone independent of the queue.
+
+    First counts in full too. Later is outside both required totals.
+    """
+
+    id: str = Field(min_length=1)
+    group: str = Field(min_length=1)
+    scope: Literal["first", "full", "later"]
+    title: str = Field(min_length=1)
+    state: Literal["done", "building", "verify", "waiting", "unplanned"]
+    detail: str = Field(min_length=1)
+    evidence: str = Field(min_length=1)
+
+
+class BuildRoadmap(ContractModel):
+    """A versioned list of milestones for the release plan.
+
+    This is a dated release snapshot.
+    """
+
+    version: Literal[1]
+    milestones: list[BuildMilestone] = Field(min_length=1)
 
 
 class BuildPhase(ContractModel):
@@ -45,3 +72,5 @@ class BuildProgress(ContractModel):
     focus: BuildFocus
     next: list[str]
     phases: list[BuildPhase]
+    roadmap: BuildRoadmap | None = None
+    """A dated release snapshot of acceptance milestones."""
