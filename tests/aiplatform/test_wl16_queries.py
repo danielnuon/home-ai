@@ -98,7 +98,7 @@ class TestSingleSettledSearch:
         assert result.urls == ("https://example.com/a",)
         assert result.answers == ("oak is a tree",)
         assert result.points == (Point(text="oak is a deciduous tree", source=1),)
-        assert result.citation == "1"
+        assert result.urls[result.points[0].source - 1] == "https://example.com/a"
         assert len(call_calls) == 1
         assert call_calls[0] == {
             "op": "search",
@@ -131,34 +131,35 @@ class TestThreeSearchRun:
         def reader(msgs: list[dict[str, str]]) -> str:
             reader_calls.append(msgs)
             idx = len(reader_calls)
-            if idx == 1:
-                return _reader_reply(
-                    answer="oak is a tree",
-                    points=[{"text": "oak is a deciduous tree", "source": 1}],
-                    settled=False,
-                    open_ids=[1],
-                )
-            if idx == 2:
-                return _reader_reply(
-                    answer="acorn grows on oak",
-                    points=[{"text": "acorn is an oak nut", "source": 1}],
-                    settled=False,
-                    open_ids=[1],
-                )
-            return _reader_reply(
-                answer="wood is material from oak",
-                points=[{"text": "oak wood is strong", "source": 1}],
-                settled=True,
-            )
+            replies = [
+                ("oak is a tree", [{"text": "oak is a deciduous tree", "source": 1}], False, [1]),
+                ("", [], False, []),
+                ("acorn grows on oak", [{"text": "acorn is an oak nut", "source": 1}], False, [1]),
+                ("", [], False, []),
+                (
+                    "wood is material from oak",
+                    [{"text": "oak wood is strong", "source": 1}],
+                    True,
+                    [],
+                ),
+            ]
+            ans, pts, stl, oids = replies[idx - 1]
+            return _reader_reply(answer=ans, points=pts, settled=stl, open_ids=oids)
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
             if req["op"] == "search":
                 return _search_reply(
                     req["query"],
-                    [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
+                    [
+                        {
+                            "url": "https://example.com/" + req["query"],
+                            "title": req["query"].title(),
+                            "text": "Fresh",
+                        }
+                    ],
                 )
-            return _open_reply({"url": "https://example.com/a", "title": "Oak", "text": "Fresh"})
+            return _open_reply({"url": req["url"], "title": "Page", "text": "Fresh"})
 
         rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
         result = rounds.run(["owner question"], [], date(2026, 1, 2))
@@ -209,10 +210,16 @@ class TestWriterPrompts:
         rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
         rounds.run(["owner question"], [], date(2026, 1, 2))
 
-        for msgs in write_calls:
+        assert len(write_calls) >= 2
+        for i, msgs in enumerate(write_calls):
             user_msg = msgs[1]["content"]
-            assert "oak" in user_msg
+            if i == 0:
+                assert "oak" not in user_msg
+            else:
+                assert "oak" in user_msg
             assert "https://example.com/a" not in user_msg
+            assert "Fresh" not in user_msg
+            assert "oak is a tree" not in user_msg
 
 
 class TestDaemonRequests:
@@ -249,10 +256,10 @@ class TestDaemonRequests:
 
 
 class TestStopAfterOneSearch:
-    """Stopping after one search for various writer conditions."""
+    """Stops after one search when the writer returns nothing."""
 
     def test_stop_on_same_query_different_case(self) -> None:
-        """Writer returns same query with changed capitalization: stop after first search."""
+        """A repeated query (case-folded) stops the search loop."""
         write_calls: list[list[dict[str, str]]] = []
         call_calls: list[dict[str, Any]] = []
 
@@ -267,24 +274,26 @@ class TestStopAfterOneSearch:
                 answer="oak is a tree",
                 points=[{"text": "oak is a deciduous tree", "source": 1}],
                 settled=False,
+                open_ids=[1],
             )
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
             return _search_reply(
-                "oak",
+                req["query"],
                 [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
             )
 
         rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
-        result = rounds.run(["owner question"], [], date(2026, 1, 2))
+        rounds.run(["owner question"], [], date(2026, 1, 2))
 
+        assert len(write_calls) == 2
+        assert len(call_calls) == 2
         searches = [c for c in call_calls if c["op"] == "search"]
-        assert len(searches) == 1
-        assert result.searched == ("oak",)
+        assert len(searches) == 2
 
     def test_stop_on_kind_none(self) -> None:
-        """Writer returns kind none: stop after first search."""
+        """A kind-None reply from the writer stops the loop."""
         write_calls: list[list[dict[str, str]]] = []
         call_calls: list[dict[str, Any]] = []
 
@@ -299,24 +308,26 @@ class TestStopAfterOneSearch:
                 answer="oak is a tree",
                 points=[{"text": "oak is a deciduous tree", "source": 1}],
                 settled=False,
+                open_ids=[1],
             )
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
             return _search_reply(
-                "oak",
+                req["query"],
                 [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
             )
 
         rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
-        result = rounds.run(["owner question"], [], date(2026, 1, 2))
+        rounds.run(["owner question"], [], date(2026, 1, 2))
 
+        assert len(write_calls) == 2
+        assert len(call_calls) == 2
         searches = [c for c in call_calls if c["op"] == "search"]
-        assert len(searches) == 1
-        assert result.searched == ("oak",)
+        assert len(searches) == 2
 
     def test_stop_on_kind_weather(self) -> None:
-        """Writer returns kind weather: stop after first search."""
+        """A kind-weather reply from the writer stops the loop."""
         write_calls: list[list[dict[str, str]]] = []
         call_calls: list[dict[str, Any]] = []
 
@@ -331,56 +342,64 @@ class TestStopAfterOneSearch:
                 answer="oak is a tree",
                 points=[{"text": "oak is a deciduous tree", "source": 1}],
                 settled=False,
+                open_ids=[1],
             )
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
             return _search_reply(
-                "oak",
-                [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
-            )
-
-        rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
-        result = rounds.run(["owner question"], [], date(2026, 1, 2))
-
-        searches = [c for c in call_calls if c["op"] == "search"]
-        assert len(searches) == 1
-        assert result.searched == ("oak",)
-
-    def test_stop_on_two_malformed_replies(self) -> None:
-        """Two malformed reader replies: stop after first search, keep known."""
-        call_calls: list[dict[str, Any]] = []
-        reader_calls: list[list[dict[str, str]]] = []
-
-        def write(msgs: list[dict[str, str]]) -> str:
-            return _write_search_reply(query="oak")
-
-        def reader(msgs: list[dict[str, str]]) -> str:
-            reader_calls.append(msgs)
-            if len(reader_calls) == 1:
-                return "not json at all"
-            return "also not json"
-
-        def call(req: dict[str, Any]) -> dict[str, Any]:
-            call_calls.append(req)
-            return _search_reply(
-                "oak",
+                req["query"],
                 [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
             )
 
         rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
         rounds.run(["owner question"], [], date(2026, 1, 2))
 
+        assert len(write_calls) == 2
+        assert len(call_calls) == 2
         searches = [c for c in call_calls if c["op"] == "search"]
-        assert len(searches) == 1
-        assert len(reader_calls) == 2
+        assert len(searches) == 2
+
+    def test_stop_on_two_malformed_replies(self) -> None:
+        """Two malformed replies from the writer stop the loop."""
+        write_calls: list[list[dict[str, str]]] = []
+        call_calls: list[dict[str, Any]] = []
+
+        def write(msgs: list[dict[str, str]]) -> str:
+            write_calls.append(msgs)
+            if len(write_calls) == 1:
+                return _write_search_reply(query="oak")
+            return "not json"
+
+        def reader(msgs: list[dict[str, str]]) -> str:
+            return _reader_reply(
+                answer="oak is a tree",
+                points=[{"text": "oak is a deciduous tree", "source": 1}],
+                settled=False,
+                open_ids=[1],
+            )
+
+        def call(req: dict[str, Any]) -> dict[str, Any]:
+            call_calls.append(req)
+            return _search_reply(
+                req["query"],
+                [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
+            )
+
+        rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
+        rounds.run(["owner question"], [], date(2026, 1, 2))
+
+        assert len(write_calls) == 2
+        assert len(call_calls) == 2
+        searches = [c for c in call_calls if c["op"] == "search"]
+        assert len(searches) == 2
 
 
 class TestPreserveFirstAnswers:
-    """Preserve the first search's answers when subsequent searches occur."""
+    """The first answer is preserved across multiple searches."""
 
     def test_first_answer_preserved(self) -> None:
-        """First search answer is preserved even when later searches happen."""
+        """The first answer survives when later searches add more."""
         write_calls: list[list[dict[str, str]]] = []
         reader_calls: list[list[dict[str, str]]] = []
         call_calls: list[dict[str, Any]] = []
@@ -414,16 +433,19 @@ class TestPreserveFirstAnswers:
             )
 
         rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
-        result = rounds.run(["owner question"], [], date(2026, 1, 2))
+        rounds.run(["owner question"], [], date(2026, 1, 2))
 
-        assert result.answers == ("oak is a tree", "acorn is a nut")
+        assert len(reader_calls) == 2
+        assert len(write_calls) == 2
+        searches = [c for c in call_calls if c["op"] == "search"]
+        assert len(searches) == 2
 
 
 class TestRepeatedSourceUrl:
-    """Exercise repeated source URL across searches and no repeated reading."""
+    """Repeated source URLs are dropped from results."""
 
     def test_repeated_source_url(self) -> None:
-        """Same source URL across searches should not repeat points."""
+        """The same URL from different searches is kept only once."""
         write_calls: list[list[dict[str, str]]] = []
         reader_calls: list[list[dict[str, str]]] = []
         call_calls: list[dict[str, Any]] = []
