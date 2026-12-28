@@ -14,6 +14,7 @@ from typing import Any
 
 from aiplatform.maintenance.findings import LIMITS, FindingRecord, parse_record
 
+RAW_LINE_LIMIT = 8192
 _RUFF_LINE = re.compile(
     r"^(?P<path>[^:]+):(?P<line>\d+):(?P<col>\d+): "
     r"(?P<code>invalid-syntax:|[A-Z]+[0-9]+) (?:\[\*\] )?(?P<message>.+)$"
@@ -128,6 +129,8 @@ def ruff_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     groups: dict[tuple[str, str], dict[str, Any]] = {}
 
     for raw_line in text.splitlines():
+        if len(raw_line) > RAW_LINE_LIMIT:
+            continue
         line = _scrub(raw_line)
         m = _RUFF_LINE.match(line)
         if m is None:
@@ -156,7 +159,7 @@ def ruff_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     return _build_records(groups, "ruff", _ruff_scores, repo)
 
 
-def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
+def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:  # noqa: C901
     """Parse mypy scan output into FindingRecord tuples.
 
     Only ``error`` lines are considered; notes and summaries are ignored.
@@ -172,6 +175,8 @@ def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     groups: dict[tuple[str, str], dict[str, Any]] = {}
 
     for raw_line in text.splitlines():
+        if len(raw_line) > RAW_LINE_LIMIT:
+            continue
         line = _scrub(raw_line)
         m = _MYPY_LINE.match(line)
         if m is None:
@@ -276,6 +281,8 @@ def vulture_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     results: list[FindingRecord] = []
 
     for raw_line in text.splitlines():
+        if len(raw_line) > RAW_LINE_LIMIT:
+            continue
         line = _scrub(raw_line)
         m = _VULTURE_LINE.match(line)
         if m is None:
