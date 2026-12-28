@@ -274,41 +274,20 @@ def test_reference_rotation_matches_choose() -> None:
     """
     sizes = [4, 5, 8, 9, 6, 3, 7, 4]
     found: list[Candidate] = []
-    # Two notes the same rel in different classes
-    rel_counter = 0
     for rule, size in zip(candidates.RULES, sizes, strict=True):
         for n in range(size):
-            if rule == "waiting" and n == 0:
-                # Same rel in different class
-                rel_counter += 1
-                found.append(
-                    Candidate(
-                        rule,
-                        DataClass.INTERNAL,
-                        f"notes/shared-{rel_counter:02d}",
-                        "Made up",
-                        "",
-                        "why",
-                    )
-                )
-                rel_counter += 1
-                found.append(
-                    Candidate(
-                        rule,
-                        DataClass.PUBLIC,
-                        f"notes/shared-{rel_counter:02d}",
-                        "Made up",
-                        "",
-                        "why",
-                    )
-                )
+            if rule == "waiting" and n in (0, 1):
+                rel = "notes/shared.md"
             else:
-                rel_counter += 1
-                found.append(
-                    Candidate(
-                        rule, DataClass.INTERNAL, f"notes/{rule}-{n:02d}", "Made up", "", "why"
-                    )
-                )
+                rel = f"notes/{rule}-{n:02d}"
+
+            cls = DataClass.PUBLIC if rule == "waiting" and n == 1 else DataClass.INTERNAL
+
+            found.append(Candidate(rule, cls, rel, "Made up", "", "why"))
+
+    assert found[0].rel == found[1].rel
+    assert found[0].cls != found[1].cls
+    assert len(found) == sum(sizes)
 
     for turn in range(25):
         expected = _reference_choose(found, turn)
