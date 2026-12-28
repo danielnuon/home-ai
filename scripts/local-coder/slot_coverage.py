@@ -55,7 +55,7 @@ def _parse_time(time_str: object, stable_since: datetime, wall_s: float) -> bool
     """
     if not isinstance(time_str, str):
         return False
-    if stable_since.tzinfo is None:
+    if stable_since.tzinfo is None or stable_since.tzinfo.utcoffset(None) is None:
         return False
     try:
         parsed = datetime.fromisoformat(time_str)
@@ -93,26 +93,24 @@ def covers_attempts(rows: Iterable[Mapping[str, object]], stable_since: datetime
     """Return True when local-code completions are safely covered exactly once.
 
     A local code completion is a row with lane "local", job "code", and
-    result "review" or "failed".  Each must have a nonblank string id, a
+    result "review" or "failed". Each must have a nonblank string id, a
     plain positive integer attempt, an aware ISO time string, and a finite
-    positive wall_s (never bool).  The elapsed seconds between stable_since
-    and the UTC-converted time must be at least wall_s + 1.  Duplicate
-    (id, attempt) pairs are rejected.  Non-mapping rows are ignored.
+    positive wall_s (never bool). The elapsed seconds between stable_since
+    and the UTC-converted time must be at least wall_s + 1. Duplicate
+    (id, attempt) pairs are rejected. Non-mapping rows are rejected.
     Returns False on any malformed data.
 
-    Parameters
-    ----------
-    rows : Iterable[Mapping[str, object]]
-        Attempts already filtered by finish time into a measurement interval.
-    stable_since : datetime
-        UTC instant when the count was verified stable.
+    Args:
+        rows: Attempts already filtered by finish time into a measurement interval.
+        stable_since: UTC instant when the count was verified stable.
 
     Returns:
-    -------
-    bool
         True only if at least one local code completion exists and every
         such completion is safely covered exactly once.
     """
+    if stable_since is None:
+        return False
+
     seen: set[tuple[str, int]] = set()
     has_completion = False
 
