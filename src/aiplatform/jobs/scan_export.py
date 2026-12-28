@@ -277,6 +277,8 @@ def write(path: Path, export: ScanExport) -> None:
         offset = 0
         while offset < len(data):
             written = os.write(fd, data[offset:])
+            if written <= 0:
+                raise OSError("write returned zero or negative")
             offset += written
         os.fsync(fd)
         os.chmod(fd, 0o640)
