@@ -11,7 +11,9 @@ from aiplatform.maintenance.findings import Finding
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 """One Markdown code fence around the whole reply."""
-_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")
+_CONTROL = re.compile(
+    r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]"
+)
 """Control characters other than a newline, and marks that reorder or break text."""
 
 
@@ -20,7 +22,7 @@ def _object_pairs_hook(pairs: list[tuple[str, object]]) -> dict[str, object]:
     seen: dict[str, object] = {}
     for key, value in pairs:
         if key in seen:
-            raise ValueError(f'duplicate key "{key}"')
+            raise ValueError("duplicate key")
         seen[key] = value
     return seen
 
@@ -74,14 +76,7 @@ def _check_keys(obj: dict[str, object]) -> None:
     """Validate that the object contains exactly the required keys."""
     expected = {"real", "failing_test", "recommendation"}
     if set(obj.keys()) != expected:
-        missing = expected - set(obj.keys())
-        extra = set(obj.keys()) - expected
-        parts = []
-        if missing:
-            parts.append(f"missing {missing}")
-        if extra:
-            parts.append(f"extra {extra}")
-        raise ValueError("; ".join(parts))
+        raise ValueError("invalid keys")
 
 
 def _check_real(obj: dict[str, object]) -> bool:
