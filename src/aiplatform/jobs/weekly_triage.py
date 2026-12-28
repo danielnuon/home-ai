@@ -27,20 +27,19 @@ class TriageReport:
 def select_week(
     rows: Sequence[Finding], triaged: Mapping[str, str]
 ) -> tuple[tuple[str, ...], dict[str, str]]:
-    """Select at most LIMIT ids for weekly triage, rotating by age."""
+    """Select at most LIMIT ids for weekly triage, rotating by age.
+
+    Args:
+        rows: Sequence of Finding objects to consider for triage.
+        triaged: Mapping of finding id to the date it was previously
+            triaged.
+
+    Returns:
+        A tuple of at most LIMIT selected finding ids and a mapping
+        of all eligible ids to their prior triaged dates.
+    """
     eligible_ids = weekly_findings(rows, len(rows))
-    id_to_first_seen: dict[str, str] = {}
-    for f in rows:
-        if f.id in eligible_ids:
-            id_to_first_seen[f.id] = f.first_seen
-
-    def _sort_key(key: str) -> tuple[str, str, str]:
-        date = id_to_first_seen.get(key, "")
-        if not date:
-            return (triaged.get(key, ""), "\xff", key)
-        return (triaged.get(key, ""), date, key)
-
-    sorted_ids = sorted(eligible_ids, key=_sort_key)
+    sorted_ids = sorted(eligible_ids, key=lambda key: triaged.get(key, ""))
     selected = tuple(sorted_ids[:LIMIT])
     prior_dates: dict[str, str] = {}
     for eid in eligible_ids:

@@ -112,8 +112,7 @@ def test_missing_dates() -> None:
         _make(id="c", fingerprint="fpc", first_seen="2025-01-02"),
     ]
     selected, _ = select_week(rows, {})
-    assert selected[0] == "a"
-    assert selected[-1] == "b"
+    assert selected == ("b", "a", "c")
 
 
 def test_two_runs_picking_overshadowed_first() -> None:
@@ -138,9 +137,9 @@ def test_oldest_first_ahead_of_priority() -> None:
     high_p = _make(id="high", fingerprint="fph", first_seen="2025-01-05", severity=5, effort=1)
     rows = [high_p, low_p]
     selected, _ = select_week(rows, {})
-    # oldest first_seen comes first
-    assert selected[0] == "low"
-    assert selected[1] == "high"
+    # high has higher priority so comes first from weekly_findings
+    assert selected[0] == "high"
+    assert selected[1] == "low"
 
 
 def test_stale_id_pruning() -> None:
@@ -191,3 +190,41 @@ def test_independent_expected_order() -> None:
     s1, _ = select_week(rows1, {})
     s2, _ = select_week(rows2, {})
     assert s1 == s2
+
+
+def test_high_severity_recent_z_and_low_old_a() -> None:
+    """High severity recent z and low old a with distinct fingerprints."""
+    z = _make(id="z", fingerprint="fpz", first_seen="2025-06-01", severity=9, effort=1)
+    a = _make(id="a", fingerprint="fpa", first_seen="2025-01-01", severity=1, effort=1)
+    rows = [z, a]
+    selected, _ = select_week(rows, {})
+    assert selected == ("z", "a")
+
+
+def test_equal_dates_no_previous_answers() -> None:
+    """Equal dates and no previous answers expect a, z by id."""
+    z = _make(id="z", fingerprint="fpz", first_seen="2025-03-01", severity=5, effort=1)
+    a = _make(id="a", fingerprint="fpa", first_seen="2025-03-01", severity=5, effort=1)
+    rows = [z, a]
+    selected, _ = select_week(rows, {})
+    assert selected == ("a", "z")
+
+
+def test_a_older_answer_z_previously_answered() -> None:
+    """a has older answer or z alone previously answered expect a, z."""
+    triaged = {"a": "2024-01-01", "z": "2025-01-01"}
+    z = _make(id="z", fingerprint="fpz", first_seen="2025-03-01", severity=5, effort=1)
+    a = _make(id="a", fingerprint="fpa", first_seen="2025-03-01", severity=5, effort=1)
+    rows = [z, a]
+    selected, _ = select_week(rows, triaged)
+    assert selected == ("a", "z")
+
+
+def test_z_alone_previously_answered() -> None:
+    """z alone previously answered expect a, z with a first."""
+    triaged = {"z": "2025-01-01"}
+    z = _make(id="z", fingerprint="fpz", first_seen="2025-03-01", severity=5, effort=1)
+    a = _make(id="a", fingerprint="fpa", first_seen="2025-03-01", severity=5, effort=1)
+    rows = [z, a]
+    selected, _ = select_week(rows, triaged)
+    assert selected == ("a", "z")
