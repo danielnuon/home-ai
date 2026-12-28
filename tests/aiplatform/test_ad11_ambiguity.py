@@ -98,6 +98,102 @@ class TestMalformedOriginFields:
         with pytest.raises(ValueError):
             integrator._review_snapshot(status_path)
 
+    def test_empty_work_item_list(self, tmp_path: Path) -> None:
+        """An empty list for work_item raises ValueError; it must be None or a string."""
+        row = _make_row("bad-6", work_item=[])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_work_item_empty_string(self, tmp_path: Path) -> None:
+        """An empty-string work_item raises ValueError."""
+        row = _make_row("bad-7", work_item="")
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_work_item_surrounding_spaces(self, tmp_path: Path) -> None:
+        """A work_item with surrounding spaces raises ValueError."""
+        row = _make_row("bad-8", work_item="  item  ")
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_work_item_trailing_newline(self, tmp_path: Path) -> None:
+        """A work_item with a trailing newline raises ValueError."""
+        row = _make_row("bad-9", work_item="item\n")
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_depends_on_noncanonical_trailing_space(self, tmp_path: Path) -> None:
+        """A depends_on id with trailing space raises ValueError."""
+        row = _make_row("bad-10", depends_on=["atlas-child "])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_depends_on_empty_string(self, tmp_path: Path) -> None:
+        """An empty-string element in depends_on raises ValueError."""
+        row = _make_row("bad-11", depends_on=[""])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_replaced_by_noncanonical_trailing_space(self, tmp_path: Path) -> None:
+        """A replaced_by id with trailing space raises ValueError."""
+        row = _make_row("bad-12", replaced_by=["atlas-child "])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_replaced_by_empty_string(self, tmp_path: Path) -> None:
+        """An empty-string element in replaced_by raises ValueError."""
+        row = _make_row("bad-13", replaced_by=[""])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_depends_on_blank_predecessor(self, tmp_path: Path) -> None:
+        """A blank predecessor id in depends_on raises ValueError."""
+        row = _make_row("bad-14", depends_on=["   "])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_depends_on_non_string(self, tmp_path: Path) -> None:
+        """A non-string predecessor id in depends_on raises ValueError."""
+        row = _make_row("bad-15", depends_on=[123])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_depends_on_invalid_noncandidate(self, tmp_path: Path) -> None:
+        """An invalid non-candidate predecessor id in depends_on raises ValueError."""
+        row = _make_row("ok-4", depends_on=["not-a-candidate"])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    def test_replaced_by_invalid_noncandidate(self, tmp_path: Path) -> None:
+        """An invalid non-candidate predecessor id in replaced_by raises ValueError."""
+        row = _make_row("ok-5", replaced_by=["not-a-candidate"])
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
 
 class TestValidOriginFields:
     """Accept valid None, empty lists, and bool False for origin fields."""
@@ -112,7 +208,7 @@ class TestValidOriginFields:
 
     def test_empty_lists(self, tmp_path: Path) -> None:
         """Ordinary empty lists for origin fields should allow ordinary work."""
-        row = _make_row("ok-2", depends_on=[], replaced_by=[], work_item=[])
+        row = _make_row("ok-2", depends_on=[], replaced_by=[], work_item=None)
         status_path = tmp_path / "status.json"
         _write_status(status_path, [row])
         result = integrator._review_snapshot(status_path)
@@ -121,6 +217,14 @@ class TestValidOriginFields:
     def test_from_atlas_false(self, tmp_path: Path) -> None:
         """A genuine bool False for from_atlas should allow ordinary work."""
         row = _make_row("ok-3", from_atlas=False)
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, [row])
+        result = integrator._review_snapshot(status_path)
+        assert len(result) == 1
+
+    def test_valid_work_item_string(self, tmp_path: Path) -> None:
+        """A valid nonempty ordinary work item string should allow ordinary work."""
+        row = _make_row("ok-6", work_item="SCR-1234")
         status_path = tmp_path / "status.json"
         _write_status(status_path, [row])
         result = integrator._review_snapshot(status_path)
