@@ -51,9 +51,9 @@ def _valid_args(start: datetime, end: datetime, n: int) -> bool:
         return False
     if start.tzinfo is None or end.tzinfo is None:
         return False
-    if start.tzinfo.utcoffset(start) is None or end.tzinfo.utcoffset(end) is None:
-        return False
     try:
+        if start.utcoffset() is None or end.utcoffset() is None:
+            return False
         start_utc = start.astimezone(UTC)
         end_utc = end.astimezone(UTC)
     except (OverflowError, ValueError, TypeError):
