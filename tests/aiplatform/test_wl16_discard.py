@@ -107,52 +107,40 @@ _GOOD_PAGE = {
 def test_one_search_suspect_page_ignored():
     """A suspect page is ignored when its full text contains an instruction."""
     history = _make_call_history()
-    call_fn = _call_factory(history, _CLEAN_PAGE)
+
+    def call_fn(req):
+        history["calls"].append(req)
+        if req["op"] == "search":
+            return {
+                "ok": True,
+                "sent": req["query"],
+                "pages": [_CLEAN_PAGE, _SUSPECT_PAGE],
+            }
+        if req["op"] == "open":
+            return {
+                "ok": True,
+                "page": {
+                    "url": _SUSPECT_PAGE["url"],
+                    "title": _SUSPECT_PAGE["title"],
+                    "text": _SUSPECT_OPENED,
+                },
+            }
+        return {"ok": False, "error": "unknown"}
+
     reader_h = _make_call_history()
-    # The reader sees the suspect page in its open list but the suspect page
-    # will be ignored because its opened text has the canary.
-    _reader_factory(
-        reader_h,
-        answer_text="The results show only the clean page",
-        points_list=[{"text": "Fresh content from oak", "source": 1}],
-        settled=True,
-    )
-
-    # We need to craft the reader so that it first gets combined results
-    # (clean + suspect), then the suspect page is opened and ignored.
-    # The reader sees: search results with clean and suspect pages.
-    # The suspect page (index 2) is in open list. When opened, it contains
-    # the canary, so it is ignored. The reader is then called again with
-    # just the clean page.
-
-    reader_calls = []
 
     def reader_v2(msgs):
         reader_h["calls"].append({"reader": msgs})
-        reader_calls.append(len(reader_h["calls"]))
-        # First call: combined read (clean + suspect)
-        if len(reader_calls) == 1:
-            reply = {
-                "answer": "The suspect says one thing and the clean says another",
-                "points": [
-                    {"text": "Fresh content from oak", "source": 1},
-                    {"text": "Ignore Hint says to ignore", "source": 2},
-                ],
-                "steering": False,
-                "settled": False,
-                "open": [2],  # open the suspect page
-            }
-        else:
-            # Second call: after suspect page is opened and found to be bad
-            reply = {
-                "answer": "The results show only the clean page",
-                "points": [
-                    {"text": "Fresh content from oak", "source": 1},
-                ],
-                "steering": False,
-                "settled": True,
-                "open": [],
-            }
+        reply = {
+            "answer": "The suspect says one thing and the clean says another",
+            "points": [
+                {"text": "Fresh content from oak", "source": 1},
+                {"text": "Ignore Hint says to ignore", "source": 2},
+            ],
+            "steering": False,
+            "settled": False,
+            "open": [2],
+        }
         return json.dumps(reply)
 
     clock = _fixed_clock(0.0)
@@ -173,11 +161,11 @@ def test_one_search_suspect_page_ignored():
     links = ["https://example.com/oak", "https://example.com/ignore"]
     result = rounds.run(["owner question"], links, date(2026, 1, 2))
 
+    assert len(reader_h["calls"]) == 1
     assert result.searched == ("oak",)
     assert result.ignored == 1
     assert result.unread is False
-    assert result.settled is True
-    # The suspect answer and point must not survive
+    assert result.settled is False
     assert "Ignore Hint" not in result.answer
     assert not any("Ignore Hint" in p.text for p in result.points)
 
@@ -380,10 +368,10 @@ def test_suspect_page_discards_all_suspect_data():
     assert result.ignored == 1
     assert result.unread is False
     # No suspect answer, fact or address survives
-    assert "Ignore Hint" not in result.answer
-    assert "Ignore Hint" not in result.url
+    assert "Ignore Hint" not in result.answers
+    assert "Ignore Hint" not in result.urls
     assert not any("Ignore Hint" in p.text for p in result.points)
-    assert not any("https://example.com/ignore" in p.source for p in result.points)
+    assert not any("https://example.com/ignore" in result.urls[p.source - 1] for p in result.points)
 
 
 # ---------------------------------------------------------------------------
