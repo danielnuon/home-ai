@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS notes (
     priority INTEGER,
     updated TEXT,
     mtime REAL NOT NULL,
-    body TEXT NOT NULL
+    body TEXT NOT NULL,
+    digest TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS tasks (
     rel TEXT NOT NULL REFERENCES notes(rel) ON DELETE CASCADE,
@@ -63,10 +64,13 @@ class Index:
         conn.execute("PRAGMA foreign_keys = ON")
 
     def migrate(self) -> None:
-        """Create the tables if they are missing."""
+        """Create the tables if missing; add digest column if absent."""
         self.conn.executescript(SCHEMA)
+        cols = {row[1] for row in self.conn.execute("PRAGMA table_info(notes)").fetchall()}
+        if "digest" not in cols:
+            self.conn.execute("ALTER TABLE notes ADD COLUMN digest TEXT NOT NULL DEFAULT ''")
 
-    def upsert(self, note: Note, body: str, mtime: float) -> None:
+    def upsert(self, note: Note, body: str, mtime: float, digest: str = "") -> None:
         """Store a parsed note, replacing any earlier row, its tasks and its FTS row.
 
         Runs in one transaction (``BEGIN IMMEDIATE`` ... ``COMMIT``, ``ROLLBACK`` on any
@@ -78,6 +82,7 @@ class Index:
             note: The parsed note.
             body: The note's body text (front matter removed), for full-text search.
             mtime: The file's modification time.
+            digest: SHA-256 hex digest of the file bytes.
         """  # noqa: DOC501 DOC503 re-raises after ROLLBACK
         self.conn.execute("BEGIN IMMEDIATE")
         try:
@@ -87,8 +92,8 @@ class Index:
             self.conn.execute(
                 "INSERT OR REPLACE INTO notes ("
                 "rel, type, title, area, status, due, next_action, "
-                "lead_days, priority, updated, mtime, body"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "lead_days, priority, updated, mtime, body, digest"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     note.rel,
                     note.type,
@@ -102,6 +107,7 @@ class Index:
                     note.updated.isoformat() if note.updated else None,
                     mtime,
                     body,
+                    digest,
                 ),
             )
             for task in note.tasks:

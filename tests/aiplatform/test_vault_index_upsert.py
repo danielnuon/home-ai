@@ -39,6 +39,7 @@ def test_upsert_inserts_note_row():
     assert row[9] is None  # updated
     assert row[10] == 1700000000.0  # mtime
     assert row[11] == "Fix the roof with a roofer."  # body
+    assert row[12] == ""  # digest
 
 
 def test_upsert_inserts_tasks():
