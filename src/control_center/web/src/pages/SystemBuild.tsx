@@ -67,6 +67,7 @@ function Phases({ progress }: { progress: BuildProgress }) {
         <span className="muted small">
           {done} of {total} required phases done · updated {progress.updated}
         </span>
+        <BuildQueue />
       </div>
       {GROUPS.map(({ state, title }) => {
         const phases = progress.phases.filter((phase) => phase.state === state);
