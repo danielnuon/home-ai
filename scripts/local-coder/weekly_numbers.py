@@ -154,11 +154,23 @@ def numbers(
     before = week_rows(attempts, "time", start - timedelta(days=7), start)
     wall = [row["wall_s"] for row in week if _seconds(row.get("wall_s"))]
     ends = [row.get("state") for row in week_rows(closed, "closed", start, end)]
+    week_clean: list[Mapping[str, Any]] = []
+    for row in week:
+        if _seconds(row.get("wall_s")):
+            week_clean.append(row)
+        else:
+            week_clean.append({**row, "wall_s": None})
+    before_clean: list[Mapping[str, Any]] = []
+    for row in before:
+        if _seconds(row.get("wall_s")):
+            before_clean.append(row)
+        else:
+            before_clean.append({**row, "wall_s": None})
     return {
         "version": 1,
         "end": end.isoformat(),
-        "totals": metrics_report.attempt_totals(week),
-        "totals_before": metrics_report.attempt_totals(before),
+        "totals": metrics_report.attempt_totals(week_clean),
+        "totals_before": metrics_report.attempt_totals(before_clean),
         "wall": metrics_report.wall_summary(wall) if wall else None,
         "occupancy": _occupancy(samples, end),
         "personas": tuning.compare_windows(before, week),
@@ -170,7 +182,9 @@ def _seconds(value: object) -> bool:
     """Whether a value is a length of time."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
-    return math.isfinite(value) and value >= 0
+    if value < 0 or value > 2**63 - 1:
+        return False
+    return math.isfinite(value)
 
 
 def _occupancy(samples: Sequence[Mapping[str, Any]], end: datetime) -> dict[str, object] | None:
