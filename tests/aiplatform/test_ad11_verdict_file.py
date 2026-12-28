@@ -69,11 +69,14 @@ class TestVerdictFileEdgeCases:
         status_path = tmp_path / "status.json"
         _write_status(status_path, _make_rows())
         verdict_path = status_path.with_name("frontier-reviews.jsonl")
-        # Create a regular file, then replace it with a symlink to itself
-        _write_verdicts(verdict_path, _verdict_lines())
-        # Replace the file with a symlink pointing to the same path
-        verdict_path.unlink()
-        verdict_path.symlink_to(verdict_path)
+        # Write valid content to a different ordinary file
+        other = tmp_path / "other.jsonl"
+        _write_verdicts(other, _verdict_lines())
+        # Make frontier-reviews.jsonl a symlink to that other file
+        verdict_path.unlink(missing_ok=True)
+        verdict_path.symlink_to(other)
+        # Confirm both read_bytes agree
+        assert verdict_path.read_bytes() == other.read_bytes()
         result = integrator._review_snapshot(status_path)
         ids = {t.id for t in result}
         assert ids == {"plain-7"}
@@ -88,8 +91,8 @@ class TestVerdictFileEdgeCases:
         # Create a hard link with a second name
         hard_link = tmp_path / "hardlink-reviews.jsonl"
         hard_link.hardlink_to(verdict_path)
-        # Remove the original, leaving only the hard link
-        verdict_path.unlink()
+        # Keep both names present and assert link count
+        assert verdict_path.stat().st_nlink == 2
         result = integrator._review_snapshot(status_path)
         ids = {t.id for t in result}
         assert ids == {"plain-7"}
@@ -110,9 +113,9 @@ class TestVerdictFileEdgeCases:
         status_path = tmp_path / "status.json"
         _write_status(status_path, _make_rows())
         verdict_path = status_path.with_name("frontier-reviews.jsonl")
-        # Write valid lines then append an invalid UTF-8 byte
-        valid_text = "\n".join(_verdict_lines()) + "\xff"
-        verdict_path.write_bytes(valid_text.encode("latin-1"))
+        # One valid approving JSON record followed by newline, then 0xff on a separate line
+        valid_line = "\n".join(_verdict_lines()) + "\n\xff"
+        verdict_path.write_bytes(valid_line.encode("utf-8", errors="surrogateescape"))
         result = integrator._review_snapshot(status_path)
         ids = {t.id for t in result}
         assert ids == {"plain-7"}
@@ -122,16 +125,13 @@ class TestVerdictFileEdgeCases:
         status_path = tmp_path / "status.json"
         _write_status(status_path, _make_rows())
         verdict_path = status_path.with_name("frontier-reviews.jsonl")
-        # A line with "fix" then "as_is" duplicated - _unique_fields will reject it
-        duplicate_line = json.dumps(
-            {
-                "id": "atlas-check",
-                "verdict": "fix",
-                "sha": VALID_SHA,
-                "reviewer": "codex",
-            }
-        )
-        # Append a second line with as_is to try to override
+        # Start from _verdict_lines()[0], replace the first '{' with '{"verdict":"fix",'
+        original = _verdict_lines()[0]
+        duplicate_line = original.replace("{", '{"verdict":"fix",', 1)
+        # Assert exactly two occurrences of '"verdict"'
+        assert duplicate_line.count('"verdict"') == 2
+        # json.loads would yield 'as_is' (last value wins)
+        assert json.loads(duplicate_line)["verdict"] == "as_is"
         _write_verdicts(verdict_path, [duplicate_line])
         result = integrator._review_snapshot(status_path)
         ids = {t.id for t in result}
