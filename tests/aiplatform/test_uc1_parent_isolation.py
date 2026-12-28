@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aiplatform.aivault.changes import FOLDER, Edit, load, recent, save
+from aiplatform.aivault.changes import FOLDER, ChangeError, Edit, load, recent, save
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault import layout
 from tests.aiplatform.test_uc1a_read_and_save import _make_change
@@ -91,7 +91,7 @@ class TestLoadRecentSymlinkSystem:
     """Tests for load and recent when _system is a symlink."""
 
     def test_load_when_system_is_symlink(self, tmp_path: Path) -> None:
-        """load when _system is a symlink to a renamed folder: linked record must not be read."""
+        """load when _system is a symlink to a renamed folder: link target must not be read."""
         vault = tmp_path / "vault"
         vault.mkdir()
         system = vault / layout.SYSTEM
@@ -133,9 +133,10 @@ class TestLoadRecentSymlinkSystem:
         os.rename(system, tmp_path / "old_system")
         system.symlink_to(real_system)
 
-        # load should not find the record (it's through a symlink)
-        with pytest.raises(ValueError, match=r"That change isn't recorded."):
+        # load raises ChangeError for unreadable record through symlink
+        with pytest.raises(ChangeError, match=r"That change's record can't be read.") as exc_info:
             load(vault, change.id)
+        assert exc_info.value.__cause__ is None
 
     def test_recent_when_system_is_symlink(self, tmp_path: Path) -> None:
         """recent when _system is a symlink: linked record must not be listed."""
@@ -189,7 +190,7 @@ class TestLoadRecentSymlinkChanges:
     """Tests for load and recent when the changes folder is a symlink."""
 
     def test_load_when_changes_folder_is_symlink(self, tmp_path: Path) -> None:
-        """load when changes/ folder is a symlink: linked record must not be read."""
+        """load when changes/ folder is a symlink: link target must not be read."""
         vault = tmp_path / "vault"
         vault.mkdir()
         system = vault / layout.SYSTEM
@@ -231,9 +232,10 @@ class TestLoadRecentSymlinkChanges:
         shutil.rmtree(changes_dir)
         changes_dir.symlink_to(real_changes)
 
-        # load should not find the record (it's through a symlink)
-        with pytest.raises(ValueError, match=r"That change isn't recorded."):
+        # load raises ChangeError for unreadable record through symlink
+        with pytest.raises(ChangeError, match=r"That change's record can't be read.") as exc_info:
             load(vault, change.id)
+        assert exc_info.value.__cause__ is None
 
     def test_recent_when_changes_folder_is_symlink(self, tmp_path: Path) -> None:
         """recent when changes/ folder is a symlink: linked record must not be listed."""
@@ -281,3 +283,28 @@ class TestLoadRecentSymlinkChanges:
         # recent should return empty list (linked record must not be listed)
         result = recent(vault, [DataClass.PUBLIC])
         assert result == []
+
+
+class TestLoadMissingRecord:
+    """Tests for load when a record is genuinely missing."""
+
+    def test_load_missing_record_in_non_linked_dir(self, tmp_path: Path) -> None:
+        """load with a valid id but no record: ChangeError with __cause__ is None."""
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        system = vault / layout.SYSTEM
+        system.mkdir()
+
+        # Build class folders
+        for cls in DataClass:
+            class_dir = vault / layout.CLASS_DIRS[cls]
+            class_dir.mkdir()
+            for sub in layout.SUBDIRS[cls]:
+                (class_dir / sub).mkdir()
+
+        change = _make_change(edits=(Edit("notes/test.md", None, "sentinel"),))
+
+        # load raises ChangeError for missing record
+        with pytest.raises(ChangeError, match=r"That change isn't recorded.") as exc_info:
+            load(vault, change.id)
+        assert exc_info.value.__cause__ is None
