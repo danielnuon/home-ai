@@ -24,6 +24,7 @@ function validateCounts(build_counts: Record<string, number> | null | undefined)
   if (!isSafeNonnegativeInt(blocked)) return null;
   const open = review + running + pending + blocked;
   if (!Number.isSafeInteger(open)) return null;
+  if (!Number.isSafeInteger(open + done)) return null;
   return { done, review, running, pending, blocked, open };
 }
 
@@ -53,7 +54,7 @@ export function BuildQueue({ compact = false }: { compact?: boolean }) {
       <p className="muted small">Reported {ago(data.updated)}</p>
       {!compact && (
         <p className="muted small">
-          {counts.review} in review · {counts.running} running ·{counts.pending} pending ·{" "}
+          {counts.review} in review · {counts.running} running · {counts.pending} pending ·{" "}
           {counts.blocked} blocked
         </p>
       )}
