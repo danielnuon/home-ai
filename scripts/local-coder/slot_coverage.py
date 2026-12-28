@@ -33,21 +33,40 @@ def _validate_wall_s(wall_s: object) -> bool:
         return False
     if not isinstance(wall_s, (int, float)):
         return False
-    return wall_s > 0 and math.isfinite(wall_s)
+    try:
+        return wall_s > 0 and math.isfinite(wall_s)
+    except (OverflowError, ValueError):
+        return False
 
 
-def _validate_finish(finish_str: object, stable_since: datetime, wall_s: float) -> bool:
-    """Return True when finish is an aware ISO string within bounds."""
-    if not isinstance(finish_str, str):
+def _to_utc(dt: datetime) -> datetime:
+    """Convert an aware datetime to UTC, raising ValueError on overflow."""
+    try:
+        return dt.astimezone(UTC)
+    except (OverflowError, ValueError, TypeError) as exc:
+        raise ValueError from exc
+
+
+def _parse_time(time_str: object, stable_since: datetime, wall_s: float) -> bool:
+    """Parse and validate an ISO time string against stable_since and wall_s.
+
+    Returns True when the time is a valid aware datetime whose UTC-converted
+    elapsed seconds from stable_since are at least wall_s + 1.
+    """
+    if not isinstance(time_str, str):
+        return False
+    if stable_since.tzinfo is None:
         return False
     try:
-        finish = datetime.fromisoformat(finish_str)
+        parsed = datetime.fromisoformat(time_str)
     except (ValueError, TypeError):
         return False
-    if finish.tzinfo is None or finish.tzinfo != UTC:
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         return False
     try:
-        elapsed = (finish - stable_since).total_seconds()
+        utc_time = _to_utc(parsed)
+        utc_stable = _to_utc(stable_since)
+        elapsed = (utc_time - utc_stable).total_seconds()
     except (TypeError, OverflowError, ValueError):
         return False
     return elapsed >= wall_s + 1
@@ -64,8 +83,10 @@ def _validate_completion(row: Mapping[str, object], stable_since: datetime) -> b
     wall_s = row.get("wall_s")
     if not _validate_wall_s(wall_s):
         return False
-    finish_str = row.get("finish")
-    return _validate_finish(finish_str, stable_since, cast(float, wall_s))
+    time_str = row.get("time")
+    if time_str is None:
+        return False
+    return _parse_time(time_str, stable_since, cast(float, wall_s))
 
 
 def covers_attempts(rows: Iterable[Mapping[str, object]], stable_since: datetime) -> bool:
@@ -73,11 +94,11 @@ def covers_attempts(rows: Iterable[Mapping[str, object]], stable_since: datetime
 
     A local code completion is a row with lane "local", job "code", and
     result "review" or "failed".  Each must have a nonblank string id, a
-    plain positive integer attempt, an aware ISO finish time, and a finite
+    plain positive integer attempt, an aware ISO time string, and a finite
     positive wall_s (never bool).  The elapsed seconds between stable_since
-    and finish must be at least wall_s + 1.  Duplicate (id, attempt) pairs
-    are rejected.  Non-mapping rows are ignored.  Returns False on any
-    malformed data.
+    and the UTC-converted time must be at least wall_s + 1.  Duplicate
+    (id, attempt) pairs are rejected.  Non-mapping rows are ignored.
+    Returns False on any malformed data.
 
     Parameters
     ----------

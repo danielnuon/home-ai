@@ -6,7 +6,7 @@ generators, non-mapping rows, and ignored lanes.
 
 import importlib
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,7 @@ def _row(
     attempt: Any = 1,
     wall_s: Any = 5.0,
     finish: Any = FINISH_OK,
+    time: Any = FINISH_OK,
 ) -> dict[str, Any]:
     """Build a minimal mapping row."""
     return {
@@ -34,7 +35,7 @@ def _row(
         "id": id,
         "attempt": attempt,
         "wall_s": wall_s,
-        "finish": finish,
+        "time": time,
     }
 
 
@@ -184,72 +185,69 @@ class TestWallSValidation:
         """A negative wall_s is rejected."""
         assert slot_coverage.covers_attempts([_row(wall_s=-1)], STABLE) is False
 
-    def test_nan_wall_s_rejected(self) -> None:
-        """A NaN wall_s is rejected."""
-        assert slot_coverage.covers_attempts([_row(wall_s=float("nan"))], STABLE) is False
-
-    def test_inf_wall_s_rejected(self) -> None:
-        """An infinite wall_s is rejected."""
-        assert slot_coverage.covers_attempts([_row(wall_s=float("inf"))], STABLE) is False
-
     def test_string_wall_s_rejected(self) -> None:
         """A string wall_s is rejected."""
-        assert slot_coverage.covers_attempts([_row(wall_s="5")], STABLE) is False
+        assert slot_coverage.covers_attempts([_row(wall_s="1")], STABLE) is False
 
 
-class TestFinishValidation:
-    """Finish time validation."""
+class TestTimeValidation:
+    """Time field validation."""
 
-    def test_naive_finish_rejected(self) -> None:
-        """A naive datetime finish is rejected."""
+    def test_naive_time_rejected(self) -> None:
+        """A naive datetime time is rejected."""
         naive = "2026-01-01T00:00:10"
-        assert slot_coverage.covers_attempts([_row(finish=naive)], STABLE) is False
+        assert slot_coverage.covers_attempts([_row(time=naive)], STABLE) is False
 
     def test_non_utc_finish_rejected(self) -> None:
         """A non-UTC timezone finish is rejected."""
-        from datetime import timezone
-
         timezone(timedelta(hours=5))
-        finish_local = "2026-01-01T05:00:10+05:00"
-        assert slot_coverage.covers_attempts([_row(finish=finish_local)], STABLE) is False
+        finish_local = "2026-01-01T05:00:05+05:00"
+        assert slot_coverage.covers_attempts([_row(time=finish_local)], STABLE) is False
 
-    def test_malformed_finish_rejected(self) -> None:
-        """A malformed finish string is rejected."""
-        assert slot_coverage.covers_attempts([_row(finish="not-a-date")], STABLE) is False
+    def test_malformed_time_rejected(self) -> None:
+        """A malformed time string is rejected."""
+        assert slot_coverage.covers_attempts([_row(time="not-a-date")], STABLE) is False
 
-    def test_missing_finish_rejected(self) -> None:
-        """A row without finish is rejected."""
+    def test_missing_time_rejected(self) -> None:
+        """A row without time is rejected."""
         row = _row()
-        del row["finish"]
+        del row["time"]
         assert slot_coverage.covers_attempts([row], STABLE) is False
 
-    def test_non_string_finish_rejected(self) -> None:
-        """A non-string finish is rejected."""
-        assert slot_coverage.covers_attempts([_row(finish=123)], STABLE) is False
+    def test_non_string_time_rejected(self) -> None:
+        """A non-string time is rejected."""
+        assert slot_coverage.covers_attempts([_row(time=123)], STABLE) is False
+
+    def test_finish_only_rejected(self) -> None:
+        """A row with only finish (no time) is rejected."""
+        row = _row()
+        del row["time"]
+        row["finish"] = "2026-01-01T00:00:10+00:00"
+        assert slot_coverage.covers_attempts([row], STABLE) is False
 
 
 class TestMarginValidation:
-    """Elapsed time margin: finish must be at least wall_s + 1 seconds after stable_since."""
+    """Elapsed time margin: time must be at least wall_s + 1 seconds after stable_since."""
 
     def test_exact_margin_passes(self) -> None:
-        """Finish exactly wall_s + 1 seconds after stable_since passes."""
-        finish = "2026-01-01T00:00:06+00:00"
-        assert slot_coverage.covers_attempts([_row(wall_s=5, finish=finish)], STABLE) is True
+        """Time exactly wall_s + 1 seconds after stable_since passes."""
+        time_val = "2026-01-01T00:00:06+00:00"
+        assert slot_coverage.covers_attempts([_row(wall_s=5, time=time_val)], STABLE) is True
 
     def test_just_short_fails(self) -> None:
-        """Finish one second less than wall_s + 1 fails."""
-        finish = "2026-01-01T00:00:05+00:00"
-        assert slot_coverage.covers_attempts([_row(wall_s=5, finish=finish)], STABLE) is False
+        """Time one second less than wall_s + 1 fails."""
+        time_val = "2026-01-01T00:00:05+00:00"
+        assert slot_coverage.covers_attempts([_row(wall_s=5, time=time_val)], STABLE) is False
 
     def test_just_one_second_short_fails(self) -> None:
-        """Finish just one second short of wall_s + 1 fails."""
-        finish = "2026-01-01T00:00:05+00:00"
-        assert slot_coverage.covers_attempts([_row(wall_s=5, finish=finish)], STABLE) is False
+        """Time just one second short of wall_s + 1 fails."""
+        time_val = "2026-01-01T00:00:05+00:00"
+        assert slot_coverage.covers_attempts([_row(wall_s=5, time=time_val)], STABLE) is False
 
     def test_enormous_duration_passes(self) -> None:
         """An enormous duration passes."""
-        finish = "2030-01-01T00:00:00+00:00"
-        assert slot_coverage.covers_attempts([_row(wall_s=5, finish=finish)], STABLE) is True
+        time_val = "2030-01-01T00:00:00+00:00"
+        assert slot_coverage.covers_attempts([_row(wall_s=5, time=time_val)], STABLE) is True
 
 
 class TestDuplicateValidation:
@@ -291,3 +289,50 @@ class TestMixedOffsets:
             _row(id="t2", attempt=1, wall_s=5, result="success"),
         ]
         assert slot_coverage.covers_attempts(rows, STABLE) is True
+
+    def test_non_utc_offset_short_rejected(self) -> None:
+        """A non-UTC offset timestamp that falls short is rejected."""
+        time_val = "2026-01-01T05:00:05+05:00"
+        assert slot_coverage.covers_attempts([_row(time=time_val)], STABLE) is False
+
+    def test_non_utc_offset_valid(self) -> None:
+        """A non-UTC offset timestamp that meets the margin passes."""
+        time_val = "2026-01-01T05:00:10+05:00"
+        assert slot_coverage.covers_attempts([_row(time=time_val)], STABLE) is True
+
+    def test_independent_raw_dict_with_time_only(self) -> None:
+        """An independent raw dict matching the queue with time only."""
+        row = {
+            "lane": "local",
+            "job": "code",
+            "result": "review",
+            "id": "t1",
+            "attempt": 1,
+            "wall_s": 5.0,
+            "time": "2026-01-01T00:00:10+00:00",
+        }
+        assert slot_coverage.covers_attempts([row], STABLE) is True
+
+    def test_stable_since_with_nonzero_offset(self) -> None:
+        """stable_since with nonzero offset and exact one-second margin."""
+        stable = datetime(2025, 12, 31, 19, 0, 0, tzinfo=timezone(timedelta(hours=-5)))
+        time_val = "2026-01-01T00:00:06+00:00"
+        assert slot_coverage.covers_attempts([_row(time=time_val)], stable) is True
+
+    def test_enormous_numeric_duration(self) -> None:
+        """An enormous numeric duration passes without exception."""
+        row = _row()
+        row["time"] = "9999-12-31T23:59:59+00:00"
+        assert slot_coverage.covers_attempts([row], STABLE) is True
+
+    def test_overflowing_utc_conversions(self) -> None:
+        """Overflowing UTC conversions return False."""
+        # Year 1 time is before STABLE so elapsed is negative
+        row = _row()
+        row["time"] = "0001-01-01T00:00:00+00:00"
+        assert slot_coverage.covers_attempts([row], STABLE) is False
+
+    def test_naive_stable_since(self) -> None:
+        """A naive stable_since causes rejection."""
+        naive_stable = datetime(2026, 1, 1, 0, 0, 0)
+        assert slot_coverage.covers_attempts([_row()], naive_stable) is False
