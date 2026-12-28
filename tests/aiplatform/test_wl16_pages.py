@@ -101,6 +101,8 @@ def _reader_reply_for_search(
 SEARCH_REPLY = _search_reply()
 OPEN_REPLY = _open_reply()
 
+PAGE_REPLY = json.dumps({"kind": "page"})
+
 SEARCH_RESULT = {
     "ok": True,
     "sent": "oak",
@@ -151,7 +153,7 @@ def test_no_links_raises_nothing_to_look_up() -> None:
     """No links means NothingToLookUp."""
     history: list[dict[str, Any]] = []
     rounds = Rounds(
-        write=_make_write_faker(history, SEARCH_REPLY),
+        write=_make_write_faker(history, PAGE_REPLY),
         reader=_make_reader_faker(
             history,
             _reader_reply_for_search("no data", [], False, False, []),
@@ -178,10 +180,8 @@ def test_two_owner_links_first_fails_second_succeeds() -> None:
         nonlocal call_count
         call_count += 1
         op = req.get("op")
-        if op == "search":
-            return SEARCH_RESULT
         if op == "open":
-            if call_count == 2:
+            if call_count == 1:
                 return {
                     "ok": False,
                     "error": "unopened",
@@ -191,7 +191,7 @@ def test_two_owner_links_first_fails_second_succeeds() -> None:
         return {"ok": False, "error": "bad_request", "message": "unknown op"}
 
     rounds = Rounds(
-        write=_make_write_faker(history, SEARCH_REPLY),
+        write=_make_write_faker(history, PAGE_REPLY),
         reader=_make_reader_faker(
             history,
             _reader_reply_for_search(
@@ -205,9 +205,10 @@ def test_two_owner_links_first_fails_second_succeeds() -> None:
         call=call_faker,
         clock=_make_clock_faker(0.0),
     )
-    links = ["https://example.com/other", "https://example.com/other"]
+    links = ["https://example.com/missing", "https://example.com/a"]
     result = rounds.run(["owner question"], links, date(2026, 1, 2))
     assert isinstance(result, Found)
+    assert call_count == 2
     assert result.searched == ("your link",)
 
 
@@ -229,7 +230,7 @@ def test_all_failures_raise_daemon_refused() -> None:
         }
 
     rounds = Rounds(
-        write=_make_write_faker(history, SEARCH_REPLY),
+        write=_make_write_faker(history, PAGE_REPLY),
         reader=_make_reader_faker(
             history,
             _reader_reply_for_search(
@@ -243,7 +244,7 @@ def test_all_failures_raise_daemon_refused() -> None:
         call=call_faker,
         clock=_make_clock_faker(0.0),
     )
-    links = ["https://example.com/other"]
+    links = ["https://example.com/missing", "https://example.com/a"]
     with pytest.raises(DaemonRefused) as exc_info:
         rounds.run(["owner question"], links, date(2026, 1, 2))
     assert exc_info.value.code == "unopened"
@@ -262,15 +263,16 @@ def test_more_than_three_links_opens_only_first_three() -> None:
     def call_faker(req: dict[str, Any]) -> dict[str, Any]:
         history.append(req)
         op = req.get("op")
-        if op == "search":
-            return SEARCH_RESULT
         if op == "open":
             open_calls.append(req)
-            return OPEN_RESULT
+            return {
+                "ok": True,
+                "page": {"url": req["url"], "title": "Page", "text": "text"},
+            }
         return {"ok": False, "error": "bad_request", "message": "unknown op"}
 
     rounds = Rounds(
-        write=_make_write_faker(history, SEARCH_REPLY),
+        write=_make_write_faker(history, PAGE_REPLY),
         reader=_make_reader_faker(
             history,
             _reader_reply_for_search(
@@ -285,14 +287,22 @@ def test_more_than_three_links_opens_only_first_three() -> None:
         clock=_make_clock_faker(0.0),
     )
     links = [
-        "https://example.com/other",
-        "https://example.com/other",
-        "https://example.com/other",
-        "https://example.com/other",
-        "https://example.com/other",
+        "https://example.com/a",
+        "https://example.com/b",
+        "https://example.com/c",
+        "https://example.com/d",
+        "https://example.com/e",
     ]
     rounds.run(["owner question"], links, date(2026, 1, 2))
     assert len(open_calls) == 3
+    assert open_calls[0]["url"] == "https://example.com/a"
+    assert open_calls[1]["url"] == "https://example.com/b"
+    assert open_calls[2]["url"] == "https://example.com/c"
+    for call in open_calls:
+        assert call["query"] == ""
+    for req in history:
+        if isinstance(req, dict) and req.get("op") == "search":
+            raise AssertionError("unexpected search in daemon requests")
 
 
 # ---------------------------------------------------------------------------
