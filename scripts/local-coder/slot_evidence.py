@@ -215,8 +215,25 @@ def _to_utc(dt: datetime) -> datetime:
     """Convert *dt* to UTC, raising ``ValueError`` on conversion failure."""
     try:
         return dt.astimezone(_UTC)
-    except (OverflowError, ValueError):
+    except (OverflowError, ValueError, TypeError):
         raise ValueError(f"cannot convert {dt!r} to UTC") from None
+
+
+def _validate_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime]:
+    """Validate and convert bounds to UTC, raising on invalid input.
+
+    Checks that both bounds have timezone info with non-None utcoffset,
+    converts them to UTC, and verifies start < end.
+    """
+    if start.tzinfo is None or start.tzinfo.utcoffset(start) is None:
+        raise ValueError("start must be timezone-aware with a valid offset")
+    if end.tzinfo is None or end.tzinfo.utcoffset(end) is None:
+        raise ValueError("end must be timezone-aware with a valid offset")
+    start_utc = _to_utc(start)
+    end_utc = _to_utc(end)
+    if start_utc >= end_utc:
+        raise ValueError("start must be earlier than end")
+    return start_utc, end_utc
 
 
 def in_window(
@@ -244,12 +261,7 @@ def in_window(
         ValueError: If *start* or *end* is naive, or *start* is not earlier
             than *end*, or bounds cannot be converted to UTC.
     """
-    if start.tzinfo is None or end.tzinfo is None:
-        raise ValueError("start and end must be timezone-aware")
-    start_utc = _to_utc(start)
-    end_utc = _to_utc(end)
-    if start_utc >= end_utc:
-        raise ValueError("start must be earlier than end")
+    start_utc, end_utc = _validate_bounds(start, end)
 
     result: list[Mapping[str, object]] = []
     for row in rows:
