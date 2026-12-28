@@ -16,7 +16,7 @@ from aiplatform.maintenance.findings import LIMITS, FindingRecord, parse_record
 
 _RUFF_LINE = re.compile(
     r"^(?P<path>[^:]+):(?P<line>\d+):(?P<col>\d+): "
-    r"(?P<code>[^ ]+)(?: \[\*\] )?(?P<message>.+)$"
+    r"(?P<code>invalid-syntax:|[A-Z]+[0-9]+) (?:\[\*\] )?(?P<message>.+)$"
 )
 _MYPY_LINE = re.compile(
     r"^(?P<path>[^:]+):(?P<line>\d+)"
