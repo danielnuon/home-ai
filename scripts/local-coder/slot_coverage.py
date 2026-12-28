@@ -55,19 +55,19 @@ def _parse_time(time_str: object, stable_since: datetime, wall_s: float) -> bool
     """
     if not isinstance(time_str, str):
         return False
-    if stable_since.tzinfo is None or stable_since.tzinfo.utcoffset(None) is None:
-        return False
     try:
+        _tz = stable_since.tzinfo
+        if _tz is None:
+            return False
+        if stable_since.utcoffset() is None:
+            return False
         parsed = datetime.fromisoformat(time_str)
-    except (ValueError, TypeError):
-        return False
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        return False
-    try:
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return False
         utc_time = _to_utc(parsed)
         utc_stable = _to_utc(stable_since)
         elapsed = (utc_time - utc_stable).total_seconds()
-    except (TypeError, OverflowError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         return False
     return elapsed >= wall_s + 1
 
@@ -108,7 +108,7 @@ def covers_attempts(rows: Iterable[Mapping[str, object]], stable_since: datetime
         True only if at least one local code completion exists and every
         such completion is safely covered exactly once.
     """
-    if stable_since is None:
+    if not isinstance(stable_since, datetime):
         return False
 
     seen: set[tuple[str, int]] = set()
