@@ -117,6 +117,24 @@ def test_a_rename_changes_the_stamp(tmp_path: Path) -> None:
     os.utime(folder, ns=(1, 1))
     os.utime(folder.parent, ns=(1, 1))
     before = watch.stamp(tmp_path, DataClass.INTERNAL)
+    # Use the filesystem clock as the rename barrier.
+    max_ns = max(
+        os.stat(note).st_ctime_ns,
+        os.stat(note).st_mtime_ns,
+        os.stat(folder).st_ctime_ns,
+        os.stat(folder).st_mtime_ns,
+        os.stat(folder.parent).st_ctime_ns,
+        os.stat(folder.parent).st_mtime_ns,
+    )
+    probe = tmp_path / "probe"
+    deadline = time.monotonic() + 2
+    while True:
+        probe.touch()
+        if os.stat(probe).st_ctime_ns > max_ns:
+            break
+        if time.monotonic() > deadline:
+            pytest.fail("probe st_ctime_ns did not exceed the clock maximum within 2s")
+        time.sleep(0.01)
     note.rename(folder / "b.md")
     assert watch.stamp(tmp_path, DataClass.INTERNAL) != before
 
