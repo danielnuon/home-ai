@@ -84,7 +84,7 @@ def _load(path: Path) -> object:
 
 def _kept(raw: object) -> dict[str, dict[str, str]]:
     """The store's entries that have the documented shape."""
-    if not isinstance(raw, dict) or raw.get("version") != 1:
+    if not isinstance(raw, dict) or type(raw.get("version")) is not int or raw.get("version") != 1:
         return {}
     alerts = raw.get("alerts")
     if not isinstance(alerts, dict):
