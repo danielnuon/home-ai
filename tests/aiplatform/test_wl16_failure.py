@@ -6,10 +6,10 @@ from typing import Any
 
 import pytest
 
-from aiplatform.web_lookup.query import QueryError
 from aiplatform.web_lookup.rounds import (
     DaemonRefused,
     Found,
+    NothingToLookUp,
     Rounds,
 )
 
@@ -40,6 +40,12 @@ SEARCH_RESULT = {
 OPEN_RESULT = {
     "ok": True,
     "page": {"url": "https://example.com/a", "title": "Oak", "text": "Fresh"},
+}
+SEARCH_FORM_ELM = {"kind": "search", "query": "elm", "when": "any", "near_home": False}
+SEARCH_RESULT_ELM = {
+    "ok": True,
+    "sent": "elm",
+    "pages": [{"url": "https://example.com/b", "title": "Elm", "text": "Fresh"}],
 }
 
 
@@ -79,6 +85,7 @@ def make_call(return_value: dict[str, Any]) -> Any:
         calls.append(req)
         return return_value
 
+    call.calls = calls  # type: ignore[attr-defined]
     return call
 
 
@@ -98,13 +105,14 @@ class TestNothingToLookUp:
 
     def test_no_first_query_yields_nothing_to_look_up(self) -> None:
         """A write that returns nothing to look up raises NothingToLookUp."""
-        write = make_write([""])
+        write = make_write([json.dumps(dict(kind="none"))])
         reader = make_reader([READER_REPLY])
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
         rounds = Rounds(write, reader, call, clock)
-        with pytest.raises(QueryError, match=r"^nothing to look up$"):
+        with pytest.raises(NothingToLookUp, match=r"^nothing to look up$"):
             rounds.run(["owner question"], [], TODAY)
+        assert len(write.calls) == 1
         assert len(call.calls) == 0
 
     def test_two_bad_writes_yields_nothing_to_look_up(self) -> None:
@@ -114,8 +122,9 @@ class TestNothingToLookUp:
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
         rounds = Rounds(write, reader, call, clock)
-        with pytest.raises(QueryError, match=r"^nothing to look up$"):
+        with pytest.raises(NothingToLookUp, match=r"^nothing to look up$"):
             rounds.run(["owner question"], [], TODAY)
+        assert len(write.calls) == 2
         assert len(call.calls) == 0
 
 
@@ -220,7 +229,7 @@ class TestLaterFailureKeepsResults:
 
     def test_later_call_failure_keeps_results(self) -> None:
         """A second call failure stops and keeps first results."""
-        write = make_write([SEARCH_REPLY, SEARCH_REPLY])
+        write = make_write([SEARCH_REPLY, json.dumps(SEARCH_FORM_ELM)])
         reader = make_reader([READER_REPLY])
         call = make_call(SEARCH_RESULT)
         call_count = [0]
@@ -228,7 +237,7 @@ class TestLaterFailureKeepsResults:
         def failing_call(req: dict[str, Any]) -> dict[str, Any]:
             call_count[0] += 1
             if call_count[0] == 1:
-                return SEARCH_RESULT
+                return call(req)
             raise OSError("fail")
 
         failing_call.calls = []  # type: ignore[attr-defined]
@@ -236,19 +245,31 @@ class TestLaterFailureKeepsResults:
         rounds = Rounds(write, reader, failing_call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
-        assert result.searched == ("oak",)
+        assert result.searched == ("oak", "elm")
         assert len(call.calls) == 1
+        assert call_count[0] == 2
 
     def test_later_reader_error_keeps_results(self) -> None:
         """A second reader error stops and keeps first results."""
-        write = make_write([SEARCH_REPLY, ""])
+        write = make_write([SEARCH_REPLY, json.dumps(SEARCH_FORM_ELM)])
         reader = make_reader([READER_REPLY, ""])
         call = make_call(SEARCH_RESULT)
+        reader.calls = []  # type: ignore[attr-defined]
+
+        def failing_reader(msgs: list[dict[str, str]]) -> str:
+            if len(failing_reader.calls) == 1:
+                return READER_REPLY
+            raise RuntimeError("reader broke")
+
+        failing_reader.calls = []  # type: ignore[attr-defined]
+        call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
-        rounds = Rounds(write, reader, call, clock)
+        rounds = Rounds(write, failing_reader, call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
-        assert result.searched == ("oak",)
+        assert result.searched == ("oak", "elm")
+        assert result.answers == (READER_ANSWER,)
+        assert len(failing_reader.calls) == 2
 
 
 class TestReaderRuntimeError:
@@ -270,7 +291,7 @@ class TestReaderRuntimeError:
 
     def test_later_reader_error_preserves_results(self) -> None:
         """A second reader RuntimeError preserves earlier results."""
-        write = make_write([SEARCH_REPLY, ""])
+        write = make_write([SEARCH_REPLY, json.dumps(SEARCH_FORM_ELM)])
 
         def failing_reader(msgs: list[dict[str, str]]) -> str:
             if len(failing_reader.calls) == 1:
@@ -283,7 +304,9 @@ class TestReaderRuntimeError:
         rounds = Rounds(write, failing_reader, call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
-        assert result.searched == ("oak",)
+        assert result.searched == ("oak", "elm")
+        assert result.answers == (READER_ANSWER,)
+        assert len(failing_reader.calls) == 2
 
 
 class TestBudget:
