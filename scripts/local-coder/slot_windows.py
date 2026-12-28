@@ -30,10 +30,10 @@ def busy_window(
 
     Returns:
         True if the samples prove exactly *n* workers were busy throughout
-        the window; False otherwise.
-
-    Raises:
-        TypeError: If *n* is not an int, or start/end are not aware datetimes.
+        the window; False otherwise. Invalid arguments (n not an int in 1..8,
+        start or end not aware datetimes, start >= end, unparseable or
+        naive sample times, bad sample structure, or gaps exceeding 90
+        seconds) yield False without raising.
     """
     if not _valid_args(start, end, n):
         return False
