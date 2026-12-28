@@ -37,7 +37,7 @@ class _FakeStat:
         self.st_size = real.st_size
         self.st_atime_ns = real.st_atime_ns
         self.st_mtime_ns = real.st_mtime_ns
-        self.st_ctime_ns = real.st_ctime_ns + ctime_offset
+        self.st_ctime_ns = real.st_mtime_ns + ctime_offset
 
     def __getitem__(self, i: int) -> int:
         return (
@@ -74,22 +74,41 @@ class TestInPlaceChangeDetectsCtime:
         # Create a probe file well outside the class folder.
         probe = tmp_path / "probe.txt"
 
-        # Save original mtimes.
-        note_mtime = os.lstat(note).st_mtime_ns
-        folder_mtime = os.lstat(cls_dir).st_mtime_ns
+        # Save initial ctimes and mtimes of note, cls_dir, and cls_dir.parent.
+        note_stat = os.lstat(note)
+        cls_dir_stat = os.lstat(cls_dir)
+        parent_stat = os.lstat(cls_dir.parent)
+
+        initial_times = (
+            note_stat.st_ctime_ns,
+            note_stat.st_mtime_ns,
+            cls_dir_stat.st_ctime_ns,
+            cls_dir_stat.st_mtime_ns,
+            parent_stat.st_ctime_ns,
+            parent_stat.st_mtime_ns,
+        )
+        max_initial = max(initial_times)
+
+        note_mtime = note_stat.st_mtime_ns
+        folder_mtime = cls_dir_stat.st_mtime_ns
 
         # Get starting stamps.
         _, stamps = watch.changed(tmp_path, {})
 
-        # Wait for the probe to have st_ctime_ns strictly later than both
-        # the note and class folder. Poll briefly up to 2 seconds.
+        # Wait for the probe to have st_ctime_ns strictly later than the
+        # maximum of all initial ctimes and mtimes. Poll briefly up to 2
+        # seconds and fail on timeout.
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline:
             probe.touch()
             probe_ctime = os.lstat(probe).st_ctime_ns
-            if probe_ctime > note_mtime and probe_ctime > folder_mtime:
+            if probe_ctime > max_initial:
                 break
             time.sleep(0.05)
+
+        assert probe_ctime > max_initial, (
+            f"probe ctime {probe_ctime} not after max initial {max_initial}"
+        )
 
         # Replace note content with equal-length text.
         note.write_bytes(b"fghij")
@@ -115,6 +134,9 @@ class TestInPlaceChangeDetectsCtime:
 
         note = cls_dir / "note.md"
         note.write_bytes(b"abc")
+
+        # Set note mtime so the containing folder cannot mask the times.
+        os.utime(note, ns=(2_000_000_000_000_000_000, 2_000_000_000_000_000_000))
 
         real_lstat = os.lstat
 
