@@ -182,6 +182,16 @@ superseded and queue-internal review jobs. The queue sends totals even when the 
 list shows only 600 rows. Stale or inconsistent reports hide the workload. Task counts
 are not an estimate of how much of the product is built.
 
+
+The System build reads the milestone list in `build_progress.json`. First version counts
+everyday essentials; Full build includes scheduled extensions. Later and optional stays
+outside both. Each milestone counts once, and only Done increases the percentage. The queue
+updates tracked public tasks as they move, independently of the 600-row window. For each
+new or changed milestone Codex or Claude should update its task ids, evidence and plan date.
+Use finish set to done only for a verified code deliverable, otherwise leave the default
+verify until a person checks the real outcome and updates the plan. References to a release
+snapshot need to remain valid.
+
 Codex and Claude send review findings back to the mini for bounded fixes and regression
 tests. Keep the original task open and record each follow-up id in the private handoff.
 See the [review and rework procedure](../scripts/local-coder/README.md#review-and-rework)
