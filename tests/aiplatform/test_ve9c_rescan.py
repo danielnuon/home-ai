@@ -7,6 +7,7 @@ from pathlib import Path
 
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.index import Index
+from aiplatform.vault.notes import split_front_matter
 from aiplatform.vault.scan import scan_class
 from tests.aiplatform.test_index_digest_upgrade import (
     _make_index_old,
@@ -39,6 +40,18 @@ class TestRescanPopulatedOldIndex:
             ("notes/doc.md", "note", "Test Note", "stale body text", original_mtime),
         )
 
+        # Populate the old notes_fts table with the stale body before migration
+        idx.conn.execute(
+            "INSERT INTO notes_fts (rel, title, body) VALUES (?, ?, ?)",
+            ("notes/doc.md", "Test Note", "stale body text"),
+        )
+
+        # Prove the stale term is present before the first scan
+        stale_before = idx.conn.execute(
+            "SELECT rel FROM notes_fts WHERE notes_fts MATCH 'stale'"
+        ).fetchall()
+        assert len(stale_before) == 1
+
         # Run migrate twice on the same index
         idx.migrate()
         idx.migrate()
@@ -68,11 +81,24 @@ class TestRescanPopulatedOldIndex:
         ).fetchone()
         assert row[0] == expected_digest
 
+        # Assert the stored body after scan matches the real note body
+        _, expected_body, _ = split_front_matter(original_content)
+        body_row = idx.conn.execute(
+            "SELECT body FROM notes WHERE rel = ?", ("notes/doc.md",)
+        ).fetchone()
+        assert body_row[0] == expected_body
+
         # Subsequent scan must be unchanged
         report = scan_class(tmp_path, DataClass.INTERNAL, idx)
         assert report.indexed == 0
         assert report.unchanged == 1
         assert report.removed == 0
+
+        # Prove the stale term is absent after the scan
+        stale_after = idx.conn.execute(
+            "SELECT rel FROM notes_fts WHERE notes_fts MATCH 'stale'"
+        ).fetchall()
+        assert len(stale_after) == 0
 
         # The search word from the note body must be visible
         search_result = idx.conn.execute(
