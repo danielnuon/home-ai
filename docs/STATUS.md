@@ -302,11 +302,13 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the
-  request through the proxy are written (`wl1` to `wl4`, `wl6`, `wl8`, `wl14`). Queue tasks up to
-  `wl17` write the rest; nothing runs yet, and chat still has no web tool. It will search up to
-  three times and open up to three pages per question, through Tavily without an account (the
-  Owner's choice). After `wl13` it needs a desk step: the policy's `lookup` hosts, the home town and
-  the planted-instruction check (`wl17`) on the real model.
+  request through the proxy are written (`wl1` to `wl4`, `wl6`, `wl8`, `wl14`). wl15 screens titles and text, reads the remaining pages together and checks the reply for planted instructions.
+  If the reply looks suspicious, it discards it and rereads each page separately when more than one remains.
+  Queue tasks up to `wl17` write the rest; nothing runs yet, and chat still has no web tool. It
+  will search up to three times and open up to three pages per question, through Tavily without an
+  account (the Owner's choice). After `wl13` it needs a desk step: the policy's `lookup` hosts,
+  the home town and the planted-instruction check (`wl17`) on the real model. Live lookup and the
+  real model check remain outstanding.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
   Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
   installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through
