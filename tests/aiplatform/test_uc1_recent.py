@@ -3,7 +3,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from aiplatform.aivault.changes import Change, Edit, recent, save
+from aiplatform.aivault.changes import Change, Edit, load, recent, save
 from aiplatform.tool_server.identity import DataClass
 from tests.aiplatform.test_uc1a_read_and_save import _build_vault, _make_change
 
@@ -152,18 +152,18 @@ def test_recent_spy_load_calls(tmp_path: Path) -> None:
         vault,
         _make_change(
             cls=DataClass.RESTRICTED,
-            change_id="chg-20250106-000000-000006",
+            change_id="chg-20241231-000000-000006",
             edits=EDITS,
         ),
     )
 
     call_ids: list[str] = []
 
-    original_load = _make_change
+    original_load = load
 
     def spy_load(root: Path, change_id: str) -> Change:
         call_ids.append(change_id)
-        return original_load(cls=DataClass.PUBLIC, change_id=change_id, edits=EDITS)
+        return original_load(root, change_id)
 
     with patch("aiplatform.aivault.changes.load", side_effect=spy_load):
         result = recent(vault, [DataClass.PUBLIC], limit=2)
@@ -172,6 +172,7 @@ def test_recent_spy_load_calls(tmp_path: Path) -> None:
     assert len(call_ids) == 2
     assert call_ids[0] == "chg-20250105-000000-000005"
     assert call_ids[1] == "chg-20250104-000000-000004"
+    assert [item.id for item in result] == call_ids
 
 
 def test_recent_limit_zero_clamps(tmp_path: Path) -> None:
