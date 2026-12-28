@@ -126,6 +126,7 @@ def test_forecast_path():
 def test_timeout_on_500_response(monkeypatch):
     """getresponse sets clock[0]=21.0 and returns status 500, raising FetchError with 'the site took too long' and status 0."""
     clock = [0.0]
+    close_count = [0]
     ops: list[str] = []
 
     def mock_monotonic() -> float:
@@ -146,7 +147,7 @@ def test_timeout_on_500_response(monkeypatch):
             pass
 
         def close(self):
-            pass
+            close_count[0] += 1
 
         def getresponse(self):
             clock[0] = 21.0
@@ -163,6 +164,8 @@ def test_timeout_on_500_response(monkeypatch):
     assert exc_info.value.status == 0
 
     assert ops == ["issue", "revoke"]
+
+    assert close_count[0] == 1
 
 
 def test_close_was_called_once(monkeypatch):
