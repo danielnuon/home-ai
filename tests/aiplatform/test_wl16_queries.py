@@ -417,7 +417,6 @@ class TestPreserveFirstAnswers:
                     answer="oak is a tree",
                     points=[{"text": "oak is a deciduous tree", "source": 1}],
                     settled=False,
-                    open_ids=[1],
                 )
             return _reader_reply(
                 answer="acorn is a nut",
@@ -429,12 +428,21 @@ class TestPreserveFirstAnswers:
             call_calls.append(req)
             return _search_reply(
                 req["query"],
-                [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
+                [
+                    {
+                        "url": "https://example.com/" + req["query"],
+                        "title": req["query"].title(),
+                        "text": "Fresh",
+                    }
+                ],
             )
 
         rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
-        rounds.run(["owner question"], [], date(2026, 1, 2))
+        result = rounds.run(["owner question"], [], date(2026, 1, 2))
 
+        assert result.searched == ("oak", "acorn")
+        assert result.urls == ("https://example.com/oak", "https://example.com/acorn")
+        assert result.answers == ("oak is a tree", "acorn is a nut")
         assert len(reader_calls) == 2
         assert len(write_calls) == 2
         searches = [c for c in call_calls if c["op"] == "search"]
@@ -514,11 +522,15 @@ class TestNoRepeatedReading:
             return _reader_reply(
                 answer="acorn is a nut",
                 points=[{"text": "acorn is an oak nut", "source": 1}],
-                settled=True,
+                settled=False,
             )
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
+            if req["op"] == "open":
+                return _open_reply(
+                    {"url": req["url"], "title": "Open Page", "text": "Open text for " + req["url"]}
+                )
             return _search_reply(
                 req["query"],
                 [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
@@ -528,3 +540,9 @@ class TestNoRepeatedReading:
         rounds.run(["owner question"], [], date(2026, 1, 2))
 
         assert len(reader_calls) == 2
+        assert len(write_calls) == 2
+        searches = [c for c in call_calls if c["op"] == "search"]
+        opens = [c for c in call_calls if c["op"] == "open"]
+        assert len(searches) == 2
+        assert len(opens) == 1
+        assert [c["op"] for c in call_calls] == ["search", "open", "search"]
