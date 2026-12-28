@@ -152,6 +152,67 @@ class TestCompleteBytesOverLimit:
         assert "content" not in msg
         assert "Over Limit Note" not in msg
 
+    def test_partial_read_over_limit_fails(self, tmp_path: Path, monkeypatch) -> None:
+        """A note of MAX_NOTE_BYTES + 20 bytes with short reads is rejected with a problem."""
+        # Build a synthetic note of MAX_NOTE_BYTES + 20 bytes.
+        preamble = _note_content("Over Limit Note", "baseline-term content")
+        filler_len = MAX_NOTE_BYTES + 20 - len(preamble.encode("utf-8"))
+        assert filler_len > 0
+        full_text = preamble + "x" * filler_len
+        assert len(full_text.encode("utf-8")) == MAX_NOTE_BYTES + 20
+
+        root = _make_vault(
+            tmp_path,
+            DataClass.INTERNAL,
+            {"doc.md": full_text},
+        )
+        index = _make_index(root, DataClass.INTERNAL)
+
+        # Wrap os.read to return at most 8192 bytes per call, only for the note's inode.
+        original_read = os.read
+        call_log: list[tuple[int, int, int]] = []
+
+        def limited_read(fd: int, n: int) -> bytes:
+            """Read at most 8192 bytes, tracking calls for the note's inode."""
+            stats = os.fstat(fd)
+            call_log.append((stats.st_ino, n, 0))
+            data = original_read(fd, min(n, 8192))
+            call_log[-1] = (stats.st_ino, n, len(data))
+            return data
+
+        # Scope the monkeypatch with monkeypatch.context around the scan only.
+        with monkeypatch.context() as mp:
+            mp.setattr(os, "read", limited_read)
+            report = scan_class(root, DataClass.INTERNAL, index)
+
+        # Assert multiple calls were made to os.read.
+        assert len(call_log) > 1
+
+        # Each call requests a positive n at most MAX_NOTE_BYTES + 1 minus bytes already returned.
+        bytes_so_far = 0
+        for _ino, n, returned in call_log:
+            assert n > 0
+            assert n <= MAX_NOTE_BYTES + 1 - bytes_so_far
+            bytes_so_far += returned
+
+        # Exactly MAX_NOTE_BYTES + 1 bytes returned in total.
+        total_returned = sum(r for _, _, r in call_log)
+        assert total_returned == MAX_NOTE_BYTES + 1
+
+        # The scan should have exactly one problem.
+        assert report.problems == 1
+        assert report.indexed == 0
+
+        # Problem message is nonblank and generic, no note body.
+        rows = index.conn.execute(
+            "SELECT message FROM problems WHERE rel = ?", ("notes/doc.md",)
+        ).fetchall()
+        assert len(rows) == 1
+        msg = rows[0][0]
+        assert len(msg) > 0
+        assert "content" not in msg
+        assert "Over Limit Note" not in msg
+
 
 class TestCompleteBytesTruncatedRead:
     """A guarded reader that returns at most 37 bytes per os.read still indexes correctly."""
