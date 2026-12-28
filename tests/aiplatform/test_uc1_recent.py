@@ -7,36 +7,37 @@ from aiplatform.aivault.changes import Change, Edit, recent, save
 from aiplatform.tool_server.identity import DataClass
 from tests.aiplatform.test_uc1a_read_and_save import _build_vault, _make_change
 
+EDITS = (Edit("notes/hello.md", "old", "new"),)
+
 
 def test_recent_descending_accessible(tmp_path: Path) -> None:
     """Five records with ids sorted opposite insertion, at least one edit, three classes."""
     vault = _build_vault(tmp_path)
-    edits = Edit(rel="notes/hello.md", before="old", after="new")
     changes = [
         _make_change(
             cls=DataClass.INTERNAL,
             change_id="chg-20250105-000000-000005",
-            edits=edits,
+            edits=EDITS,
         ),
         _make_change(
             cls=DataClass.PUBLIC,
             change_id="chg-20250104-000000-000004",
-            edits=(),
+            edits=EDITS,
         ),
         _make_change(
             cls=DataClass.RESTRICTED,
             change_id="chg-20250103-000000-000003",
-            edits=edits,
+            edits=EDITS,
         ),
         _make_change(
             cls=DataClass.PUBLIC,
             change_id="chg-20250102-000000-000002",
-            edits=(),
+            edits=EDITS,
         ),
         _make_change(
             cls=DataClass.PUBLIC,
             change_id="chg-20250101-000000-000001",
-            edits=edits,
+            edits=EDITS,
         ),
     ]
     for c in changes:
@@ -57,7 +58,7 @@ def test_recent_limit_two_on_three(tmp_path: Path) -> None:
         "chg-20250102-000000-000002",
         "chg-20250101-000000-000001",
     ):
-        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid))
+        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid, edits=EDITS))
 
     result = recent(vault, [DataClass.PUBLIC], limit=2)
     assert len(result) == 2
@@ -73,7 +74,7 @@ def test_recent_skips_broken_json(tmp_path: Path) -> None:
         "chg-20250102-000000-000002",
         "chg-20250101-000000-000001",
     ):
-        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid))
+        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid, edits=EDITS))
 
     folder = vault / "_system" / "changes"
     (folder / "chg-20250104-000000-000004.json").write_text("NOT JSON")
@@ -86,7 +87,10 @@ def test_recent_skips_broken_json(tmp_path: Path) -> None:
 def test_recent_skips_notes_txt(tmp_path: Path) -> None:
     """A file notes.txt is omitted because it is not .json."""
     vault = _build_vault(tmp_path)
-    save(vault, _make_change(cls=DataClass.PUBLIC, change_id="chg-20250101-000000-000001"))
+    save(
+        vault,
+        _make_change(cls=DataClass.PUBLIC, change_id="chg-20250101-000000-000001", edits=EDITS),
+    )
 
     folder = vault / "_system" / "changes"
     (folder / "notes.txt").write_text("hello")
@@ -103,7 +107,7 @@ def test_recent_omits_hidden_class(tmp_path: Path) -> None:
         "chg-20250102-000000-000002",
         "chg-20250101-000000-000001",
     ):
-        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid))
+        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid, edits=EDITS))
 
     folder = vault / "_system" / "changes"
     (folder / ".hidden.json").write_text('{"version": 1}')
@@ -115,7 +119,10 @@ def test_recent_omits_hidden_class(tmp_path: Path) -> None:
 def test_recent_empty_classes(tmp_path: Path) -> None:
     """No permitted classes returns empty."""
     vault = _build_vault(tmp_path)
-    save(vault, _make_change(cls=DataClass.PUBLIC, change_id="chg-20250101-000000-000001"))
+    save(
+        vault,
+        _make_change(cls=DataClass.PUBLIC, change_id="chg-20250101-000000-000001", edits=EDITS),
+    )
 
     result = recent(vault, [])
     assert result == []
@@ -138,13 +145,25 @@ def test_recent_spy_load_calls(tmp_path: Path) -> None:
         "chg-20250102-000000-000002",
         "chg-20250101-000000-000001",
     ):
-        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid))
+        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid, edits=EDITS))
+
+    # Add a genuinely restricted valid record hidden by PUBLIC.
+    save(
+        vault,
+        _make_change(
+            cls=DataClass.RESTRICTED,
+            change_id="chg-20250106-000000-000006",
+            edits=EDITS,
+        ),
+    )
 
     call_ids: list[str] = []
 
+    original_load = _make_change
+
     def spy_load(root: Path, change_id: str) -> Change:
         call_ids.append(change_id)
-        return _make_change(cls=DataClass.PUBLIC, change_id=change_id)
+        return original_load(cls=DataClass.PUBLIC, change_id=change_id, edits=EDITS)
 
     with patch("aiplatform.aivault.changes.load", side_effect=spy_load):
         result = recent(vault, [DataClass.PUBLIC], limit=2)
@@ -162,7 +181,7 @@ def test_recent_limit_zero_clamps(tmp_path: Path) -> None:
         "chg-20250102-000000-000002",
         "chg-20250101-000000-000001",
     ):
-        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid))
+        save(vault, _make_change(cls=DataClass.PUBLIC, change_id=cid, edits=EDITS))
 
     result = recent(vault, [DataClass.PUBLIC], limit=0)
     assert len(result) == 1
