@@ -44,20 +44,24 @@ test.each([
   { name: "null time", patch: { updated: null } },
   { name: "malformed time", patch: { updated: "not a date" } },
   { name: "negative count", patch: { build_counts: { ...BASE.build_counts, done: -1 } } },
-  { name: "unsafe count", patch: { build_counts: { ...BASE.build_counts, done: Number.MAX_SAFE_INTEGER + 1 } } },
+  {
+    name: "unsafe count",
+    patch: { build_counts: { ...BASE.build_counts, done: Number.MAX_SAFE_INTEGER + 1 } },
+  },
   { name: "string count", patch: { build_counts: { ...BASE.build_counts, done: "bad" } } },
   { name: "bool count", patch: { build_counts: { ...BASE.build_counts, done: true } } },
   { name: "decimal count", patch: { build_counts: { ...BASE.build_counts, done: 1.5 } } },
   { name: "missing key", patch: { build_counts: { ...BASE.build_counts, done: undefined } } },
-  { name: "overflow sum", patch: { build_counts: { ...BASE.build_counts, done: Number.MAX_SAFE_INTEGER } } },
+  {
+    name: "overflow sum",
+    patch: { build_counts: { ...BASE.build_counts, done: Number.MAX_SAFE_INTEGER } },
+  },
 ])("invalid $name produces no Queue workload", async ({ patch }) => {
   const response = { ...BASE, ...patch };
   fakeServer({ "GET /api/v1/local-queue": () => response });
   renderWithProbe();
   await screen.findByText("success");
-  expect(
-    screen.queryByRole("group", { name: "Queue workload" }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Queue workload" })).not.toBeInTheDocument();
 });
 
 test("renders Queue workload with open, done counts and full detail", async () => {
@@ -68,7 +72,9 @@ test("renders Queue workload with open, done counts and full detail", async () =
   expect(screen.queryByText("DO-NOT-DISPLAY")).not.toBeInTheDocument();
   expect(screen.getByText("Queue · 299 open · 908 done")).toBeInTheDocument();
   expect(screen.getByText(/Reported /)).toBeInTheDocument();
-  expect(screen.getByText(/170 in review · 4 running · 105 pending · 20 blocked/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/170 in review · 4 running · 105 pending · 20 blocked/),
+  ).toBeInTheDocument();
 });
 
 test("compact preserves totals and time but omits details", async () => {
