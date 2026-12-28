@@ -113,9 +113,9 @@ class TestVerdictFileEdgeCases:
         status_path = tmp_path / "status.json"
         _write_status(status_path, _make_rows())
         verdict_path = status_path.with_name("frontier-reviews.jsonl")
-        # One valid approving JSON record followed by newline, then 0xff on a separate line
-        valid_line = "\n".join(_verdict_lines()) + "\n\xff"
-        verdict_path.write_bytes(valid_line.encode("utf-8", errors="surrogateescape"))
+        payload = (_verdict_lines()[0] + "\n").encode("utf-8") + bytes([255])
+        verdict_path.write_bytes(payload)
+        assert verdict_path.read_bytes()[-2:] == bytes([10, 255])
         result = integrator._review_snapshot(status_path)
         ids = {t.id for t in result}
         assert ids == {"plain-7"}
