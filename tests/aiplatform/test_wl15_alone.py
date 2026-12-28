@@ -81,10 +81,10 @@ def test_two_pages_first_prefiltered_steered_second() -> None:
         return json.dumps(
             {
                 "answer": "Some answer",
-                "points": [{"text": "A fact", "source": 2}],
+                "points": [{"text": "A fact", "source": 1}],
                 "steering": True,
                 "settled": True,
-                "open": [2],
+                "open": [1],
             }
         )
 
