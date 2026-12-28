@@ -69,7 +69,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   `install-factory.sh` (`fw3`), which leaves it switched off. A change to `config/factory/` now
   restarts the queue too, so its checkout has the newest protected paths.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
-  hid it. Its bodies and page are still to come.
+  hid it. The route bodies, page and SessionIdeas adapter are ready (ia1, ia2), including the list
+  and revisions.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
 - Nothing repairs `main` when its checks fail. The parts are in: reading `main`'s history and the
@@ -95,10 +96,11 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   read from the queue's `work.json` and answered through the outbox (specs `rq1` to `rq6`).
   Reading the list and one request is in (`rq1`, `rq2`), and so are the made-up ones (`rq4`)
   with tests of the routes (`rq5t`, `rq5u`).
-  The rest stays "not built" until the bodies are in. The page is built (`/idea-chats`): a box under each of Spark's
+  The page is built (`/idea-chats`): a box under each of Spark's
   questions, the framed idea with changes, the approval and the way to the install. New
-  work and "Your requests" on Jobs show only once it opens. To open it, wire `rfi5` and `rq6`,
-  check the page on real answers, then set `cleared` in `build.py`.
+  work and "Your requests" on Jobs show only once it opens. Live composition with `rfi5`
+  is still needed. `rq6` is already in the source tree. Check the page on real answers
+  before clearing the page.
 
 ## Brain updates
 
