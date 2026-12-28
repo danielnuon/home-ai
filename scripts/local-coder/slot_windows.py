@@ -51,10 +51,12 @@ def _valid_args(start: datetime, end: datetime, n: int) -> bool:
         return False
     if start.tzinfo is None or end.tzinfo is None:
         return False
+    if start.tzinfo.utcoffset(start) is None or end.tzinfo.utcoffset(end) is None:
+        return False
     try:
         start_utc = start.astimezone(UTC)
         end_utc = end.astimezone(UTC)
-    except (OverflowError, ValueError):
+    except (OverflowError, ValueError, TypeError):
         return False
     return start_utc < end_utc
 
@@ -65,24 +67,23 @@ def _try_parse(row: object, start: datetime, end: datetime, n: int) -> tuple[dat
         return None
     time_val = row["time"]
     running_val = row["running"]
-    if not isinstance(time_val, str):
+    if (
+        not isinstance(time_val, str)
+        or not isinstance(running_val, int)
+        or isinstance(running_val, bool)
+    ):
         return None
     try:
         dt = datetime.fromisoformat(time_val)
-    except (ValueError, TypeError):
-        return None
-    if dt.tzinfo is None:
-        return None
-    try:
+        if dt.tzinfo is None or dt.tzinfo.utcoffset(dt) is None:
+            return None
         dt_utc = dt.astimezone(UTC)
-    except (OverflowError, ValueError):
+    except (ValueError, TypeError, OverflowError):
         return None
-    result: tuple[datetime, int] | None = None
-    is_int = isinstance(running_val, int) and not isinstance(running_val, bool)
     in_range = start <= dt_utc < end
-    if is_int and running_val == n and in_range:
-        result = (dt_utc, running_val)
-    return result
+    if running_val == n and in_range:
+        return (dt_utc, running_val)
+    return None
 
 
 def _collect_samples(
