@@ -10,6 +10,7 @@ from aiplatform.aivault.changes import (
     Change,
     ChangeError,
     Edit,
+    load,
     save,
 )
 from aiplatform.vault import layout
@@ -59,6 +60,8 @@ class TestEditShapeValidation:
         assert len(record["edits"]) == 1
         assert record["edits"][0]["before"] == "old text"
         assert SECRET_SENTINEL in record["edits"][0]["after"]
+        loaded = load(vault, change.id)
+        assert loaded == change
 
     def test_positive_save_with_none_before(self, tmp_path: Path) -> None:
         """A creation edit permits None as before."""
@@ -111,7 +114,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -129,7 +132,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -144,7 +147,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -162,7 +165,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -177,7 +180,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -192,7 +195,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -207,7 +210,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -222,7 +225,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -237,7 +240,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -252,7 +255,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
@@ -267,7 +270,7 @@ class TestEditShapeValidation:
         _write_change_record(vault, change.id, record)
         with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             try:
-                _load_change_record(vault, change.id)
+                load(vault, change.id)
             except ChangeError as e:
                 assert e.__cause__ is None
                 raise
