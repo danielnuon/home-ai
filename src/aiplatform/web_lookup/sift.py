@@ -4,14 +4,14 @@ Security-critical. A page with orders for an assistant is left out before a mode
 the reader reports one anyway, everything it said is thrown away and each page is read by itself,
 so a page can only ever speak for itself.
 
-Queue task wl15 writes the body; the docstrings and constants are the contract (pinned in
+The docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``).
 """
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import NoReturn
 
+from aiplatform.web_lookup import reading, screen
 from aiplatform.web_lookup.reading import Page, Point
 
 MAX_POINTS = 10
@@ -32,16 +32,56 @@ class Sifted:
     """The reader's replies didn't fit the form, so nothing is known about the results."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _screened(page: Page) -> Page | None:
+    """Check the whole page and the title boundary that the reader actually sees."""
+    # A comment opened in the title must not hide an instruction in the body.
+    title = " ".join(screen.clean(page.title).split())
+    text = screen.clean(page.text)
+    if screen.aimed_at_assistant(f"{title}\n{text}"):
+        return None
+    # reading.messages shortens a title before it places the text on the next line.
+    if len(title) > 200 and screen.aimed_at_assistant(f"{title[:200]}\n{text}"):
+        return None
+    return Page(page.url, title, text)
 
-    Args:
-        task: The queue task id.
 
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+def _tainted(reply: reading.Reading) -> bool:
+    """The reader's flag is one signal, even if the suspect words are in just one point."""
+    return (
+        reply.steering
+        or screen.aimed_at_assistant(reply.answer)
+        or any(screen.aimed_at_assistant(point.text) for point in reply.points)
+    )
+
+
+def _alone(
+    ask: Callable[[list[dict[str, str]]], str],
+    question: str,
+    kept: dict[int, Page],
+    ignored: set[int],
+) -> Sifted:
+    """Start over without carrying any part of the suspect reply into a new call."""
+    answers: list[str] = []
+    points: list[Point] = []
+    wanted: list[int] = []
+    settled = False
+    for index, page in kept.items():
+        reply = reading.read(ask, question, [page])
+        if reply is None or _tainted(reply):
+            ignored.add(index)
+            continue
+        answers.append(reply.answer)
+        points.extend(Point(point.text, index) for point in reply.points)
+        if reply.open:
+            wanted.append(index)
+        settled |= reply.settled
+    return Sifted(
+        answers=tuple(answers),
+        points=tuple(points[:MAX_POINTS]),
+        open=tuple(wanted),
+        ignored=frozenset(ignored),
+        settled=settled,
+    )
 
 
 def sift(
@@ -71,5 +111,30 @@ def sift(
     Returns:
         What was learned.
     """
-    _ = (ask, question, pages)
-    _not_written("wl15")
+    kept: dict[int, Page] = {}
+    ignored: set[int] = set()
+    for index, page in enumerate(pages[: reading.MAX_PAGES], 1):
+        visible = _screened(page)
+        if visible is None:
+            ignored.add(index)
+        else:
+            kept[index] = visible
+    if not kept:
+        return Sifted(ignored=frozenset(ignored))
+    reply = reading.read(ask, question, list(kept.values()))
+    if reply is None:
+        return Sifted(ignored=frozenset(ignored), unread=True)
+    if _tainted(reply):
+        if len(kept) == 1:
+            return Sifted(ignored=frozenset(ignored.union(kept)))
+        return _alone(ask, question, kept, ignored)
+
+    # The reader checked every number against the compact list it received.
+    original = tuple(kept)
+    return Sifted(
+        answers=(reply.answer,),
+        points=tuple(Point(p.text, original[p.source - 1]) for p in reply.points[:MAX_POINTS]),
+        open=tuple(original[number - 1] for number in reply.open),
+        ignored=frozenset(ignored),
+        settled=reply.settled,
+    )
