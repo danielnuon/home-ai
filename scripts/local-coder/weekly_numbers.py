@@ -118,9 +118,14 @@ def _moment(value: object) -> datetime | None:
     """An ISO 8601 time with its zone, or None."""
     try:
         time = datetime.fromisoformat(value) if isinstance(value, str) else None
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
-    return time if time is not None and time.utcoffset() is not None else None
+    if time is None or time.utcoffset() is None:
+        return None
+    try:
+        return time.astimezone(dt.UTC)
+    except OverflowError:
+        return None
 
 
 def numbers(
@@ -191,12 +196,19 @@ def _occupancy(samples: Sequence[Mapping[str, Any]], end: datetime) -> dict[str,
     """How busy the queue was in the week before ``end``, or None when that isn't known."""
     import metrics_report
 
-    times = [time for time in (_moment(row.get("time")) for row in samples) if time is not None]
+    filtered = []
+    for row in samples:
+        time = _moment(row.get("time"))
+        if time is not None:
+            filtered.append(row)
+        else:
+            filtered.append({**row, "time": None})
+    times = [time for time in (_moment(row.get("time")) for row in filtered) if time is not None]
     if not times:
         return None
     try:
-        return metrics_report.week_report(samples, started=min(times), now=end)
-    except ValueError:
+        return metrics_report.week_report(filtered, started=min(times), now=end)
+    except (ValueError, OverflowError):
         return None
 
 
