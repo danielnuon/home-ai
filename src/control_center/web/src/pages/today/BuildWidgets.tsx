@@ -52,7 +52,9 @@ export function PhaseRail({ progress }: { progress: BuildProgress }) {
           <span
             className="phase-step"
             aria-hidden="true"
-            data-unmeasured={phase.state === "building" && phase.slices_total === null ? "" : undefined}
+            data-unmeasured={
+              phase.state === "building" && phase.slices_total === null ? "" : undefined
+            }
           >
             <span style={{ transform: `scaleY(${share(phase)})` }} />
           </span>

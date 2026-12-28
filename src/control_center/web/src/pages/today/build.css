@@ -51,7 +51,11 @@
 }
 
 .phase-step[data-unmeasured] {
-  background-image: repeating-linear-gradient(135deg, var(--raised) 0 6px, var(--mist-fill) 6px 8px);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--raised) 0 6px,
+    var(--mist-fill) 6px 8px
+  );
 }
 
 .phase.focus .phase-step::after {
