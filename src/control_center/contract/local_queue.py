@@ -108,6 +108,12 @@ class LocalQueueOverview(ContractModel):
     activity: list[QueueHour]
     """The last 24 hours, oldest first; empty from a queue too old to report it."""
     reviews: list[QueueReviewList]
+    workers_pinned: bool | None = None
+    """True when an explicit worker count is set; unknown on a legacy report."""
+    workers_reason: str | None = None
+    """A short reason code supplied by the supervisor; no raw text."""
+    workers_since: datetime | None = None
+    """When the setting was observed to change."""
 
 
 class QueueRunCommand(ContractModel):

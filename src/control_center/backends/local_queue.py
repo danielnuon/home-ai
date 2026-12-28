@@ -167,6 +167,25 @@ def _workers(value: Any, tasks: list[QueueTask]) -> int:
     return max(reported if reported <= MAX_WORKERS else DEFAULT_WORKERS, running)
 
 
+def _worker_setting(
+    data: dict[str, Any], workers: int, now: datetime
+) -> tuple[bool | None, str | None, datetime | None]:
+    """Only name a setting if it explains the count the page actually displays."""
+    # While draining a lower limit, Jobs shows all busy slots, not the new pin.
+    if _worker(data.get("workers")) != workers or workers > MAX_WORKERS:
+        return None, None, None
+    reason = data.get("workers_reason")
+    if reason not in ("pinned", "override", "default"):
+        return None, None, None
+    pinned = reason != "default"
+    if data.get("workers_pinned") is not pinned:
+        return None, None, None
+    since = _when(data.get("workers_since"))
+    if since is not None and since > now + FUTURE_SLACK:
+        since = None
+    return pinned, reason, since
+
+
 def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
     last = raw.get("last_attempt")
     started = _when(raw.get("started"))
@@ -260,6 +279,8 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
         counts[task.state] = counts.get(task.state, 0) + 1
     own = data.get("counts")
     reported = [_int(own.get(state)) for state in FINISHED] if isinstance(own, dict) else []
+    workers = _workers(data.get("workers"), shown)
+    pinned, reason, since = _worker_setting(data, workers, now)
     return LocalQueueOverview(
         available=True,
         problem=None,
@@ -278,7 +299,10 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
             for e in events[:MAX_EVENTS]
             if isinstance(e, dict)
         ],
-        workers=_workers(data.get("workers"), shown),
+        workers=workers,
+        workers_pinned=pinned,
+        workers_reason=reason,
+        workers_since=since,
         activity=_activity(_list(data.get("activity"))),
         reviews=[
             QueueReviewList(name=_text(r.get("name"), 64), text=_text(r.get("text"), REVIEW_CAP))

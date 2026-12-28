@@ -290,6 +290,7 @@ class Queue:
         self.outbox_dir = outbox_dir  # what Brain leaves here is collected; None: nothing is
         self.outbox_said: set[str] = set()  # the lines of the last pass, not logged twice
         self.workers: int | None = None  # jobs at once; None until a supervisor starts
+        self.worker_observation: tuple[int, str, str] | None = None  # (count, reason, timestamp)
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
             (root / sub).mkdir(parents=True, exist_ok=True)
         self._mutex = threading.Lock()
@@ -1346,6 +1347,11 @@ def export_view(
     }
     if q.workers is not None:
         view["workers"] = q.workers
+        obs = getattr(q, "worker_observation", None)
+        if obs is not None and obs[0] == q.workers and obs[1] in ("pinned", "override", "default"):
+            view["workers_pinned"] = obs[1] != "default"
+            view["workers_reason"] = obs[1]
+            view["workers_since"] = obs[2]
     return view
 
 
@@ -2852,6 +2858,41 @@ def restart_requested(root: Path) -> bool:
     return (root / "control" / "supervisor.restart").is_file()
 
 
+def worker_setting(root: Path, override: int | None = None) -> tuple[int, str]:
+    """Determine the worker count and its origin.
+
+    When *override* is not None, validate it is a plain int in bounds and
+    return ``(override, 'override')`` without reading any file.  Otherwise
+    read ``<root>/workers``; a valid integer in 1..WORKERS_MAX is returned
+    as ``(value, 'pinned')``.  Missing, unreadable, or invalid files yield
+    ``(WORKERS_DEFAULT, 'default')``.
+
+    Args:
+        root: The queue folder.
+        override: An explicit worker count that bypasses the file.
+
+    Returns:
+        A tuple of the worker count and its origin string.
+
+    Raises:
+        ValueError: *override* is not a valid int in 1..WORKERS_MAX.
+    """
+    if override is not None:
+        if isinstance(override, bool) or not isinstance(override, int):
+            raise ValueError(f"override must be a plain int, got {override!r}")
+        if not (1 <= override <= WORKERS_MAX):
+            raise ValueError(f"override must be between 1 and {WORKERS_MAX}, got {override}")
+        return (override, "override")
+
+    try:
+        value = int((root / "workers").read_text().strip())
+    except (OSError, ValueError):
+        return (WORKERS_DEFAULT, "default")
+    if 1 <= value <= WORKERS_MAX:
+        return (value, "pinned")
+    return (WORKERS_DEFAULT, "default")
+
+
 def worker_count(root: Path) -> int:
     """Parallel tasks to run: the number in ``<root>/workers``, else :data:`WORKERS_DEFAULT`.
 
@@ -2865,11 +2906,29 @@ def worker_count(root: Path) -> int:
     Returns:
         The worker count.
     """
-    try:
-        value = int((root / "workers").read_text().strip())
-    except (OSError, ValueError):
-        return WORKERS_DEFAULT
-    return value if 1 <= value <= WORKERS_MAX else WORKERS_DEFAULT
+    return worker_setting(root)[0]
+
+
+def observe_workers(q: Queue, override: int | None = None) -> int:
+    """Observe the current worker count and record it with its origin.
+
+    Calls :func:`worker_setting` exactly once to obtain ``(count, reason)``.
+    Stores ``q.worker_observation = (count, reason, now())`` only when the
+    attribute is not yet set or the ``(count, reason)`` pair has changed,
+    then returns *count*.
+
+    Args:
+        q: The queue whose workers are being observed.
+        override: Passed through to :func:`worker_setting`.
+
+    Returns:
+        The worker count.
+    """
+    count, reason = worker_setting(q.root, override)
+    prev = getattr(q, "worker_observation", None)
+    if prev is None or prev[0:2] != (count, reason):
+        q.worker_observation = (count, reason, now())
+    return count
 
 
 def main() -> None:
@@ -2877,7 +2936,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("command", choices=["run", "status"])
     ap.add_argument("--root", type=Path, default=ROOT)
-    ap.add_argument("--workers", type=int, default=None, help="default: <root>/workers, else 2")
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        choices=range(1, WORKERS_MAX + 1),
+        help="default: <root>/workers, else 2",
+    )
     args = ap.parse_args()
     # Only the supervisor writes Brain's export: `status` doesn't know the worker count.
     q = Queue(
@@ -2893,7 +2958,7 @@ def main() -> None:
     q.log(f"supervisor start, pid {os.getpid()}")
     for folder in (q.root / "runs", EXPORT_DIR / "runs"):
         run_export.prune(folder)  # timelines are kept 90 days (decision 257)
-    workers = args.workers if args.workers is not None else worker_count(q.root)
+    workers = observe_workers(q, args.workers)
     q.log(f"workers: {workers}")
     supervise(
         q,
@@ -2902,7 +2967,7 @@ def main() -> None:
         update_check=lambda: update_ready(HERE.parent.parent),
         planner=plan_work,
         window=Window(q),
-        count=None if args.workers is not None else lambda: worker_count(q.root),
+        count=None if args.workers is not None else lambda: observe_workers(q),
     )
     q.log("supervisor idle; exiting")
     lock.close()

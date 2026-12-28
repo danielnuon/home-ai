@@ -136,7 +136,12 @@ worker renews its offline copy of the app on every online visit.
 - Restricted finance (v1 Phase 10): restricted store, CSV/OFX import from Brain (decision 255),
   figures, holdings; Finance page is read-only behind the passkey (decision 252, PR 175).
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
-  two workers and pushes `local/<id>` branches for review. Specs can carry `gates:` so they sit
+  one to eight workers (two-worker default; the supervisor rereads `queue/workers` without
+  restarting (ac1)). The queue pushes `local/<id>` branches for review.
+  Brain's Jobs page shows agent slots and what set them (Manual, Command line or Default) from a fresh report.
+  Observed is when the supervisor first saw this combination.
+  A stale report omits the setting.
+  Specs can carry `gates:` so they sit
   in the queue until a condition is met: `done:<id>` (that task reviewed and merged) or a named
   gate opened by writing `queue/gates/<name>` once its condition is checked. A spec is checked when it arrives (`spec_check.py`: valid YAML, real paths) and blocked at once if it can't work; retries carry advice when the agent edited files it may not, and a step-limit failure gets one extra attempt.
 - Job timelines (decision 257, PR 189): the runner writes one line per agent step (reason,
@@ -189,8 +194,11 @@ fixtures set distinct initial times so those checks work on coarse temporary fil
 
 The parallel-agent benchmark runner (`scripts/local-coder/bench_parallel.py`) is ready. Batched
 decode is built (mb3c to mb11): with `--batch-decode` the model service decodes concurrent streams
-in one batch, and a failed batch is replaced by a fresh one. The flag is off and nothing sets it.
-It has only run on fakes, not on the real model. Leave the worker count at two until measured.
+in one batch, and a failed batch is replaced by a fresh one. The MLX LaunchAgent requests batched
+decode with eight streams. The fixed 12-task benchmark ran with two, three and four workers
+on this Mac. The four-worker reference stays in use during the pass-rate check after a
+five-worker trial underperformed. Automatic allocation is off. See the proposal in
+[ADR 0002](architecture/adr/0002-dynamic-agent-slots.md).
 `task_queue.py` passes its own type check (ty1). `make lint` does not type-check `scripts/`, so a
 spec that edits that file carries the `mypy` check itself.
 
