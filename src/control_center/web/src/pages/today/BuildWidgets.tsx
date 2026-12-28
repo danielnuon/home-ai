@@ -12,6 +12,7 @@ import { Section } from "../../components/Page";
 import { QueryState } from "../../components/QueryState";
 import { useLayout } from "../../design/useLayout";
 import { CompactCard } from "./Compact";
+import { BuildQueue } from "./BuildQueue";
 
 /** Each phase state in words. */
 const STATE_WORDS: Record<BuildPhase["state"], string> = {
@@ -110,6 +111,7 @@ function BuildFull({ progress }: { progress: BuildProgress }) {
       <div className="card stack build-card">
         <Focus progress={progress} />
         <PhaseRail progress={progress} />
+        <BuildQueue />
         <div className="build-columns">
           <div className="stack" style={{ ["--gap" as string]: "var(--space-1)" }}>
             <span className="muted small">Next</span>
@@ -153,6 +155,7 @@ function BuildWidget({ compact }: { compact: boolean }) {
           <CompactCard title="System build" to="/build-progress" cue={`${done} of ${total} phases`}>
             <Focus progress={progress} />
             <PhaseRail progress={progress} />
+            <BuildQueue compact />
           </CompactCard>
         );
       }}
