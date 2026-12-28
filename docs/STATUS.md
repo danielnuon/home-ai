@@ -87,6 +87,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
   passkey rule as the Finance page (`finance_closes.py`). The scheduler daemon reads them (`mr1`,
   `mr2`, `mr1f`); Brain's routes (`mr3`) come next, and the page itself waits for a picture.
+- The maintenance scan format (rfm4) records the checked commit, incomplete tools, and findings.
+  The reader (rfm14) validates the input. Running scans on a schedule and importing them in Brain
+  are still pending. The scanner and repairs are not active.
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
   real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
