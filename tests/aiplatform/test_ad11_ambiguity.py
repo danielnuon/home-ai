@@ -180,17 +180,38 @@ class TestMalformedOriginFields:
 
     def test_depends_on_invalid_noncandidate(self, tmp_path: Path) -> None:
         """An invalid non-candidate predecessor id in depends_on raises ValueError."""
-        row = _make_row("ok-4", depends_on=["not-a-candidate"])
+        rows = [
+            _make_row("ok-4", depends_on=["not-a-candidate"]),
+            _make_row("not-a-candidate", state="done", review=None, depends_on=["atlas-parent "]),
+        ]
         status_path = tmp_path / "status.json"
-        _write_status(status_path, [row])
+        _write_status(status_path, rows)
         with pytest.raises(ValueError):
             integrator._review_snapshot(status_path)
 
     def test_replaced_by_invalid_noncandidate(self, tmp_path: Path) -> None:
         """An invalid non-candidate predecessor id in replaced_by raises ValueError."""
-        row = _make_row("ok-5", replaced_by=["not-a-candidate"])
+        rows = [
+            _make_row("ok-5", replaced_by=["not-a-candidate"]),
+            _make_row("not-a-candidate", state="done", review=None, replaced_by=["ok-5 "]),
+        ]
         status_path = tmp_path / "status.json"
-        _write_status(status_path, [row])
+        _write_status(status_path, rows)
+        with pytest.raises(ValueError):
+            integrator._review_snapshot(status_path)
+
+    @pytest.mark.parametrize(
+        "invalid_id",
+        [None, 7, "", "ends-with-space "],
+    )
+    def test_invalid_id_in_done_row(self, tmp_path: Path, invalid_id) -> None:
+        """A done row with an invalid id raises ValueError."""
+        rows = [
+            _make_row("ok-7", state="review", review="approve"),
+            _make_row(invalid_id, state="done"),
+        ]
+        status_path = tmp_path / "status.json"
+        _write_status(status_path, rows)
         with pytest.raises(ValueError):
             integrator._review_snapshot(status_path)
 
