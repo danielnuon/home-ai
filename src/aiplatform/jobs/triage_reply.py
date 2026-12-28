@@ -15,6 +15,16 @@ _CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2
 """Control characters other than a newline, and marks that reorder or break text."""
 
 
+def _object_pairs_hook(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Return a dict, raising ValueError on duplicate keys."""
+    seen: dict[str, object] = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ValueError(f'duplicate key "{key}"')
+        seen[key] = value
+    return seen
+
+
 FORMAT: str = (
     "Reply with exactly one JSON object and nothing else:\n"
     "```json\n"
@@ -120,7 +130,7 @@ def parse_verdict(reply: str) -> Verdict:
     candidate = _extract_json(reply)
 
     try:
-        obj = json.loads(candidate)
+        obj = json.loads(candidate, object_pairs_hook=_object_pairs_hook)
     except (json.JSONDecodeError, RecursionError) as exc:
         if isinstance(exc, RecursionError):
             raise ValueError("recursion error parsing JSON") from exc
