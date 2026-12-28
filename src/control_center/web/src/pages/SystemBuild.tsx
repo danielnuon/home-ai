@@ -1,5 +1,5 @@
 /**
- * @file System build: what each phase of the build is and where it stands (decision 249).
+ * @file System build: what each phase of the build is and where it stands (decision 249). Current task status can arrive from the queue.
  *
  * Opened from Today's temporary System build widget; retire it with the widget once the system
  * is built. Read-only: the data ships with each release in build_progress.json.
@@ -11,6 +11,7 @@ import { QueryState } from "../components/QueryState";
 import { StatusText } from "../design/status";
 import { doneCount, Focus, PhaseRail, share } from "./today/BuildWidgets";
 import { BuildQueue } from "./today/BuildQueue";
+import { BuildMap } from "./today/BuildMap";
 
 /** Each state as the status words on a phase's card. */
 const STATE_LABEL: Record<BuildPhase["state"], StatusLabel> = {
@@ -63,6 +64,7 @@ function Phases({ progress }: { progress: BuildProgress }) {
   return (
     <>
       <div className="card stack build-card">
+        {progress.roadmap && <BuildMap roadmap={progress.roadmap} />}
         <Focus progress={progress} />
         <PhaseRail progress={progress} />
         {progress.focus.note && <p className="muted small">{progress.focus.note}</p>}
@@ -105,7 +107,7 @@ export default function SystemBuild() {
   return (
     <Page
       title="System build"
-      subtitle="Each phase of the build, what it does and where it stands · shown until the system is built"
+      subtitle="Where the build stands and what remains"
     >
       <QueryState query={useBuildProgress()}>
         {(progress) => <Phases progress={progress} />}
