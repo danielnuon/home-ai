@@ -89,6 +89,7 @@ const overview = (overrides: Partial<LocalQueueOverview> = {}): LocalQueueOvervi
     }),
   ],
   finished_total: 2,
+  build_counts: null,
   events: [{ time: NOW, task: "i1", event: "claimed", note: "attempt 1" }],
   workers: 2,
   workers_pinned: null,

@@ -6283,6 +6283,10 @@ export interface components {
       finished_total: number;
       /** Events */
       events: components["schemas"]["QueueEvent"][];
+      /** Build Counts */
+      build_counts: {
+        [key: string]: number;
+      } | null;
       /** Workers */
       workers: number;
       /** Activity */

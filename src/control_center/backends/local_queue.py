@@ -18,6 +18,7 @@ from typing import Any, Literal, cast, get_args
 
 from pydantic import ValidationError
 
+from control_center.backends.build_counts import build_counts
 from control_center.contract.local_queue import (
     LocalQueueOverview,
     QueueAttempt,
@@ -281,14 +282,22 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
     reported = [_int(own.get(state)) for state in FINISHED] if isinstance(own, dict) else []
     workers = _workers(data.get("workers"), shown)
     pinned, reason, since = _worker_setting(data, workers, now)
+    # Check for unique IDs and no dropped rows
+    unique_ids = {t.id for t in shown}
+    no_dropped = len(shown) == len(tasks)
+    is_stale = _stale(updated, shown, now)
+    build_counts_result = None
+    if updated is not None and not is_stale and no_dropped and len(unique_ids) == len(shown):
+        build_counts_result = build_counts(own, counts)
     return LocalQueueOverview(
         available=True,
         problem=None,
         updated=updated,
-        stale=_stale(updated, shown, now),
+        stale=is_stale,
         counts=counts,
         tasks=shown,
         finished_total=max(sum(reported), sum(counts.get(state, 0) for state in FINISHED)),
+        build_counts=build_counts_result,
         events=[
             QueueEvent(
                 time=_when(e.get("time")),

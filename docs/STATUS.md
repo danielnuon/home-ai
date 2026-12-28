@@ -175,6 +175,13 @@ the reviewer should include the matching plan update with the date and run
 queue for workload and do not equate a review branch to a merge or implementation counts to
 product completion.
 
+
+The System build widget also receives a separate task count from a fresh queue report.
+A task is open when it is in review, running, pending or blocked. Counts omit cancelled,
+superseded and queue-internal review jobs. The queue sends totals even when the task
+list shows only 600 rows. Stale or inconsistent reports hide the workload. Task counts
+are not an estimate of how much of the product is built.
+
 Codex and Claude send review findings back to the mini for bounded fixes and regression
 tests. Keep the original task open and record each follow-up id in the private handoff.
 See the [review and rework procedure](../scripts/local-coder/README.md#review-and-rework)

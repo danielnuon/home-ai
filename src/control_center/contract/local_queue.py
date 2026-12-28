@@ -103,6 +103,8 @@ class LocalQueueOverview(ContractModel):
     finished_total: int = 0
     """Every job that passed its checks; ``tasks`` leaves out the oldest of a long queue."""
     events: list[QueueEvent]
+    build_counts: dict[str, int] | None = None
+    """Complete five workload totals; only when the report is fresh, valid and has unique IDs."""
     workers: int
     """How many jobs the queue runs at once; two from a queue that does not say."""
     activity: list[QueueHour]

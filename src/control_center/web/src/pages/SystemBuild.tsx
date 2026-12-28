@@ -10,6 +10,7 @@ import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { StatusText } from "../design/status";
 import { doneCount, Focus, PhaseRail, share } from "./today/BuildWidgets";
+import { BuildQueue } from "./today/BuildQueue";
 
 /** Each state as the status words on a phase's card. */
 const STATE_LABEL: Record<BuildPhase["state"], StatusLabel> = {
@@ -68,6 +69,7 @@ function Phases({ progress }: { progress: BuildProgress }) {
         <span className="muted small">
           {done} of {total} required phases done
         </span>
+        <BuildQueue />
       </div>
       {progress.next.length > 0 && (
         <Section title="Next steps">
