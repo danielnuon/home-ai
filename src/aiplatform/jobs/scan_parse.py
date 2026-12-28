@@ -54,6 +54,64 @@ def _mypy_scores() -> tuple[str, int, int, int, int]:
     return ("bug", 3, 4, 2, 2)
 
 
+def _build_records(
+    groups: dict[tuple[str, str], dict[str, Any]],
+    tool_name: str,
+    score_fn: Callable[[str], tuple[str, int, int, int, int]],
+    repo: str,
+) -> tuple[FindingRecord, ...]:
+    """Build FindingRecord tuples from grouped parse results.
+
+    Args:
+        groups: The grouping dict keyed by (path, code) with title,
+            evidence_order, and evidence_set values.
+        tool_name: The tool prefix for the rule string (e.g. "ruff" or "mypy").
+        score_fn: A callable that maps a code string to
+            (category, severity, confidence, blast_radius, effort).
+        repo: The repository name.
+
+    Returns:
+        A tuple of distinct FindingRecord objects in first-seen order.
+    """
+    results: list[FindingRecord] = []
+    for info in groups.values():
+        path = info["path"]
+        code = info["code"]
+        category, sev, conf, br, eff = score_fn(code)
+        seen: set[str] = set()
+        evidence_list: list[str] = []
+        for e in info["evidence_order"]:
+            if e not in seen:
+                seen.add(e)
+                evidence_list.append(e)
+        evidence_list = evidence_list[: LIMITS["evidence"]]
+        evidence_trimmed = [_cut(_scrub(e), "item") for e in evidence_list]
+        n = len(info["evidence_set"])
+        detail = f"{n} place{'s' if n != 1 else ''}"
+        rule = f"{tool_name}:{code}"
+
+        record: dict[str, Any] = {
+            "rule": rule,
+            "category": category,
+            "title": info["title"],
+            "detail": detail,
+            "location": path,
+            "severity": sev,
+            "confidence": conf,
+            "blast_radius": br,
+            "effort": eff,
+            "evidence": evidence_trimmed,
+        }
+
+        try:
+            parsed = parse_record(json.dumps(record, ensure_ascii=False), repo)
+            results.append(parsed)
+        except ValueError:
+            pass
+
+    return tuple(results)
+
+
 def ruff_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     """Parse ruff scan output into FindingRecord tuples.
 
@@ -95,37 +153,7 @@ def ruff_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
                 info["evidence_set"].add(line)
                 info["evidence_order"].append(line)
 
-    results: list[FindingRecord] = []
-    for info in groups.values():
-        path = info["path"]
-        code = info["code"]
-        category, sev, conf, br, eff = _ruff_scores(code)
-        evidence_list: list[str] = info["evidence_order"][: LIMITS["evidence"]]
-        evidence_trimmed = [_cut(_scrub(e), "item") for e in evidence_list]
-        n = len(info["evidence_set"])
-        detail = f"{n} place{'s' if n != 1 else ''}"
-        rule = f"ruff:{code}"
-
-        record: dict[str, Any] = {
-            "rule": rule,
-            "category": category,
-            "title": info["title"],
-            "detail": detail,
-            "location": path,
-            "severity": sev,
-            "confidence": conf,
-            "blast_radius": br,
-            "effort": eff,
-            "evidence": evidence_trimmed,
-        }
-
-        try:
-            parsed = parse_record(json.dumps(record, ensure_ascii=False), repo)
-            results.append(parsed)
-        except ValueError:
-            pass
-
-    return tuple(results)
+    return _build_records(groups, "ruff", _ruff_scores, repo)
 
 
 def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
@@ -173,7 +201,13 @@ def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
         path = info["path"]
         code = info["code"]
         category, sev, conf, br, eff = _mypy_scores()
-        evidence_list: list[str] = info["evidence_order"][: LIMITS["evidence"]]
+        seen: set[str] = set()
+        evidence_list: list[str] = []
+        for e in info["evidence_order"]:
+            if e not in seen:
+                seen.add(e)
+                evidence_list.append(e)
+        evidence_list = evidence_list[: LIMITS["evidence"]]
         evidence_trimmed = [_cut(_scrub(e), "item") for e in evidence_list]
         n = len(info["evidence_set"])
         detail = f"{n} place{'s' if n != 1 else ''}"
