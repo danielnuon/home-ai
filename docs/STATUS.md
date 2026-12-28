@@ -72,6 +72,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   hid it. Its bodies and page are still to come.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
+- The vault service now implements brain.search (vq1), returning up to 20 public and 20 internal matches, with restricted areas filtered before the limit. Connecting the Brain client and Search page remains pending (vq2 and vq3).
 - Nothing repairs `main` when its checks fail. The parts are in: reading `main`'s history and the
   failed jobs (wp5, wp7), and choosing the next step, the fix item, the case file, one look at
   `main` and the rerun (`mh1` to `mh5`, `scripts/local-coder/main_heal.py`). `mh6` wired them in:
