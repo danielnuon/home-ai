@@ -26,7 +26,7 @@ MODULE_CONTRACTS = {
     "control_center.backends.queue_alerts": "6f6ecdc0c770375d",
     "aiplatform.vault.memory_export": "4833c46fc76ea50c",
     "aiplatform.jobs.draft_runner": "2f0c783027e4566f",
-    "aiplatform.vault.watch": "24c67f2d047b85fe",
+    "aiplatform.vault.watch": "e25bb9c41ecd459c",
     "aiplatform.aivault.client": "76ee6e1600227eb6",
     "aiplatform.aivault.changes": "17040d5e32548980",
     "aiplatform.aivault.suggestions": "1586fc0b3351ff80",

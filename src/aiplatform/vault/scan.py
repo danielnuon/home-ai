@@ -5,12 +5,14 @@ The scanner never opens a note by path itself: every read goes through
 names. It walks with ``os.walk(..., followlinks=False)``. Queue task vs1 writes the body.
 """
 
+import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import notes
 from aiplatform.vault.index import Index
 from aiplatform.vault.layout import VaultPathError, class_dir, open_note
 from aiplatform.vault.notes import NoteError, parse_note, split_front_matter
@@ -37,7 +39,7 @@ class _Scanner:
         self,
         cls: DataClass,
         index: Index,
-        existing: dict[str, float],
+        existing: dict[str, tuple[float, str]],
         stat: Callable[[int], os.stat_result],
     ) -> None:
         self.cls = cls
@@ -53,10 +55,26 @@ class _Scanner:
         self._notes_read = 0
 
     def _process(self, fd: int, rel: str) -> None:
-        """Process one note: read, check mtime, parse, upsert or record problem."""
-        data = os.read(fd, 1_000_000)
-        mtime = self.stat(fd).st_mtime
-        if rel in self.existing and self.existing[rel] == mtime:
+        """Process one note: read, check mtime and digest, parse, upsert or record problem."""
+        # Read only the checked descriptor. One extra byte distinguishes an
+        # exact-limit note from a prefix that must never enter the index.
+        data = bytearray()
+        try:
+            while len(data) <= notes.MAX_NOTE_BYTES:
+                chunk = os.read(fd, notes.MAX_NOTE_BYTES + 1 - len(data))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            mtime = self.stat(fd).st_mtime
+        except OSError:
+            self._skipped += 1
+            return
+        if len(data) > notes.MAX_NOTE_BYTES:
+            self.index.problem(rel, "text exceeds MAX_NOTE_BYTES")
+            self._problems += 1
+            return
+        digest = hashlib.sha256(data).hexdigest()
+        if rel in self.existing and self.existing[rel] == (mtime, digest):
             self._unchanged += 1
             return
         try:
@@ -68,7 +86,7 @@ class _Scanner:
         try:
             _, body, _ = split_front_matter(text)
             note = parse_note(text, rel=rel, cls=self.cls)
-            self.index.upsert(note, body, mtime)
+            self.index.upsert(note, body, mtime, digest)
             self._indexed += 1
         except NoteError as err:
             self.index.problem(rel, str(err))
@@ -128,8 +146,9 @@ def scan_class(
     ``open_note(root, cls, rel)``; a ``VaultPathError`` or ``OSError`` adds to ``skipped``.
     Read the descriptor (close it in ``finally``), decode UTF-8 (errors: the note is a
     problem, message ``"not UTF-8"``), and take its mtime from ``stat(fd).st_mtime``. If the
-    index already has ``rel`` with the same ``mtime``, count it ``unchanged``. Otherwise
-    ``parse_note`` it: on success ``index.upsert(note, body, mtime)`` with ``body`` from
+    index already has ``rel`` with the same ``mtime`` and ``digest``, count it
+    ``unchanged``. Otherwise ``parse_note`` it: on success ``index.upsert(note, body, mtime)``
+    with ``body`` from
     ``split_front_matter``; on ``NoteError`` ``index.problem(rel, str(err))``. After the walk,
     ``index.remove`` every indexed ``rel`` not seen (``removed``). Stop reading new notes
     after :data:`MAX_NOTES` (the rest count as ``skipped``).
@@ -144,6 +163,7 @@ def scan_class(
         The counts.
     """
     existing = {
-        row[0]: row[1] for row in index.conn.execute("SELECT rel, mtime FROM notes").fetchall()
+        row[0]: (row[1], row[2])
+        for row in index.conn.execute("SELECT rel, mtime, digest FROM notes").fetchall()
     }
     return _Scanner(cls, index, existing, stat).walk(root)

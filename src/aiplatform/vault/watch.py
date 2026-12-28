@@ -15,7 +15,7 @@ from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.layout import class_dir
 
 Stamp = tuple[int, int, int]
-"""``(note count, newest mtime in ns, total size in bytes)`` over one class's ``.md`` files."""
+"""``(note count, newest timestamp in ns, total size in bytes)`` over one class's ``.md`` files."""
 MAX_FILES = 50_000
 """Stop counting after this many notes (the scanner's own cap); the stamp still changes."""
 
@@ -26,16 +26,16 @@ def stamp(root: Path, cls: DataClass) -> Stamp:
     Walk ``class_dir(root, cls)`` with ``os.walk(followlinks=False)``, pruning folder names that
     start with ``.``; count only regular files (``os.lstat``, ``stat.S_ISREG``) whose names end
     in ``.md`` and do not start with ``.``. A file that vanishes or can't be read between listing
-    and ``lstat`` is skipped. The newest mtime also takes each walked folder's own mtime, so a
-    rename (same count, size and file mtime) still changes the stamp. After :data:`MAX_FILES`
-    notes, stop and return what was counted.
+    and ``lstat`` is skipped. The newest timestamp also takes each walked folder's own
+    ``max(st_mtime_ns, st_ctime_ns)``, so a rename (same count, size and file mtime) still
+    changes the stamp. After :data:`MAX_FILES` notes, stop and return what was counted.
 
     Args:
         root: The vault root.
         cls: The class to stamp.
 
     Returns:
-        ``(count, newest st_mtime_ns of notes and folders, sum of st_size)``.
+        ``(count, newest max(st_mtime_ns, st_ctime_ns) of notes and folders, sum of st_size)``.
     """
     top = class_dir(root, cls)
     if not top.is_dir():
@@ -44,7 +44,8 @@ def stamp(root: Path, cls: DataClass) -> Stamp:
     for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         try:
-            newest = max(newest, os.lstat(dirpath).st_mtime_ns)
+            dir_info = os.lstat(dirpath)
+            newest = max(newest, dir_info.st_mtime_ns, dir_info.st_ctime_ns)
         except OSError:
             continue
         for name in filenames:
@@ -58,7 +59,7 @@ def stamp(root: Path, cls: DataClass) -> Stamp:
                 continue
             count += 1
             total += info.st_size
-            newest = max(newest, info.st_mtime_ns)
+            newest = max(newest, info.st_mtime_ns, info.st_ctime_ns)
             if count >= MAX_FILES:
                 return (count, newest, total)
     return (count, newest, total)
