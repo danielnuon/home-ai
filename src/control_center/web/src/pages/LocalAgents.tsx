@@ -37,6 +37,27 @@ const JUST_FINISHED = 5;
 const NEXT_UP = 3;
 const REQUESTS_SHOWN = 4;
 
+/** The label for the worker count based on reason and pinned status. */
+function workersLabel(reason: string | null, pinned: boolean | null): string | null {
+  if (reason === "pinned" && pinned === true) return "Manual";
+  if (reason === "override" && pinned === true) return "Command line";
+  if (reason === "default" && pinned === false) return "Default";
+  return null;
+}
+
+/** The agent count and what set it, or null when the report is stale or the reason is unknown. */
+function workersInfo(overview: LocalQueueOverview): string | null {
+  const workers = overview.workers;
+  if (!workers) return null;
+  if (overview.stale) return null;
+  const label = workersLabel(overview.workers_reason, overview.workers_pinned);
+  if (label === null) return null;
+  const count = `${workers} agent ${workers === 1 ? "slot" : "slots"}`;
+  if (overview.workers_since)
+    return `${count} · ${label} · observed ${ago(overview.workers_since)}`;
+  return `${count} · ${label}`;
+}
+
 /** The jobs that failed; the section is there only when one has. */
 function Attention({ overview }: { overview: LocalQueueOverview }) {
   const failed = jobsFor("failed", overview);
@@ -54,10 +75,12 @@ function Attention({ overview }: { overview: LocalQueueOverview }) {
 function Glance({ overview }: { overview: LocalQueueOverview }) {
   const { tasks } = overview;
   const next = upNext(tasks);
+  const info = workersInfo(overview);
   const ideas = useOpen("/idea-chats");
   return (
     <>
       <JobsDeck tasks={tasks} workers={overview.workers} />
+      {info && <p className="muted">{info}</p>}
       <Numbers overview={overview} />
       {ideas && <Requests limit={REQUESTS_SHOWN} quiet />}
       <div className="jobs-columns">

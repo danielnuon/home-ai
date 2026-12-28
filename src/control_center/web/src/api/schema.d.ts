@@ -6289,6 +6289,12 @@ export interface components {
       activity: components["schemas"]["QueueHour"][];
       /** Reviews */
       reviews: components["schemas"]["QueueReviewList"][];
+      /** Workers Pinned */
+      workers_pinned: boolean | null;
+      /** Workers Reason */
+      workers_reason: string | null;
+      /** Workers Since */
+      workers_since: string | null;
     };
     /**
      * LogLine

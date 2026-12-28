@@ -111,6 +111,9 @@ export function localQueue(): LocalQueueOverview {
     finished_total: (counts.review ?? 0) + (counts.done ?? 0),
     events: [],
     workers: 8,
+    workers_pinned: null,
+    workers_reason: null,
+    workers_since: null,
     activity: activity(),
     reviews: [],
   };
