@@ -117,7 +117,11 @@ def test_hardlink_frontier_withholds_approval(q: Any) -> None:
     )
     valid_file.write_text(valid_line + "\n")
     frontier_path.unlink()
-    valid_file.link_to(frontier_path)
+    frontier_path.hardlink_to(valid_file)
+    assert frontier_path.exists()
+    assert valid_file.exists()
+    assert frontier_path.samefile(valid_file)
+    assert frontier_path.stat().st_nlink == 2
     tq.step_items(q)
     assert reviews(q, ATLAS_CHAIN) == [None, None, None, None]
 
@@ -130,23 +134,24 @@ def test_sparse_file_withholds_approval(q: Any) -> None:
         {"id": ATLAS_CHAIN[-1], "verdict": "as_is", "reviewer": "claude", "sha": SHA}
     )
     frontier_path.write_text(valid_line + "\n")
-    # Truncate to 8388609 bytes (fills trailing gap after a newline)
-    frontier_path.write_text(valid_line + "\n")
-    frontier_path.truncate(8388609)
+    with open(frontier_path, "r+b") as f:
+        f.truncate(8388609)
+    assert frontier_path.stat().st_size == 8388609
     tq.step_items(q)
     assert reviews(q, ATLAS_CHAIN) == [None, None, None, None]
 
 
 def test_oversized_file_withholds_approval(q: Any) -> None:
-    """A too-large file gives no approval."""
+    """A file at the 8 MiB boundary gives no approval."""
     _setup_approval(q)
     frontier_path = q.root / tq.local_review.FRONTIER_FILE
     valid_line = json.dumps(
         {"id": ATLAS_CHAIN[-1], "verdict": "as_is", "reviewer": "claude", "sha": SHA}
     )
-    # Write content larger than MAX_BYTES (262144)
-    frontier_path.write_text(valid_line + "\n")
-    frontier_path.write_text("x" * 300000)
+    # Write valid matching line, newline, then space padding for 8388609 bytes
+    padding = " " * (8388609 - len(valid_line) - 1)
+    frontier_path.write_text(valid_line + "\n" + padding)
+    assert frontier_path.stat().st_size == 8388609
     tq.step_items(q)
     assert reviews(q, ATLAS_CHAIN) == [None, None, None, None]
 
