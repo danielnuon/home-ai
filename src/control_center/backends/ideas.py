@@ -76,7 +76,7 @@ class SessionIdeas:
     def start(self, text: str) -> IdeaView:
         """Open a conversation."""
         if not text.strip():
-            raise ConflictError("text is blank")
+            raise ConflictError("idea is blank")
         try:
             session = self._sessions.start(text)
         except KeyError:

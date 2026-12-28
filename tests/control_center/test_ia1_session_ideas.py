@@ -266,7 +266,7 @@ def test_start_blank_raises_conflict(tmp_path: Path) -> None:
     """Start with blank text raises ConflictError with the original message."""
     sessions, _ = _make_sessions(tmp_path, ask_replies=[])
     ideas = _make_ideas(sessions)
-    with pytest.raises(ConflictError, match=r"text is blank"):
+    with pytest.raises(ConflictError, match=r"^idea is blank$"):
         ideas.start("")
 
 
@@ -274,7 +274,7 @@ def test_start_whitespace_raises_conflict(tmp_path: Path) -> None:
     """Start with whitespace-only text raises ConflictError."""
     sessions, _ = _make_sessions(tmp_path, ask_replies=[])
     ideas = _make_ideas(sessions)
-    with pytest.raises(ConflictError, match=r"text is blank"):
+    with pytest.raises(ConflictError, match=r"^idea is blank$"):
         ideas.start("   ")
 
 
