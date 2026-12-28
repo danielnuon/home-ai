@@ -141,14 +141,17 @@ def test_run_live_count_change(tmp_path: Path) -> None:
     assert live == 5
 
 
-# -- main exercise: 'run --root TMP --workers 1' with 8 on disk -----------
+# -- main exercise: parametrize n=1 and n=8 for override workers -----------
 
 
-def test_run_with_override_workers(tmp_path: Path) -> None:
-    """'run --root TMP --workers 1' overrides disk value 8 with reason 'override'."""
+@pytest.mark.parametrize("n", [1, 8])
+def test_run_with_override_workers(tmp_path: Path, n: int) -> None:
+    """Parametrized test: CLI --workers n overrides opposite disk value with 'override'."""
     _reset_fake_supervise()
     workers_file = tmp_path / "workers"
-    workers_file.write_text("8\n")
+    # Write the opposite count
+    opposite = 9 - n  # 9-1=8, 9-8=1
+    workers_file.write_text(f"{opposite}\n")
     exported_dir = tmp_path / "exported"
     outbox_dir = tmp_path / "outbox"
 
@@ -161,14 +164,14 @@ def test_run_with_override_workers(tmp_path: Path) -> None:
         patch.object(tq, "EXPORT_DIR", exported_dir),
         patch.object(tq, "OUTBOX_DIR", outbox_dir),
         patch.object(
-            sys, "argv", ["task_queue.py", "run", "--root", str(tmp_path), "--workers", "1"]
+            sys, "argv", ["task_queue.py", "run", "--root", str(tmp_path), "--workers", str(n)]
         ),
     ):
         tq.main()
 
-    assert _fake_supervise.initial_workers == 1
+    assert _fake_supervise.initial_workers == n
     assert _fake_supervise.initial_observation is not None
-    assert _fake_supervise.initial_observation[0:2] == (1, "override")
+    assert _fake_supervise.initial_observation[0:2] == (n, "override")
     # count callback should be None because --workers was specified
     assert _fake_supervise.initial_count is None
 
