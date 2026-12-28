@@ -6,16 +6,12 @@ import { ago } from "../agents/words";
 
 /** Whether a value is a nonnegative safe integer. */
 function isSafeNonnegativeInt(value: unknown): value is number {
-  return (
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-  );
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** Validate the build_counts and return the state or null. */
-function validateCounts(
-  build_counts: Record<string, number> | null,
-) {
-  if (build_counts === null) return null;
+function validateCounts(build_counts: Record<string, number> | null | undefined) {
+  if (!build_counts) return null;
   const done = build_counts["done"];
   const review = build_counts["review"];
   const running = build_counts["running"];
@@ -27,21 +23,26 @@ function validateCounts(
   if (!isSafeNonnegativeInt(pending)) return null;
   if (!isSafeNonnegativeInt(blocked)) return null;
   const open = review + running + pending + blocked;
+  if (!Number.isSafeInteger(open)) return null;
   return { done, review, running, pending, blocked, open };
+}
+
+/** Whether the report time is a valid nonempty string. */
+function isReportTime(value: unknown): value is string {
+  if (typeof value !== "string" || value === "") return false;
+  return Number.isFinite(Date.parse(value));
 }
 
 /** BuildQueue({ compact }) — queue workload summary widget. */
 export function BuildQueue({ compact = false }: { compact?: boolean }) {
-  const { data, isError, isLoading } = useLocalQueue();
-  if (isError) return null;
-  if (isLoading) return null;
+  const query = useLocalQueue();
+  if (query.status !== "success") return null;
+  const data = query.data;
   if (!data) return null;
   if (!data.available) return null;
   if (data.stale) return null;
   if (data.problem) return null;
-  if (!data.updated) return null;
-  if (typeof data.updated !== "string") return null;
-  if (!Number.isFinite(Date.parse(data.updated))) return null;
+  if (!isReportTime(data.updated)) return null;
   const counts = validateCounts(data.build_counts);
   if (counts === null) return null;
   return (
@@ -49,13 +50,11 @@ export function BuildQueue({ compact = false }: { compact?: boolean }) {
       <p className="muted small">
         Queue · {counts.open} open · {counts.done} done
       </p>
-      <p className="muted small">
-        Reported {ago(data.updated)}
-      </p>
+      <p className="muted small">Reported {ago(data.updated)}</p>
       {!compact && (
         <p className="muted small">
-          {counts.review} in review · {counts.running} running ·{" "}
-          {counts.pending} pending · {counts.blocked} blocked
+          {counts.review} in review · {counts.running} running ·{counts.pending} pending ·{" "}
+          {counts.blocked} blocked
         </p>
       )}
     </div>
