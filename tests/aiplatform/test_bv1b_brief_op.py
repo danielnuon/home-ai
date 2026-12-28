@@ -78,3 +78,11 @@ def test_brief_uid_bRAIN_gets_no_brief_notes(vault: VaultService):  # noqa: F811
     service = VaultService(vault.root, BRAIN, TOOLS, brief_uid=BRAIN)
     assert service.handle(BRAIN, {"op": "brain.areas"})["ok"]
     assert service.handle(BRAIN, {"op": "brief.notes"})["error"] == "forbidden"
+
+
+def test_brief_notes_class_order(vault: VaultService):  # noqa: F811
+    """Notes appear in class order: public first, then internal."""
+    vault.brief_uid = 0
+    notes = _brief(vault)
+    pairs = [(n["cls"], n["rel"]) for n in notes]
+    assert pairs == [("public", "projects/site.md"), ("internal", "projects/roof.md")]

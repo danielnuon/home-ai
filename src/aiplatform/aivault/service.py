@@ -577,7 +577,6 @@ class VaultService:
             with self._locks[cls]:
                 rows = listings.brief_notes(index.conn, _HIDDEN_AREAS)
             found.extend(row | {"cls": cls.name.lower()} for row in rows)
-        found.sort(key=lambda row: row["rel"])
         return {"notes": found}
 
     def brain_capture(self, request: Json) -> Json:
