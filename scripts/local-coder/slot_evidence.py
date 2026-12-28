@@ -225,9 +225,17 @@ def _validate_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime
     Checks that both bounds have timezone info with non-None utcoffset,
     converts them to UTC, and verifies start < end.
     """
-    if start.tzinfo is None or start.tzinfo.utcoffset(start) is None:
+    try:
+        start_offset = start.utcoffset()
+    except (OverflowError, TypeError, ValueError, AttributeError):
+        raise ValueError("start must be timezone-aware with a valid offset") from None
+    if start_offset is None:
         raise ValueError("start must be timezone-aware with a valid offset")
-    if end.tzinfo is None or end.tzinfo.utcoffset(end) is None:
+    try:
+        end_offset = end.utcoffset()
+    except (OverflowError, TypeError, ValueError, AttributeError):
+        raise ValueError("end must be timezone-aware with a valid offset") from None
+    if end_offset is None:
         raise ValueError("end must be timezone-aware with a valid offset")
     start_utc = _to_utc(start)
     end_utc = _to_utc(end)
