@@ -3,13 +3,13 @@
  *
  * The Owner switches between full and first scope, and can hide done milestones.
  */
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { BuildProgress } from "../../api/types";
 import { Segmented } from "../../components/Controls";
 import { FilterBar } from "../../components/FilterMenu";
 import { Swap } from "../../components/Reflow";
-import { ago } from "../agents/words";
+import { clockTime } from "../../design/time";
 
 import {
   milestoneCounts,
@@ -23,6 +23,7 @@ import { MilestoneSummary } from "./MilestoneSummary";
 
 interface BuildMapProps {
   roadmap: NonNullable<BuildProgress["roadmap"]>;
+  context?: ReactNode;
 }
 
 /** The map legend showing state counts for the selected rows. */
@@ -63,24 +64,25 @@ function MilestoneGroupCards({
           remaining={remaining}
         />
       ))}
-      {scope === "full" && laterRows.length > 0 && (
-        <>
-          <p className="muted small">
-            Later and optional · outside the totals
-          </p>
-          <MilestoneGroup
-            title="Later and optional"
-            items={laterRows}
-            remaining={remaining}
-          />
-        </>
-      )}
+      {scope === "full" &&
+        laterRows.some((row) => !remaining || row.state !== "done") && (
+          <>
+            <p className="muted small">
+              Later and optional · outside the totals
+            </p>
+            <MilestoneGroup
+              title="Later and optional"
+              items={laterRows}
+              remaining={remaining}
+            />
+          </>
+        )}
     </>
   );
 }
 
 /** Build Map component for the Owner to switch scopes and filter remaining milestones. */
-export function BuildMap({ roadmap }: BuildMapProps) {
+export function BuildMap({ roadmap, context }: BuildMapProps) {
   const [scope, setScope] = useState<BuildScope>("full");
   const [remaining, setRemaining] = useState(false);
 
@@ -89,7 +91,7 @@ export function BuildMap({ roadmap }: BuildMapProps) {
   const groups = milestoneGroups(selected);
 
   return (
-    <div className="stack">
+    <div className="stack build-map">
       <div className="row wrap">
         <Segmented
           label="Build scope"
@@ -123,12 +125,13 @@ export function BuildMap({ roadmap }: BuildMapProps) {
             </p>
             {roadmap.reported ? (
               <p className="muted tiny">
-                Queue updated {ago(roadmap.reported)}
+                Queue updated at {clockTime(roadmap.reported)}
               </p>
             ) : (
               <p className="muted tiny">Plan only · no fresh queue report</p>
             )}
           </div>
+          {context}
           <MilestoneGroupCards
             groups={groups}
             laterRows={laterRows}
