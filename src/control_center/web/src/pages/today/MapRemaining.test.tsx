@@ -13,7 +13,7 @@ test("hiding completed rows still counts all work", async () => {
       scope: "full",
       state: "done",
       detail: "completed",
-      evidence: null,
+      evidence: "Queue",
       activity: "",
     },
     {
@@ -23,10 +23,10 @@ test("hiding completed rows still counts all work", async () => {
       scope: "full",
       state: "building",
       detail: "in progress",
-      evidence: null,
+      evidence: "Queue",
       activity: "1 in review",
     },
-  ];
+  ] as const;
 
   renderPage(<MilestoneGroup title="Tools" remaining={true} items={items} />);
 
