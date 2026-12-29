@@ -32,7 +32,7 @@ def _tail(path: Path) -> bytes:
     """The last ``MAX_BYTES`` of the file, or ``b""`` on error.
 
     Opens the file with ``O_RDONLY | O_NOFOLLOW | O_NONBLOCK``. Rejects non-regular
-    files before wrapping. Guarantees exactly one ``os.close`` in a ``finally``.
+    files. Guarantees exactly one ``os.close`` on every open-success path.
     Drops the first line when the file exceeds :data:`MAX_BYTES`.
     Returns ``b""`` on ``OSError``.
 
@@ -48,25 +48,21 @@ def _tail(path: Path) -> bytes:
     except OSError:
         return b""
     try:
-        file = os.fdopen(handle, "rb", closefd=False)
+        facts = os.fstat(handle)
+        if not stat.S_ISREG(facts.st_mode):
+            os.close(handle)
+            return b""
+        cut = facts.st_size > MAX_BYTES
+        os.lseek(handle, max(0, facts.st_size - MAX_BYTES), os.SEEK_SET)
+        data = os.read(handle, MAX_BYTES)
+        if cut:
+            idx = data.find(b"\n")
+            data = data[idx + 1 :] if idx != -1 else b""
+        os.close(handle)
+        return data
     except OSError:
         os.close(handle)
         return b""
-    try:
-        facts = os.fstat(handle)
-        if not stat.S_ISREG(facts.st_mode):
-            return b""
-        cut = facts.st_size > MAX_BYTES
-        file.seek(max(0, facts.st_size - MAX_BYTES))
-        data = file.read(MAX_BYTES)
-        if cut:
-            idx = data.find(b"\n")
-            if idx != -1:
-                data = data[idx + 1 :]
-        return data
-    finally:
-        file.close()
-        os.close(handle)
 
 
 def tail_rows(path: Path) -> list[dict[str, Any]]:
