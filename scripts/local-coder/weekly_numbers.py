@@ -50,7 +50,6 @@ def _tail(path: Path) -> bytes:
     try:
         facts = os.fstat(handle)
         if not stat.S_ISREG(facts.st_mode):
-            os.close(handle)
             return b""
         cut = facts.st_size > MAX_BYTES
         os.lseek(handle, max(0, facts.st_size - MAX_BYTES), os.SEEK_SET)
@@ -58,11 +57,14 @@ def _tail(path: Path) -> bytes:
         if cut:
             idx = data.find(b"\n")
             data = data[idx + 1 :] if idx != -1 else b""
-        os.close(handle)
         return data
     except OSError:
-        os.close(handle)
         return b""
+    finally:
+        try:
+            os.close(handle)
+        except OSError:
+            return b""
 
 
 def tail_rows(path: Path) -> list[dict[str, Any]]:
