@@ -1,0 +1,79 @@
+/**
+ * @file Accessible hardware meters from small phones to a desk.
+ */
+
+.mini-hw {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.mini-hw-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.mini-hw-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.mini-hw-reading {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.mini-hw-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-hw-track {
+  height: 6px;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--line);
+}
+
+.mini-hw-fill {
+  height: 100%;
+  background: var(--data-1);
+}
+
+.mini-hw-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.mini-hw-compact {
+  font-size: 0.875rem;
+  gap: var(--space-2);
+}
+
+.mini-hw-compact .mini-hw-value {
+  font-size: 1rem;
+}
+
+.mini-hw-compact .mini-hw-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 389px) {
+  .mini-hw-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 319px) {
+  .mini-hw {
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+  }
+}
