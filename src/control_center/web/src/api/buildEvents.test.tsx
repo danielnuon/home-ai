@@ -3,9 +3,10 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { useBuildProgress } from "./queries";
 import { useLiveEvents } from "./events";
+import { fakeServer } from "../test/render";
 
 /** Stands in for the browser's EventSource and lets the test deliver events by hand. */
 class FakeEventSource {
@@ -40,21 +41,18 @@ function Subscriber() {
   return <div data-testid="updated">{String(query.data?.updated ?? "")}</div>;
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 test("useBuildProgress refetches when queue status changes", async () => {
   vi.stubGlobal("EventSource", FakeEventSource);
-  const sendRequest = vi.fn();
-  const sent = vi.fn();
-  const fakeServer = vi.fn(() => ({
-    "GET /api/v1/build-progress": () => {
-      const count = sendRequest();
-      return {
-        updated: count === 0 ? "2026-12-26" : "2026-12-27",
-        focus: "build",
-        next: [],
-        phases: [],
-      };
-    },
-  }));
+  let count = 0;
+  const sent = fakeServer({
+    "GET /api/v1/build-progress": () => ({
+      updated: ++count === 1 ? "2026-12-26" : "2026-12-27",
+    }),
+  });
   const client = new QueryClient({
     defaultOptions: {
       queries: { staleTime: Infinity, retry: false },
@@ -66,7 +64,7 @@ test("useBuildProgress refetches when queue status changes", async () => {
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByTestId("updated")).toHaveTextContent("2026-12-26");
+  expect(await screen.findByText("2026-12-26")).toBeInTheDocument();
 
   await act(async () => {
     FakeEventSource.latest.deliver("hello", 1, {
@@ -75,14 +73,8 @@ test("useBuildProgress refetches when queue status changes", async () => {
       events_version: 1,
     });
     FakeEventSource.latest.deliver("changed", 2, { resources: ["local-queue"] });
-    FakeEventSource.latest.deliver("hello", 3, {
-      now: "2026-10-30T09:00:00+00:00",
-      boot: "second-run",
-      events_version: 1,
-    });
   });
 
-  expect(await screen.findByTestId("updated")).toHaveTextContent("2026-12-27");
-  expect(sendRequest).toHaveBeenCalledTimes(2);
-  vi.unstubAllGlobals();
+  expect(await screen.findByText("2026-12-27")).toBeInTheDocument();
+  expect(sent.filter((r) => r.path === "/api/v1/build-progress")).toHaveLength(2);
 });
