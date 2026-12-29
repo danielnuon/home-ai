@@ -17,11 +17,9 @@ import {
   MILESTONE_LABELS,
   selectMilestones,
 } from "./milestones";
-import type { Milestone } from "./milestones";
+import type { BuildScope, Milestone } from "./milestones";
 import { MilestoneGroup } from "./MilestoneGroup";
 import { MilestoneSummary } from "./MilestoneSummary";
-
-type BuildScope = "full" | "first";
 
 interface BuildMapProps {
   roadmap: NonNullable<BuildProgress["roadmap"]>;
@@ -30,7 +28,7 @@ interface BuildMapProps {
 /** The map legend showing state counts for the selected rows. */
 function MapLegend({ items }: { items: Milestone[] }) {
   const counts = milestoneCounts(items);
-  const states = Object.keys(counts) as (keyof typeof counts)[];
+  const states = Object.keys(MILESTONE_LABELS) as Milestone["state"][];
   return (
     <div className="map-legend">
       {states.map((state) => (
@@ -43,6 +41,44 @@ function MapLegend({ items }: { items: Milestone[] }) {
   );
 }
 
+/** Renders the MilestoneGroup cards for the given groups. */
+function MilestoneGroupCards({
+  groups,
+  laterRows,
+  remaining,
+  scope,
+}: {
+  groups: [string, Milestone[]][];
+  laterRows: Milestone[];
+  remaining: boolean;
+  scope: BuildScope;
+}) {
+  return (
+    <>
+      {groups.map(([title, items]) => (
+        <MilestoneGroup
+          key={title}
+          title={title}
+          items={items}
+          remaining={remaining}
+        />
+      ))}
+      {scope === "full" && laterRows.length > 0 && (
+        <>
+          <p className="muted small">
+            Later and optional · outside the totals
+          </p>
+          <MilestoneGroup
+            title="Later and optional"
+            items={laterRows}
+            remaining={remaining}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
 /** Build Map component for the Owner to switch scopes and filter remaining milestones. */
 export function BuildMap({ roadmap }: BuildMapProps) {
   const [scope, setScope] = useState<BuildScope>("full");
@@ -50,10 +86,11 @@ export function BuildMap({ roadmap }: BuildMapProps) {
 
   const selected = selectMilestones(roadmap.milestones, scope);
   const laterRows = roadmap.milestones.filter((m) => m.scope === "later");
+  const groups = milestoneGroups(selected);
 
   return (
     <div className="stack">
-      <div className="controls">
+      <div className="row wrap">
         <Segmented
           label="Build scope"
           value={scope}
@@ -75,46 +112,39 @@ export function BuildMap({ roadmap }: BuildMapProps) {
         </FilterBar>
       </div>
       <Swap id={scope}>
-        <div className="card stack">
-          <MilestoneSummary items={selected} />
-          <MapLegend items={selected} />
-          {milestoneGroups(selected).map(([title, items]) => (
-            <MilestoneGroup
-              key={title}
-              title={title}
-              items={items}
-              remaining={remaining}
-            />
-          ))}
+        <div className="stack">
+          <div className="card stack">
+            <MilestoneSummary items={selected} />
+            <MapLegend items={selected} />
+            <p className="muted tiny">
+              {scope === "full"
+                ? "Includes the first version and scheduled extensions."
+                : "Everyday essentials only."}
+            </p>
+            {roadmap.reported ? (
+              <p className="muted tiny">
+                Queue updated {ago(roadmap.reported)}
+              </p>
+            ) : (
+              <p className="muted tiny">Plan only · no fresh queue report</p>
+            )}
+          </div>
+          <MilestoneGroupCards
+            groups={groups}
+            laterRows={laterRows}
+            remaining={remaining}
+            scope={scope}
+          />
           {remaining &&
-            milestoneGroups(selected).every(([, items]) =>
+            groups.every(([, items]) =>
               items.every((m) => m.state === "done"),
             ) && (
               <p className="muted small">
                 All milestones in this view are done.
               </p>
             )}
-          {scope === "full" && (
-            <MilestoneGroup
-              title="Later and optional"
-              items={laterRows}
-              remaining={remaining}
-            />
-          )}
         </div>
       </Swap>
-      {roadmap.reported ? (
-        <p className="muted tiny">
-          Queue updated {ago(roadmap.reported)}
-        </p>
-      ) : (
-        <p className="muted tiny">Plan only · no fresh queue report</p>
-      )}
-      <p className="muted tiny">
-        {scope === "full"
-          ? "Includes the first version and scheduled extensions."
-          : "Everyday essentials only."}
-      </p>
     </div>
   );
 }
