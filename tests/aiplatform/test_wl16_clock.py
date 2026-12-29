@@ -52,8 +52,8 @@ class TestRoundsClockBudget:
 
         assert len(write_calls) == 1
         assert len(call_calls) == 1
-        assert len(json.loads(write_calls[0][0]["content"])) >= 0
-        assert len(json.loads(call_calls[0]["content"])) >= 0
+        assert "tree question" in write_calls[0][-1]["content"]
+        assert call_calls[0] == {"op": "search", "query": "oak", "when": "any", "near_home": False}
         assert result.answers == ("tree facts",)
 
     def test_cross_deadline_inside_daemon_callback(self) -> None:
@@ -89,6 +89,7 @@ class TestRoundsClockBudget:
         assert len(write_calls) == 1
         assert len(call_calls) == 1
         assert result.searched == ("oak",)
+        assert result.answers == ()
 
     def test_cross_deadline_inside_second_writer(self) -> None:
         """Clock past budget on second write; no second daemon request."""
@@ -97,12 +98,14 @@ class TestRoundsClockBudget:
         def clock() -> float:
             return now[0]
 
-        write, write_calls = _make_ask(
-            [
-                json.dumps(dict(kind="search", query="oak", when="any", near_home=False)),
-                json.dumps(dict(kind="search", query="oak", when="any", near_home=False)),
-            ]
-        )
+        write_calls: list[list[dict[str, str]]] = []
+
+        def write(messages: list[dict[str, str]]) -> str:
+            write_calls.append(messages)
+            if len(write_calls) == 1:
+                return json.dumps(dict(kind="search", query="oak", when="any", near_home=False))
+            now[0] = 82.0
+            return json.dumps(dict(kind="search", query="elm", when="any", near_home=False))
 
         call_calls: list[dict[str, object]] = []
 
@@ -115,7 +118,6 @@ class TestRoundsClockBudget:
             )
 
         def reader(messages: list[dict[str, str]]) -> str:
-            now[0] = 82.0
             return json.dumps(
                 dict(answer="tree facts", points=[], steering=False, settled=False, open=[])
             )
