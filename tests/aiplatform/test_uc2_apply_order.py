@@ -264,6 +264,7 @@ class TestApplyOrderFailure:
         notes_dir.mkdir(parents=True, exist_ok=True)
 
         (notes_dir / "a.md").write_text("delete me", encoding="utf-8")
+        (notes_dir / "b.md").write_text("original", encoding="utf-8")
 
         # Edits: remove, replace
         edits: tuple[Edit, ...] = (
@@ -285,6 +286,10 @@ class TestApplyOrderFailure:
                 kind="edit",
                 now=_now(),
             )
+
+        # Starting files still have their exact content after failure
+        assert (notes_dir / "a.md").read_text(encoding="utf-8") == "delete me"
+        assert (notes_dir / "b.md").read_text(encoding="utf-8") == "original"
 
         # Check for hidden files in notes dir
         hidden_in_notes = [f for f in notes_dir.iterdir() if f.name.startswith(".")]
