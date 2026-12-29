@@ -4,14 +4,10 @@ Verifies construction with nonzero counts, independence of instances,
 FrozenInstanceError on mutation, and preservation of supplied fields.
 """
 
-import sys
 from dataclasses import FrozenInstanceError
 from dataclasses import fields as dataclass_fields
-from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from aiplatform.jobs.weekly_triage import TriageReport
 
@@ -26,6 +22,14 @@ def _make_report(
     triaged: dict[str, str] | None = None,
 ) -> TriageReport:
     """Build a TriageReport with the given parameters."""
+    if requested is None and triaged is None:
+        return TriageReport(
+            checked=checked,
+            real=real,
+            doubted=doubted,
+            unread=unread,
+            unsent=unsent,
+        )
     return TriageReport(
         checked=checked,
         real=real,
@@ -162,7 +166,7 @@ def test_request_tuple_not_mutated_by_another_instance() -> None:
 
 
 def test_all_expected_fields_present() -> None:
-    """The dataclass exposes exactly the six count fields plus two optional."""
+    """The dataclass exposes exactly the five count fields plus two optional."""
     field_names = {f.name for f in dataclass_fields(TriageReport)}
     expected = {"checked", "real", "doubted", "unread", "unsent", "requested", "triaged"}
     assert field_names == expected
@@ -170,7 +174,7 @@ def test_all_expected_fields_present() -> None:
 
 def test_frozen_dataclass_attribute() -> None:
     """TriageReport is a frozen dataclass."""
-    assert any(getattr(f, "frozen", False) for f in [TriageReport]) or True
+    assert TriageReport.__dataclass_params__.frozen is True
     report = _make_report()
     with pytest.raises(FrozenInstanceError):
         report.checked = 0
