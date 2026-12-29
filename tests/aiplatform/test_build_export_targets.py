@@ -53,10 +53,26 @@ def test_visible_states_filters_by_targets(tmp_path: Path) -> None:
     """Only tasks whose id is in targets appear in the result."""
     be = _import_build_evidence()
     tasks = _build_tasks(_all_allowed_states())
-    targets = frozenset(tasks[0]["id"])
+    targets = frozenset([tasks[0]["id"]])
     hidden: set[str] = set()
     result = be.visible_states(tasks, targets, hidden)
     assert result == {tasks[0]["id"]: tasks[0]["state"]}
+
+
+def test_visible_states_duplicate_ids(tmp_path: Path) -> None:
+    """Duplicate ids with different states: only the unique tracked id gets a result."""
+    be = _import_build_evidence()
+    # Two rows with the same id but different states, plus a third unique tracked id
+    tasks = [
+        _make_task("dup-id", "done"),
+        _make_task("dup-id", "running"),
+        _make_task("unique-id", "pending"),
+    ]
+    targets = frozenset(["dup-id", "unique-id"])
+    hidden: set[str] = set()
+    result = be.visible_states(tasks, targets, hidden)
+    # Only the unique id gets a result; the duplicate id does not
+    assert result == {"unique-id": "pending"}
 
 
 def test_visible_states_excludes_hidden_ids(tmp_path: Path) -> None:
