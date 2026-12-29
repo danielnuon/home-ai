@@ -46,11 +46,17 @@ def test_undo_partial_move_removes_only_new_note(tmp_path: Path) -> None:
     assert not (class_dir / "notes/new.md").exists()
     assert (class_dir / "notes/old.md").read_text() == "old text"
 
-    # Assert journal record folder has the undone record
+    # Two records: the undone original and the new undo record
     folder = vault / layout.SYSTEM / journal.FOLDER
     files = [f for f in folder.iterdir() if not f.name.startswith(".")]
-    assert len(files) == 1
-    assert files[0].name == f"{change.id}.json"
+    assert len(files) == 2
+    names = {f.name for f in files}
+    assert names == {f"{change.id}.json", f"{undo_change.id}.json"}
+
+    # The undo record has state "done" and undoes the original change
+    loaded_undo = journal.load(vault, undo_change.id)
+    assert loaded_undo.state == "done"
+    assert loaded_undo.undoes == change.id
 
 
 def test_undo_no_new_note_is_noop(tmp_path: Path) -> None:
