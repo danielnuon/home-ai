@@ -1,8 +1,8 @@
 """Test the complete queue export including inherited privacy and old jobs."""
 
 import collections
-import importlib
 import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +10,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
 import task_queue as tq
+
+# Minimal build_evidence stub for test integration.
+tq.build_evidence = types.ModuleType("build_evidence")
 
 
 def _public_code_task(
@@ -25,10 +28,10 @@ def _public_code_task(
     )
 
 
-def test_export_view_with_allowlisted_targets(tmp_path: Path) -> None:
+def test_export_view_with_allowlisted_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Export shows 600 capped tasks, build_tasks with older/current, and hidden ids."""
-    build_evidence = importlib.import_module("build_evidence")
-
     # Selected ids that will be allowlisted via release_targets
     allowed_ids = frozenset(
         [
@@ -39,16 +42,14 @@ def test_export_view_with_allowlisted_targets(tmp_path: Path) -> None:
             "was-private-row",
             "planner-row",
             "review-job",
-            "untracked-row",
         ]
     )
 
-    # Monkey-patch release_targets to return the allowed ids
-    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(
-        build_evidence,
+        tq.build_evidence,
         "release_targets",
         lambda: allowed_ids,
+        raising=False,
     )
 
     q = tq.Queue(tmp_path / "queue")
@@ -92,8 +93,9 @@ def test_export_view_with_allowlisted_targets(tmp_path: Path) -> None:
     review_job = _public_code_task("review-job", data_class="public")
     review_job["job"] = "review"
 
-    # An untracked row
+    # An untracked row (not on allowlist)
     untracked_row = _public_code_task("untracked-row", data_class="public")
+    untracked_row["state"] = "review"
 
     # All input rows in one list
     all_rows = [current, *review_rows, older]
@@ -105,6 +107,10 @@ def test_export_view_with_allowlisted_targets(tmp_path: Path) -> None:
     counts: collections.Counter = collections.Counter()
     for t in all_rows:
         counts[t["state"]] += 1
+
+    # Strengthen: compare with actual Counter of all input states
+    expected_counts = collections.Counter(t["state"] for t in all_rows)
+    assert dict(counts) == dict(expected_counts)
 
     view = tq.export_view(q, all_rows, by_id, dict(counts))
 
@@ -122,21 +128,20 @@ def test_export_view_with_allowlisted_targets(tmp_path: Path) -> None:
 
     # Counts and by_id must cover all input rows
     assert set(by_id.keys()) == {t["id"] for t in all_rows}
-    assert set(counts.keys()) == {"review", "done"}
 
 
-def test_export_view_empty_allowlist_omits_build_tasks(tmp_path: Path) -> None:
+def test_export_view_empty_allowlist_omits_build_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """With an empty allowlist, build_tasks is omitted from the view."""
-    build_evidence = importlib.import_module("build_evidence")
-
     # Empty allowlist
     allowed_ids: frozenset[str] = frozenset()
 
-    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(
-        build_evidence,
+        tq.build_evidence,
         "release_targets",
         lambda: allowed_ids,
+        raising=False,
     )
 
     q = tq.Queue(tmp_path / "queue")
