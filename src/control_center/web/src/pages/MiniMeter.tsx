@@ -17,8 +17,7 @@ export function MiniMeter({
   detail?: string;
   level: number | null;
 }) {
-  const showTrack =
-    level !== null && Number.isFinite(level) && level >= 0 && level <= 100;
+  const showTrack = level !== null && Number.isFinite(level) && level >= 0 && level <= 100;
 
   return (
     <div className="mini-hw-reading">
@@ -26,10 +25,7 @@ export function MiniMeter({
       <strong className="mini-hw-value">{value}</strong>
       {showTrack && (
         <div className="mini-hw-track" aria-hidden="true">
-          <div
-            className="mini-hw-fill"
-            style={{ width: `${level}%` }}
-          />
+          <div className="mini-hw-fill" style={{ width: `${level}%` }} />
         </div>
       )}
       {detail && <span className="small muted">{detail}</span>}
