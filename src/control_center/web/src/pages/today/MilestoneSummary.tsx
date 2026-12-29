@@ -13,12 +13,10 @@ export function MilestoneSummary({
 
   if (total === 0) return null;
 
-  const className = compact ? "map-summary map-compact" : "map-summary";
-
   return (
-    <div className={className}>
+    <div className="map-summary">
       <div
-        className="map-ring"
+        className={compact ? "map-ring map-compact" : "map-ring"}
         role="progressbar"
         aria-label="Milestones done"
         aria-valuemin={0}
@@ -34,12 +32,12 @@ export function MilestoneSummary({
       <div className="stack map-caption">
         <strong>{done} of {total} milestones done</strong>
         <small className="muted">{left} remaining</small>
+        {!compact && (
+          <small className="muted">
+            Each milestone counts once. Time per milestone varies.
+          </small>
+        )}
       </div>
-      {!compact && (
-        <small className="muted">
-          Each milestone counts once. Time per milestone varies.
-        </small>
-      )}
     </div>
   );
 }
