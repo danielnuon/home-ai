@@ -21,6 +21,7 @@ import { Sheet } from "../components/Sheet";
 import { Trends } from "../components/Trends";
 import { StatusText } from "../design/status";
 import { clockTime } from "../design/time";
+import { MiniHardware } from "./MiniHardware";
 
 /**
  * One color per memory zone, in the order of spec 8.3 (macOS, containers, services, model pool,
@@ -376,6 +377,7 @@ export default function System() {
           subtitle={<StatusText value={system.summary} />}
           actions={<PageMenu system={system} />}
         >
+          <MiniHardware sample={system.hardware} />
           <Section title="Memory" aside={system.machine}>
             <div className="card stack">
               <MemoryBar zones={system.zones} />
