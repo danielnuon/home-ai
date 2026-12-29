@@ -35,19 +35,16 @@ def _make_page1_open_call() -> dict[str, Any]:
     """Return the daemon response for opening page 1."""
     return {
         "ok": True,
-        "sent": "",
-        "pages": [
-            {
-                "url": "https://site.example/a",
-                "title": "Oak",
-                "text": (
-                    "Oak leaves are deciduous and can grow up to 6 inches long. "
-                    "They have a distinctive lobed shape with 5-7 points on each "
-                    "leaf. Oak trees can live for hundreds of years and are known "
-                    "for their strength and durability."
-                ),
-            },
-        ],
+        "page": {
+            "url": "https://site.example/a",
+            "title": "Oak",
+            "text": (
+                "Page 1. Oak leaves are deciduous and can grow up to 6 inches long. "
+                "They have a distinctive lobed shape with 5-7 points on each "
+                "leaf. Oak trees can live for hundreds of years and are known "
+                "for their strength and durability."
+            ),
+        },
     }
 
 
@@ -55,19 +52,16 @@ def _make_page2_open_call() -> dict[str, Any]:
     """Return the daemon response for opening page 2."""
     return {
         "ok": True,
-        "sent": "",
-        "pages": [
-            {
-                "url": "https://site.example/b",
-                "title": "Oak Tree",
-                "text": (
-                    "The oak tree is a symbol of strength and endurance. Oak wood "
-                    "is used for furniture and barrels. The acorn is the fruit of "
-                    "the oak tree. Oak forests cover many temperate regions of the "
-                    "world."
-                ),
-            },
-        ],
+        "page": {
+            "url": "https://site.example/b",
+            "title": "Oak Tree",
+            "text": (
+                "Page 2. The oak tree is a symbol of strength and endurance. Oak wood "
+                "is used for furniture and barrels. The acorn is the fruit of "
+                "the oak tree. Oak forests cover many temperate regions of the "
+                "world."
+            ),
+        },
     }
 
 
