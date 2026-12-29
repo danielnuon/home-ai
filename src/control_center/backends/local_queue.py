@@ -263,16 +263,20 @@ def _next_check(
 ) -> datetime | None:
     """Compute the next time to check the export again.
 
-    Returns None when the report is stale or missing an update.
-    Schedules now + ((updated - now) - FUTURE_SLACK) when updated is too far ahead.
+    Returns None when the report is missing an update.
+    Schedules updated - FUTURE_SLACK when the timestamp is too far ahead,
+    enabling recovery of stale future reports.
+    Returns None when the report is stale after the future check.
     Schedules now + 1 minute for running jobs.
     Otherwise schedules updated + STALE_AFTER.
     """
-    if stale or updated is None:
+    if updated is None:
         return None
     diff = updated - now
     if diff > FUTURE_SLACK:
         return now + (diff - FUTURE_SLACK)
+    if stale:
+        return None
     if any(t.state == "running" and not t.overdue for t in tasks):
         return now + timedelta(minutes=1)
     return updated + STALE_AFTER
