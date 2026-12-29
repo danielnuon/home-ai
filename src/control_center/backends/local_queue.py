@@ -327,6 +327,7 @@ class FileLocalQueue:
     def __init__(self, path: Path = EXPORT_PATH) -> None:
         """Read the export at `path`."""
         self._path = path
+        self._cache: tuple[str, bool, datetime | None] | None = None
 
     def overview(self) -> LocalQueueOverview:
         """The queue as of its last export, or an empty page that says why."""
@@ -349,5 +350,37 @@ class FileLocalQueue:
         try:
             info = self._path.lstat()
         except OSError:
+            self._cache = None
             return ""
-        return f"{info.st_mtime_ns}:{info.st_size}:{info.st_ino}"
+        marker = f"{info.st_mtime_ns}:{info.st_size}:{info.st_ino}"
+        now = datetime.now(UTC)
+        if self._cache is None or self._cache[0] != marker:
+            overview = self.overview()
+            stale = overview.stale
+            updated = overview.updated
+            next_check: datetime | None
+            if stale or updated is None:
+                next_check = None
+            elif updated > now + FUTURE_SLACK:
+                next_check = updated - FUTURE_SLACK
+            elif any(t.state == "running" and not t.overdue for t in overview.tasks):
+                next_check = now + timedelta(minutes=1)
+            else:
+                next_check = updated + STALE_AFTER
+            self._cache = (marker, stale, next_check)
+        else:
+            marker, stale, next_check = self._cache
+            if next_check is not None and now >= next_check:
+                overview = self.overview()
+                stale = overview.stale
+                updated = overview.updated
+                if stale or updated is None:
+                    next_check = None
+                elif updated > now + FUTURE_SLACK:
+                    next_check = updated - FUTURE_SLACK
+                elif any(t.state == "running" and not t.overdue for t in overview.tasks):
+                    next_check = now + timedelta(minutes=1)
+                else:
+                    next_check = updated + STALE_AFTER
+                self._cache = (marker, stale, next_check)
+        return f"{int(stale)}:{marker}"
