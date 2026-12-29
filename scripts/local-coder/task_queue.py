@@ -76,6 +76,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attention
+import build_evidence
 import diffcheck
 import export_privacy
 import host_stats
@@ -197,11 +198,12 @@ CI_CHECKS_URL = (
 CODE_PATHS = [
     "config/factory/",
     "scripts/local-coder/",
+    "src/control_center/data/build_progress.json",
     ":(exclude)scripts/local-coder/tasks/",
     ":(exclude)scripts/local-coder/README.md",
 ]
-"""What counts as the queue's own code: its scripts, and the settings and protected paths it reads
-from its checkout. Task specs and the README do not."""
+"""What counts as the queue's own code: its scripts, settings, protected paths and the reviewed
+list of public build tasks it reads from its checkout. Task specs and the README do not."""
 
 UPDATE_LOOKBACK = 5
 """Main commits asked about per check: 5 every 10 minutes stays under GitHub's 60 an hour."""
@@ -1345,6 +1347,11 @@ def export_view(
             for row in attention.rows(q.root, datetime.datetime.now(datetime.UTC))
         ],
     }
+    evidence = build_evidence.visible_states(
+        tasks, build_evidence.release_targets(), hide.private | set(hidden)
+    )
+    if evidence:
+        view["build_tasks"] = evidence
     if q.workers is not None:
         view["workers"] = q.workers
         obs = getattr(q, "worker_observation", None)

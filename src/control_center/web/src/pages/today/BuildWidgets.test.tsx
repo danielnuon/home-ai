@@ -12,6 +12,7 @@ import { TemporaryWidget } from "./BuildWidgets";
 
 const progress: BuildProgress = {
   updated: "2026-12-11",
+  roadmap: null,
   focus: { phase: "11", slice: "11.2", title: "Work items on the boards", note: "" },
   next: ["11.4 no code before G4"],
   phases: [

@@ -2,7 +2,7 @@
  * @file Today's queue workload widget: how many tasks are open and done, plus the report time.
  */
 import { useLocalQueue } from "../../api/queries";
-import { ago } from "../agents/words";
+import { clockTime } from "../../design/time";
 
 /** Whether a value is a nonnegative safe integer. */
 function isSafeNonnegativeInt(value: unknown): value is number {
@@ -51,7 +51,7 @@ export function BuildQueue({ compact = false }: { compact?: boolean }) {
       <p className="muted small">
         Queue · {counts.open} open · {counts.done} done
       </p>
-      <p className="muted small">Reported {ago(data.updated)}</p>
+      <p className="muted small">Reported at {clockTime(data.updated)}</p>
       {!compact && (
         <p className="muted small">
           {counts.review} in review · {counts.running} running · {counts.pending} pending ·{" "}

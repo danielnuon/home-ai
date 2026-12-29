@@ -50,6 +50,7 @@ from control_center.backends.mock.fixtures import threads as thread_fixtures
 from control_center.backends.mock.threads import BLOCKED_WORDS, STATE_ORDER, WAITING_WORDS
 from control_center.backends.mock.world import build_world
 from control_center.events import EventBus
+from control_center.routes.build_progress import load_build_progress
 from control_center.today import NEEDS_YOU_SHOWN, TEAM_SHOWN
 
 EXPORT_NOW = datetime(2026, 10, 25, 16, 0, tzinfo=UTC)
@@ -122,6 +123,7 @@ def fixtures() -> dict[str, Any]:
         (s.ceiling or 0) for s in settings_fixtures.settings(EXPORT_NOW) if s.kind == "money"
     }
     return {
+        "build_progress": dump(load_build_progress()),
         "hard_limits": dump(settings_fixtures.hard_limits()),
         "linkable_accounts": dump(contact_fixtures.ACCOUNTS),
         "contact_rules": [list(rule) for rule in contact_fixtures.RULES],

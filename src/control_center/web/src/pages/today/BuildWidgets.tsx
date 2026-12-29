@@ -13,6 +13,8 @@ import { QueryState } from "../../components/QueryState";
 import { useLayout } from "../../design/useLayout";
 import { CompactCard } from "./Compact";
 import { BuildQueue } from "./BuildQueue";
+import { MilestoneSummary } from "./MilestoneSummary";
+import { selectMilestones } from "./milestones";
 
 /** Each phase state in words. */
 const STATE_WORDS: Record<BuildPhase["state"], string> = {
@@ -106,11 +108,23 @@ function BuildFull({ progress }: { progress: BuildProgress }) {
   return (
     <Section
       title="System build"
-      to={{ path: "/build-progress", label: `${done} of ${total} phases done` }}
+      to={{
+        path: "/build-progress",
+        label: progress.roadmap?.milestones?.length
+          ? "View milestones"
+          : `${done} of ${total} phases done`,
+      }}
     >
       <div className="card stack build-card">
         <Focus progress={progress} />
-        <PhaseRail progress={progress} />
+        {progress.roadmap?.milestones?.length ? (
+          <MilestoneSummary
+            compact={false}
+            items={selectMilestones(progress.roadmap.milestones, "full")}
+          />
+        ) : (
+          <PhaseRail progress={progress} />
+        )}
         <BuildQueue />
         <div className="build-columns">
           <div className="stack" style={{ ["--gap" as string]: "var(--space-1)" }}>
@@ -152,9 +166,24 @@ function BuildWidget({ compact }: { compact: boolean }) {
         if (!compact) return <BuildFull progress={progress} />;
         const { done, total } = doneCount(progress);
         return (
-          <CompactCard title="System build" to="/build-progress" cue={`${done} of ${total} phases`}>
+          <CompactCard
+            title="System build"
+            to="/build-progress"
+            cue={
+              progress.roadmap?.milestones?.length
+                ? "View milestones"
+                : `${done} of ${total} phases`
+            }
+          >
             <Focus progress={progress} />
-            <PhaseRail progress={progress} />
+            {progress.roadmap?.milestones?.length ? (
+              <MilestoneSummary
+                compact={true}
+                items={selectMilestones(progress.roadmap.milestones, "full")}
+              />
+            ) : (
+              <PhaseRail progress={progress} />
+            )}
             <BuildQueue compact />
           </CompactCard>
         );
