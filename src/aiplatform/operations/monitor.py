@@ -14,6 +14,7 @@ from aiplatform.audit_logger.chain import Json
 from aiplatform.audit_logger.client import AuditSink
 from aiplatform.operations import resources
 from aiplatform.operations.heartbeat import Heartbeat
+from aiplatform.operations.mini_usage import snapshot
 from aiplatform.operations.modes import DegradedModes
 from aiplatform.operations.sensors import Readings
 
@@ -41,6 +42,8 @@ class Monitor:
     modes: DegradedModes | None = None
     _offline_since: datetime | None = None
     _last: Readings | None = None
+    _hardware: dict[str, object] | None = None
+    _tick_now: datetime | None = None
     prune_wanted: bool = False
 
     def __post_init__(self) -> None:
@@ -57,6 +60,12 @@ class Monitor:
     def tick(self, readings: Readings, now: datetime | None = None) -> Json:
         """Act on one set of readings and return the status section."""
         now = now or datetime.now(UTC)
+        self._tick_now = now
+        self._hardware = (
+            snapshot(self._last.hardware if self._last else None, readings.hardware, now)
+            if readings.hardware is not None
+            else None
+        )
         self._last = readings
         step = self.ladder.observe(readings.thermal, now)
         self.degraded.sync(self._detect(readings, step, now))
@@ -90,8 +99,9 @@ class Monitor:
             )
         return detected
 
-    def status(self, now: datetime) -> Json:
+    def status(self, now: datetime | None = None) -> Json:
         """The ``operations`` section of the watchdog's status file."""
+        now = self._tick_now or now or datetime.now(UTC)
         readings = self._last or Readings()
         today = now.date().isoformat()
         return {
@@ -117,4 +127,5 @@ class Monitor:
             ],
             "owner_session": readings.owner_session,
             "heartbeat": self.heartbeat.to_json(),
+            "hardware": self._hardware.copy() if self._hardware is not None else None,
         }
