@@ -71,7 +71,10 @@ def test_two_unseen_done_rejected() -> None:
 
 def test_visible_done_wrong_state_rejected() -> None:
     """A visible done job listed with review state is rejected even if totals cover it."""
-    tasks = [*_review_tasks(598), _task("d0", "done"), _task("d1", "done")]
+    tasks = [_task(f"r{i}", "review") for i in range(598)] + [
+        _task("d0", "done"),
+        _task("d1", "done"),
+    ]
     counts = _counts(review=599, done=2)
     export = _export_with(
         tasks=tasks,
@@ -121,15 +124,29 @@ def test_513_duplicate_ids_refused() -> None:
     assert view.build_counts is None
 
 
+def test_513_unique_ids_refused_due_to_cap() -> None:
+    """513 unique valid ids exceed the 512 cap so build_tasks is None."""
+    tasks = _review_tasks(513)
+    counts = _counts(review=513)
+    build_tasks = {f"r{i}": "review" for i in range(513)}
+    export = _export_with(tasks=tasks, counts=counts, build_tasks=build_tasks)
+    view = parse_export(export, NOW)
+    assert view.build_counts is not None
+    assert view.build_counts["review"] == 513
+    assert view.build_tasks is None
+
+
 def test_512_unique_ids_accepted() -> None:
     """512 tasks with all unique IDs are accepted."""
     tasks = _review_tasks(512) + _done_tasks(1)
     counts = _counts(review=512, done=1)
-    export = _export_with(tasks=tasks, counts=counts)
+    build_tasks = {f"r{i}": "review" for i in range(512)}
+    export = _export_with(tasks=tasks, counts=counts, build_tasks=build_tasks)
     view = parse_export(export, NOW)
     assert view.build_counts is not None
     assert view.build_counts["review"] == 512
     assert view.build_counts["done"] == 1
+    assert view.build_tasks == build_tasks
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +163,17 @@ def test_malformed_list_value_no_raise() -> None:
     view = parse_export(export, NOW)
     # Should not raise; build_counts will be None
     assert view.build_counts is None
+
+
+def test_malformed_build_tasks_no_raise() -> None:
+    """A build_tasks value that is a list does not raise."""
+    tasks = _review_tasks(5) + _done_tasks(1)
+    counts = _counts(review=5, done=1)
+    export = _export_with(tasks=tasks, counts=counts, build_tasks={"r0": ["review"]})
+    view = parse_export(export, NOW)
+    assert view.build_tasks is None
+    assert len(view.tasks) == 6
+    assert view.build_counts is not None
 
 
 # ---------------------------------------------------------------------------
