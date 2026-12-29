@@ -30,12 +30,12 @@ export function MilestoneSummary({
         </span>
       </div>
       <div className="stack map-caption">
-        <strong>{done} of {total} milestones done</strong>
+        <strong>
+          {done} of {total} milestones done
+        </strong>
         <small className="muted">{left} remaining</small>
         {!compact && (
-          <small className="muted">
-            Each milestone counts once. Time per milestone varies.
-          </small>
+          <small className="muted">Each milestone counts once. Time per milestone varies.</small>
         )}
       </div>
     </div>
