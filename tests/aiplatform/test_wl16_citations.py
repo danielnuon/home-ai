@@ -82,19 +82,19 @@ def _make_pages(base_url: str, count: int) -> list[dict[str, Any]]:
             {
                 "url": f"https://site.example/{base_url}/page{i}",
                 "title": f"Page {i}",
-                "text": f"Text for page {i} in {base_url}",
+                "text": f"Point text {i + 1 + (5 if base_url == 'b' else 0)} about trees",
             }
         )
     return pages
 
 
-def _make_points(count: int) -> list[dict[str, Any]]:
+def _make_points(count: int, offset: int = 0) -> list[dict[str, Any]]:
     """Create point dicts with distinct text per point, sources 1 to count."""
     points = []
     for i in range(count):
         points.append(
             {
-                "text": f"Point text {i + 1} about trees",
+                "text": f"Point text {i + 1 + offset} about trees",
                 "source": i + 1,
             }
         )
@@ -121,7 +121,7 @@ def test_two_rounds_eight_sources_renumbered() -> None:
     call = _build_call([round1_pages, round2_pages])
 
     round1_points = _make_points(5)
-    round2_points = _make_points(5)
+    round2_points = _make_points(5, offset=5)
     reader = _build_reader([round1_points, round2_points], [False, True])
     clock = _clock()
 
