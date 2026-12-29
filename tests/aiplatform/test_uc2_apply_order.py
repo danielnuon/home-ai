@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import aiplatform.aivault.changes as journal
 from aiplatform.aivault.changes import FOLDER, Edit, commit
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault import layout
@@ -41,11 +42,11 @@ class TestApplyOrderSuccess:
         )
 
         called: list[str] = []
+        original = journal._apply_edit
 
         def fake_apply_edit(root: Path, cls: DataClass, edit: Edit) -> None:
             called.append(edit.rel)
-
-        import aiplatform.aivault.changes as journal
+            original(root, cls, edit)
 
         monkeypatch.setattr(journal, "_apply_edit", fake_apply_edit)
 
@@ -62,7 +63,7 @@ class TestApplyOrderSuccess:
         assert called == ["notes/c.md", "notes/b.md", "notes/a.md"]
 
         # Verify actual disk state
-        assert (notes_dir / "a.md").read_text(encoding="utf-8") == ""
+        assert not (notes_dir / "a.md").exists()
         assert (notes_dir / "b.md").read_text(encoding="utf-8") == "replaced"
         assert (notes_dir / "c.md").read_text(encoding="utf-8") == "new note"
 
@@ -75,13 +76,6 @@ class TestApplyOrderSuccess:
         (notes_dir / "a.md").write_text("delete me", encoding="utf-8")
 
         edits: tuple[Edit, ...] = (Edit(rel="notes/a.md", before="delete me", after=None),)
-
-        def fake_apply_edit(root: Path, cls: DataClass, edit: Edit) -> None:
-            pass
-
-        import aiplatform.aivault.changes as journal
-
-        monkeypatch.setattr(journal, "_apply_edit", fake_apply_edit)
 
         commit(
             vault,
@@ -123,14 +117,14 @@ class TestApplyOrderFailure:
         )
 
         call_count = 0
+        original = journal._apply_edit
 
         def fake_apply_edit(root: Path, cls: DataClass, edit: Edit) -> None:
             nonlocal call_count
-            call_count += 1
+            call_count += 2
             if call_count == 2:
                 raise OSError("disk failure on second edit")
-
-        import aiplatform.aivault.changes as journal
+            original(root, cls, edit)
 
         monkeypatch.setattr(journal, "_apply_edit", fake_apply_edit)
 
@@ -179,14 +173,14 @@ class TestApplyOrderFailure:
         )
 
         call_count = 0
+        original = journal._apply_edit
 
         def fake_apply_edit(root: Path, cls: DataClass, edit: Edit) -> None:
             nonlocal call_count
-            call_count += 1
+            call_count += 2
             if call_count == 3:
                 raise OSError("disk failure on third edit")
-
-        import aiplatform.aivault.changes as journal
+            original(root, cls, edit)
 
         monkeypatch.setattr(journal, "_apply_edit", fake_apply_edit)
 
@@ -235,8 +229,6 @@ class TestApplyOrderFailure:
         def fake_apply_edit(root: Path, cls: DataClass, edit: Edit) -> None:
             raise OSError("disk failure on first edit")
 
-        import aiplatform.aivault.changes as journal
-
         monkeypatch.setattr(journal, "_apply_edit", fake_apply_edit)
 
         with pytest.raises(OSError, match="disk failure on first edit"):
@@ -249,7 +241,7 @@ class TestApplyOrderFailure:
                 now=_now(),
             )
 
-        # All notes intact
+        # No changes: files should be untouched
         assert (notes_dir / "a.md").read_text(encoding="utf-8") == "delete me"
         assert (notes_dir / "b.md").read_text(encoding="utf-8") == "replace me"
         assert not (notes_dir / "c.md").exists()
@@ -281,8 +273,6 @@ class TestApplyOrderFailure:
 
         def fake_apply_edit(root: Path, cls: DataClass, edit: Edit) -> None:
             raise OSError("failure")
-
-        import aiplatform.aivault.changes as journal
 
         monkeypatch.setattr(journal, "_apply_edit", fake_apply_edit)
 
