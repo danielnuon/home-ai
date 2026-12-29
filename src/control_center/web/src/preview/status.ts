@@ -128,6 +128,8 @@ export function system(world: MockWorld): SystemOverview {
       swap_used_bytes: 320 * 2 ** 20,
       disk_free_bytes: 120 * 2 ** 30,
       disk_total_bytes: 460 * 2 ** 30,
+      pressure: level,
+      thermal: "nominal",
     },
     pressure,
     pressure_level: level,
