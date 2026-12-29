@@ -123,6 +123,7 @@ worker renews its offline copy of the app on every online visit.
 - Core services: secrets broker, tamper-evident audit log, watchdog, task store (v1 Phase 1).
 - Inference: MLX worker LaunchAgent with Qwen3.6-35B-A3B 4-bit resident; model router; Brain chat
   runs on the local model (v1 Phase 2, decisions 220 and 224).
+  A finished or cancelled call leaves the active list before the final response is sent (iwc1).
 - Isolation: Colima, no-network containers, tool server and policy engine, egress and Docker API
   proxies (v1 Phase 3).
 - Approval gate with passkey step-up, settings with history, passkey-approved updates from Brain
