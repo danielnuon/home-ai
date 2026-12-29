@@ -4,6 +4,8 @@ The scheduler runs as root, so the job only reads ``personal.db`` (read-only; an
 gives an empty brief rather than being created with root's ownership) and writes the brief into
 its own folder as ``daily-<date>.json`` and ``daily-<date>.md``. Brain reads the recent briefs
 back through the scheduler's socket. Posting to ``#assistant`` waits for the Discord adapter.
+After the vault cutover marker exists, the weekly review's stale cases and leads come from the
+vault instead of ``personal.db``.
 """
 
 import datetime as dt
@@ -148,20 +150,31 @@ def run_daily(
     return f"brief for {brief.date}: {summary(brief)}"
 
 
-def run_weekly(today: dt.date, *, db: Path = DEFAULT_PATH, folder: Path = BRIEF_DIR) -> str:
+def run_weekly(
+    today: dt.date,
+    *,
+    db: Path = DEFAULT_PATH,
+    folder: Path = BRIEF_DIR,
+    vault: Callable[[], tuple[Note, ...] | None] = vault_source.open_notes,
+) -> str:
     """Collect, write and describe today's weekly review.
 
     Args:
         today: The review's date in the Owner's time zone.
         db: ``personal.db``.
         folder: The briefs folder.
+        vault: The vault note source callable; defaults to
+            :func:`vault_source.open_notes`.
 
     Returns:
         The run's one-line outcome.
     """
+    moved = cutover.moved(db.parent / cutover.MARKER.name)
     records = open_read_only(db)
     try:
         review = collect_weekly(records, today)
+        if moved:
+            review = vault_source.review_from_notes(review, vault(), today)
     finally:
         records.conn.close()
     write_weekly(review, folder)
