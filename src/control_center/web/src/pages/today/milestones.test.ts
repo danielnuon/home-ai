@@ -28,8 +28,8 @@ test("selectMilestones: first scope keeps only first rows", () => {
   ];
   const result = selectMilestones(items, "first");
   expect(result).toHaveLength(2);
-  expect(result[0].id).toBe("f1");
-  expect(result[1].id).toBe("f3");
+  expect(result[0]?.id).toBe("f1");
+  expect(result[1]?.id).toBe("f3");
 });
 
 test("selectMilestones: full scope keeps first and full rows", () => {
@@ -50,8 +50,8 @@ test("selectMilestones: later scope is excluded", () => {
   ];
   const result = selectMilestones(items, "full");
   expect(result).toHaveLength(2);
-  expect(result[0].id).toBe("f1");
-  expect(result[1].id).toBe("f3");
+  expect(result[0]?.id).toBe("f1");
+  expect(result[1]?.id).toBe("f3");
 });
 
 test("milestoneCounts: all five states", () => {
@@ -153,15 +153,11 @@ test("milestoneGroups: noncontiguous repeated group names preserve first group a
   ];
   const groups = milestoneGroups(items);
   expect(groups).toHaveLength(3);
-  expect(groups[0]?.[0]).toBe("x");
-  expect(groups[1]?.[0]).toBe("y");
-  expect(groups[2]?.[0]).toBe("z");
-  expect(groups[0]?.[1]).toHaveLength(2);
-  expect(groups[0]?.[1][0]?.id).toBe("nx1");
-  expect(groups[0]?.[1][1]?.id).toBe("nx2");
-  expect(groups[1]?.[1]).toHaveLength(2);
-  expect(groups[1]?.[1][0]?.id).toBe("ny1");
-  expect(groups[1]?.[1][1]?.id).toBe("ny2");
+  expect(groups.map(([key, group]) => [key, group.map((m) => m.id)])).toEqual([
+    ["x", ["nx1", "nx2"]],
+    ["y", ["ny1", "ny2"]],
+    ["z", ["nz1"]],
+  ]);
 });
 
 test("milestoneGroups: includes __proto__ as ordinary group name", () => {
