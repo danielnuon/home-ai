@@ -1,6 +1,6 @@
-/** Milestone helpers for the today page: selection, counts, grouping, and labels. */
+/** @file Milestone helpers for the today page: selection, counts, grouping, and labels. */
 
-import type BuildProgress from "../../api/types";
+import type { BuildProgress } from "../../api/types";
 
 /** A single milestone entry from the build roadmap. */
 export type Milestone = NonNullable<BuildProgress["roadmap"]>["milestones"][number];
@@ -12,10 +12,7 @@ export type BuildScope = "first" | "full";
  * Return milestones filtered by scope, preserving original order.
  * "first" keeps only scope-first rows; "full" keeps first and full.
  */
-export function selectMilestones(
-  items: readonly Milestone[],
-  scope: BuildScope,
-): Milestone[] {
+export function selectMilestones(items: readonly Milestone[], scope: BuildScope): Milestone[] {
   const allowed = scope === "first" ? ["first"] : ["first", "full"];
   return items.filter((m) => allowed.includes(m.scope));
 }
@@ -62,7 +59,7 @@ export function milestoneCounts(items: readonly Milestone[]): {
   }
 
   const left = total - done;
-  const percent = total === 0 ? 0 : Math.floor(100 * done / total);
+  const percent = total === 0 ? 0 : Math.floor((100 * done) / total);
 
   return { total, done, building, verify, waiting, unplanned, left, percent };
 }
@@ -71,17 +68,17 @@ export function milestoneCounts(items: readonly Milestone[]): {
  * Group milestones by their group key, preserving first-occurrence order
  * of groups and item order within each group.
  */
-export function milestoneGroups(
-  items: readonly Milestone[],
-): [string, Milestone[]][] {
+export function milestoneGroups(items: readonly Milestone[]): [string, Milestone[]][] {
   const groupMap = new Map<string, Milestone[]>();
 
   for (const item of items) {
     const group = item.group;
-    if (!groupMap.has(group)) {
-      groupMap.set(group, []);
+    const existing = groupMap.get(group);
+    if (existing) {
+      existing.push(item);
+    } else {
+      groupMap.set(group, [item]);
     }
-    groupMap.get(group)!.push(item);
   }
 
   const result: [string, Milestone[]][] = [];
