@@ -133,22 +133,36 @@ class TestUndoOfUndo:
 
         # Undo the first change
         now2 = _now("2025-01-02T00:00:00+00:00")
-        journal.undo(vault, change_id_1, actor="owner", now=now2)
+        change2 = journal.undo(vault, change_id_1, actor="owner", now=now2)
+        change_id_2 = change2.id
 
         # Verify the note is back to original
         assert (vault / layout.CLASS_DIRS[cls] / rel).read_text(encoding="utf-8") == original
 
-        # Now undo the first change again (change1)
-        # This should restore the replacement text
+        # Redo by undoing the undo (change2) to restore the replacement text
         now3 = _now("2025-01-03T00:00:00+00:00")
-        change3 = journal.undo(vault, change_id_1, actor="owner", now=now3)
+        change3 = journal.undo(vault, change_id_2, actor="owner", now=now3)
 
         # Verify the note now has the replacement text again
         assert (vault / layout.CLASS_DIRS[cls] / rel).read_text(encoding="utf-8") == replacement
 
-        # Verify change3 has kind "undo"
+        # Verify change3 has kind "undo" and undoes change2
         assert change3.kind == "undo"
-        assert change3.undoes == change_id_1
+        assert change3.undoes == change_id_2
+
+        # Verify change1 is now in "done" state
+        loaded1 = journal.load(vault, change_id_1)
+        assert loaded1.state == "done"
+
+        # Undo the original change_id_1 once more to restore the original text
+        now4 = _now("2025-01-04T00:00:00+00:00")
+        change4 = journal.undo(vault, change_id_1, actor="owner", now=now4)
+
+        # Verify the original text is restored
+        assert (vault / layout.CLASS_DIRS[cls] / rel).read_text(encoding="utf-8") == original
+
+        # Verify change4 undoes change_id_1
+        assert change4.undoes == change_id_1
 
 
 class TestForgetAndUndoUndo:
