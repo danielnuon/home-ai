@@ -16,13 +16,20 @@ passkey. Queue tasks uc1 to uc3 write the bodies; the docstrings and constants a
 (pinned in ``test_pivot_contracts.py``).
 """
 
-from collections.abc import Collection
+import json
+import os
+import re
+import stat
+import threading
+from collections.abc import Collection, Iterator
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import layout, notes
 
 FOLDER = "changes"
 """The records' folder inside ``_system``."""
@@ -77,6 +84,96 @@ class Change:
     state: str = "started"
 
 
+_lock = threading.RLock()
+
+
+@contextmanager
+def _records_dir(root: Path, *, create: bool = False) -> Iterator[int]:
+    """Anchor each component before descending, including the shared system folder."""
+    flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        vault = os.open(root, flags)
+        stack.callback(os.close, vault)
+        system = os.open(layout.SYSTEM, flags, dir_fd=vault)
+        stack.callback(os.close, system)
+        if create:
+            with suppress(FileExistsError):
+                os.mkdir(FOLDER, mode=0o700, dir_fd=system)
+                os.fsync(system)
+        folder = os.open(FOLDER, flags, dir_fd=system)
+        stack.callback(os.close, folder)
+        info = os.fstat(folder)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise OSError
+        yield folder
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    """Write the entire payload before publishing a file, including on a short write."""
+    remaining = memoryview(data)
+    while remaining:
+        written = os.write(fd, remaining)
+        if written <= 0:
+            raise OSError
+        remaining = remaining[written:]
+    os.fsync(fd)
+
+
+def _write_record(folder: int, change_id: str, data: bytes) -> None:
+    """Replace one journal entry by name beneath the open records directory."""
+    name = f"{change_id}.json"
+    tmp = f".{change_id}.tmp"
+    with suppress(FileNotFoundError):
+        previous = os.stat(name, dir_fd=folder, follow_symlinks=False)
+        if not stat.S_ISREG(previous.st_mode) or previous.st_nlink != 1:
+            raise OSError
+    # A crash may have left the temporary name, including before a state update.
+    with suppress(FileNotFoundError):
+        stale = os.stat(tmp, dir_fd=folder, follow_symlinks=False)
+        if not stat.S_ISREG(stale.st_mode) or stale.st_nlink != 1:
+            raise OSError
+        os.unlink(tmp, dir_fd=folder)
+    flags = os.O_WRONLY | os.O_EXCL | os.O_CREAT | os.O_NOFOLLOW
+    fd = os.open(tmp, flags, 0o600, dir_fd=folder)
+    try:
+        try:
+            _write_all(fd, data)
+        finally:
+            os.close(fd)
+        os.replace(tmp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp, dir_fd=folder)
+        raise
+    os.fsync(folder)
+
+
+def _record(change: Change) -> dict[str, object]:
+    """Build the JSON-serialisable dict for a change record.
+
+    Args:
+        change: The change to serialise.
+
+    Returns:
+        A dict with ``version``, every field of :class:`Change` by name,
+        ``cls`` as the lower-case class name, and ``edits`` as a list of
+        objects with ``rel``, ``before`` and ``after``.
+    """
+    edits_list = [{"rel": e.rel, "before": e.before, "after": e.after} for e in change.edits]
+    return {
+        "version": VERSION,
+        "id": change.id,
+        "at": change.at,
+        "actor": change.actor,
+        "kind": change.kind,
+        "cls": change.cls.name.lower(),
+        "edits": edits_list,
+        "action": change.action,
+        "undoes": change.undoes,
+        "state": change.state,
+    }
+
+
 def _not_written(task: str) -> NoReturn:
     """Stand in for a body that local queue task ``task`` writes; that task deletes this.
 
@@ -106,9 +203,29 @@ def read_note(root: Path, cls: DataClass, rel: str) -> str | None:
         ChangeError: "That note can't be changed here." for an unsafe path, a link, more than
             ``notes.MAX_NOTE_BYTES`` bytes, or bytes that are not UTF-8.
         OSError: The note can't be read.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, cls, rel
-    _not_written("uc1-change-records")
+    """
+    try:
+        fd = layout.open_note(root, cls, rel)
+    except FileNotFoundError:
+        return None
+    except layout.VaultPathError:
+        raise ChangeError("That note can't be changed here.") from None
+    try:
+        data = b""
+        while True:
+            chunk = os.read(fd, notes.MAX_NOTE_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > notes.MAX_NOTE_BYTES:
+                raise ChangeError("That note can't be changed here.") from None
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ChangeError("That note can't be changed here.") from None
+    except OSError:
+        raise
+    finally:
+        os.close(fd)
 
 
 def save(root: Path, change: Change) -> None:
@@ -127,9 +244,105 @@ def save(root: Path, change: Change) -> None:
     Raises:
         ChangeError: "The change couldn't be recorded, so nothing was changed." for any
             ``OSError`` and for a link, ``from None``.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, change
-    _not_written("uc1-change-records")
+    """
+    if not isinstance(change.id, str) or not re.fullmatch(CHANGE_ID, change.id):
+        raise ChangeError("The change couldn't be recorded, so nothing was changed.") from None
+    try:
+        encoded = json.dumps(_record(change), ensure_ascii=False).encode("utf-8")
+        with _lock, _records_dir(root, create=True) as folder:
+            _write_record(folder, change.id, encoded)
+    except (OSError, ValueError):
+        raise ChangeError("The change couldn't be recorded, so nothing was changed.") from None
+
+
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject conflicting fields in either a record or one of its edits."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError
+    return fields
+
+
+def _read_record(folder: int, change_id: str) -> object:
+    """Bound the read even if a file grows after its size check."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(f"{change_id}.json", flags, dir_fd=folder)
+    try:
+        info = os.fstat(fd)
+        # Each byte can expand to a six-byte JSON escape. Budget for two
+        # complete versions per edit, paths and a small amount of metadata.
+        limit = MAX_EDITS * (6 * (2 * notes.MAX_NOTE_BYTES + layout.MAX_PATH) + 1024)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
+            raise ValueError
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            data = stream.read(info.st_size + 1)
+        if len(data) != info.st_size:
+            raise ValueError
+    finally:
+        os.close(fd)
+    return json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
+
+
+def _edit(value: object) -> Edit:
+    """Validate the representation before treating any field as a path or note."""
+    if not isinstance(value, dict) or value.keys() != {"rel", "before", "after"}:
+        raise ValueError
+    rel, before, after = value["rel"], value["before"], value["after"]
+    if not isinstance(rel, str) or not rel.endswith(layout.NOTE_SUFFIX) or before == after:
+        raise ValueError
+    for text in (before, after):
+        if text is not None and (
+            not isinstance(text, str) or len(text.encode("utf-8")) > notes.MAX_NOTE_BYTES
+        ):
+            raise ValueError
+    return Edit(rel, before, after)
+
+
+def _metadata(row: dict[str, object]) -> dict[str, str]:
+    """Check all scalar fields without coercing booleans, numbers or nulls."""
+    required = {"id", "at", "actor", "kind", "cls", "action", "undoes", "state"}
+    text = {key: value for key, value in row.items() if isinstance(value, str)}
+    if text.keys() != required or row.keys() != required | {"version", "edits"}:
+        raise ValueError
+    if type(row["version"]) is not int or row["version"] != VERSION:
+        raise ValueError
+    if text["actor"] not in ACTORS or text["kind"] not in KINDS or text["state"] not in STATES:
+        raise ValueError
+    if not re.fullmatch(CHANGE_ID, text["id"]):
+        raise ValueError
+    if text["action"] and not re.fullmatch(ACTION_ID, text["action"]):
+        raise ValueError
+    if text["undoes"] and not re.fullmatch(CHANGE_ID, text["undoes"]):
+        raise ValueError
+    at = text["at"]
+    if not at.endswith("+00:00") or datetime.fromisoformat(at).isoformat(timespec="seconds") != at:
+        raise ValueError
+    return text
+
+
+def _change(value: object) -> Change:
+    """Decode an exact, versioned record. A bad final edit invalidates the whole record."""
+    if not isinstance(value, dict):
+        raise ValueError
+    fields = _metadata(value)
+    cls = next((c for c in layout.CLASS_DIRS if c.name.lower() == fields["cls"]), None)
+    raw = value["edits"]
+    if cls is None or not isinstance(raw, list) or not 1 <= len(raw) <= MAX_EDITS:
+        raise ValueError
+    edits = tuple(_edit(entry) for entry in raw)
+    if len({layout.parts(edit.rel, cls) for edit in edits}) != len(edits):
+        raise ValueError
+    return Change(
+        id=fields["id"],
+        at=fields["at"],
+        actor=fields["actor"],
+        kind=fields["kind"],
+        cls=cls,
+        edits=edits,
+        action=fields["action"],
+        undoes=fields["undoes"],
+        state=fields["state"],
+    )
 
 
 def load(root: Path, change_id: str) -> Change:
@@ -145,9 +358,19 @@ def load(root: Path, change_id: str) -> Change:
     Raises:
         ChangeError: "That change isn't recorded." or "That change's record can't be read.",
             ``from None``.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, change_id
-    _not_written("uc1-change-records")
+    """
+    if not isinstance(change_id, str) or not re.fullmatch(CHANGE_ID, change_id):
+        raise ChangeError("That change isn't recorded.") from None
+    try:
+        with _records_dir(root) as folder:
+            change = _change(_read_record(folder, change_id))
+    except FileNotFoundError:
+        raise ChangeError("That change isn't recorded.") from None
+    except (OSError, ValueError, RecursionError):
+        raise ChangeError("That change's record can't be read.") from None
+    if change.id != change_id:
+        raise ChangeError("That change's record can't be read.") from None
+    return change
 
 
 def recent(root: Path, classes: Collection[DataClass], limit: int = RECENT_MAX) -> list[Change]:
@@ -164,8 +387,27 @@ def recent(root: Path, classes: Collection[DataClass], limit: int = RECENT_MAX) 
     Returns:
         The changes, note text included: the caller must not pass that on.
     """
-    _ = root, classes, limit
-    _not_written("uc1-change-records")
+    if not classes:
+        return []
+    limit = min(RECENT_MAX, max(1, limit))
+    try:
+        with _records_dir(root) as folder:
+            names = os.listdir(folder)
+    except OSError:
+        return []
+    selected: list[Change] = []
+    for name in sorted(names, reverse=True):
+        if not name.endswith(".json") or not re.fullmatch(CHANGE_ID, name[:-5]):
+            continue
+        try:
+            record = load(root, name[:-5])
+        except ChangeError:
+            continue
+        if record.cls in classes:
+            selected.append(record)
+            if len(selected) == limit:
+                break
+    return selected
 
 
 def commit(  # noqa: PLR0913 -- one change and whose it is
