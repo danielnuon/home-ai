@@ -1,6 +1,5 @@
 """Tests for build_evidence_bounds: aggregate totals vs visible rows."""
 
-import contextlib
 from datetime import timedelta
 from typing import Any
 
@@ -47,31 +46,40 @@ def test_one_unseen_done_permitted() -> None:
     """599 visible review + 1 visible done, aggregate done=2 yields build_counts."""
     tasks = _review_tasks(599) + _done_tasks(1)
     counts = _counts(review=599, done=2)
-    export = _export_with(tasks=tasks, counts=counts)
+    export = _export_with(tasks=tasks, counts=counts, build_tasks={"older": "done"})
     view = parse_export(export, NOW)
     assert view.build_counts is not None
     assert view.build_counts["review"] == 599
     assert view.build_counts["done"] == 2
+    assert view.build_tasks == {"older": "done"}
 
 
 def test_two_unseen_done_rejected() -> None:
-    """Two unseen done jobs (aggregate done=3) are rejected."""
+    """Two unseen done jobs with build_tasks yields None build_tasks."""
     tasks = _review_tasks(599) + _done_tasks(1)
-    counts = _counts(review=599, done=3)
-    export = _export_with(tasks=tasks, counts=counts)
+    counts = _counts(review=599, done=2)
+    export = _export_with(
+        tasks=tasks,
+        counts=counts,
+        build_tasks={"older": "done", "another": "done"},
+    )
     view = parse_export(export, NOW)
-    assert view.build_counts is None
+    assert view.build_tasks is None
+    assert view.build_counts is not None
+    assert view.build_counts["done"] == 2
 
 
 def test_visible_done_wrong_state_rejected() -> None:
     """A visible done job listed with review state is rejected even if totals cover it."""
-    # 598 review + 1 done visible, but aggregate says review=599 done=1
-    tasks = [*_review_tasks(598), _task("d0", "done")]
-    # aggregate says review=599, but visible has only 598 review
-    counts = _counts(review=599, done=1)
-    export = _export_with(tasks=tasks, counts=counts)
+    tasks = [*_review_tasks(598), _task("d0", "done"), _task("d1", "done")]
+    counts = _counts(review=599, done=2)
+    export = _export_with(
+        tasks=tasks,
+        counts=counts,
+        build_tasks={"d0": "review"},
+    )
     view = parse_export(export, NOW)
-    assert view.build_counts is None
+    assert view.build_tasks is None
 
 
 # ---------------------------------------------------------------------------
@@ -85,6 +93,15 @@ def test_no_counts_field_no_build_counts() -> None:
     export = _export_with(tasks=tasks)
     view = parse_export(export, NOW)
     assert view.build_counts is None
+
+
+def test_absent_build_tasks_with_valid_totals() -> None:
+    """Absent build_tasks yields None even with valid totals."""
+    tasks = _review_tasks(5) + _done_tasks(1)
+    counts = _counts(review=5, done=1)
+    export = _export_with(tasks=tasks, counts=counts)
+    view = parse_export(export, NOW)
+    assert view.build_tasks is None
 
 
 # ---------------------------------------------------------------------------
@@ -140,18 +157,18 @@ def test_version_true_no_build_counts() -> None:
     """Version True (bool) cannot supply build_tasks."""
     tasks = _review_tasks(5) + _done_tasks(1)
     counts = _counts(review=5, done=1)
-    export = _export_with(tasks=tasks, counts=counts, version=True)
-    with contextlib.suppress(ValueError):
-        parse_export(export, NOW)
+    export = _export_with(tasks=tasks, counts=counts, version=True, build_tasks={"r0": "review"})
+    view = parse_export(export, NOW)
+    assert view.build_tasks is None
 
 
 def test_version_1_0_no_build_counts() -> None:
     """Version 1.0 (float) cannot supply build_tasks."""
     tasks = _review_tasks(5) + _done_tasks(1)
     counts = _counts(review=5, done=1)
-    export = _export_with(tasks=tasks, counts=counts, version=1.0)
-    with contextlib.suppress(ValueError):
-        parse_export(export, NOW)
+    export = _export_with(tasks=tasks, counts=counts, version=1.0, build_tasks={"r0": "review"})
+    view = parse_export(export, NOW)
+    assert view.build_tasks is None
 
 
 # ---------------------------------------------------------------------------
