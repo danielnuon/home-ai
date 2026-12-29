@@ -298,6 +298,7 @@ class TestSameCodeCommits:
         diff_calls = [c for c in calls if c[0][3] == "diff"]
         assert len(diff_calls) == 1
         cmd = diff_calls[0][0]
+        assert cmd[3:7] == ["diff", "--quiet", parent, tip]
         dash_idx = cmd.index("--")
         paths_after_dash = cmd[dash_idx + 1 :]
         assert "src/control_center/data/build_progress.json" in paths_after_dash
@@ -305,4 +306,4 @@ class TestSameCodeCommits:
         assert ":(exclude)scripts/local-coder/tasks/" in paths_after_dash
         # No real git, network, or credential access
         for call_args, _ in calls:
-            assert "git" in call_args[0]
+            assert call_args[0] == "git"
