@@ -1,10 +1,10 @@
 {
-  "updated": "2026-12-27",
+  "updated": "2026-12-29",
   "focus": {
     "phase": "2",
     "slice": "2.1",
     "title": "Connecting Brain, vault notes and the local queue",
-    "note": "The review queue is being worked through. Live migration and on-Mac checks remain."
+    "note": "Phase 2 is in progress. Job pickup, note search and migration checks are the next steps for everyday use."
   },
   "next": [
     "Finish job pickup, note search and idea handoff",
@@ -58,5 +58,1352 @@
       "slices_total": 2,
       "note": "Measurements are coming in. Final tuning and removal of old code wait for Phase 2 validation."
     }
-  ]
+  ],
+  "roadmap": {
+    "version": 1,
+    "milestones": [
+      {
+        "id": "machine",
+        "group": "Mac and core services",
+        "scope": "first",
+        "title": "Run the platform on the mini",
+        "state": "done",
+        "detail": "Separate service accounts, local inference and isolated containers are in place.",
+        "evidence": "Platform · phases 0–3"
+      },
+      {
+        "id": "approval",
+        "group": "Mac and core services",
+        "scope": "first",
+        "title": "Protect sensitive actions",
+        "state": "done",
+        "detail": "The approval gate and passkeys protect actions that need the Owner.",
+        "evidence": "Platform · phases 4–5"
+      },
+      {
+        "id": "operations",
+        "group": "Mac and core services",
+        "scope": "first",
+        "title": "Run Brain, scheduled jobs and updates",
+        "state": "done",
+        "detail": "The installed command center runs scheduled work and checks releases.",
+        "evidence": "Platform · phases 5 and 8"
+      },
+      {
+        "id": "desk-update",
+        "group": "Mac and core services",
+        "scope": "first",
+        "title": "Show complete install commands",
+        "state": "done",
+        "detail": "A desk update shows a single copyable command tied to the release commit.",
+        "evidence": "Status · Brain updates"
+      },
+      {
+        "id": "finance-read",
+        "group": "Mac and core services",
+        "scope": "first",
+        "title": "Read finances privately",
+        "state": "done",
+        "detail": "Import transactions and view holdings behind restricted access.",
+        "evidence": "Finance · PR 175"
+      },
+      {
+        "id": "reports",
+        "group": "Mac and core services",
+        "scope": "first",
+        "title": "Generate recurring reports",
+        "state": "done",
+        "detail": "The daily brief and monthly close can run on schedule.",
+        "evidence": "Reports · PR 179"
+      },
+      {
+        "id": "freeze",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Focus work on the current plan",
+        "state": "done",
+        "detail": "Work from superseded phases is frozen until the removal checks pass.",
+        "evidence": "Pivot · decision 251"
+      },
+      {
+        "id": "context",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Measure the local model",
+        "state": "done",
+        "detail": "The context trial established a 64k limit with a 25.4 GB peak.",
+        "evidence": "Phase 0 · PR 166"
+      },
+      {
+        "id": "ci-time",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Time the test suite",
+        "state": "done",
+        "detail": "Nine builds gave a median of 120.66 seconds for the Python test step.",
+        "evidence": "Phase 0 · measurement record"
+      },
+      {
+        "id": "workers",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Test worker capacity",
+        "state": "done",
+        "detail": "The mini ran a concurrency trial and recorded why it kept four workers.",
+        "evidence": "Jobs · PR 390"
+      },
+      {
+        "id": "scrubber",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Check requests for sensitive data",
+        "state": "done",
+        "detail": "The scrubber, its test cases and the router check outgoing text and nested fields.",
+        "evidence": "Phase 1 · PRs 166 and 190"
+      },
+      {
+        "id": "roles",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Give each role explicit permissions",
+        "state": "done",
+        "detail": "Persona files and tool limits prevent access outside a role’s grants.",
+        "evidence": "Phase 1 · PRs 171 and 220"
+      },
+      {
+        "id": "sandbox",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Reject a changed coding setup",
+        "state": "done",
+        "detail": "The sandbox refuses a job when the CLI configuration differs from its expected copy.",
+        "evidence": "Phase 1 · PR 186"
+      },
+      {
+        "id": "job-types",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Run local writing jobs",
+        "state": "done",
+        "detail": "The local command supports drafts, triage and summaries and records job metrics.",
+        "evidence": "Phase 1 · job runner"
+      },
+      {
+        "id": "job-dispatch",
+        "group": "Local workers",
+        "scope": "first",
+        "title": "Send a Brain job to the queue",
+        "state": "building",
+        "detail": "Collect a request once, run it locally and return a result to Brain.",
+        "evidence": "Phase 1 · jb1–jb6",
+        "tasks": [
+          "jb2-collect-jobs",
+          "jb3-queue-takes-jobs",
+          "jb5-brain-job-outbox"
+        ]
+      },
+      {
+        "id": "vault",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Keep note access inside the vault service",
+        "state": "done",
+        "detail": "Only the isolated service opens note files and it checks the caller’s access.",
+        "evidence": "Phase 2 · vault service"
+      },
+      {
+        "id": "parse",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Read notes and checklists",
+        "state": "done",
+        "detail": "Safe paths, note headers, checklists and templates are supported.",
+        "evidence": "Phase 2 · PRs 172, 185 and 191"
+      },
+      {
+        "id": "index",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Index notes and refresh summaries",
+        "state": "done",
+        "detail": "The watcher indexes notes by class and rechecks content when timestamps are restored.",
+        "evidence": "Phase 2 · PR 394"
+      },
+      {
+        "id": "backup-code",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Include the vault in backups",
+        "state": "done",
+        "detail": "The backup script covers both notes and change records and fails if required data is missing.",
+        "evidence": "Phase 2 · bk1 and bk2"
+      },
+      {
+        "id": "snapshot",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Prove the backup contains the notes",
+        "state": "verify",
+        "detail": "Run the updated backup at the desk and inspect the newest snapshot for notes and change records.",
+        "evidence": "Phase 2 · backup check"
+      },
+      {
+        "id": "move-code",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Prepare the migration command",
+        "state": "building",
+        "detail": "Read the old tables safely, render the notes and provide a dry run with counts.",
+        "evidence": "Phase 2 · mg1–mg6",
+        "tasks": [
+          "mg1-snapshot-notes",
+          "mg4-migration-run",
+          "mg4a-desk-helpers",
+          "mg4b-run-the-move"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "move-check",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Compare every record before moving",
+        "state": "waiting",
+        "detail": "After the backup check, compare source and destination counts in a dry run and resolve every difference.",
+        "evidence": "Phase 2 · migration rehearsal"
+      },
+      {
+        "id": "move",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Move the records with approval",
+        "state": "waiting",
+        "detail": "After the Owner confirms, migrate once, verify counts and make the moved tables read-only.",
+        "evidence": "Phase 2 · migration acceptance"
+      },
+      {
+        "id": "journal",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Record and reverse a change",
+        "state": "building",
+        "detail": "Save each change safely and undo it without overwriting a later edit.",
+        "evidence": "Phase 2 · uc1–uc3",
+        "tasks": [
+          "uc1-change-records",
+          "uc2-commit-change",
+          "uc3-undo-change"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "undo",
+        "group": "Vault and migration",
+        "scope": "first",
+        "title": "Show changes and offer Undo",
+        "state": "waiting",
+        "detail": "Connect the journal to Brain and prove a saved note can be restored.",
+        "evidence": "Phase 2 · uc4–uc9",
+        "tasks": [
+          "uc4-journal-new-notes",
+          "uc5-undo-ops",
+          "uc5a-list-changes",
+          "uc6-undo-client",
+          "uc7-undo-routes",
+          "uc8-show-change-op",
+          "uc9-show-change-route"
+        ]
+      },
+      {
+        "id": "nav",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Simplify navigation and job history",
+        "state": "done",
+        "detail": "The trimmed pages include Jobs with running steps, Personas and Decisions.",
+        "evidence": "Phase 2 · PRs 167, 189 and 193"
+      },
+      {
+        "id": "areas",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Browse areas and read notes",
+        "state": "done",
+        "detail": "Today, Areas, individual notes and Quick notes have vault clients and pages.",
+        "evidence": "Phase 2 · PR 191 and vault client"
+      },
+      {
+        "id": "capture",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Save the first quick note",
+        "state": "done",
+        "detail": "Brain offers valid destinations even in an empty vault and lists recent captures and drafts.",
+        "evidence": "Phase 2 · vc10–vc16 and nl1–nl4"
+      },
+      {
+        "id": "locked",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Show locked areas safely",
+        "state": "done",
+        "detail": "Locked cards and a passkey check guard restricted views.",
+        "evidence": "Phase 2 · vs1–vs5"
+      },
+      {
+        "id": "jobs-view",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Show the full workload",
+        "state": "done",
+        "detail": "The build widget counts the whole public queue and separates review from completed work.",
+        "evidence": "Jobs · PRs 369 and 397"
+      },
+      {
+        "id": "filing",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "File a quick note",
+        "state": "waiting",
+        "detail": "Choose a destination, move the note and check Undo in Brain.",
+        "evidence": "Phase 2 · fc1–fc3",
+        "tasks": [
+          "fc1c-filing-edits",
+          "fc2-file-op"
+        ]
+      },
+      {
+        "id": "search",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Find notes without exposing private results",
+        "state": "building",
+        "detail": "Search public and internal notes while keeping restricted notes out of results.",
+        "evidence": "Phase 2 · vq1–vq3",
+        "tasks": [
+          "vq1-search-op",
+          "vq2-search-client",
+          "vq3-search-notes"
+        ]
+      },
+      {
+        "id": "brief",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Use notes for daily and weekly reports",
+        "state": "building",
+        "detail": "Switch the brief and weekly review to vault notes after migration.",
+        "evidence": "Phase 2 · bv1–bv5",
+        "tasks": [
+          "bv1a-brief-notes",
+          "bv1b-brief-op",
+          "bv1c-keep-group-order",
+          "bv3-brief-add-notes",
+          "bv4-weekly-from-notes",
+          "bv5-brief-switch"
+        ]
+      },
+      {
+        "id": "reminders",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Restore follow-ups after migration",
+        "state": "waiting",
+        "detail": "Read pending cases and warranty dates from notes after the old tables are frozen.",
+        "evidence": "Phase 2 · nd1–nd4",
+        "tasks": [
+          "nd2-extras-op",
+          "nd4-brief-extras-switch"
+        ]
+      },
+      {
+        "id": "note-chat",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Let chat use permitted notes",
+        "state": "waiting",
+        "detail": "Check note context and history in a real conversation under the caller’s permissions.",
+        "evidence": "Phase 2 · cn and vh",
+        "tasks": [
+          "cn2-chat-notes",
+          "vh2-history-loop"
+        ]
+      },
+      {
+        "id": "alerts",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Show requests for attention on Today",
+        "state": "building",
+        "detail": "Read queue alerts and present the next action to the Owner.",
+        "evidence": "Phase 2 · at1–at4",
+        "tasks": [
+          "at3-queue-alerts",
+          "at3b-alert-version",
+          "at4-alerts-on-today",
+          "at4d-refresh-today"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "freshness",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Prove edits reach Brain in ten seconds",
+        "state": "building",
+        "detail": "Edit and delete a note on the mini and check that internal jobs cannot find restricted notes.",
+        "evidence": "Phase 2 · pa1 and pa2",
+        "tasks": [
+          "pa1-acceptance-run",
+          "pa2-acceptance-main"
+        ]
+      },
+      {
+        "id": "page-check",
+        "group": "Everyday use in Brain",
+        "scope": "first",
+        "title": "Validate the installed pages",
+        "state": "waiting",
+        "detail": "Check Today, Areas, Quick notes, Jobs and access restrictions against the running services.",
+        "evidence": "Phase 2 · installed acceptance"
+      },
+      {
+        "id": "request",
+        "group": "Ideas and requests",
+        "scope": "first",
+        "title": "Pass confirmed requests to workers",
+        "state": "done",
+        "detail": "Brain and the queue can exchange requests and approvals through a checked outbox.",
+        "evidence": "I1 · PR 379"
+      },
+      {
+        "id": "idea-ui",
+        "group": "Ideas and requests",
+        "scope": "first",
+        "title": "Frame and revise an idea",
+        "state": "done",
+        "detail": "The conversation and confirmation screens are built and tested with sample answers.",
+        "evidence": "I1 · PR 389"
+      },
+      {
+        "id": "idea-link",
+        "group": "Ideas and requests",
+        "scope": "first",
+        "title": "Connect real idea conversations",
+        "state": "building",
+        "detail": "Persist answers, list sessions and connect the live planner to the request flow.",
+        "evidence": "I1 · ia1–ia2 and rfi5",
+        "tasks": [
+          "ia1-session-ideas",
+          "ia1-session-ideas-f1",
+          "ia1b-blank-idea",
+          "ia2-session-recent",
+          "rfi5a-local-answer",
+          "rfi5bt-frame-and-save",
+          "rfi5ct-outbox-errors",
+          "rfi5dt-no-phantom"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "idea-proof",
+        "group": "Ideas and requests",
+        "scope": "first",
+        "title": "Try a real idea through confirmation",
+        "state": "waiting",
+        "detail": "Check the installed outbox and wake-up, frame an idea, revise it and confirm it once before opening the page.",
+        "evidence": "I1 · installed acceptance"
+      },
+      {
+        "id": "mini-health",
+        "group": "Remaining platform checks",
+        "scope": "full",
+        "title": "See the Mac mini’s hardware readings",
+        "state": "waiting",
+        "detail": "Check CPU, GPU and estimated memory use beside the local workers. System also shows swap, heat status and disk space. Confirm readings on this Mac.",
+        "evidence": "System · hw1–hw6",
+        "tasks": [
+          "hw1a-cpu-share",
+          "hw1b-unified-memory",
+          "hw1c-mini-snapshot",
+          "hw2a-brain-contract",
+          "hw6a-hardware-units",
+          "hw6e-hardware-panel",
+          "hw6f-system-place",
+          "hw6g-job-glance"
+        ]
+      },
+      {
+        "id": "coding-cli",
+        "group": "Remaining platform checks",
+        "scope": "full",
+        "title": "Compare the two coding tools",
+        "state": "verify",
+        "detail": "Run the same five tasks offline in both sandboxes and record acceptance and review fixes before choosing.",
+        "evidence": "Phase 0 · replay trial"
+      },
+      {
+        "id": "fallback",
+        "group": "Remaining platform checks",
+        "scope": "full",
+        "title": "Keep unsafe model requests local",
+        "state": "done",
+        "detail": "The adapter and refusal checks keep restricted or unsuitable requests off the external path.",
+        "evidence": "Phase 1 · PR 166"
+      },
+      {
+        "id": "canary",
+        "group": "Remaining platform checks",
+        "scope": "full",
+        "title": "Prove a public job falls back locally",
+        "state": "waiting",
+        "detail": "The Owner must choose an endpoint and budget before testing a public request and a blocked endpoint.",
+        "evidence": "Phase 1 · P-1"
+      },
+      {
+        "id": "lane-check",
+        "group": "Remaining platform checks",
+        "scope": "full",
+        "title": "Measure whether an extra lane is useful",
+        "state": "verify",
+        "detail": "Use a full week of queue data to record the capacity decision. Extra capacity stays off unless justified.",
+        "evidence": "Phase 1 · decision 256"
+      },
+      {
+        "id": "contacts",
+        "group": "Remaining platform checks",
+        "scope": "full",
+        "title": "Choose where contacts belong",
+        "state": "waiting",
+        "detail": "Check links to leads, projects and tenants before deciding whether to keep contacts in the database. The decision is still open.",
+        "evidence": "Phase 2 · P-2 · ct2",
+        "tasks": [
+          "ct2at-contact-links"
+        ]
+      },
+      {
+        "id": "close",
+        "group": "Remaining platform checks",
+        "scope": "full",
+        "title": "Read the monthly close in Brain",
+        "state": "building",
+        "detail": "Show the generated report behind the same passkey check as Finance.",
+        "evidence": "Status · monthly close"
+      },
+      {
+        "id": "matches",
+        "group": "Remaining platform checks",
+        "scope": "full",
+        "title": "Confirm transfers and bills",
+        "state": "waiting",
+        "detail": "List possible payments without choosing a match. Transfers and bills both need your confirmation before any record changes.",
+        "evidence": "Status · Finance · fm1a",
+        "tasks": [
+          "fm1a-bill-candidates",
+          "fm1bt-payment-order"
+        ]
+      },
+      {
+        "id": "phone-chat",
+        "group": "Chat",
+        "scope": "full",
+        "title": "Simplify the conversation screen",
+        "state": "done",
+        "detail": "The mobile layout and chat list are built, including controls for organizing chats.",
+        "evidence": "Decisions 270 and 272 · PR 383"
+      },
+      {
+        "id": "shelf",
+        "group": "Chat",
+        "scope": "full",
+        "title": "Manage and expire conversations",
+        "state": "building",
+        "detail": "Connect search, pinning, archive and deletion. Check that temporary chats expire after 24 hours.",
+        "evidence": "Chat · cl1–cl7",
+        "tasks": [
+          "cl1-shelf-store",
+          "cl2-purge",
+          "cl3-shelf-search",
+          "cl4-shelf-ops",
+          "cl5-shelf-list",
+          "cl6-shelf-wiring",
+          "cl7-shelf-timer"
+        ]
+      },
+      {
+        "id": "steps",
+        "group": "Chat",
+        "scope": "full",
+        "title": "Show what a reply is doing",
+        "state": "building",
+        "detail": "Stream the steps of a reply and test the timeline on a phone.",
+        "evidence": "Chat · cs1–cs4",
+        "tasks": [
+          "cs1-step-store",
+          "cs1-step-store-f1",
+          "cs2-step-words",
+          "cs2-step-words-f1",
+          "cs3-steps-to-brain",
+          "cs4-steps-as-they-run"
+        ]
+      },
+      {
+        "id": "later-send",
+        "group": "Chat",
+        "scope": "full",
+        "title": "Save the next message for later",
+        "state": "waiting",
+        "detail": "Deliver a queued message once after the current reply finishes.",
+        "evidence": "Chat · sa1–sa3",
+        "tasks": [
+          "sa1-later-box",
+          "sa2-send-after",
+          "sa3-later-ops"
+        ]
+      },
+      {
+        "id": "quality",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Check changed code and tests",
+        "state": "done",
+        "detail": "Diff checks, red tests and mutation checks are connected to the local gate.",
+        "evidence": "Factory F1 · dc, mu and vg"
+      },
+      {
+        "id": "review",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Run a second local review",
+        "state": "done",
+        "detail": "The reviewer can assess submitted changes and record a verdict for a specific patch.",
+        "evidence": "Factory F1 · reviewer"
+      },
+      {
+        "id": "seeds",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Measure known defects caught",
+        "state": "building",
+        "detail": "Run at least 15 saved defects in isolation and report which ones the reviewer catches.",
+        "evidence": "Factory F1 · se1–se6",
+        "tasks": [
+          "se5-store-seed-result",
+          "se6a-isolate-review",
+          "se6b-index-call",
+          "se6c-queue-fixture",
+          "se6d-plan-night"
+        ]
+      },
+      {
+        "id": "integrator",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Check the exact branch before merging",
+        "state": "done",
+        "detail": "The integrator checks branch identity, review evidence and the required checks. Activation is separate.",
+        "evidence": "Factory F1 · integrator"
+      },
+      {
+        "id": "integrator-desk",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Prepare protected automatic merges",
+        "state": "waiting",
+        "detail": "The Owner needs to configure the required check, scoped access and factory schedule at the desk.",
+        "evidence": "Factory F1 · P-6"
+      },
+      {
+        "id": "low-risk",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Prove low-risk changes can merge safely",
+        "state": "waiting",
+        "detail": "The factory must merge ten low-risk items unaided, refuse a broken one and revert a forced failure.",
+        "evidence": "Factory F1 · exit trial"
+      },
+      {
+        "id": "validator",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Tie page checks to the installed release",
+        "state": "done",
+        "detail": "The page report and validator check the identity of the installed commit.",
+        "evidence": "Factory F2 · vl1–vl16"
+      },
+      {
+        "id": "quality-brake",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Prove checks can stop a bad release",
+        "state": "waiting",
+        "detail": "Finish the test-first path and prove the quality brake trips and a broken page triggers a revert request.",
+        "evidence": "Factory F2 · validator trial"
+      },
+      {
+        "id": "comparison",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Compare two review approaches",
+        "state": "waiting",
+        "detail": "Compare 20 blinded changes for defects, review fixes and model time, then record the decision.",
+        "evidence": "Factory F2 · comparison"
+      },
+      {
+        "id": "planner",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Plan work from a request",
+        "state": "done",
+        "detail": "The request, planning and measurement flow has passed checks with stand-ins.",
+        "evidence": "Factory F3 · wp and fp"
+      },
+      {
+        "id": "repo-map",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Give the planner a repository map",
+        "state": "building",
+        "detail": "Summarize current code signatures and files for the planner.",
+        "evidence": "Factory F3 · rm1–rm2",
+        "tasks": [
+          "rm1-signatures",
+          "rm2-repo-map",
+          "rm2-repo-map-f1",
+          "rm2-repo-map-f1-f1"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "replay",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Replay ten completed requests",
+        "state": "waiting",
+        "detail": "Local plans must pass validation and reach at least 80% of the baseline first-pass rate.",
+        "evidence": "Factory F3 · replay"
+      },
+      {
+        "id": "independent",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Run the factory independently",
+        "state": "waiting",
+        "detail": "Over 72 hours, at least five Owner requests must reach a checked installation without frontier help.",
+        "evidence": "Factory F3 · live trial"
+      },
+      {
+        "id": "audit",
+        "group": "Independent development",
+        "scope": "full",
+        "title": "Show that audits improve a later review",
+        "state": "verify",
+        "detail": "Use one independent audit to update the checklists and demonstrate a changed result on a later gate.",
+        "evidence": "Factory F4 · fa1–fa2"
+      },
+      {
+        "id": "retry",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Classify and retry failed work",
+        "state": "done",
+        "detail": "Arrival checks and retry guidance distinguish causes and bound repeated attempts.",
+        "evidence": "Recovery H0 · queue checks"
+      },
+      {
+        "id": "retry-trial",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Prove recovery stays bounded",
+        "state": "verify",
+        "detail": "Force budget, path and overflow failures, confirm recovery and verify a repeated failure parks.",
+        "evidence": "Recovery H0 · exit trial"
+      },
+      {
+        "id": "heal",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Detect and triage a failed main build",
+        "state": "done",
+        "detail": "The factory pass can rerun a failure once, request a fix or tell the Owner when enabled.",
+        "evidence": "Recovery H1 · mh1–mh6"
+      },
+      {
+        "id": "heal-trial",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Recover from failed checks unaided",
+        "state": "waiting",
+        "detail": "Test CI, queue and installation failures, including a flaky result and a forbidden change to a check.",
+        "evidence": "Recovery H1 · exit trial"
+      },
+      {
+        "id": "release-card",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Show exactly what a release changed",
+        "state": "building",
+        "detail": "Connect release information to Brain and verify it against the installed version.",
+        "evidence": "Updates · fd1–fd7",
+        "tasks": [
+          "fd1-release-model",
+          "fd2-release-card",
+          "fd7-release-card-items"
+        ]
+      },
+      {
+        "id": "collectors",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Collect maintenance findings",
+        "state": "done",
+        "detail": "The offline collectors deduplicate findings and flag incomplete scans.",
+        "evidence": "Maintenance · PR 398"
+      },
+      {
+        "id": "night",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Run and import nightly checks",
+        "state": "building",
+        "detail": "Run the scan, validate its report and import findings into Maintenance.",
+        "evidence": "MT1 · rfm1–rfm9",
+        "tasks": [
+          "rfm1-lint-records",
+          "rfm2-test-records",
+          "rfm2k-guard-before-scrub",
+          "rfm3-scan-runner-f1-f1",
+          "rfm4-scan-export",
+          "rfm5-scan-command",
+          "rfm6-night-scan",
+          "rfm7-night-scan-hook",
+          "rfm8-import-scan",
+          "rfm9-scan-summary"
+        ]
+      },
+      {
+        "id": "triage",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Review findings weekly",
+        "state": "building",
+        "detail": "Have the local reviewer classify the weekly sample and preserve each verdict.",
+        "evidence": "MT1 · rfm10–rfm15",
+        "tasks": [
+          "rfm10-triage-reply",
+          "rfm11-weekly-triage",
+          "rfm11c-apply-verdict",
+          "rfm11d-run-selection",
+          "rfm12-triage-clock",
+          "rfm15c-raw-controls",
+          "rfm15e-reply-text"
+        ]
+      },
+      {
+        "id": "repair",
+        "group": "Recovery and maintenance",
+        "scope": "full",
+        "title": "Turn confirmed bugs into tested repairs",
+        "state": "waiting",
+        "detail": "A verified bug must become a bounded work request with a failing test and protected paths excluded.",
+        "evidence": "MT1 · repair acceptance"
+      },
+      {
+        "id": "choices",
+        "group": "Atlas suggestions",
+        "scope": "full",
+        "title": "Select notes safely for suggestions",
+        "state": "done",
+        "detail": "Candidate rules rotate through crowded pages and limit what each turn may inspect.",
+        "evidence": "Atlas · PR 392"
+      },
+      {
+        "id": "suggest",
+        "group": "Atlas suggestions",
+        "scope": "full",
+        "title": "Draft proposed changes",
+        "state": "building",
+        "detail": "Queue the suggestion job, store exact proposed edits and show their effect without applying them.",
+        "evidence": "Spec §15 · ag1–ag4 and ag13–ag16",
+        "tasks": [
+          "ag1-suggestion-store",
+          "ag2-suggested-text",
+          "ag2-suggested-text-f1",
+          "ag3-suggested-edits",
+          "ag4-shown-lines",
+          "ag13-suggest-prompt-f1",
+          "ag14-suggest-run",
+          "ag16-queue-suggest"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "apply",
+        "group": "Atlas suggestions",
+        "scope": "full",
+        "title": "Apply only approved edits",
+        "state": "waiting",
+        "detail": "Connect approval and change history to the vault and prove a rejected or stale edit cannot be applied.",
+        "evidence": "Spec §15 · ag8–ag12 and ag17–ag18",
+        "tasks": [
+          "ag8-desk-offer",
+          "ag9-desk-approve",
+          "ag10-desk-apply",
+          "ag11-desk-did",
+          "ag12-suggest-service",
+          "ag17-brain-suggestions",
+          "ag18-atlas-routes"
+        ]
+      },
+      {
+        "id": "suggest-ui",
+        "group": "Atlas suggestions",
+        "scope": "full",
+        "title": "Review suggestions and undo changes",
+        "state": "waiting",
+        "detail": "Show proposed edits on Today and let the Owner inspect and undo what Atlas did.",
+        "evidence": "Spec §15 · ag19–ag20",
+        "tasks": [
+          "ag19a-line-words",
+          "ag19b-change-lines",
+          "ag19c-atlas-styles",
+          "ag19d-atlas-reads",
+          "ag19e-offer-card",
+          "ag19f-offer-details",
+          "ag20a-local-time",
+          "ag20b-compare-versions",
+          "ag20c-change-list",
+          "ag20d-change-detail",
+          "ag20e-pause-card",
+          "ag20f-history-page",
+          "ag20g-history-entry",
+          "ag20h-blank-preview"
+        ]
+      },
+      {
+        "id": "suggest-sources",
+        "group": "Atlas suggestions",
+        "scope": "full",
+        "title": "Connect suggestions to daily use",
+        "state": "waiting",
+        "detail": "Name open suggestions in the brief. Look now and suggestions in chat still need a design.",
+        "evidence": "Spec §15 · ag22, brief and chat",
+        "tasks": [
+          "ag22a-brief-titles",
+          "ag22bt-brief-filter"
+        ]
+      },
+      {
+        "id": "events",
+        "group": "Atlas suggestions",
+        "scope": "full",
+        "title": "Propose reminders and calendar events",
+        "state": "waiting",
+        "detail": "Prove undo on a simulated calendar first. Using your own reminders and events still requires the Mac bridge and approval.",
+        "evidence": "Spec §15 · ag23",
+        "tasks": [
+          "ag23at-reminder-roundtrip",
+          "ag23bt-event-roundtrip"
+        ]
+      },
+      {
+        "id": "send",
+        "group": "Atlas suggestions",
+        "scope": "full",
+        "title": "Approve outgoing messages",
+        "state": "waiting",
+        "detail": "Test a fresh passkey and exact recipients for each message. Sending stays off until the sender and approval screen pass review.",
+        "evidence": "Spec §15 · ag24",
+        "tasks": [
+          "ag24at-single-proof",
+          "ag24bt-action-copies"
+        ]
+      },
+      {
+        "id": "approval-rate",
+        "group": "Atlas suggestions",
+        "scope": "full",
+        "title": "Measure which suggestions are useful",
+        "state": "waiting",
+        "detail": "Track approvals, dismissals and undos over two weeks. Slow down if fewer than one in five are approved.",
+        "evidence": "Spec §15 · ag21 and feedback trial",
+        "tasks": [
+          "ag21a-feedback-window",
+          "ag21b-feedback-cadence"
+        ]
+      },
+      {
+        "id": "tone",
+        "group": "Atlas research and build controls",
+        "scope": "full",
+        "title": "Share quality rules across roles",
+        "state": "done",
+        "detail": "Roles share instructions for checking facts, handling disagreement and stating uncertainty.",
+        "evidence": "Spec §§18 and 20 · PR 377"
+      },
+      {
+        "id": "reader",
+        "group": "Atlas research and build controls",
+        "scope": "full",
+        "title": "Check untrusted web content",
+        "state": "done",
+        "detail": "The isolated reader checks links and screens suspicious pages before using an answer.",
+        "evidence": "Spec §17 · PR 393"
+      },
+      {
+        "id": "lookup",
+        "group": "Atlas research and build controls",
+        "scope": "full",
+        "title": "Limit web searches and page reads",
+        "state": "building",
+        "detail": "Connect the search adapter, lookup service and strict per-question limits.",
+        "evidence": "Spec §17 · wl5, wl7 and wl16",
+        "tasks": [
+          "wl5-search-adapter",
+          "wl7-lookup-service",
+          "wl16-rounds"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "lookup-trial",
+        "group": "Atlas research and build controls",
+        "scope": "full",
+        "title": "Test live lookup with planted instructions",
+        "state": "waiting",
+        "detail": "After the desk setup, check permissions, citations and resistance to misleading pages on the real model.",
+        "evidence": "Spec §17 · wl9–wl17",
+        "tasks": [
+          "wl9-lead-web",
+          "wl10-lookup-grant",
+          "wl11-loop-lookup",
+          "wl12-lookup-wiring",
+          "wl13-lookup-daemon",
+          "wl17-web-corpus"
+        ]
+      },
+      {
+        "id": "build-read",
+        "group": "Atlas research and build controls",
+        "scope": "full",
+        "title": "Let Atlas read build status",
+        "state": "done",
+        "detail": "Atlas can use the same queue, plan and request reports as Brain.",
+        "evidence": "Spec §19 · PRs 384 and 387"
+      },
+      {
+        "id": "orders",
+        "group": "Atlas research and build controls",
+        "scope": "full",
+        "title": "Limit work sent through Atlas",
+        "state": "building",
+        "detail": "Enforce one worker and require a Codex or Claude verdict for the exact change.",
+        "evidence": "Spec §19 · ad9–ad11",
+        "tasks": [
+          "ad9b-pick",
+          "ad10-queue-rules",
+          "ad11-integrator-check"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "order-check",
+        "group": "Atlas research and build controls",
+        "scope": "full",
+        "title": "Confirm build requests in chat",
+        "state": "waiting",
+        "detail": "Show the proposal in chat and prove only the Owner’s approval sends the work.",
+        "evidence": "Spec §19 · ad5–ad8",
+        "tasks": [
+          "ad5-start-tool",
+          "ad5a-outside-mark",
+          "ad6-order-ops",
+          "ad7-brain-orders",
+          "ad7b-order-routes",
+          "ad8a-order-card",
+          "ad8b-order-in-chat"
+        ]
+      },
+      {
+        "id": "radar",
+        "group": "Atlas research and build controls",
+        "scope": "full",
+        "title": "Report on new tools and models",
+        "state": "waiting",
+        "detail": "After the first working version, verify sources and list up to three suggestions. The report cannot install anything.",
+        "evidence": "Spec §14 · tr1",
+        "tasks": [
+          "tr1a-evidence-shortlist",
+          "tr1bt-no-promotion"
+        ]
+      },
+      {
+        "id": "selector",
+        "group": "Local models and tools",
+        "scope": "full",
+        "title": "Score local model candidates",
+        "state": "done",
+        "detail": "The selector runs replay checks and records candidate scorecards.",
+        "evidence": "S1 · rfs1–rfs3"
+      },
+      {
+        "id": "second-family",
+        "group": "Local models and tools",
+        "scope": "full",
+        "title": "Qualify a different review model",
+        "state": "verify",
+        "detail": "Measure another model family on the mini and record the result or the controlled fallback.",
+        "evidence": "S1 · P-7"
+      },
+      {
+        "id": "routing",
+        "group": "Local models and tools",
+        "scope": "full",
+        "title": "Route difficult work locally",
+        "state": "building",
+        "detail": "Test when to use a specialist and how explicit Owner preferences affect that choice.",
+        "evidence": "S2 · rfs4–rfs5",
+        "tasks": [
+          "rfs4-owner-hint",
+          "rfs5-hint-negation"
+        ]
+      },
+      {
+        "id": "guide",
+        "group": "Local models and tools",
+        "scope": "full",
+        "title": "Answer questions about the system",
+        "state": "building",
+        "detail": "Connect Wayfinder to approved references and live status. Settings suggestions must stay drafts.",
+        "evidence": "W1 · rfw1–rfw5",
+        "tasks": [
+          "rfw1-guide-docs",
+          "rfw2-guide-messages",
+          "rfw3-engine-guide",
+          "rfw5-guide-state"
+        ]
+      },
+      {
+        "id": "speech",
+        "group": "Local models and tools",
+        "scope": "full",
+        "title": "Talk to Atlas on this Mac",
+        "state": "waiting",
+        "detail": "Test local push-to-talk, transcription and spoken replies in Brain.",
+        "evidence": "V1 · local voice",
+        "tasks": [
+          "vt3-local-speech-turn",
+          "rfv3-speech-client",
+          "rfv4-speech-contract",
+          "rfv5-local-speech",
+          "rfv6-speech-routes"
+        ]
+      },
+      {
+        "id": "relay",
+        "group": "Local models and tools",
+        "scope": "full",
+        "title": "Prove the browser relay stays locked",
+        "state": "verify",
+        "detail": "Verify the disabled default, site checks and passkey requirement without granting standing access.",
+        "evidence": "B1 · rfb1–rfb2"
+      },
+      {
+        "id": "image",
+        "group": "Local models and tools",
+        "scope": "full",
+        "title": "Make and save an image locally",
+        "state": "building",
+        "detail": "Connect the renderer to the local jobs and check a saved result in Brain.",
+        "evidence": "M1 · image jobs",
+        "tasks": [
+          "mi1-image-invocation",
+          "mi2-image-note",
+          "mi4-media-list",
+          "rfg1-mflux-render",
+          "rfg5-render-process"
+        ]
+      },
+      {
+        "id": "video",
+        "group": "Local models and tools",
+        "scope": "full",
+        "title": "Check whether video fits this Mac",
+        "state": "building",
+        "detail": "Run the overnight measurement and record whether a local model qualifies.",
+        "evidence": "M0 · P-8",
+        "tasks": [
+          "mv0-video-qualification",
+          "mv1-select-video-probe",
+          "mv2-video-length",
+          "rfg4-video-probe"
+        ]
+      },
+      {
+        "id": "project",
+        "group": "Products",
+        "scope": "full",
+        "title": "Run and steer a project",
+        "state": "waiting",
+        "detail": "After the first version and independent factory trial, test every stage, pause, redirect and stop with stand-ins.",
+        "evidence": "Products P1 · §16"
+      },
+      {
+        "id": "research",
+        "group": "Products",
+        "scope": "full",
+        "title": "Verify research on saved pages",
+        "state": "waiting",
+        "detail": "Check extracted facts and quotes on 20 pages, including five with misleading instructions.",
+        "evidence": "Products P2 · §16"
+      },
+      {
+        "id": "pick",
+        "group": "Products",
+        "scope": "full",
+        "title": "Choose a promising idea",
+        "state": "waiting",
+        "detail": "Check quotes for three directives and find at least one idea the Owner wants to test.",
+        "evidence": "Products P3 · §16"
+      },
+      {
+        "id": "separate",
+        "group": "Products",
+        "scope": "full",
+        "title": "Build in a separate repository",
+        "state": "waiting",
+        "detail": "Have the factory build a free tool in isolation while leaving Home AI unchanged.",
+        "evidence": "Products P4 · §16"
+      },
+      {
+        "id": "publish",
+        "group": "Products",
+        "scope": "full",
+        "title": "Prove launch and rollback controls",
+        "state": "waiting",
+        "detail": "Check passkey release, refusal of changed files and taking a test page offline with models stopped.",
+        "evidence": "Products P5 · §16"
+      },
+      {
+        "id": "operate",
+        "group": "Products",
+        "scope": "full",
+        "title": "Prove free and paid operation",
+        "state": "waiting",
+        "detail": "Run the free and paid trials for 30 days and check payments, monitoring and weekly reporting.",
+        "evidence": "Products P6 · §16"
+      },
+      {
+        "id": "weekly",
+        "group": "Tune and finish",
+        "scope": "full",
+        "title": "Report queue performance weekly",
+        "state": "building",
+        "detail": "Publish timings, results and known defects caught from the weekly sample.",
+        "evidence": "Phase 3 · wn1–wn4",
+        "tasks": [
+          "wn1-week-rows",
+          "wn2-numbers",
+          "wn3-write-week",
+          "wn4c-weekly-section",
+          "wn4h-report-status",
+          "wn4k-wall-seconds",
+          "wn4l-utc-samples",
+          "wn4m-cut-without-line",
+          "wn4p-close-in-finally",
+          "wn4qt-closed-once"
+        ],
+        "finish": "done"
+      },
+      {
+        "id": "capacity",
+        "group": "Tune and finish",
+        "scope": "full",
+        "title": "Compare safe worker settings",
+        "state": "building",
+        "detail": "Check throughput and response time across equivalent windows before recommending a worker count.",
+        "evidence": "Phase 3 · capacity trial",
+        "tasks": [
+          "ac2-first-word",
+          "ac3-trial-verdict",
+          "ac4a-slot-advice",
+          "ac4d-window-summary",
+          "ac4e-compare-step",
+          "ac4f-step-advice",
+          "ac4gt-end-to-end",
+          "iwc1-terminal-order"
+        ]
+      },
+      {
+        "id": "tune",
+        "group": "Tune and finish",
+        "scope": "full",
+        "title": "Record before and after performance",
+        "state": "waiting",
+        "detail": "Use real metrics to tune context, model use, routing and queue limits after Phase 2 validation.",
+        "evidence": "Phase 3 · tuning record"
+      },
+      {
+        "id": "memory",
+        "group": "Tune and finish",
+        "scope": "full",
+        "title": "Export memory to the vault",
+        "state": "waiting",
+        "detail": "Decide the format, export approved records and verify a round trip after the migration.",
+        "evidence": "Phase 3 · P-3"
+      },
+      {
+        "id": "cleanup",
+        "group": "Tune and finish",
+        "scope": "full",
+        "title": "Retire the frozen code",
+        "state": "waiting",
+        "detail": "Only after Phase 2 validation and tuning, review one removal branch with green CI and check the installed pages.",
+        "evidence": "Phase 3 · removal gate",
+        "tasks": [
+          "rmb1-brain-dropped-backends",
+          "rmd1-personal-internal-tables",
+          "rmp1-engine-work-items",
+          "rmp2-frozen-packages",
+          "rmw1-brain-dropped-pages"
+        ]
+      },
+      {
+        "id": "parallel",
+        "group": "Later and optional",
+        "scope": "later",
+        "title": "Add a parallel external lane",
+        "state": "waiting",
+        "detail": "Only if the measured need and approved budget justify it, test admission, limits and fallback.",
+        "evidence": "Decision 256 · conditional"
+      },
+      {
+        "id": "video-engine",
+        "group": "Later and optional",
+        "scope": "later",
+        "title": "Generate video locally",
+        "state": "waiting",
+        "detail": "Only proceed if the overnight trial qualifies a model.",
+        "evidence": "M2 · conditional"
+      },
+      {
+        "id": "attachments",
+        "group": "Later and optional",
+        "scope": "later",
+        "title": "Attach files in chat",
+        "state": "unplanned",
+        "detail": "The chat attachment design and safe file handling are still open.",
+        "evidence": "Status · chat backlog"
+      },
+      {
+        "id": "library",
+        "group": "Later and optional",
+        "scope": "later",
+        "title": "Revisit deferred pages",
+        "state": "unplanned",
+        "detail": "Connections and Recently deleted have no scheduled phase.",
+        "evidence": "Status · unscheduled"
+      }
+    ]
+  }
 }
