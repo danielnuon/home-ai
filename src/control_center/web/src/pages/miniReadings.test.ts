@@ -37,8 +37,8 @@ describe("sampleState", () => {
   });
 
   it("treats +01:00 offset as valid", () => {
-    const now = Date.now();
-    const stamp = new Date(now - 1000).toISOString().replace("Z", "+01:00");
+    const now = Date.parse("2026-12-29T12:00:00Z");
+    const stamp = "2026-12-29T13:00:00+01:00";
     expect(sampleState(stamp, now)).toBe("fresh");
   });
 
