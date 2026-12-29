@@ -261,6 +261,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   and note bodies excluded (bv1a, bv1b). The helpers add due items and prepare a weekly review (bv3,
   bv4). The live brief still needs bv5 and the verified migration marker. The brief keeps its "Waiting
   on you" lines and the weekly review reads warranty dates from the vault (nd1 to nd4).
+- **Local history**: vh2 keeps local Markdown note history every 15 minutes; deleted notes remain in local history; this is not an independent backup.
 - **Going back in Brain**: the app frame draws the Back button above every page opened from another
   page, so it also shows while a page loads, is locked or fails. It survives a reload, and a page
   opened directly goes back to the page it belongs under. An open chat still has only its own arrow
