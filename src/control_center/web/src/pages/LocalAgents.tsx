@@ -46,12 +46,17 @@ function workersLabel(reason: string | null, pinned: boolean | null): string | n
   return null;
 }
 
-/** The agent count and what set it, or null when the report is stale or the reason is u */
+/** The agent count and what set it, or null when the report is stale or the reason is unknown. */
 function workersInfo(overview: LocalQueueOverview): string | null {
-  const { workers, reason, pinned } = overview;
-  const label = workersLabel(reason, pinned);
-  if (workers === null || label === null) return null;
-  return `${workers} · ${label} · observed ${ago(overview.workers_since)}`;
+  const workers = overview.workers;
+  if (!workers) return null;
+  if (overview.stale) return null;
+  const label = workersLabel(overview.workers_reason, overview.workers_pinned);
+  if (label === null) return null;
+  const count = `${workers} agent ${workers === 1 ? "slot" : "slots"}`;
+  if (overview.workers_since)
+    return `${count} · ${label} · observed ${ago(overview.workers_since)}`;
+  return `${count} · ${label}`;
 }
 
 /** The jobs that failed; the section is there only when one has. */
