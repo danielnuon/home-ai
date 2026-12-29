@@ -18,7 +18,7 @@ export function sampleState(
   if (Number.isNaN(ts)) {
     return "missing";
   }
-  if (!stamp.endsWith("Z") && !stamp.includes("+") && !stamp.match(/-[0-9]{2}:[0-9]{2}$/)) {
+  if (!/(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(stamp)) {
     return "missing";
   }
   const diff = ts - now;
@@ -42,7 +42,7 @@ export function percent(value: number | null | undefined): string {
   if (value < 0 || value > 100) {
     return "\u2014";
   }
-  return `${value.toFixed(1)}%`;
+  return `${Number(value.toFixed(1))}%`;
 }
 
 /**
@@ -50,12 +50,7 @@ export function percent(value: number | null | undefined): string {
  * Requires a non-negative safe-integer byte value.
  */
 export function gib(value: number | null | undefined): string {
-  if (
-    value == null ||
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value < 0
-  ) {
+  if (value == null || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     return "\u2014";
   }
   const giB = 2 ** 30;
@@ -66,7 +61,7 @@ export function gib(value: number | null | undefined): string {
   if (giBValue < 0.1) {
     return "<0.1 GiB";
   }
-  return `${giBValue.toFixed(1)} GiB`;
+  return `${Number(giBValue.toFixed(1))} GiB`;
 }
 
 /**
@@ -100,12 +95,7 @@ export function fraction(
 export function swapText(value: number | null | undefined): string {
   const miB = 1024 * 1024;
   const giB = 2 ** 30;
-  if (
-    value == null ||
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value < 0
-  ) {
+  if (value == null || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     return "\u2014";
   }
   if (value === 0) {
