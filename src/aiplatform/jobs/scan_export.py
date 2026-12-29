@@ -255,6 +255,18 @@ def from_text(text: str, repo: str) -> ScanExport:
     )
 
 
+def _close_and_cleanup(fd: int, tmp_path: str | None) -> bool:
+    """Close fd. If it fails, clean up tmp_path. Return True on success."""
+    try:
+        os.close(fd)
+        return True
+    except OSError:
+        if tmp_path is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+        raise
+
+
 def write(path: Path, export: ScanExport) -> None:
     """Write a scan export atomically.
 
@@ -271,6 +283,7 @@ def write(path: Path, export: ScanExport) -> None:
     parent = path.parent
     fd: int | None = None
     tmp_path: str | None = None
+    close_ok = False
     try:
         fd, tmp_path = tempfile.mkstemp(dir=str(parent), prefix=".scan_export_", suffix=".tmp")
         data = text.encode("utf-8")
@@ -282,13 +295,13 @@ def write(path: Path, export: ScanExport) -> None:
             offset += written
         os.fsync(fd)
         os.chmod(fd, 0o640)
-        os.close(fd)
-        fd = None
-        os.replace(str(tmp_path), str(path))
     except (ValueError, OSError):
-        if fd is not None:
-            os.close(fd)
         if tmp_path is not None:
             with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
         raise
+    finally:
+        if fd is not None:
+            close_ok = _close_and_cleanup(fd, tmp_path)
+    if close_ok:
+        os.replace(str(tmp_path), str(path))
