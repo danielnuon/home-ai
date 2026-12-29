@@ -390,7 +390,7 @@ def test_open_second_then_first_same_query() -> None:
 
     def reader_faker(msgs: list[dict[str, str]]) -> str:
         history.append({"reader": msgs})
-        settled = bool(second_settled and len(open_calls) == 1)
+        settled = bool(second_settled and len(open_calls) == 2)
         return _reader_reply_for_search(
             "found",
             [{"text": "oak is a tree", "source": 1}],
@@ -415,6 +415,8 @@ def test_open_second_then_first_same_query() -> None:
     assert len(open_calls) == 2
     assert open_calls[0]["url"] == "https://example.com/b"
     assert open_calls[1]["url"] == "https://example.com/a"
+    assert open_calls[0]["query"] == "oak"
+    assert open_calls[1]["query"] == "oak"
 
 
 # ---------------------------------------------------------------------------
