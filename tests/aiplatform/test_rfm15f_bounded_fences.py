@@ -52,3 +52,26 @@ def test_fenced_object_followed_by_commentary_raises() -> None:
     reply = f"```\n{obj}\n```\nThis is commentary."
     with pytest.raises(ValueError):
         parse_verdict(reply)
+
+
+def test_exact_fences_without_whitespace_parses() -> None:
+    """Three backticks immediately followed by _VALID_OBJ and three closing backticks parses."""
+    reply = f"```{_VALID_OBJ}```"
+    result = parse_verdict(reply)
+    assert result.real is True
+    assert result.failing_test == ""
+    assert result.recommendation == "fix it"
+
+
+def test_opening_exclamation_marks_raises() -> None:
+    """Replacing the opening three backticks with !!! raises ValueError."""
+    reply = f"!!!{_VALID_OBJ}```"
+    with pytest.raises(ValueError):
+        parse_verdict(reply)
+
+
+def test_closing_exclamation_marks_raises() -> None:
+    """Replacing the closing three backticks with !!! raises ValueError."""
+    reply = f"```{_VALID_OBJ}!!!"
+    with pytest.raises(ValueError):
+        parse_verdict(reply)
