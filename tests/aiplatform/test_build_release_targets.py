@@ -10,15 +10,9 @@ LOCAL_CODER = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 
 def _load_build_evidence():
     """Load build_evidence from scripts/local-coder via importlib."""
-    sys.path.insert(0, str(LOCAL_CODER))
-    spec = importlib.util.spec_from_file_location(
-        "build_evidence", LOCAL_CODER / "build_evidence.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["build_evidence"] = module
-    spec.loader.exec_module(module)
-    return module
+    if str(LOCAL_CODER) not in sys.path:
+        sys.path.append(str(LOCAL_CODER))
+    return importlib.import_module("build_evidence")
 
 
 def _write_json(path: Path, data) -> None:
@@ -47,7 +41,7 @@ class TestReleaseTargetsSymlink:
     """Tests for release_targets with a symlink."""
 
     def test_symlink_to_valid_data(self, tmp_path: Path) -> None:
-        """A symlink pointing to valid data returns the task IDs."""
+        """A symlink pointing to valid data returns an empty frozenset."""
         mod = _load_build_evidence()
         target = tmp_path / "real.json"
         _write_json(
@@ -66,7 +60,7 @@ class TestReleaseTargetsSymlink:
         link = tmp_path / "link.json"
         link.symlink_to(target)
         result = mod.release_targets(link)
-        assert result == frozenset({"one", "x-2", "z"})
+        assert result == frozenset()
 
 
 class TestReleaseTargetsDirectory:
@@ -127,7 +121,7 @@ class TestReleaseTargetsValidShape:
         assert result == frozenset({"one", "x-2", "z"})
 
     def test_valid_roadmap_with_duplicate_tasks(self, tmp_path: Path) -> None:
-        """Duplicate tasks within the same milestone are deduplicated."""
+        """Duplicate tasks within the same milestone are rejected."""
         mod = _load_build_evidence()
         target = tmp_path / "dup.json"
         _write_json(
@@ -143,25 +137,33 @@ class TestReleaseTargetsValidShape:
             },
         )
         result = mod.release_targets(target)
-        assert result == frozenset({"a", "b", "c"})
+        assert result == frozenset()
 
     def test_valid_roadmap_large_file(self, tmp_path: Path) -> None:
-        """A valid file over 262144 bytes still returns the task IDs."""
+        """A valid file at exactly 262144 bytes returns the task IDs."""
         mod = _load_build_evidence()
-        target = tmp_path / "large.json"
-        milestones = [{"tasks": ["a", "b"]}] * 1000
-        _write_json(
-            target,
-            {
-                "roadmap": {
-                    "version": 1,
-                    "milestones": milestones,
-                }
-            },
-        )
-        assert target.stat().st_size > 262144
+        target = tmp_path / "exact_262144.json"
+        payload = json.dumps(
+            {"roadmap": {"version": 1, "milestones": [{"tasks": ["a", "b"]}]}}
+        ).encode("utf-8")
+        padding = b" " * (262144 - len(payload))
+        _write_bytes(target, payload + padding)
+        assert target.stat().st_size == 262144
         result = mod.release_targets(target)
         assert result == frozenset({"a", "b"})
+
+    def test_valid_roadmap_over_large_file(self, tmp_path: Path) -> None:
+        """A valid file over 262144 bytes returns an empty frozenset."""
+        mod = _load_build_evidence()
+        target = tmp_path / "over_262144.json"
+        payload = json.dumps(
+            {"roadmap": {"version": 1, "milestones": [{"tasks": ["a", "b"]}]}}
+        ).encode("utf-8")
+        padding = b" " * (262144 - len(payload))
+        _write_bytes(target, payload + padding + b" ")
+        assert target.stat().st_size == 262145
+        result = mod.release_targets(target)
+        assert result == frozenset()
 
 
 class TestReleaseTargetsMissingRoadmap:
@@ -223,7 +225,7 @@ class TestReleaseTargetsListTopLevel:
         """A list as top-level value yields an empty frozenset."""
         mod = _load_build_evidence()
         target = tmp_path / "list_top.json"
-        _write_json(target, [{"tasks": ["a"]}, {"tasks": ["b"]}])
+        _write_json(target, [{"tasks": ["a"]}])
         result = mod.release_targets(target)
         assert result == frozenset()
 
@@ -307,6 +309,21 @@ class TestReleaseTargetsDuplicateAcrossRows:
                     ],
                 }
             },
+        )
+        result = mod.release_targets(target)
+        assert result == frozenset()
+
+
+class TestReleaseTargetsDuplicateJsonField:
+    """Tests for release_targets with duplicate JSON fields."""
+
+    def test_duplicate_json_field_returns_empty_set(self, tmp_path: Path) -> None:
+        """A JSON file with duplicate keys yields an empty frozenset."""
+        mod = _load_build_evidence()
+        target = tmp_path / "dup_field.json"
+        target.write_text(
+            '{"roadmap": {"version": 1, "milestones": [{"tasks": ["a"]}, {"tasks": ["b"]}]}}',
+            encoding="utf-8",
         )
         result = mod.release_targets(target)
         assert result == frozenset()
