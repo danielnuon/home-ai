@@ -83,7 +83,7 @@ class TestUntrustedDirectory:
         folder = vault / layout.SYSTEM / FOLDER
         os.chmod(folder, 0o777)
 
-        with pytest.raises(ChangeError, match=r"That change isn't recorded."):
+        with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             load(vault, change1.id)
 
     def test_recent_returns_empty_with_untrusted_dir(self, tmp_path: Path) -> None:
@@ -110,7 +110,7 @@ class TestUntrustedDirectory:
         os.chmod(folder, 0o777)
 
         # Verify load fails with untrusted dir
-        with pytest.raises(ChangeError, match=r"That change isn't recorded."):
+        with pytest.raises(ChangeError, match=r"That change's record can't be read."):
             load(vault, change1.id)
 
         # Restore the folder to trusted mode
