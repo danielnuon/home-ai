@@ -6,7 +6,6 @@ nothing here knows a caller. Queue tasks nl1 (recent) and bv1a (brief) write the
 
 import sqlite3
 from collections.abc import Collection
-from typing import NoReturn
 
 RECENT_FOLDERS = ("captures", "drafts")
 """Folders Brain may list newest first: what the Owner captured and what jobs drafted."""
@@ -16,18 +15,6 @@ BRIEF_CLOSED = ("done", "dropped", "someday")
 BRIEF_MAX = 2_000
 LISTED_TITLE_MAX = 120
 """Longer titles are cut: a note may be 1 MB on one line."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def recent_notes(
@@ -112,5 +99,46 @@ def brief_notes(conn: sqlite3.Connection, hidden_areas: Collection[str]) -> list
     Returns:
         The notes; never a body.
     """
-    _ = conn, hidden_areas
-    _not_written("bv1a-brief-notes")
+    # Build the WHERE clause for hidden areas
+    if hidden_areas:
+        area_clause = (
+            " AND (area IS NULL OR area NOT IN (" + ", ".join("?" for _ in hidden_areas) + "))"
+        )
+    else:
+        area_clause = ""
+
+    # Build the types and closed parameters
+    types_params = ", ".join("?" for _ in BRIEF_TYPES)
+    closed_params = ", ".join("?" for _ in BRIEF_CLOSED)
+
+    sql = (
+        "SELECT rel, type, title, area, status, due, updated FROM notes "
+        "WHERE (type IN (" + types_params + ") OR "
+        "(type = 'note' AND substr(rel, 1, 12) = ?)) "
+        "AND (status IS NULL OR status NOT IN (" + closed_params + "))"
+        f"{area_clause}"
+        " ORDER BY rel"
+        f" LIMIT {BRIEF_MAX}"
+    )
+
+    params: list[object] = [*BRIEF_TYPES, "notes/leads/", *BRIEF_CLOSED]
+    if hidden_areas:
+        params.extend(hidden_areas)
+
+    rows = conn.execute(sql, params).fetchall()
+
+    result: list[dict[str, object]] = []
+    for rel, type_, title, area, status, due, updated in rows:
+        result.append(
+            {
+                "rel": rel,
+                "type": type_,
+                "title": title[:LISTED_TITLE_MAX],
+                "area": area if area is not None else "",
+                "status": status,
+                "due": due,
+                "updated": updated,
+            }
+        )
+
+    return result
