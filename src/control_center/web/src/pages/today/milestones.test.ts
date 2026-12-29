@@ -15,6 +15,7 @@ function makeMilestone(override: Partial<Milestone> = {}): Milestone {
     title: "Default Milestone",
     detail: "Default detail",
     evidence: "",
+    activity: "",
     ...override,
   };
 }
