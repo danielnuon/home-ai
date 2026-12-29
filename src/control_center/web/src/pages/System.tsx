@@ -378,14 +378,18 @@ export default function System() {
           actions={<PageMenu system={system} />}
         >
           <MiniHardware sample={system.hardware} />
-          <Section title="Memory" aside={system.machine}>
-            <div className="card stack">
-              <MemoryBar zones={system.zones} />
-              <p className="small">
-                Pressure <StatusText value={system.pressure} /> · swap {system.swap}
-              </p>
-            </div>
-          </Section>
+          {system.zones.length > 0 || system.hardware == null ? (
+            <Section title="Memory" aside={system.machine}>
+              <div className="card stack">
+                {system.zones.length > 0 && <MemoryBar zones={system.zones} />}
+                {system.hardware == null && (
+                  <p className="small">
+                    Pressure <StatusText value={system.pressure} /> · swap {system.swap}
+                  </p>
+                )}
+              </div>
+            </Section>
+          ) : null}
           <Section title="Model pool">
             <Pool pool={system.pool} />
             <DeskMode />
