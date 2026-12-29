@@ -5,22 +5,19 @@ the request writer; this adapter only turns sessions into ``IdeaView`` and error
 backend errors, so the routes stay free of rules.
 """
 
-from typing import NoReturn
+from typing import cast
 
-from aiplatform.jobs.idea_sessions import IdeaSession, IdeaSessions
-from control_center.contract.ideas import IdeaList, IdeaView
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
+from aiplatform.jobs import idea_chat
+from aiplatform.jobs.idea_sessions import IdeaSession, IdeaSessions, idea_title
+from control_center.backends.errors import ConflictError, NotFoundError, RefusedError
+from control_center.contract import ideas as contract
+from control_center.contract.ideas import (
+    IdeaList,
+    IdeaRole,
+    IdeaState,
+    IdeaTurnView,
+    IdeaView,
+)
 
 
 def to_view(session: IdeaSession) -> IdeaView:
@@ -35,8 +32,17 @@ def to_view(session: IdeaSession) -> IdeaView:
     Returns:
         The view.
     """
-    _ = session
-    _not_written("ia1-session-ideas")
+    turns = [IdeaTurnView(role=cast(IdeaRole, t.role), text=t.text) for t in session.turns]
+    return IdeaView(
+        id=session.id,
+        idea=session.idea,
+        state=cast(IdeaState, session.state),
+        turns=turns,
+        rounds_left=idea_chat.rounds_left(session.turns),
+        framed=session.framed,
+        note_rel=session.note_rel,
+        request_rel=session.request_rel,
+    )
 
 
 class SessionIdeas:
@@ -62,33 +68,93 @@ class SessionIdeas:
 
     def recent(self) -> IdeaList:
         """The newest ``IDEAS_SHOWN`` conversations; the title is ``idea_title`` of the idea."""
-        raise NotImplementedError("written by queue task ia2-session-recent")
+        sessions = self._sessions.recent(contract.IDEAS_SHOWN)
+        ideas = [
+            contract.IdeaRow(
+                id=s.id,
+                title=idea_title(s.idea),
+                state=cast(IdeaState, s.state),
+            )
+            for s in sessions
+        ]
+        return contract.IdeaList(ideas=ideas)
 
     def revise(self, idea_id: str, text: str) -> IdeaView:
         """Add the Owner's change to a framed idea and frame it again."""
-        raise NotImplementedError("written by queue task ia2-session-recent")
+        if not text.strip():
+            raise ConflictError("text is blank")
+        try:
+            session = self._sessions.get(idea_id)
+        except KeyError:
+            raise NotFoundError("No such idea.") from None
+        if session.state != "framed":
+            raise ConflictError("session is not framed")
+        try:
+            session = self._sessions.revise(idea_id, text)
+        except ValueError:
+            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+        return to_view(session)
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation."""
-        _ = text
-        _not_written("ia1-session-ideas")
+        if not text.strip():
+            raise ConflictError("idea is blank")
+        try:
+            session = self._sessions.start(text)
+        except KeyError:
+            raise NotFoundError("No such idea.") from None
+        except ValueError:
+            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+        return to_view(session)
 
     def get(self, idea_id: str) -> IdeaView:
         """One conversation."""
-        _ = idea_id
-        _not_written("ia1-session-ideas")
+        try:
+            session = self._sessions.get(idea_id)
+        except KeyError:
+            raise NotFoundError("No such idea.") from None
+        return to_view(session)
 
     def answer(self, idea_id: str, text: str) -> IdeaView:
         """Add an answer."""
-        _ = idea_id, text
-        _not_written("ia1-session-ideas")
+        if not text.strip():
+            raise ConflictError("text is blank")
+        try:
+            session = self._sessions.get(idea_id)
+        except KeyError:
+            raise NotFoundError("No such idea.") from None
+        if session.state != "asking":
+            raise ConflictError("session is not asking")
+        try:
+            session = self._sessions.answer(idea_id, text)
+        except ValueError:
+            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+        return to_view(session)
 
     def frame(self, idea_id: str) -> IdeaView:
         """Frame now."""
-        _ = idea_id
-        _not_written("ia1-session-ideas")
+        try:
+            session = self._sessions.get(idea_id)
+        except KeyError:
+            raise NotFoundError("No such idea.") from None
+        if session.state == "confirmed":
+            raise ConflictError("session is confirmed")
+        try:
+            session = self._sessions.frame(idea_id)
+        except ValueError:
+            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+        return to_view(session)
 
     def confirm(self, idea_id: str) -> IdeaView:
         """Write the request."""
-        _ = idea_id
-        _not_written("ia1-session-ideas")
+        try:
+            session = self._sessions.get(idea_id)
+        except KeyError:
+            raise NotFoundError("No such idea.") from None
+        if session.state != "framed":
+            raise ConflictError("session is not framed")
+        try:
+            session = self._sessions.confirm(idea_id)
+        except ValueError:
+            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+        return to_view(session)
