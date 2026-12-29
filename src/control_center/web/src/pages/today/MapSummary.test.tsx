@@ -12,7 +12,9 @@ test("MilestoneSummary shows progress and remaining count", () => {
     id: "a",
     group: "Core",
     title: "One",
-    detail: "evidence activity",
+    detail: "Useful detail",
+    evidence: "Source",
+    activity: "",
   };
   const items: readonly Milestone[] = [
     base,
