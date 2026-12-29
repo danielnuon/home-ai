@@ -311,7 +311,7 @@ def test_more_than_three_links_opens_only_first_three() -> None:
 
 
 def test_search_open_order_two_one_three() -> None:
-    """Search open [2,1,3] with three pages."""
+    """Search open [2,1,3] with three pages but only two opened."""
     history: list[dict[str, Any]] = []
     open_calls: list[dict[str, Any]] = []
 
@@ -322,21 +322,32 @@ def test_search_open_order_two_one_three() -> None:
             return SEARCH_RESULT
         if op == "open":
             open_calls.append(req)
+            if len(open_calls) == 1:
+                return OPEN_RESULT_B
             return OPEN_RESULT
         return {"ok": False, "error": "bad_request", "message": "unknown op"}
 
-    rounds = Rounds(
-        write=_make_write_faker(history, SEARCH_REPLY),
-        reader=_make_reader_faker(
-            history,
-            _reader_reply_for_search(
+    def reader_faker(msgs: list[dict[str, str]]) -> str:
+        history.append({"reader": msgs})
+        if len(open_calls) == 0:
+            return _reader_reply_for_search(
                 "found",
                 [{"text": "oak is a tree", "source": 1}],
                 False,
                 False,
-                [2, 1, 3],
-            ),
-        ),
+                [2, 1],
+            )
+        return _reader_reply_for_search(
+            "found",
+            [{"text": "oak is a tree", "source": 1}],
+            False,
+            False,
+            [],
+        )
+
+    rounds = Rounds(
+        write=_make_write_faker(history, SEARCH_REPLY),
+        reader=reader_faker,
         call=call_faker,
         clock=_make_clock_faker(0.0),
     )
@@ -347,10 +358,11 @@ def test_search_open_order_two_one_three() -> None:
     ]
     result = rounds.run(["owner question"], links, date(2026, 1, 2))
     assert isinstance(result, Found)
-    assert len(open_calls) == 3
+    assert len(open_calls) == 2
     assert open_calls[0]["url"] == "https://example.com/b"
+    assert open_calls[0]["query"] == "oak"
     assert open_calls[1]["url"] == "https://example.com/a"
-    assert open_calls[2]["url"] == "https://example.com/c"
+    assert open_calls[1]["query"] == "oak"
 
 
 # ---------------------------------------------------------------------------
