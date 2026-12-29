@@ -1,7 +1,6 @@
 """Tests for queue marker expiration without requiring another write."""
 
 import json
-import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -29,26 +28,35 @@ def _patch_datetime(monkeypatch):
 
 
 def test_queue_marker_expires_after_stale_period(tmp_path: Path) -> None:
-    """Fingerprint is stable until the file is touched; overview becomes stale."""
+    """Fingerprint is stable until the clock advances; overview becomes stale."""
     path = tmp_path / "queue.json"
     data = json.dumps(_export([], counts=_counts(), updated=NOW.isoformat()))
     path.write_text(data)
 
     queue = FileLocalQueue(path)
 
+    # Reset clock to NOW before any fingerprint call.
+    Clock._now = NOW
+
     # At NOW: fingerprint is nonempty and repeated calls are identical.
     fp1 = queue.fingerprint()
     assert fp1 != ""
     assert queue.fingerprint() == fp1
 
+    # Record the file's mtime_ns after the initial write.
+    before = path.stat().st_mtime_ns
+
     # Advance to NOW + STALE_AFTER: fingerprint unchanged (file not modified).
     Clock._now = NOW + STALE_AFTER
     assert queue.fingerprint() == fp1
 
-    # One second later the file is touched, fingerprint changes.
-    os.utime(path)
+    # One second later the clock advances; no file write occurs, fingerprint changes.
+    Clock._now = NOW + STALE_AFTER + timedelta(seconds=1)
     fp2 = queue.fingerprint()
     assert fp2 != fp1
+
+    # The file's timestamp must remain unchanged (no touch or modification).
+    assert path.stat().st_mtime_ns == before
 
     # overview().stale is True because the synthetic clock is past STALE_AFTER.
     assert queue.overview().stale is True
