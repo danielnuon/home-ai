@@ -257,6 +257,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   review reads warranty dates from the vault (nd1 to nd4); a daily job proposes where new captures
   belong, and moves nothing (ct1 to ct3); the vault keeps a local git history that only the vault
   service can open (vh1, vh2).
+- **brief.extras (nd2)**: provides only the scheduler reminder and warranty metadata from public and internal notes, omitting restricted areas and note bodies.
 - **Daily brief**: the scheduler requests open public and internal note metadata with restricted areas
   and note bodies excluded (bv1a, bv1b). The helpers add due items and prepare a weekly review (bv3,
   bv4). The live brief still needs bv5 and the verified migration marker. The brief keeps its "Waiting
