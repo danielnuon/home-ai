@@ -206,7 +206,8 @@ class TestUndoMove:
         new_text = "new location\n"
 
         _create_note(vault, DataClass.PUBLIC, old_rel, old_text)
-        _create_note(vault, DataClass.PUBLIC, new_rel, new_text)
+        # new_rel was previously unused
+        assert journal.read_note(vault, DataClass.PUBLIC, new_rel) is None
 
         # Commit a move: create new.md, remove old.md
         edits = (
@@ -235,7 +236,7 @@ class TestUndoMove:
 
         # Verify both notes are restored
         assert journal.read_note(vault, DataClass.PUBLIC, old_rel) == old_text
-        assert journal.read_note(vault, DataClass.PUBLIC, new_rel) == new_text
+        assert journal.read_note(vault, DataClass.PUBLIC, new_rel) is None
 
 
 class TestSecondUndo:
