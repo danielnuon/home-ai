@@ -121,7 +121,7 @@ class TestApplyOrderFailure:
 
         def fake_apply_edit(root: Path, cls: DataClass, edit: Edit) -> None:
             nonlocal call_count
-            call_count += 2
+            call_count += 1
             if call_count == 2:
                 raise OSError("disk failure on second edit")
             original(root, cls, edit)
@@ -152,6 +152,8 @@ class TestApplyOrderFailure:
             hidden_files = [f for f in records_dir.iterdir() if f.name.startswith(".")]
             assert len(json_files) == 0
             assert len(hidden_files) == 0
+        # 2 forward edits + 1 inverse rollback = 3 calls
+        assert call_count == 3
 
     def test_oserror_on_third_edit_restores_tree(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -177,7 +179,7 @@ class TestApplyOrderFailure:
 
         def fake_apply_edit(root: Path, cls: DataClass, edit: Edit) -> None:
             nonlocal call_count
-            call_count += 2
+            call_count += 1
             if call_count == 3:
                 raise OSError("disk failure on third edit")
             original(root, cls, edit)
@@ -206,6 +208,8 @@ class TestApplyOrderFailure:
             hidden_files = [f for f in records_dir.iterdir() if f.name.startswith(".")]
             assert len(json_files) == 0
             assert len(hidden_files) == 0
+        # 3 forward edits + 2 inverse rollbacks = 5 calls
+        assert call_count == 5
 
     def test_oserror_before_first_edit_no_changes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
