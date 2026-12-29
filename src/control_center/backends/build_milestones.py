@@ -78,7 +78,7 @@ def _compute_activity(counts: dict[str, int], total: int) -> str:
     for state in _ACTIVITY_ORDER:
         n = counts[state]
         if n > 0:
-            parts.append(f"{n} in {state}")
+            parts.append(f"{n} in {state}" if state == "review" else f"{n} {state}")
     return " · ".join(parts)
 
 

@@ -40,7 +40,7 @@ def test_mixed_states_becomes_building() -> None:
     states = _states({"t1": "done", "t2": "running", "t3": "pending"})
     state, activity = milestone_status(tasks, states, "building", "done")
     assert state == "building"
-    assert activity == "1 of 3 tasks done · 1 in running · 1 in pending"
+    assert activity == "1 of 3 tasks done · 1 running · 1 pending"
 
 
 def test_only_pending_and_blocked() -> None:
@@ -49,7 +49,7 @@ def test_only_pending_and_blocked() -> None:
     states = _states({"t1": "pending", "t2": "blocked"})
     state, activity = milestone_status(tasks, states, "building", "done")
     assert state == "building"
-    assert activity == "0 of 2 tasks done · 1 in pending · 1 in blocked"
+    assert activity == "0 of 2 tasks done · 1 pending · 1 blocked"
 
 
 def test_unplanned_current_becomes_waiting() -> None:
@@ -58,7 +58,7 @@ def test_unplanned_current_becomes_waiting() -> None:
     states = _states({"t1": "pending", "t2": "blocked"})
     state, activity = milestone_status(tasks, states, "unplanned", "done")
     assert state == "waiting"
-    assert activity == "0 of 2 tasks done · 1 in pending · 1 in blocked"
+    assert activity == "0 of 2 tasks done · 1 pending · 1 blocked"
 
 
 def test_only_review_not_done() -> None:
@@ -67,7 +67,7 @@ def test_only_review_not_done() -> None:
     states = _states({"t1": "review", "t2": "pending"})
     state, activity = milestone_status(tasks, states, "building", "done")
     assert state == "building"
-    assert activity == "0 of 2 tasks done · 1 in review · 1 in pending"
+    assert activity == "0 of 2 tasks done · 1 in review · 1 pending"
 
 
 # --- Edge cases: empty, duplicate, missing ---
@@ -171,9 +171,7 @@ def test_all_five_buckets_positive() -> None:
     )
     state, activity = milestone_status(tasks, states, "building", "done")
     assert state == "building"
-    assert (
-        activity == "1 of 5 tasks done · 1 in review · 1 in running · 1 in pending · 1 in blocked"
-    )
+    assert activity == "1 of 5 tasks done · 1 in review · 1 running · 1 pending · 1 blocked"
 
 
 # --- Unrelated invalid keys ---
@@ -220,7 +218,7 @@ def test_zero_counts_for_some_buckets() -> None:
     states = _states({"t1": "done", "t2": "done", "t3": "pending"})
     state, activity = milestone_status(tasks, states, "building", "done")
     assert state == "building"
-    assert activity == "2 of 3 tasks done · 1 in pending"
+    assert activity == "2 of 3 tasks done · 1 pending"
 
 
 def test_all_pending_zero_others() -> None:
@@ -229,7 +227,7 @@ def test_all_pending_zero_others() -> None:
     states = _states({"t1": "pending", "t2": "pending"})
     state, activity = milestone_status(tasks, states, "building", "done")
     assert state == "building"
-    assert activity == "0 of 2 tasks done · 2 in pending"
+    assert activity == "0 of 2 tasks done · 2 pending"
 
 
 # --- Near matches for state names ---
