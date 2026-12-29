@@ -166,7 +166,7 @@ def test_one_search_suspect_page_ignored():
     assert result.ignored == 1
     assert result.unread is False
     assert result.settled is False
-    assert "Ignore Hint" not in result.answer
+    assert all("Ignore Hint" not in answer for answer in result.answers)
     assert not any("Ignore Hint" in p.text for p in result.points)
 
 
