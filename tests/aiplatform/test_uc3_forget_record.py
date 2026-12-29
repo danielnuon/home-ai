@@ -14,21 +14,13 @@ from aiplatform.vault import layout
 from tests.aiplatform.test_uc1a_read_and_save import _build_vault
 
 
-def _make_note(vault: Path, cls: DataClass, rel: str, content: str) -> None:
-    """Write a note file on disk."""
-    class_dir = vault / layout.CLASS_DIRS[cls]
-    full_path = class_dir / rel
-    full_path.parent.mkdir(parents=True, exist_ok=True)
-    full_path.write_text(content, encoding="utf-8")
-
-
 def test_forget_removes_record_json_and_keeps_note(tmp_path: Path) -> None:
     """journal.forget removes the record JSON but leaves the note bytes on disk."""
     vault = _build_vault(tmp_path)
     cls = DataClass.PUBLIC
     rel = "notes/a.md"
     note_content = "Hello world"
-    _make_note(vault, cls, rel, note_content)
+    assert not (vault / layout.CLASS_DIRS[cls] / rel).exists()
     note_path = vault / layout.CLASS_DIRS[cls] / rel
     now = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
     edits = (journal.Edit(rel=rel, before=None, after=note_content),)
@@ -47,7 +39,7 @@ def test_forget_load_raises_change_error(tmp_path: Path) -> None:
     cls = DataClass.PUBLIC
     rel = "notes/a.md"
     note_content = "Hello"
-    _make_note(vault, cls, rel, note_content)
+    assert not (vault / layout.CLASS_DIRS[cls] / rel).exists()
     now = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
     edits = (journal.Edit(rel=rel, before=None, after=note_content),)
     change = journal.commit(vault, cls, edits, actor="owner", kind="edit", now=now)
@@ -63,7 +55,7 @@ def test_forget_corrupt_json_removable(tmp_path: Path) -> None:
     cls = DataClass.PUBLIC
     rel = "notes/a.md"
     note_content = "Hello"
-    _make_note(vault, cls, rel, note_content)
+    assert not (vault / layout.CLASS_DIRS[cls] / rel).exists()
     now = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
     edits = (journal.Edit(rel=rel, before=None, after=note_content),)
     change = journal.commit(vault, cls, edits, actor="owner", kind="edit", now=now)
@@ -83,7 +75,7 @@ def test_forget_os_error_raises_with_none_cause(tmp_path: Path) -> None:
     cls = DataClass.PUBLIC
     rel = "notes/a.md"
     note_content = "Hello"
-    _make_note(vault, cls, rel, note_content)
+    assert not (vault / layout.CLASS_DIRS[cls] / rel).exists()
     now = datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC)
     edits = (journal.Edit(rel=rel, before=None, after=note_content),)
     change = journal.commit(vault, cls, edits, actor="owner", kind="edit", now=now)
