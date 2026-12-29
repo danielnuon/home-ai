@@ -42,10 +42,17 @@ function PhaseCard({ phase, focus }: { phase: BuildPhase; focus: boolean }) {
         </span>
         <StatusText value={focus ? BUILDING_NOW : STATE_LABEL[phase.state]} className="small" />
       </div>
-      <p className="small">{phase.summary}</p>
-      <p className="small">
-        {phase.progress}% complete
-      </p>
+      <p className="small">{phase.about}</p>
+      {phase.slices_total !== null && (
+        <div className="stack" style={{ ["--gap" as string]: "var(--space-1)" }}>
+          <span className="progress" aria-hidden="true">
+            <span style={{ transform: `scaleX(${share(phase)})` }} />
+          </span>
+          <span className="muted small">
+            {phase.slices_done} of {phase.slices_total} slices merged
+          </span>
+        </div>
+      )}
       {phase.note && <p className="muted small">{phase.note}</p>}
     </article>
   );
