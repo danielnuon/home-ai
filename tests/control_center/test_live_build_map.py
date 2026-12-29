@@ -20,25 +20,21 @@ def _make_queue(
     available: bool = True,
     problem: str | None = None,
     stale: bool = False,
-    updated: datetime | None = None,
+    updated: datetime = datetime(2026, 12, 27, 10, 0, tzinfo=UTC),
     build_counts: dict[str, int] | None = None,
     build_tasks: dict[str, str] | None = None,
 ) -> LocalQueueOverview:
     """Build a LocalQueueOverview from the empty template with overrides."""
-    if updated is None:
-        updated = datetime(2026, 12, 27, 10, 0, tzinfo=UTC)
     base = empty("absent").model_copy(
         update={
             "available": available,
             "problem": problem,
             "stale": stale,
             "updated": updated,
-            "build_counts": build_counts or {},
+            "build_counts": build_counts,
+            "build_tasks": build_tasks,
         }
     )
-    # Add build_tasks via __dict__ since it is not a real field
-    if build_tasks is not None:
-        base.__dict__["build_tasks"] = build_tasks
     return base
 
 
@@ -87,11 +83,10 @@ def _make_plan() -> BuildProgress:
             tasks=[],
         ),
     ]
-    reported = datetime(2026, 12, 27, 10, 0, tzinfo=UTC)
     roadmap = BuildRoadmap(
         version=1,
         milestones=milestones,
-        reported=reported,
+        reported=None,
     )
     return BuildProgress(
         updated="2026-12-27",
@@ -121,7 +116,7 @@ def _get_live_progress():
 
 
 def test_live_progress_updates_first_milestones_and_reports_updated() -> None:
-    """First call: building milestone with alpha in review, waiting milestone with beta in review."""
+    """First call: building milestone with alpha in review, beta done resulting in verify."""
     live_progress = _get_live_progress()
 
     plan = _make_plan()
@@ -213,7 +208,7 @@ def test_live_progress_unavailable_queue_returns_baseline() -> None:
     live_progress = _get_live_progress()
 
     plan = _make_plan()
-    queue = _make_queue(available=False, problem="absent")
+    queue = _make_queue(available=False, build_counts={"done": 1}, build_tasks={"alpha": "done"})
 
     result = live_progress(plan, queue)
 
@@ -229,7 +224,7 @@ def test_live_progress_stale_queue_returns_baseline() -> None:
     live_progress = _get_live_progress()
 
     plan = _make_plan()
-    queue = _make_queue(stale=True)
+    queue = _make_queue(stale=True, build_counts={"done": 1}, build_tasks={"alpha": "done"})
 
     result = live_progress(plan, queue)
 
@@ -242,7 +237,9 @@ def test_live_progress_problem_queue_returns_baseline() -> None:
     live_progress = _get_live_progress()
 
     plan = _make_plan()
-    queue = _make_queue(problem="queue error")
+    queue = _make_queue(
+        problem="queue error", build_counts={"done": 1}, build_tasks={"alpha": "done"}
+    )
 
     result = live_progress(plan, queue)
 
@@ -255,7 +252,7 @@ def test_live_progress_no_updated_queue_returns_baseline() -> None:
     live_progress = _get_live_progress()
 
     plan = _make_plan()
-    queue = _make_queue(updated=None)
+    queue = _make_queue(updated=None, build_counts={"done": 1}, build_tasks={"alpha": "done"})
 
     result = live_progress(plan, queue)
 
@@ -268,7 +265,7 @@ def test_live_progress_no_counts_queue_returns_baseline() -> None:
     live_progress = _get_live_progress()
 
     plan = _make_plan()
-    queue = _make_queue(build_counts=None)
+    queue = _make_queue(build_counts=None, build_tasks={"alpha": "done"})
 
     result = live_progress(plan, queue)
 
@@ -282,7 +279,7 @@ def test_live_progress_empty_tasks_queue_returns_baseline() -> None:
 
     plan = _make_plan()
     queue = _make_queue(
-        build_counts={"alpha": 0, "beta": 0},
+        build_counts={"done": 1},
         build_tasks={},
     )
 
