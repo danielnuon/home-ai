@@ -54,7 +54,7 @@ class TestFactoryItemValid:
 
     def test_two_valid_items(self):
         """Two valid factory items should both appear in the result."""
-        items = [_valid_item("alpha"), _valid_item("beta")]
+        items = [_valid_item("alpha"), _valid_item("beta", commit="b" * 40)]
         data = _make_data(factory_items=items)
         result = available_update(data)
         assert result is not None
@@ -95,7 +95,7 @@ class TestFactoryItemInvalidList:
                 {
                     "risk": "R0",
                     "audited": True,
-                    "commit": "a" * 40,
+                    "commit": "b" * 40,
                 }
             ]
         )
@@ -110,7 +110,7 @@ class TestFactoryItemInvalidList:
                 {
                     "item": "alpha",
                     "audited": True,
-                    "commit": "a" * 40,
+                    "commit": "b" * 40,
                 }
             ]
         )
@@ -125,7 +125,7 @@ class TestFactoryItemInvalidList:
                 {
                     "item": "alpha",
                     "risk": "R0",
-                    "commit": "a" * 40,
+                    "commit": "b" * 40,
                 }
             ]
         )
@@ -156,7 +156,7 @@ class TestFactoryItemInvalidList:
                     "item": "alpha",
                     "risk": "R0",
                     "audited": True,
-                    "commit": "a" * 40,
+                    "commit": "b" * 40,
                     "extra": True,
                 }
             ]
@@ -205,7 +205,7 @@ class TestFactoryItemInvalidList:
                     "item": "alpha",
                     "risk": "R9",
                     "audited": True,
-                    "commit": "a" * 40,
+                    "commit": "b" * 40,
                 }
             ]
         )
@@ -221,7 +221,7 @@ class TestFactoryItemInvalidList:
                     "item": "alpha",
                     "risk": "R0",
                     "audited": 1,
-                    "commit": "a" * 40,
+                    "commit": "b" * 40,
                 }
             ]
         )
@@ -237,7 +237,7 @@ class TestFactoryItemInvalidList:
                     "item": "alpha",
                     "risk": "R0",
                     "audited": "true",
-                    "commit": "a" * 40,
+                    "commit": "b" * 40,
                 }
             ]
         )
@@ -278,7 +278,7 @@ class TestFactoryItemInvalidList:
                     "item": "beta",
                     "risk": "R0",
                     "audited": "yes",
-                    "commit": "a" * 40,
+                    "commit": "b" * 40,
                 },
             ]
         )
