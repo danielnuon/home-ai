@@ -255,6 +255,29 @@ def _stale(updated: datetime | None, tasks: list[QueueTask], now: datetime) -> b
     return now - updated > STALE_AFTER
 
 
+def _next_check(
+    stale: bool,
+    updated: datetime | None,
+    tasks: list[QueueTask],
+    now: datetime,
+) -> datetime | None:
+    """Compute the next time to check the export again.
+
+    Returns None when the report is stale or missing an update.
+    Schedules now + ((updated - now) - FUTURE_SLACK) when updated is too far ahead.
+    Schedules now + 1 minute for running jobs.
+    Otherwise schedules updated + STALE_AFTER.
+    """
+    if stale or updated is None:
+        return None
+    diff = updated - now
+    if diff > FUTURE_SLACK:
+        return now + (diff - FUTURE_SLACK)
+    if any(t.state == "running" and not t.overdue for t in tasks):
+        return now + timedelta(minutes=1)
+    return updated + STALE_AFTER
+
+
 def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
     """The page from a decoded export; raises ValueError or ValidationError on a bad shape.
 
@@ -358,15 +381,7 @@ class FileLocalQueue:
             overview = self.overview()
             stale = overview.stale
             updated = overview.updated
-            next_check: datetime | None
-            if stale or updated is None:
-                next_check = None
-            elif updated > now + FUTURE_SLACK:
-                next_check = updated - FUTURE_SLACK
-            elif any(t.state == "running" and not t.overdue for t in overview.tasks):
-                next_check = now + timedelta(minutes=1)
-            else:
-                next_check = updated + STALE_AFTER
+            next_check = _next_check(stale, updated, overview.tasks, now)
             self._cache = (marker, stale, next_check)
         else:
             marker, stale, next_check = self._cache
@@ -374,13 +389,6 @@ class FileLocalQueue:
                 overview = self.overview()
                 stale = overview.stale
                 updated = overview.updated
-                if stale or updated is None:
-                    next_check = None
-                elif updated > now + FUTURE_SLACK:
-                    next_check = updated - FUTURE_SLACK
-                elif any(t.state == "running" and not t.overdue for t in overview.tasks):
-                    next_check = now + timedelta(minutes=1)
-                else:
-                    next_check = updated + STALE_AFTER
+                next_check = _next_check(stale, updated, overview.tasks, now)
                 self._cache = (marker, stale, next_check)
         return f"{int(stale)}:{marker}"
