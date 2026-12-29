@@ -279,6 +279,8 @@ class TestStopAfterOneSearch:
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
+            if req["op"] == "open":
+                return _open_reply({"url": req["url"], "title": "Oak", "text": "Fresh"})
             return _search_reply(
                 req["query"],
                 [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
@@ -290,7 +292,8 @@ class TestStopAfterOneSearch:
         assert len(write_calls) == 2
         assert len(call_calls) == 2
         searches = [c for c in call_calls if c["op"] == "search"]
-        assert len(searches) == 2
+        assert len(searches) == 1
+        assert [c["op"] for c in call_calls] == ["search", "open"]
 
     def test_stop_on_kind_none(self) -> None:
         """A kind-None reply from the writer stops the loop."""
@@ -313,6 +316,8 @@ class TestStopAfterOneSearch:
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
+            if req["op"] == "open":
+                return _open_reply({"url": req["url"], "title": "Oak", "text": "Fresh"})
             return _search_reply(
                 req["query"],
                 [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
@@ -324,7 +329,8 @@ class TestStopAfterOneSearch:
         assert len(write_calls) == 2
         assert len(call_calls) == 2
         searches = [c for c in call_calls if c["op"] == "search"]
-        assert len(searches) == 2
+        assert len(searches) == 1
+        assert [c["op"] for c in call_calls] == ["search", "open"]
 
     def test_stop_on_kind_weather(self) -> None:
         """A kind-weather reply from the writer stops the loop."""
@@ -347,6 +353,8 @@ class TestStopAfterOneSearch:
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
+            if req["op"] == "open":
+                return _open_reply({"url": req["url"], "title": "Oak", "text": "Fresh"})
             return _search_reply(
                 req["query"],
                 [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
@@ -358,7 +366,8 @@ class TestStopAfterOneSearch:
         assert len(write_calls) == 2
         assert len(call_calls) == 2
         searches = [c for c in call_calls if c["op"] == "search"]
-        assert len(searches) == 2
+        assert len(searches) == 1
+        assert [c["op"] for c in call_calls] == ["search", "open"]
 
     def test_stop_on_two_malformed_replies(self) -> None:
         """Two malformed replies from the writer stop the loop."""
@@ -381,6 +390,8 @@ class TestStopAfterOneSearch:
 
         def call(req: dict[str, Any]) -> dict[str, Any]:
             call_calls.append(req)
+            if req["op"] == "open":
+                return _open_reply({"url": req["url"], "title": "Oak", "text": "Fresh"})
             return _search_reply(
                 req["query"],
                 [{"url": "https://example.com/a", "title": "Oak", "text": "Fresh"}],
@@ -389,10 +400,11 @@ class TestStopAfterOneSearch:
         rounds = Rounds(write=write, reader=reader, call=call, clock=lambda: 0.0)
         rounds.run(["owner question"], [], date(2026, 1, 2))
 
-        assert len(write_calls) == 2
+        assert len(write_calls) == 3
         assert len(call_calls) == 2
         searches = [c for c in call_calls if c["op"] == "search"]
-        assert len(searches) == 2
+        assert len(searches) == 1
+        assert [c["op"] for c in call_calls] == ["search", "open"]
 
 
 class TestPreserveFirstAnswers:
