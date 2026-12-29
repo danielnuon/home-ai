@@ -10,15 +10,19 @@ import datetime as dt
 import json
 import os
 import sqlite3
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from aiplatform.personal import vault_source
 from aiplatform.personal.brief import Brief, collect
 from aiplatform.personal.brief_inputs import Sources, gather
 from aiplatform.personal.brief_render import plain_lines, render, summary
 from aiplatform.personal.store import DEFAULT_PATH, Records, migrate
 from aiplatform.personal.weekly import WeeklyReview, collect_weekly, render_weekly, weekly_summary
+from aiplatform.vault import cutover
+from aiplatform.vault.notes import Note
 
 BRIEF_DIR = DEFAULT_PATH.parent / "briefs"
 KEEP = 14
@@ -106,6 +110,7 @@ def run_daily(
     db: Path = DEFAULT_PATH,
     folder: Path = BRIEF_DIR,
     sources: Sources | None = None,
+    vault: Callable[[], tuple[Note, ...] | None] = vault_source.open_notes,
 ) -> str:
     """Collect, write and describe today's brief.
 
@@ -115,14 +120,28 @@ def run_daily(
         folder: The briefs folder.
         sources: The gate and ``tasks.db`` for approvals, threads and away mode (decision 231);
             None reads neither, which gives a brief from ``personal.db`` alone.
+        vault: The vault note source callable; defaults to
+            :func:`vault_source.open_notes`.
 
     Returns:
         The run's one-line outcome.
     """
     inputs = gather(today, sources or Sources(gate=None, tasks_db=None))
+    moved = cutover.moved(db.parent / cutover.MARKER.name)
     records = open_read_only(db)
     try:
-        brief = collect(records, inputs)
+        if not moved:
+            brief = collect(records, inputs)
+        else:
+            slim = vault_source.principals_only(records)
+            try:
+                brief = collect(slim, inputs)
+            finally:
+                slim.conn.close()
+            owner = slim.conn.execute(
+                "SELECT id, display_name FROM principals WHERE relationship = 'self'"
+            ).fetchone()
+            brief = vault_source.add_notes(brief, vault(), today, owner)
     finally:
         records.conn.close()
     write_brief(brief, folder)
