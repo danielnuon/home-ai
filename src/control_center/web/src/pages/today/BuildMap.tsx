@@ -11,12 +11,7 @@ import { FilterBar } from "../../components/FilterMenu";
 import { Swap } from "../../components/Reflow";
 import { clockTime } from "../../design/time";
 
-import {
-  milestoneCounts,
-  milestoneGroups,
-  MILESTONE_LABELS,
-  selectMilestones,
-} from "./milestones";
+import { milestoneCounts, milestoneGroups, MILESTONE_LABELS, selectMilestones } from "./milestones";
 import type { BuildScope, Milestone } from "./milestones";
 import { MilestoneGroup } from "./MilestoneGroup";
 import { MilestoneSummary } from "./MilestoneSummary";
@@ -57,26 +52,14 @@ function MilestoneGroupCards({
   return (
     <>
       {groups.map(([title, items]) => (
-        <MilestoneGroup
-          key={title}
-          title={title}
-          items={items}
-          remaining={remaining}
-        />
+        <MilestoneGroup key={title} title={title} items={items} remaining={remaining} />
       ))}
-      {scope === "full" &&
-        laterRows.some((row) => !remaining || row.state !== "done") && (
-          <>
-            <p className="muted small">
-              Later and optional · outside the totals
-            </p>
-            <MilestoneGroup
-              title="Later and optional"
-              items={laterRows}
-              remaining={remaining}
-            />
-          </>
-        )}
+      {scope === "full" && laterRows.some((row) => !remaining || row.state !== "done") && (
+        <>
+          <p className="muted small">Later and optional · outside the totals</p>
+          <MilestoneGroup title="Later and optional" items={laterRows} remaining={remaining} />
+        </>
+      )}
     </>
   );
 }
@@ -124,9 +107,7 @@ export function BuildMap({ roadmap, context }: BuildMapProps) {
                 : "Everyday essentials only."}
             </p>
             {roadmap.reported ? (
-              <p className="muted tiny">
-                Queue updated at {clockTime(roadmap.reported)}
-              </p>
+              <p className="muted tiny">Queue updated at {clockTime(roadmap.reported)}</p>
             ) : (
               <p className="muted tiny">Plan only · no fresh queue report</p>
             )}
@@ -138,14 +119,9 @@ export function BuildMap({ roadmap, context }: BuildMapProps) {
             remaining={remaining}
             scope={scope}
           />
-          {remaining &&
-            groups.every(([, items]) =>
-              items.every((m) => m.state === "done"),
-            ) && (
-              <p className="muted small">
-                All milestones in this view are done.
-              </p>
-            )}
+          {remaining && groups.every(([, items]) => items.every((m) => m.state === "done")) && (
+            <p className="muted small">All milestones in this view are done.</p>
+          )}
         </div>
       </Swap>
     </div>
