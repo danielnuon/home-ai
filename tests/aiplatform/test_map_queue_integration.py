@@ -2,7 +2,6 @@
 
 import collections
 import sys
-import types
 from pathlib import Path
 from typing import Any
 
@@ -10,9 +9,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
 import task_queue as tq
-
-# Minimal build_evidence stub for test integration.
-tq.build_evidence = types.ModuleType("build_evidence")
 
 
 def _public_code_task(
@@ -49,7 +45,6 @@ def test_export_view_with_allowlisted_targets(
         tq.build_evidence,
         "release_targets",
         lambda: allowed_ids,
-        raising=False,
     )
 
     q = tq.Queue(tmp_path / "queue")
@@ -129,6 +124,9 @@ def test_export_view_with_allowlisted_targets(
     # Counts and by_id must cover all input rows
     assert set(by_id.keys()) == {t["id"] for t in all_rows}
 
+    # Two hidden jobs drop out of the initial counts
+    assert view["counts"] == {"review": 612, "pending": 3, "done": 1}
+
 
 def test_export_view_empty_allowlist_omits_build_tasks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -141,7 +139,6 @@ def test_export_view_empty_allowlist_omits_build_tasks(
         tq.build_evidence,
         "release_targets",
         lambda: allowed_ids,
-        raising=False,
     )
 
     q = tq.Queue(tmp_path / "queue")
