@@ -288,3 +288,9 @@
 .map-item p {
   margin: 0;
 }
+
+/* Maintain readable contrast when Remaining only is active (spec 9c) */
+.build-map .filter-button[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
