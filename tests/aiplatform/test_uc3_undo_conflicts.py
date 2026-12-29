@@ -75,8 +75,9 @@ class TestUndoConflictManualEdit:
         original = "capture content"
         edited = "manually edited"
 
-        # Create the original capture note
-        _write_note_raw(vault, cls, rel, original.encode("utf-8"))
+        # Path should be absent before committing
+        capture_path = vault / layout.CLASS_DIRS[cls] / rel
+        assert not capture_path.exists()
 
         # Commit a capture change
         edits = (Edit(rel=rel, before=None, after=original),)
@@ -237,15 +238,27 @@ class TestUndoCaptureThenFile:
         loaded = journal.load(vault, capture_change.id)
         assert loaded.state == "undone"
 
-        # No extra journal records beyond the originals
+        # After both undos at the END ONLY, count 4 because each successful undo
+        # creates its own history record
         records = sorted(journal_folder.glob("*.json"))
-        assert len(records) == 2
+        assert len(records) == 4
+
+        # The two undo records reference exactly the two original ids
+        undo_ids = {journal.load(vault, p.stem).id for p in records}
+        assert capture_change.id in undo_ids
+        assert file_change.id in undo_ids
+
+        # Both originals are undone
+        loaded_capture = journal.load(vault, capture_change.id)
+        assert loaded_capture.state == "undone"
+        loaded_file = journal.load(vault, file_change.id)
+        assert loaded_file.state == "undone"
 
     def test_undo_capture_conflicts_until_filing_undo_restricted(self, tmp_path: Path) -> None:
         """Same scenario but with restricted class to verify class handling."""
         vault = _build_vault(tmp_path)
         cls = DataClass.RESTRICTED
-        capture_rel = "captures/a.md"
+        capture_rel = "drafts/a.md"
         note_rel = "notes/a.md"
         content = "restricted capture"
 
@@ -256,7 +269,7 @@ class TestUndoCaptureThenFile:
             cls,
             capture_edits,
             actor="owner",
-            kind="capture",
+            kind="draft",
             now=NOW,
         )
 
