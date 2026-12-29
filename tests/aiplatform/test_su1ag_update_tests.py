@@ -155,6 +155,7 @@ class TestConstants:
         assert tq.CODE_PATHS == [
             "config/factory/",
             "scripts/local-coder/",
+            "src/control_center/data/build_progress.json",
             ":(exclude)scripts/local-coder/tasks/",
             ":(exclude)scripts/local-coder/README.md",
         ]
@@ -261,3 +262,47 @@ class TestUpdateReady:
         worktree = Path("/fake/worktree")
         result = tq.update_ready(worktree)
         assert result is None
+
+
+class TestSameCodeCommits:
+    """Tests for same_code_commits."""
+
+    def test_parent_excluded_when_new_path_differs(self, monkeypatch: Any) -> None:
+        """Parent is excluded when the new build_progress.json path differs."""
+        tip = "a" * 40
+        parent = "b" * 40
+        worktree = Path("/fake/worktree")
+        calls: list[tuple[list[str], dict[str, Any]]] = []
+
+        def _record(*args: Any, **kwargs: Any) -> Any:
+            calls.append((list(args[0]), kwargs))
+            cmd = args[0]
+            if cmd[3] == "rev-list":
+                return _fake_result(0, f"{tip}\n{parent}\n")
+            # diff command
+            try:
+                dash_idx = cmd.index("--")
+                paths_after_dash = cmd[dash_idx + 1 :]
+                if "src/control_center/data/build_progress.json" in paths_after_dash:
+                    return _fake_result(1)
+            except ValueError:
+                pass
+            return _fake_result(0)
+
+        monkeypatch.setattr(tq.subprocess, "run", _record)
+        result = tq.same_code_commits(worktree, tip)
+
+        # Parent should not be in result because diff returned 1 (changes)
+        assert result == [tip]
+        # Verify the diff call had the literal build_progress.json path
+        diff_calls = [c for c in calls if c[0][3] == "diff"]
+        assert len(diff_calls) == 1
+        cmd = diff_calls[0][0]
+        dash_idx = cmd.index("--")
+        paths_after_dash = cmd[dash_idx + 1 :]
+        assert "src/control_center/data/build_progress.json" in paths_after_dash
+        # Verify the exclusion for tasks is present
+        assert ":(exclude)scripts/local-coder/tasks/" in paths_after_dash
+        # No real git, network, or credential access
+        for call_args, _ in calls:
+            assert "git" in call_args[0]
