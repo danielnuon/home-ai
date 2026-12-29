@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aiplatform.aivault.changes import FOLDER, Change, Edit, save
+from aiplatform.aivault.changes import FOLDER, Change, ChangeConflictError, Edit, save
 from aiplatform.aivault.changes import undo as journal_undo
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault import layout
@@ -74,7 +74,7 @@ class TestPartialGuard:
         assert new_content == "DIFFERENT"
 
         # Undo should raise ChangeConflictError
-        with pytest.raises(Exception, match=r"That note changed or moved since then"):
+        with pytest.raises(ChangeConflictError, match=r"The note changed or moved since then"):
             journal_undo(vault, change_id, actor="owner", now=now)
 
         # Both files must be left untouched
