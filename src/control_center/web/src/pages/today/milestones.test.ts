@@ -3,12 +3,7 @@
  */
 import { expect, test } from "vitest";
 import type { Milestone } from "./milestones";
-import {
-  MILESTONE_LABELS,
-  milestoneCounts,
-  milestoneGroups,
-  selectMilestones,
-} from "./milestones";
+import { MILESTONE_LABELS, milestoneCounts, milestoneGroups, selectMilestones } from "./milestones";
 
 /** Build a minimal Milestone fixture with unique string fields. */
 function makeMilestone(override: Partial<Milestone> = {}): Milestone {
@@ -94,9 +89,7 @@ test("milestoneCounts: zero items", () => {
 });
 
 test("milestoneCounts: one complete row", () => {
-  const items: Milestone[] = [
-    makeMilestone({ state: "done", id: "c1" }),
-  ];
+  const items: Milestone[] = [makeMilestone({ state: "done", id: "c1" })];
   const counts = milestoneCounts(items);
   expect(counts).toEqual({
     total: 1,
@@ -141,12 +134,12 @@ test("milestoneGroups: preserves first-occurrence group order", () => {
   ];
   const groups = milestoneGroups(items);
   expect(groups).toHaveLength(3);
-  expect(groups[0][0]).toBe("alpha");
-  expect(groups[1][0]).toBe("beta");
-  expect(groups[2][0]).toBe("gamma");
-  expect(groups[0][1]).toHaveLength(2);
-  expect(groups[0][1][0].id).toBe("g1");
-  expect(groups[0][1][1].id).toBe("g3");
+  expect(groups[0]?.[0]).toBe("alpha");
+  expect(groups[1]?.[0]).toBe("beta");
+  expect(groups[2]?.[0]).toBe("gamma");
+  expect(groups[0]?.[1]).toHaveLength(2);
+  expect(groups[0]?.[1][0]?.id).toBe("g1");
+  expect(groups[0]?.[1][1]?.id).toBe("g3");
 });
 
 test("milestoneGroups: noncontiguous repeated group names preserve first group and item order", () => {
@@ -159,15 +152,15 @@ test("milestoneGroups: noncontiguous repeated group names preserve first group a
   ];
   const groups = milestoneGroups(items);
   expect(groups).toHaveLength(3);
-  expect(groups[0][0]).toBe("x");
-  expect(groups[1][0]).toBe("y");
-  expect(groups[2][0]).toBe("z");
-  expect(groups[0][1]).toHaveLength(2);
-  expect(groups[0][1][0].id).toBe("nx1");
-  expect(groups[0][1][1].id).toBe("nx2");
-  expect(groups[1][1]).toHaveLength(2);
-  expect(groups[1][1][0].id).toBe("ny1");
-  expect(groups[1][1][1].id).toBe("ny2");
+  expect(groups[0]?.[0]).toBe("x");
+  expect(groups[1]?.[0]).toBe("y");
+  expect(groups[2]?.[0]).toBe("z");
+  expect(groups[0]?.[1]).toHaveLength(2);
+  expect(groups[0]?.[1][0]?.id).toBe("nx1");
+  expect(groups[0]?.[1][1]?.id).toBe("nx2");
+  expect(groups[1]?.[1]).toHaveLength(2);
+  expect(groups[1]?.[1][0]?.id).toBe("ny1");
+  expect(groups[1]?.[1][1]?.id).toBe("ny2");
 });
 
 test("milestoneGroups: includes __proto__ as ordinary group name", () => {
@@ -177,8 +170,8 @@ test("milestoneGroups: includes __proto__ as ordinary group name", () => {
   ];
   const groups = milestoneGroups(items);
   expect(groups).toHaveLength(2);
-  expect(groups[0][0]).toBe("__proto__");
-  expect(groups[1][0]).toBe("normal");
+  expect(groups[0]?.[0]).toBe("__proto__");
+  expect(groups[1]?.[0]).toBe("normal");
 });
 
 test("selectMilestones: input stays unchanged", () => {
