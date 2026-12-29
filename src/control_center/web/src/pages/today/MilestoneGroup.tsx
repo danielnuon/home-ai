@@ -8,11 +8,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Reveal } from "../../components/Reflow";
 import type { Milestone } from "./milestones";
-import {
-  MILESTONE_LABELS,
-  milestoneCounts,
-  selectMilestones,
-} from "./milestones";
+import { MILESTONE_LABELS, milestoneCounts } from "./milestones";
 
 interface MilestoneGroupProps {
   title: string;
@@ -39,16 +35,10 @@ function MilestoneRow({ item }: { item: Milestone }) {
 }
 
 /** A collapsible group of milestones with a progress meter. */
-export function MilestoneGroup({
-  title,
-  items,
-  remaining,
-}: MilestoneGroupProps) {
+export function MilestoneGroup({ title, items, remaining }: MilestoneGroupProps) {
   const [open, setOpen] = useState(false);
-  const { total } = milestoneCounts(items);
-  const visible = remaining ? selectMilestones(items, "first") : items;
-  const doneVisible = remaining ? visible.filter((i) => i.state === "done") : [];
-  const doneCount = doneVisible.length;
+  const { total, done: doneCount } = milestoneCounts(items);
+  const visible = remaining ? items.filter((item) => item.state !== "done") : items;
 
   if (visible.length === 0) return null;
 
@@ -64,11 +54,7 @@ export function MilestoneGroup({
         <small aria-label={`${doneCount} of ${total} done`}>
           {doneCount}/{total}
         </small>
-        {open ? (
-          <ChevronDown aria-hidden="true" />
-        ) : (
-          <ChevronRight aria-hidden="true" />
-        )}
+        {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
       </button>
       <div className="map-meter" aria-hidden="true">
         <span style={{ transform: `scaleX(${total ? doneCount / total : 0})` }} />
