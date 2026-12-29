@@ -42,17 +42,10 @@ function PhaseCard({ phase, focus }: { phase: BuildPhase; focus: boolean }) {
         </span>
         <StatusText value={focus ? BUILDING_NOW : STATE_LABEL[phase.state]} className="small" />
       </div>
-      <p className="small">{phase.about}</p>
-      {phase.slices_total !== null && (
-        <div className="stack" style={{ ["--gap" as string]: "var(--space-1)" }}>
-          <span className="progress" aria-hidden="true">
-            <span style={{ transform: `scaleX(${share(phase)})` }} />
-          </span>
-          <span className="muted small">
-            {phase.slices_done} of {phase.slices_total} slices merged
-          </span>
-        </div>
-      )}
+      <p className="small">{phase.summary}</p>
+      <p className="small">
+        {phase.progress}% complete
+      </p>
       {phase.note && <p className="muted small">{phase.note}</p>}
     </article>
   );
@@ -61,20 +54,22 @@ function PhaseCard({ phase, focus }: { phase: BuildPhase; focus: boolean }) {
 /** The phases, grouped by state, the focus first. */
 function Phases({ progress }: { progress: BuildProgress }) {
   const { done, total } = doneCount(progress);
+  const focus = (
+    <div className="card stack build-card">
+      <Focus progress={progress} />
+      {progress.focus.note && <p className="muted small">{progress.focus.note}</p>}
+      {!progress.roadmap && <PhaseRail progress={progress} />}
+      {!progress.roadmap && (
+        <span className="muted small">
+          {done} of {total} required phases done
+        </span>
+      )}
+      <BuildQueue />
+    </div>
+  );
   return (
     <>
-      <div className="card stack build-card">
-        <Focus progress={progress} />
-        {progress.focus.note && <p className="muted small">{progress.focus.note}</p>}
-        {!progress.roadmap && <PhaseRail progress={progress} />}
-        {!progress.roadmap && (
-          <span className="muted small">
-            {done} of {total} required phases done
-          </span>
-        )}
-        <BuildQueue />
-      </div>
-      {progress.roadmap && <BuildMap roadmap={progress.roadmap} />}
+      {progress.roadmap ? <BuildMap roadmap={progress.roadmap} context={focus} /> : focus}
       {progress.next.length > 0 && (
         <Section title="Next steps">
           <ul className="build-list small">
