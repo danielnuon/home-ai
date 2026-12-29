@@ -38,8 +38,8 @@ def _write_note_raw(vault: Path, cls: DataClass, rel: str, data: bytes) -> None:
 @pytest.mark.parametrize(
     "case,before,after,rel",
     [
-        ("new_note", None, "next new content", "drafts/new-note.md"),
-        ("replace", "old content", "next new content", "drafts/new-note.md"),
+        ("new_note", None, "next new content", "notes/new-note.md"),
+        ("replace", "old content", "next new content", "notes/new-note.md"),
     ],
 )
 def test_partial_write_cleans_up(
@@ -71,7 +71,7 @@ def test_partial_write_cleans_up(
 
     changes._write_all = mock_write_all
     try:
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match="partial write"):
             changes.commit(
                 vault,
                 cls,
@@ -83,13 +83,20 @@ def test_partial_write_cleans_up(
     finally:
         changes._write_all = original_write_all
 
+    assert call_count == 1
+
     class_dir = vault / layout.CLASS_DIRS[cls]
     note_path = class_dir / rel
 
-    assert not note_path.exists(), f"new note should not exist: {case}"
-
-    if before is not None:
+    if before is None:
+        assert not note_path.exists(), f"new note should not exist: {case}"
+    else:
+        assert note_path.is_file(), f"note should exist as file: {case}"
         assert note_path.read_bytes() == before.encode(), "old bytes should be unchanged"
+
+    assert not any(p.name.startswith(".") for p in note_path.parent.iterdir()), (
+        "no dot files should remain in note directory"
+    )
 
     system_dir = vault / layout.SYSTEM
     changes_dir = system_dir / changes.FOLDER
