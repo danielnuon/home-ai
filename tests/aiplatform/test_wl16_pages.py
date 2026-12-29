@@ -390,13 +390,13 @@ def test_open_second_then_first_same_query() -> None:
 
     def reader_faker(msgs: list[dict[str, str]]) -> str:
         history.append({"reader": msgs})
-        settled = second_settled and len(open_calls) == 1
+        settled = bool(second_settled and len(open_calls) == 1)
         return _reader_reply_for_search(
             "found",
             [{"text": "oak is a tree", "source": 1}],
             False,
             settled,
-            [2, 1],
+            [] if len(open_calls) > 0 else [2, 1],
         )
 
     rounds = Rounds(
@@ -443,14 +443,15 @@ def test_if_second_settles_do_not_open_first() -> None:
 
     def reader_faker(msgs: list[dict[str, str]]) -> str:
         history.append({"reader": msgs})
-        settled = settled_count[0]
+        settled = bool(settled_count[0])
+        open_list = [2] if not settled else []
         settled_count[0] += 1
         return _reader_reply_for_search(
             "found",
             [{"text": "oak is a tree", "source": 1}],
             False,
             settled,
-            [2],
+            open_list,
         )
 
     rounds = Rounds(
@@ -464,6 +465,7 @@ def test_if_second_settles_do_not_open_first() -> None:
     assert isinstance(result, Found)
     assert len(open_calls) == 1
     assert open_calls[0]["url"] == "https://example.com/b"
+    assert result.settled is True
 
 
 # ---------------------------------------------------------------------------
