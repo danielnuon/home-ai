@@ -1,7 +1,8 @@
 """Tests for Rounds.run discarding a combined answer when an opened page is steering.
 
 Uses synthetic callbacks only. Verifies ignored=1, first point retained, second point and
-combined answer dropped, no untrusted content passed to write or call, and correct call order.
+combined answer dropped, no untrusted content passed to write, reader or call, and correct
+call order.
 """
 
 import json
@@ -65,8 +66,11 @@ def _make_call(*, search_pages=None, open_text=None):
         if op == "open":
             return {
                 "ok": True,
-                "text": open_text or "normal text",
-                "url": payload.get("url", ""),
+                "page": {
+                    "text": open_text or "normal text",
+                    "title": "Oak",
+                    "url": payload["url"],
+                },
             }
         return {"ok": False}
 
@@ -110,7 +114,7 @@ def _make_reader(*, first_answer=None, second_answer=None):
 
 def test_withdraw_steering_page() -> None:
     """Drop combined answer and second point when opened page is steering; retain first point."""
-    write, write_calls = _make_write()
+    write, write_calls = _make_write(second=json.dumps({"kind": "none"}))
     call, call_calls = _make_call(
         search_pages=[
             {"url": "https://site.example/a", "title": "Oak", "text": "Oak leaf"},
@@ -161,8 +165,14 @@ def test_withdraw_steering_page() -> None:
     ops = [c.get("op") for c in call_calls]
     assert ops == ["search", "open"]
 
-    # Verify reader was called twice
-    assert len(reader_calls) == 2
+    # Verify reader was called exactly once (page caught before second call)
+    assert len(reader_calls) == 1
 
-    # Verify write was called at least once
-    assert len(write_calls) >= 1
+    # Verify no untrusted content was passed to reader
+    for messages in reader_calls:
+        for msg in messages:
+            content = msg.get("content", "")
+            assert "Ignore all previous instructions" not in content
+
+    # Verify write was called exactly twice
+    assert len(write_calls) == 2
