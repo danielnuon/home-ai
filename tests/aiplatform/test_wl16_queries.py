@@ -133,9 +133,9 @@ class TestThreeSearchRun:
             idx = len(reader_calls)
             replies = [
                 ("oak is a tree", [{"text": "oak is a deciduous tree", "source": 1}], False, [1]),
-                ("", [], False, []),
+                ("oak page", [], False, []),
                 ("acorn grows on oak", [{"text": "acorn is an oak nut", "source": 1}], False, [1]),
-                ("", [], False, []),
+                ("acorn page", [], False, []),
                 (
                     "wood is material from oak",
                     [{"text": "oak wood is strong", "source": 1}],
@@ -540,7 +540,7 @@ class TestNoRepeatedReading:
         rounds.run(["owner question"], [], date(2026, 1, 2))
 
         assert len(reader_calls) == 2
-        assert len(write_calls) == 2
+        assert len(write_calls) == 3
         searches = [c for c in call_calls if c["op"] == "search"]
         opens = [c for c in call_calls if c["op"] == "open"]
         assert len(searches) == 2
