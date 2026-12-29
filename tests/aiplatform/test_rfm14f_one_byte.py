@@ -1,0 +1,33 @@
+"""Tests for one-byte-at-a-time writes in scan export (rfm14f)."""
+
+import os
+import unittest.mock
+from pathlib import Path
+
+from aiplatform.jobs.scan_export import ScanExport, to_text, write
+
+
+def test_one_byte_at_a_time(tmp_path: Path) -> None:
+    """Each os.write call writes exactly one byte; file must be correct."""
+    export = ScanExport(
+        repo="r",
+        commit="a" * 40,
+        scanned="2024-01-01T00:00:00+00:00",
+        incomplete=(),
+        records=(),
+    )
+    path = tmp_path / "export.txt"
+    expected = to_text(export).encode()
+    real_os_write = os.write
+    n = 0
+
+    def one_byte_write(fd: int, data: bytes) -> int:
+        nonlocal n
+        n += 1
+        return real_os_write(fd, data[:1])
+
+    with unittest.mock.patch("os.write", one_byte_write):
+        write(path, export)
+    assert n == len(expected)
+    assert path.read_bytes() == expected
+    assert list(tmp_path.iterdir()) == [path]
