@@ -260,6 +260,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **Change records in the vault**: records in `aivault/changes.py` (uc1) can be saved, checked
   and listed locally. Applying changes, undo, the service routes and Brain wiring are still pending.
   No live files were migrated.
+  uc2 records each note before writing it so undo can restore the pre-change version.
+  uc3 rolls back safe partial edits, refuses to overwrite a newer manual edit on undo,
+  and supports forgetting a record without removing the note. Applying this to new captures
+  and wiring the service and Brain controls remain pending. No migration or live validation
+  is claimed.
 - Two more vault gaps have contracts and task specs. `fc1a` to `fc3` let the Owner file a capture
   from Brain: the vault service moves the note to its place and never replaces one
   (`aivault/filing.py`). `uc1` to `uc5` add a change journal (`aivault/changes.py`): the vault service
