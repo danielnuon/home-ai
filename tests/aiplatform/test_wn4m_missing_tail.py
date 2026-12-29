@@ -243,6 +243,30 @@ class TestTailNoLeakedDescriptors:
             _patched_tail(path)
         assert len(close_calls) == 1
 
+    def test_close_raises_OSError_then_AssertionError(self, tmp_path: Path) -> None:
+        """First close with saved original then raises OSError; second raises AssertionError.
+
+        C2: Close once - the second close must not happen.
+        """
+        close_count = [0]
+
+        _orig_close = os.close
+
+        def failing_close(fd):
+            close_count[0] += 1
+            if close_count[0] == 1:
+                return _orig_close(fd)
+            raise AssertionError("second close")
+
+        def failing_read(fd, size):
+            raise OSError("read failed")
+
+        path = tmp_path / "close_err.jsonl"
+        _write_file(path, b"x" * 100)
+        with patch("os.read", failing_read), patch("os.close", failing_close):
+            _patched_tail(path)
+        assert close_count[0] == 1
+
     def test_close_called_exactly_once_non_regular(self, tmp_path: Path) -> None:
         """Non-regular file path: close called exactly once."""
         close_calls = []
@@ -273,11 +297,20 @@ class TestTailRowsIntegration:
         """tail_rows skips incomplete first line after cut."""
         path = tmp_path / "cut.jsonl"
         lines = [b'{"a": 1}\n', b'{"b": 2}\n', b'{"c": 3}\n']
-        data = b"".join(lines) * 5  # 210 bytes
+        data = b"".join(lines) * 5  # 135 bytes
         _write_file(path, data)
         result = _patched_tail_rows(path)
         # Last 64 bytes with cut, first line dropped
         assert isinstance(result, list)
+        assert result == [
+            {"c": 3},
+            {"a": 1},
+            {"b": 2},
+            {"c": 3},
+            {"a": 1},
+            {"b": 2},
+            {"c": 3},
+        ]
 
     def test_tail_rows_empty(self, tmp_path: Path) -> None:
         """tail_rows returns empty list for empty file."""
