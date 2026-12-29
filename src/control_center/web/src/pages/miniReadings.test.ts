@@ -6,19 +6,19 @@ import { describe, expect, it } from "vitest";
 import { fraction, gib, percent, sampleState, swapText } from "./miniReadings";
 
 describe("sampleState", () => {
-  it("returns stale at exactly 90000ms old", () => {
+  it("returns fresh at exactly 90000ms old", () => {
     const now = Date.now();
     const stamp = new Date(now - 90000).toISOString();
+    expect(sampleState(stamp, now)).toBe("fresh");
+  });
+
+  it("returns stale at 90001ms old", () => {
+    const now = Date.now();
+    const stamp = new Date(now - 90001).toISOString();
     expect(sampleState(stamp, now)).toBe("stale");
   });
 
-  it("returns missing at 90001ms old", () => {
-    const now = Date.now();
-    const stamp = new Date(now - 90001).toISOString();
-    expect(sampleState(stamp, now)).toBe("missing");
-  });
-
-  it("returns missing when 5000ms ahead", () => {
+  it("returns fresh when 5000ms ahead", () => {
     const now = Date.now();
     const stamp = new Date(now + 5000).toISOString();
     expect(sampleState(stamp, now)).toBe("fresh");
@@ -36,6 +36,12 @@ describe("sampleState", () => {
     expect(sampleState(stamp, now)).toBe("fresh");
   });
 
+  it("treats +01:00 offset as valid", () => {
+    const now = Date.now();
+    const stamp = new Date(now - 1000).toISOString().replace("Z", "+01:00");
+    expect(sampleState(stamp, now)).toBe("fresh");
+  });
+
   it("returns missing for a bad date string", () => {
     expect(sampleState("not-a-date", Date.now())).toBe("missing");
   });
@@ -43,6 +49,12 @@ describe("sampleState", () => {
   it("returns missing for a timezone-free date", () => {
     const now = Date.now();
     const stamp = new Date(now - 1000).toISOString().replace("Z", "");
+    expect(sampleState(stamp, now)).toBe("missing");
+  });
+
+  it("returns missing for a timezone-free date matching current time", () => {
+    const now = Date.now();
+    const stamp = new Date(now).toISOString().replace("Z", "");
     expect(sampleState(stamp, now)).toBe("missing");
   });
 
@@ -61,7 +73,7 @@ describe("sampleState", () => {
 
 describe("percent", () => {
   it("returns 0% for zero", () => {
-    expect(percent(0)).toBe("0.0%");
+    expect(percent(0)).toBe("0%");
   });
 
   it("returns dash for invalid percentage", () => {
@@ -93,7 +105,7 @@ describe("percent", () => {
   });
 
   it("returns max 100% for 100", () => {
-    expect(percent(100)).toBe("100.0%");
+    expect(percent(100)).toBe("100%");
   });
 
   it("rounds one decimal place", () => {
@@ -103,7 +115,7 @@ describe("percent", () => {
 
 describe("gib", () => {
   it("formats 64 GiB exactly", () => {
-    expect(gib(64 * 2 ** 30)).toBe("64.0 GiB");
+    expect(gib(64 * 2 ** 30)).toBe("64 GiB");
   });
 
   it("formats 1.5 GiB", () => {
@@ -141,7 +153,7 @@ describe("swapText", () => {
   });
 
   it("shows one GiB", () => {
-    expect(swapText(1 * 2 ** 30)).toBe("1.0 GiB");
+    expect(swapText(1 * 2 ** 30)).toBe("1 GiB");
   });
 
   it("returns 0 MiB for zero", () => {
