@@ -12,27 +12,6 @@ from aiplatform.vault import layout
 from tests.aiplatform.test_uc1a_read_and_save import _build_vault
 
 
-def _make_change(
-    cls: DataClass = DataClass.PUBLIC,
-    kind: str = "edit",
-    state: str = "started",
-    edits: tuple[journal.Edit, ...] | None = None,
-    change_id: str = "chg-20250101-000000-aaaaaa",
-) -> journal.Change:
-    """A minimal change record."""
-    if edits is None:
-        edits = ()
-    return journal.Change(
-        id=change_id,
-        at="2025-01-01T00:00:00+00:00",
-        actor="owner",
-        kind=kind,
-        cls=cls,
-        edits=edits,
-        state=state,
-    )
-
-
 def _write_note_raw(vault: Path, cls: DataClass, rel: str, data: bytes) -> None:
     """Write raw bytes directly to a note path on disk."""
     class_dir = vault / layout.CLASS_DIRS[cls]
@@ -66,61 +45,30 @@ class TestRollbackConflict:
             journal.Edit(rel="notes/d.md", before="original d", after=None),
         )
 
-        # Build the change and save it as started
-        change = _make_change(cls=cls, edits=edits)
-        journal.save(vault, change)
-
-        # Verify the started record exists
+        # Verify no existing records and that a.md does not exist
         folder = vault / layout.SYSTEM / journal.FOLDER
-        files = [f for f in folder.iterdir() if not f.name.startswith(".")]
-        assert len(files) == 1
-        assert files[0].name == f"{change.id}.json"
+        if folder.exists():
+            files = [f for f in folder.iterdir() if not f.name.startswith(".")]
+        else:
+            files = []
+        assert len(files) == 0
 
-        # Monkeypatch journal.commit to simulate the rollback scenario:
-        # - Apply edits in order: create a.md, replace b.md, replace c.md
-        # - Before the removal of d.md, write independent text to c.md
-        # - Then raise OSError once
-        call_count = [0]
+        a_path = vault / layout.CLASS_DIRS[cls] / "notes/a.md"
+        assert not a_path.exists()
 
-        def fake_commit(
-            root: Path,
-            cls_inner: DataClass,
-            inner_edits: tuple[journal.Edit, ...],
-            *,
-            actor: str,
-            kind: str,
-            now: datetime,
-            action: str = "",
-            undoes: str = "",
-        ) -> journal.Change:
-            """Fake commit that applies edits then simulates a conflict."""
-            nonlocal call_count
-            call_count[0] += 1
+        # Capture real_apply and wrap journal._apply_edit
+        real_apply = journal._apply_edit
 
-            class_dir = root / layout.CLASS_DIRS[cls_inner]
+        def injected(root, cls, edit):
+            if edit.rel == "notes/d.md" and edit.after is None:
+                _write_note_raw(root, cls, "notes/c.md", b"independent third text")
+                raise OSError("disk error")
+            return real_apply(root, cls, edit)
 
-            # Apply new notes (create)
-            for edit in inner_edits:
-                if edit.after is not None and edit.before is None:
-                    rel_dir = class_dir / edit.rel.rsplit("/", 1)[0]
-                    rel_dir.mkdir(parents=True, exist_ok=True)
-                    (class_dir / edit.rel).write_bytes(edit.after.encode("utf-8"))
+        monkeypatch.setattr(journal, "_apply_edit", injected)
 
-            # Apply replaced notes
-            for edit in inner_edits:
-                if edit.after is not None and edit.before is not None:
-                    (class_dir / edit.rel).write_bytes(edit.after.encode("utf-8"))
-
-            # Write independent text to notes/c.md (the replaced note)
-            (class_dir / "notes/c.md").write_bytes(b"independent third text")
-
-            # Now raise OSError on the removal
-            raise OSError("disk error")
-
-        monkeypatch.setattr(journal, "commit", fake_commit)
-
-        # The commit should raise OSError
-        with pytest.raises(OSError, match="disk error"):
+        # Call the existing real journal.commit in the existing pytest.raises
+        with pytest.raises(OSError):
             journal.commit(
                 vault,
                 cls,
@@ -151,7 +99,10 @@ class TestRollbackConflict:
         assert obj["state"] == "started"
 
         # Load and verify its edits via journal.load
-        loaded = journal.load(vault, change.id)
+        loaded = journal.load(vault, files[0].stem)
+        assert loaded.id == files[0].stem
+        assert files[0].name == f"{loaded.id}.json"
+        assert loaded.state == "started"
         assert len(loaded.edits) == 4
         assert loaded.edits[0].rel == "notes/a.md"
         assert loaded.edits[0].before is None
@@ -170,6 +121,6 @@ class TestRollbackConflict:
         hidden = [f for f in folder.iterdir() if f.name.startswith(".")]
         assert len(hidden) == 0
 
-        # b.md should still have its updated content from before the error
+        # b.md should have been rolled back to original b
         b_path = vault / layout.CLASS_DIRS[cls] / "notes/b.md"
-        assert b_path.read_bytes() == b"updated b"
+        assert b_path.read_bytes() == b"original b"
