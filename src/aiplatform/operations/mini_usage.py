@@ -7,6 +7,9 @@ two readings.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
+
 Ticks = tuple[int, int, int, int]
 
 _MAX_TICK = 4_294_967_295
@@ -139,4 +142,64 @@ def used_bytes(
     if result > total_bytes:
         return None
 
+    return result
+
+
+@dataclass(frozen=True)
+class HostSample:
+    """A single snapshot of host metrics.
+
+    All fields default to ``None`` so that unknown values remain distinguishable
+    from real zeros.
+    """
+
+    ticks: Ticks | None = None
+    core_count: int | None = None
+    gpu_percent: float | None = None
+    memory_used_bytes: int | None = None
+    memory_total_bytes: int | None = None
+    swap_used_bytes: int | None = None
+    disk_free_bytes: int | None = None
+    disk_total_bytes: int | None = None
+
+
+def snapshot(
+    previous: HostSample | None,
+    current: HostSample,
+    sampled_at: datetime,
+) -> dict[str, object]:
+    """Build a plain dict snapshot from two HostSample readings.
+
+    The returned dict contains exactly seven numeric fields from *current*
+    (every field except ``ticks``), plus a ``cpu_percent`` computed from the
+    tick deltas and a ``sampled_at`` ISO-8601 string.
+
+    Args:
+        previous: The prior HostSample.  Only its ``ticks`` field is used;
+            all other fields are ignored.  Pass ``None`` when no previous
+            reading is available.
+        current: The current HostSample.  All fields except ``ticks`` are
+            copied into the output dict.
+        sampled_at: The wall-clock time at which *current* was measured.
+            Stored as an ISO-8601 string with second precision.
+
+    Returns:
+        A plain dict with the keys ``core_count``, ``gpu_percent``,
+        ``memory_used_bytes``, ``memory_total_bytes``, ``swap_used_bytes``,
+        ``disk_free_bytes``, ``disk_total_bytes``, ``cpu_percent``, and
+        ``sampled_at``.
+    """
+    result: dict[str, object] = {}
+    result["core_count"] = current.core_count
+    result["gpu_percent"] = current.gpu_percent
+    result["memory_used_bytes"] = current.memory_used_bytes
+    result["memory_total_bytes"] = current.memory_total_bytes
+    result["swap_used_bytes"] = current.swap_used_bytes
+    result["disk_free_bytes"] = current.disk_free_bytes
+    result["disk_total_bytes"] = current.disk_total_bytes
+    result["cpu_percent"] = cpu_percent(
+        previous.ticks if previous else None,
+        current.ticks,
+    )
+    result["sampled_at"] = sampled_at.isoformat(timespec="seconds")
     return result
