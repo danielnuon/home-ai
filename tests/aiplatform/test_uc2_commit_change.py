@@ -240,8 +240,11 @@ class TestCommitOtherClassUntouched:
         public_cls = DataClass.PUBLIC
         internal_cls = DataClass.INTERNAL
         rel = "notes/a.md"
-        _write_note_raw(vault, public_cls, rel, "new note")
         edits = (Edit(rel=rel, before=None, after="new note"),)
+        # Assert the public note does not exist before commit
+        public_class_dir = vault / layout.CLASS_DIRS[public_cls]
+        note_path = public_class_dir / rel
+        assert not note_path.exists()
         done = journal.commit(
             vault,
             public_cls,
