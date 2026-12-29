@@ -21,7 +21,7 @@ def _make_data(
     update: dict[str, Any] = {
         "commit": commit,
         "behind": 3,
-        "desk_only": desk_only or ["rule"],
+        "desk_only": desk_only if desk_only is not None else ["rule"],
     }
     if factory_items is not None:
         update["factory_items"] = factory_items
@@ -172,7 +172,7 @@ def test_52_rows_truncated_changes() -> None:
             item=f"item-{i:03d}",
             risk=f"R{i % 3}",
             audited=bool(i % 2),
-            commit=chr(97 + (i % 6)) * 40,
+            commit=f"{i + 1:040x}",
         )
         for i in range(52)
     ]
@@ -199,13 +199,13 @@ def test_factory_items_not_in_input_data() -> None:
             item="immutable-a",
             risk="R0",
             audited=True,
-            commit="h" * 40,
+            commit="a",
         ),
         _make_factory_row(
             item="immutable-b",
             risk="R1",
             audited=False,
-            commit="i" * 40,
+            commit="b",
         ),
     ]
     data = _make_data(factory_items=original_rows)
@@ -223,19 +223,19 @@ def test_factory_items_model_dump_comparison() -> None:
             item="compare-one",
             risk="R2",
             audited=True,
-            commit="j" * 40,
+            commit="c",
         ),
         _make_factory_row(
             item="compare-two",
             risk="R0",
             audited=False,
-            commit="k" * 40,
+            commit="d",
         ),
         _make_factory_row(
             item="compare-three",
             risk="R1",
             audited=True,
-            commit="l" * 40,
+            commit="e",
         ),
     ]
     data = _make_data(factory_items=rows)
