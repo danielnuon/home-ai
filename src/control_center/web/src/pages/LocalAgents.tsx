@@ -9,7 +9,7 @@
  */
 import { Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useLocalQueue } from "../api/queries";
+import { useLocalQueue, useSystem } from "../api/queries";
 import type { LocalQueueOverview } from "../api/types";
 import { useOpen } from "../components/BuildGate";
 import { Page, Section } from "../components/Page";
@@ -32,6 +32,7 @@ import { ScheduledNow } from "./agents/ScheduledNow";
 import { Working } from "./agents/Working";
 import { ago, finished, upNext } from "./agents/words";
 import { Requests } from "./ideas/Requests";
+import { MiniHardware } from "./MiniHardware";
 
 const JUST_FINISHED = 5;
 const NEXT_UP = 3;
@@ -45,17 +46,12 @@ function workersLabel(reason: string | null, pinned: boolean | null): string | n
   return null;
 }
 
-/** The agent count and what set it, or null when the report is stale or the reason is unknown. */
+/** The agent count and what set it, or null when the report is stale or the reason is u */
 function workersInfo(overview: LocalQueueOverview): string | null {
-  const workers = overview.workers;
-  if (!workers) return null;
-  if (overview.stale) return null;
-  const label = workersLabel(overview.workers_reason, overview.workers_pinned);
-  if (label === null) return null;
-  const count = `${workers} agent ${workers === 1 ? "slot" : "slots"}`;
-  if (overview.workers_since)
-    return `${count} · ${label} · observed ${ago(overview.workers_since)}`;
-  return `${count} · ${label}`;
+  const { workers, reason, pinned } = overview;
+  const label = workersLabel(reason, pinned);
+  if (workers === null || label === null) return null;
+  return `${workers} · ${label} · observed ${ago(overview.workers_since)}`;
 }
 
 /** The jobs that failed; the section is there only when one has. */
@@ -77,11 +73,13 @@ function Glance({ overview }: { overview: LocalQueueOverview }) {
   const next = upNext(tasks);
   const info = workersInfo(overview);
   const ideas = useOpen("/idea-chats");
+  const systemOpen = useOpen("/system");
   return (
     <>
       <JobsDeck tasks={tasks} workers={overview.workers} />
       {info && <p className="muted">{info}</p>}
       <Numbers overview={overview} />
+      {systemOpen && <HardwareGlance />}
       {ideas && <Requests limit={REQUESTS_SHOWN} quiet />}
       <div className="jobs-columns">
         <div>
@@ -115,6 +113,18 @@ function Glance({ overview }: { overview: LocalQueueOverview }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** Private component showing a hardware glance when the system page is open. */
+function HardwareGlance() {
+  const query = useSystem();
+  if (query.error) return null;
+  return (
+    <Link to="/system" className="mini-hw-link">
+      <MiniHardware sample={query.data?.hardware ?? null} compact />
+      <span>System details</span>
+    </Link>
   );
 }
 
