@@ -216,7 +216,7 @@
 .map-dot {
   width: 9px;
   height: 9px;
-  border-radius: var(--radius-pill);
+  border-radius: 50%;
   corner-shape: round;
   background: var(--line-strong);
 }
