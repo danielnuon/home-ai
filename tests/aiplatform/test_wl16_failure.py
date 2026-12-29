@@ -253,19 +253,22 @@ class TestLaterFailureKeepsResults:
     def test_later_reader_error_keeps_results(self) -> None:
         """A second reader error stops and keeps first results."""
         write = make_write([SEARCH_REPLY, json.dumps(SEARCH_FORM_ELM)])
-        reader = make_reader([READER_REPLY, ""])
-        call = make_call(SEARCH_RESULT)
-        reader.calls = []  # type: ignore[attr-defined]
 
         def failing_reader(msgs: list[dict[str, str]]) -> str:
+            failing_reader.calls.append(msgs)
             if len(failing_reader.calls) == 1:
                 return READER_REPLY
             raise RuntimeError("reader broke")
 
         failing_reader.calls = []  # type: ignore[attr-defined]
-        call = make_call(SEARCH_RESULT)
+
+        def local_call(req: dict[str, Any]) -> dict[str, Any]:
+            if req.get("query") == "oak":
+                return SEARCH_RESULT
+            return SEARCH_RESULT_ELM
+
         clock = make_clock(0.0)
-        rounds = Rounds(write, failing_reader, call, clock)
+        rounds = Rounds(write, failing_reader, local_call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
         assert result.searched == ("oak", "elm")
@@ -295,14 +298,20 @@ class TestReaderRuntimeError:
         write = make_write([SEARCH_REPLY, json.dumps(SEARCH_FORM_ELM)])
 
         def failing_reader(msgs: list[dict[str, str]]) -> str:
+            failing_reader.calls.append(msgs)
             if len(failing_reader.calls) == 1:
                 return READER_REPLY
             raise RuntimeError("reader broke again")
 
         failing_reader.calls = []  # type: ignore[attr-defined]
-        call = make_call(SEARCH_RESULT)
+
+        def local_call(req: dict[str, Any]) -> dict[str, Any]:
+            if req.get("query") == "oak":
+                return SEARCH_RESULT
+            return SEARCH_RESULT_ELM
+
         clock = make_clock(0.0)
-        rounds = Rounds(write, failing_reader, call, clock)
+        rounds = Rounds(write, failing_reader, local_call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
         assert result.searched == ("oak", "elm")
