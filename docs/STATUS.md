@@ -292,9 +292,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   the first-version work: the suggestion store and exact edits (ag1 to ag4), candidate rules (ag5,
   ag6), the gate's `vault.apply` (ag7), approve and apply (ag8 to ag12), the job and its times (ag13
   to ag16; ag15b gives a look ids starting with `suggest-`, since `atlas-` marks work the Owner sent
-  through Atlas), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
-  brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
-  with the passkey, and the two-week approval rate.
+  through Atlas), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Offline helpers
+  (ag21, ag22) evaluate a two-week approval rate and select open suggestion titles for the brief.
+  First display capture, daily reporting, scheduling and the live brief connection still require
+  integration. Not specified yet: **Look now**, suggestions from chat, reminders and events,
+  sending with a passkey.
 - **The chat list** (decision 272): grouped by time, found by name, with pin, rename, archive and
   delete. The pages, the API and the engine's interface (`chat_shelf.py`) are in; what the engine does
   is queue tasks cl1 to cl7, in that order. Until cl6 is merged Brain shows the list without the "…"
