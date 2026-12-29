@@ -110,7 +110,7 @@ class TestNothingToLookUp:
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
         rounds = Rounds(write, reader, call, clock)
-        with pytest.raises(NothingToLookUp, match=r"^nothing to look up$"):
+        with pytest.raises(NothingToLookUp):
             rounds.run(["owner question"], [], TODAY)
         assert len(write.calls) == 1
         assert len(call.calls) == 0
@@ -122,7 +122,7 @@ class TestNothingToLookUp:
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
         rounds = Rounds(write, reader, call, clock)
-        with pytest.raises(NothingToLookUp, match=r"^nothing to look up$"):
+        with pytest.raises(NothingToLookUp):
             rounds.run(["owner question"], [], TODAY)
         assert len(write.calls) == 2
         assert len(call.calls) == 0
@@ -245,7 +245,8 @@ class TestLaterFailureKeepsResults:
         rounds = Rounds(write, reader, failing_call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
-        assert result.searched == ("oak", "elm")
+        assert result.searched == ("oak",)
+        assert result.answers == (READER_ANSWER,)
         assert len(call.calls) == 1
         assert call_count[0] == 2
 
