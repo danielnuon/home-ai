@@ -322,11 +322,22 @@ class TestReleaseTargetsDuplicateJsonField:
         mod = _load_build_evidence()
         target = tmp_path / "dup_field.json"
         target.write_text(
-            '{"roadmap": {"version": 1, "milestones": [{"tasks": ["a"]}, {"tasks": ["b"]}]}}',
+            '{"roadmap":{"version":1,"milestones":[{"tasks":["a"],"tasks":["b"]}]}}',
             encoding="utf-8",
         )
         result = mod.release_targets(target)
         assert result == frozenset()
+
+    def test_distinct_milestones_returns_expected_tasks(self, tmp_path: Path) -> None:
+        """Two distinct milestone rows with unique tasks are returned."""
+        mod = _load_build_evidence()
+        target = tmp_path / "distinct_milestones.json"
+        target.write_text(
+            '{"roadmap": {"version": 1, "milestones": [{"tasks": ["a"]}, {"tasks": ["b"]}]}}',
+            encoding="utf-8",
+        )
+        result = mod.release_targets(target)
+        assert result == frozenset({"a", "b"})
 
 
 class TestReleaseTargets513IDs:
