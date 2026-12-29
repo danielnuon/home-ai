@@ -1,5 +1,5 @@
 /**
- * @file System build: what each phase of the build is and where it stands (decision 249). Current task status can arrive from the queue.
+ * @file System build: fresh task updates over the dated release plan.
  *
  * Opened from Today's temporary System build widget; retire it with the widget once the system
  * is built. Read-only: the data ships with each release in build_progress.json.
@@ -64,15 +64,17 @@ function Phases({ progress }: { progress: BuildProgress }) {
   return (
     <>
       <div className="card stack build-card">
-        {progress.roadmap && <BuildMap roadmap={progress.roadmap} />}
         <Focus progress={progress} />
-        <PhaseRail progress={progress} />
         {progress.focus.note && <p className="muted small">{progress.focus.note}</p>}
-        <span className="muted small">
-          {done} of {total} required phases done
-        </span>
+        {!progress.roadmap && <PhaseRail progress={progress} />}
+        {!progress.roadmap && (
+          <span className="muted small">
+            {done} of {total} required phases done
+          </span>
+        )}
         <BuildQueue />
       </div>
+      {progress.roadmap && <BuildMap roadmap={progress.roadmap} />}
       {progress.next.length > 0 && (
         <Section title="Next steps">
           <ul className="build-list small">
@@ -105,10 +107,7 @@ function Phases({ progress }: { progress: BuildProgress }) {
 /** The page. */
 export default function SystemBuild() {
   return (
-    <Page
-      title="System build"
-      subtitle="Where the build stands and what remains"
-    >
+    <Page title="System build" subtitle="Where the build stands and what remains">
       <QueryState query={useBuildProgress()}>
         {(progress) => <Phases progress={progress} />}
       </QueryState>
