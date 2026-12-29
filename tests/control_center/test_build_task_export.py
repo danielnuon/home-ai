@@ -19,6 +19,7 @@ def test_build_tasks_present_for_valid_report() -> None:
         tasks=[done_task, review_task],
         counts=_counts(done=1, review=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"t-done": "done", "t-review": "review"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is not None
@@ -33,6 +34,7 @@ def test_build_tasks_none_for_stale_report() -> None:
         tasks=[task],
         counts=_counts(done=1),
         updated=(NOW - timedelta(hours=3)).isoformat(),
+        build_tasks={"t1": "done"},
     )
     view = parse_export(export, NOW)
     assert view.stale
@@ -45,6 +47,7 @@ def test_build_tasks_none_when_no_counts() -> None:
     export = _export(
         tasks=[task],
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"t1": "running"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -58,6 +61,7 @@ def test_build_tasks_excluded_from_model_dump() -> None:
         tasks=[done_task, review_task],
         counts=_counts(done=1, review=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"t-done": "done", "t-review": "review"},
     )
     view = parse_export(export, NOW)
     dump = view.model_dump()
@@ -72,6 +76,7 @@ def test_build_tasks_excluded_from_model_dump_json() -> None:
         tasks=[done_task, review_task],
         counts=_counts(done=1, review=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"t-done": "done", "t-review": "review"},
     )
     view = parse_export(export, NOW)
     json_str = view.model_dump_json()
@@ -83,8 +88,9 @@ def test_build_tasks_contradictory_visible_state() -> None:
     task = _task("t1", "running")
     export = _export(
         tasks=[task],
-        counts={"running": "bad"},
+        counts=_counts(running=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"t1": "done"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -95,8 +101,9 @@ def test_build_tasks_invalid_key_path_separator() -> None:
     task = _task("t1", "running")
     export = _export(
         tasks=[task],
-        counts={"bad/key": 1},
+        counts=_counts(running=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"bad/key": "running"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -110,6 +117,7 @@ def test_build_tasks_65_char_id() -> None:
         tasks=[task],
         counts=_counts(done=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={long_id: "done"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -122,7 +130,7 @@ def test_build_tasks_invalid_state_value() -> None:
         tasks=[task],
         counts=_counts(done=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
-        extra={"tasks": [{"id": "t1", "state": "invalid_state"}]},
+        build_tasks={"t1": "invalid_state"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -133,8 +141,9 @@ def test_build_tasks_nonmap_counts() -> None:
     task = _task("t1", "done")
     export = _export(
         tasks=[task],
-        counts="not a map",
+        counts=_counts(done=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks="not a map",
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -145,8 +154,9 @@ def test_build_tasks_done_beyond_reported_all() -> None:
     task = _task("t1", "done")
     export = _export(
         tasks=[task],
-        counts=_counts(done=2),
+        counts=_counts(done=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"t1": "done", "t2": "done"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -159,6 +169,7 @@ def test_build_tasks_stale_no_build_tasks() -> None:
         tasks=tasks,
         counts=_counts(done=3),
         updated=(NOW - timedelta(hours=3)).isoformat(),
+        build_tasks={"t0": "done", "t1": "done", "t2": "done"},
     )
     view = parse_export(export, NOW)
     assert view.stale
@@ -172,6 +183,7 @@ def test_build_tasks_malformed_build_counts() -> None:
         tasks=[task],
         counts={"running": -1},
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"t1": "running"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -184,6 +196,7 @@ def test_build_tasks_bad_only_drops_optional() -> None:
         tasks=[task],
         counts={"running": "bad"},
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"t1": "done"},
     )
     view = parse_export(export, NOW)
     assert view.build_tasks is None
@@ -198,9 +211,10 @@ def test_build_tasks_hidden_older_evidence() -> None:
         tasks=review_tasks,
         counts=_counts(review=600, done=5),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"older": "done"},
     )
     view = parse_export(export, NOW)
-    assert view.build_tasks is not None
+    assert view.build_tasks == {"older": "done"}
 
 
 def test_build_tasks_older_done_accepted() -> None:
@@ -210,6 +224,19 @@ def test_build_tasks_older_done_accepted() -> None:
         tasks=review_tasks,
         counts=_counts(review=600, done=1),
         updated=(NOW - timedelta(minutes=5)).isoformat(),
+        build_tasks={"older": "done"},
     )
     view = parse_export(export, NOW)
-    assert view.build_tasks is not None
+    assert view.build_tasks == {"older": "done"}
+
+
+def test_build_tasks_no_keyword_is_none() -> None:
+    """Valid counts without build_tasks keyword leaves build_tasks None."""
+    done_task = _task("t1", "done")
+    export = _export(
+        tasks=[done_task],
+        counts=_counts(done=1),
+        updated=(NOW - timedelta(minutes=5)).isoformat(),
+    )
+    view = parse_export(export, NOW)
+    assert view.build_tasks is None
