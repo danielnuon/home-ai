@@ -10,6 +10,8 @@ from __future__ import annotations
 Ticks = tuple[int, int, int, int]
 
 _MAX_TICK = 4_294_967_295
+_VALID_PAGE_SIZES = (4096, 16384)
+_MAX_TOTAL_BYTES = 2**53 - 1
 
 
 def _validate_ticks(ticks: object, label: str) -> None:
@@ -70,3 +72,71 @@ def cpu_percent(previous: Ticks | None, current: Ticks | None) -> float | None:
         return None
 
     return round(busy_delta / total_delta * 100, 1)
+
+
+def used_bytes(
+    page_size: int,
+    active: int,
+    wired: int,
+    compressed: int,
+    total_bytes: int,
+) -> int | None:
+    """Estimate unified memory from active, wired and compressed pages.
+
+    Args:
+        page_size: Size of a single memory page.  Must be 4096 or 16384.
+        active: Number of active pages.  Must be a non-negative int.
+        wired: Number of wired pages.  Must be a non-negative int.
+        compressed: Number of compressed pages.  Must be a non-negative int.
+        total_bytes: Total available memory in bytes.  Must be strictly
+            positive and at most 2^53-1.
+
+    Returns:
+        The estimated used memory in bytes, or ``None`` if the estimate
+        exceeds ``total_bytes`` or any input is invalid.
+
+    Raises:
+        TypeError: If any argument is a bool or not an int.
+        ValueError: If page_size is not 4096 or 16384, total_bytes is not
+            positive or exceeds 2^53-1, or any page count is negative.
+    """
+    # Reject bools first (bool is subclass of int).
+    for name, val in [
+        ("page_size", page_size),
+        ("active", active),
+        ("wired", wired),
+        ("compressed", compressed),
+        ("total_bytes", total_bytes),
+    ]:
+        if isinstance(val, bool):
+            raise TypeError(f"{name} must be int, not bool")
+        if not isinstance(val, int):
+            raise TypeError(f"{name} must be int, not {type(val).__name__}")
+
+    if page_size not in _VALID_PAGE_SIZES:
+        raise ValueError(f"page_size must be 4096 or 16384, got {page_size}")
+
+    if total_bytes <= 0 or total_bytes > _MAX_TOTAL_BYTES:
+        raise ValueError(
+            f"total_bytes must be positive and <= {_MAX_TOTAL_BYTES}, got {total_bytes}"
+        )
+
+    max_pages = total_bytes // page_size
+
+    for name, val in [
+        ("active", active),
+        ("wired", wired),
+        ("compressed", compressed),
+    ]:
+        if val < 0:
+            raise ValueError(f"{name} must be non-negative, got {val}")
+        if val > max_pages:
+            return None
+
+    total_pages = active + wired + compressed
+    result = total_pages * page_size
+
+    if result > total_bytes:
+        return None
+
+    return result
