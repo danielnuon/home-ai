@@ -123,36 +123,25 @@ class TestBrokenInputs:
         mac_sys = _synthetic_sys("darwin")
         mac_os = _synthetic_os()
 
-        # Broken XML (malformed)
-        broken_xml = "<plist><dict><garbage</dict></plist>"
+        outputs = {
+            mod._VM: b"bad vm",
+            mod._GPU: b"bad xml",
+            mod._SWAP: b"total = 1024.00M used = 512.00M free = 512.00M",
+        }
 
-        # Incomplete vm_stat (missing active, wired, compressor)
-        incomplete_vm = "Pages active: 0\nPages inactive: 0\n"
-
-        # Valid swap
-        valid_swap = "vm.swapusage: used = 512.00M"
-
-        storage_free = 200 * 1024**3
-        storage_total = 500 * 1024**3
-
-        cpu_ticks = 99999
+        cpu_ticks = (9, 8, 7, 6)
 
         with (
-            patch.object(mod, "_VM") as mock_vm,
-            patch.object(mod, "_GPU") as mock_gpu,
-            patch.object(mod, "_SWAP") as mock_swap,
+            patch.object(mod, "_output", side_effect=lambda cmd: outputs[cmd]),
             patch.object(mod, "_cpu_ticks") as mock_ticks,
             patch.object(mod, "_physical_memory") as mock_mem,
             patch.object(mod, "_storage") as mock_storage,
             patch.object(mod, "sys", mac_sys),
             patch.object(mod, "os", mac_os),
         ):
-            mock_vm.return_value = (incomplete_vm, 4096)
-            mock_gpu.return_value = broken_xml
-            mock_swap.return_value = valid_swap
             mock_ticks.return_value = cpu_ticks
             mock_mem.return_value = 8 * 1024**3
-            mock_storage.return_value = (storage_free, storage_total)
+            mock_storage.return_value = (200 * 1024**3, 500 * 1024**3)
 
             result = sample_host()
 
@@ -163,7 +152,7 @@ class TestBrokenInputs:
         assert result.gpu_percent is None
         assert result.memory_used_bytes is None
         # swap should still be valid
-        assert result.swap_used_bytes == 0.5  # 512M = 0.5G
+        assert result.swap_used_bytes == 512 * 1024**2
 
 
 # ---------------------------------------------------------------------------
@@ -182,10 +171,8 @@ class TestNonDarwin:
         mac_sys = _synthetic_sys("linux")
 
         with (
+            patch.object(mod, "_output") as mock_output,
             patch.object(mod, "sys", mac_sys),
-            patch.object(mod, "_VM") as mock_vm,
-            patch.object(mod, "_GPU") as mock_gpu,
-            patch.object(mod, "_SWAP") as mock_swap,
             patch.object(mod, "_cpu_ticks") as mock_ticks,
             patch.object(mod, "_physical_memory") as mock_mem,
             patch.object(mod, "_storage") as mock_storage,
@@ -195,9 +182,7 @@ class TestNonDarwin:
 
         assert result is None
         # Verify no host calls were made
-        mock_vm.assert_not_called()
-        mock_gpu.assert_not_called()
-        mock_swap.assert_not_called()
+        mock_output.assert_not_called()
         mock_ticks.assert_not_called()
         mock_mem.assert_not_called()
         mock_storage.assert_not_called()
