@@ -15,6 +15,7 @@ from aiplatform.pipeline_engine.chat_shelf import (
     ChatShelf,
     ShelfError,
 )
+from aiplatform.pipeline_engine.file_box import FileBox
 from aiplatform.pipeline_engine.later import LaterBox
 from aiplatform.pipeline_engine.store import WorkStore
 
@@ -23,6 +24,8 @@ START = datetime(2026, 1, 1, 12, tzinfo=UTC)
 # Every column that points to a chat, a session or a turn. A new one here means `purge` has to be
 # taught about its table first: delete the rows, or unlink them, inside the same transaction.
 HANDLED = {
+    ("chat_file_turns", "turn_id"),
+    ("chat_files", "thread_id"),
     ("chat_shelf", "thread_id"),
     ("ideas", "thread_id"),
     ("later_messages", "thread_id"),
@@ -51,6 +54,7 @@ class Desk:
         conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self.store = WorkStore(conn, lambda: self.now)
         LaterBox(conn, self.store.lock, self.store.clock)
+        FileBox(self.store)
         BuildOrders(conn, self.store.lock, self.store.clock)
         self.shelf = ChatShelf(self.store, self.writing.__contains__, self.unindexed.append)
 
@@ -333,6 +337,27 @@ def test_the_sweep_goes_on_past_a_busy_chat(desk: Desk) -> None:
     desk.writing.clear()
     assert desk.shelf.sweep() == [busy]
     assert {str(row[0]) for row in desk.run("SELECT id FROM threads")} == {case, normal}
+
+
+def test_a_database_error_stops_only_its_own_chat(
+    desk: Desk, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The other chats still go; the log names the kind of error and no word of the chat."""
+    chats = [desk.chat(word, temporary=True) for word in ("word-a", "word-b", "word-c")]
+    # The newest is swept first, so the one that fails stands before the others.
+    desk.now = START + timedelta(hours=1)
+    bad = chats[0]
+    desk.store.add_turn(desk.store.lead_session(bad, "full", "web"), None, "owner", "word-a")
+    desk.run(
+        f"CREATE TRIGGER no BEFORE DELETE ON threads WHEN old.id = '{bad}'"
+        " BEGIN SELECT RAISE(ABORT, 'word-a'); END"
+    )
+    desk.now = START + timedelta(hours=24)
+    assert desk.store.threads()[0]["id"] == bad
+    assert set(desk.shelf.sweep()) == set(chats[1:])
+    assert "answer word-a" in desk.words()
+    assert "IntegrityError" in caplog.text
+    assert "word-a" not in caplog.text
 
 
 def test_the_sweep_does_not_hide_a_fault(desk: Desk) -> None:

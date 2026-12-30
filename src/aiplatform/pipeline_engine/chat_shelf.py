@@ -15,12 +15,16 @@ so nothing here calls ``unindex`` while holding ``store.lock``: that would be a 
 The docstrings and constants are the contract.
 """
 
+import logging
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from aiplatform.pipeline_engine.store import WorkStore
+
+log = logging.getLogger(__name__)
 
 KEEP_DAYS = 30
 """How long a deleted chat can be put back."""
@@ -306,6 +310,9 @@ class ChatShelf:
     def sweep(self) -> list[str]:
         """Purge every chat that is `due`, skipping one that can't be purged now.
 
+        A database error skips that chat too, and is logged by its kind alone, so that one chat
+        can't keep every other past its time.
+
         Returns:
             The ids of the chats that are gone.
         """
@@ -316,6 +323,9 @@ class ChatShelf:
             try:
                 self.purge(thread["id"])
             except (ShelfError, KeyError):
+                continue
+            except sqlite3.Error as exc:
+                log.warning("chat %s was not deleted: %s", thread["id"], type(exc).__name__)
                 continue
             gone.append(thread["id"])
         return gone

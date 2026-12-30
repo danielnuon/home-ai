@@ -315,12 +315,16 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   menu for these, and until cl7 temporary chats are still not deleted after their 24 hours.
 - **Short messages on a phone** ("Archived", with Undo) had been landing below the screen since
   PR 301, on every page. They are above the bar again.
+- **Files in chat** (decision 273, spec v2 §21): PDF, text, Markdown and CSV files attached to a
+  message, read by a model call without tools. The PDF child is written; the rest are interfaces
+  (`chat_files/`, `file_box.py`, `lead_files.py`) with queue tasks `af1` to `af7`. The "+" menu in
+  Brain comes after them. Photos wait for a model that can see.
 - **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.
   The page is built. The engine sends no steps until `cs1` to `cs4` are in (`steps.py`), so the
   line shows only "Thinking" before the first word, and "Save for after" stays hidden until `sa1`
-  to `sa3` are in (`later.py`). Attaching files is still to come. Not yet looked at in the
+  to `sa3` are in (`later.py`). Not yet looked at in the
   installed Brain.
 - **Numbers on the Jobs page**: checked against the queue's own records on 2026-12-24: "Per try"
   (was "Per job") now averages every try that did some work in the last 24 hours, a job put on

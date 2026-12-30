@@ -498,6 +498,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 270 | Chat bottom and Atlas's steps, 2026-12-24 (the Owner, on the first pictures: "everything about this feels clunky. the chat box seems cluttered, navbar seems in the way, steer/send seem like it's taking up way too much space"; on the redrawn ones: "perfection"). In an open chat on a phone the tab bar, the status strip, the top search field and Wayfinder step away; the back arrow returns to where the chat was opened, usually the list, where they are. The message box is one pill that grows with its text and has at most one button: Send with words in it, Stop while a reply is being written, else none. A message sent while a reply is being written stops that reply and is answered next. Learning on or off moves into the chat's "…" menu. A reply's tool calls show as one line beside the lead's face; pressing it lists them. The words of a step are written by code from the tool's name and counts, never from what the tool returned. Replaces the phone chat parts of decisions 137, 205 and 244. "Save for after" under such a message holds it instead: the lead goes back to the message before it, and the saved one is sent by itself once that reply has ended. A reply the Owner stops sends nothing; saved messages can be sent now or removed. The "+" menu appears once files can be attached. | The bottom of a chat is for writing, and the Owner sees what an answer rests on without reading a log | §8.1 |
 | 271 | One set of quality rules for every role, 2026-12-24 (the Owner: "our persona change for atlas should be the base for all other roles. unbiased, verified, challenged, high quality output", and "do some research at what else we can do to improve our agents output based on their base instructions"). The persona loader adds six short rules to every persona, so a new role can't miss them; the chat leads without a persona file get them too. A draft job is also told it has no tools. The build queue's agent prompt is separate and changes only with measured pass rates (§20) |
 | 272 | Chat list, 2026-12-25 (the Owner: "is deleting chats or archiving them in our claude/codex gap close plan"; on the picture: "looks good"). Chats stand under Pinned, Today, This week and Earlier, are found by name, and can be pinned and renamed. Archive hides a chat until it is put back, or until the next message to it. Delete takes it off the list, out of every lead's reach and out of the search at once, and keeps it 30 days with "Put back"; then it is gone for good, without asking again. Deleting it for good earlier takes a hold. A temporary chat is gone 24 hours after it was made, as Brain has always said, unless it is kept. Notes saved from a chat stay in Memory. Only the Owner's taps and the clock can delete a chat: no tool offers it to a model. A chat that belongs to other work can only be archived | A list the Owner can keep tidy, and a promise about temporary chats that is kept | §8.1 |
+| 273 | Files in chat, 2026-12-30 (picked by the Owner as "attach files and photos"; the "+" menu was in the picture they called "perfection"). The Owner can attach PDF, text, Markdown and CSV files to a message. They stay on the Mac. A stranger may have written them, so Atlas never sees their words: a model call without tools reads them and code checks what it reports. In a chat with files a reply can only look things up. Photos and scans wait for a model that can see | The most missed part of the message box, without giving a planted instruction anything to use | §21 |
 
 ## 13. Open items
 
@@ -949,6 +950,45 @@ Accepted: a person who takes over Brain could send a request and approve its req
 - Chat stays without thinking: a reply took about 80 s instead of about 4 s.
 - Chat stays at the likeliest word (seed 0). Sampling at 0.6 made nothing better in 39 replies. When someone wrongly disputed an answer, 3 of 6 sampled replies gave in at first, and none of the 3 at seed 0 did (both with Atlas's new wording). The vendor's own chat settings (temperature 0.7, top_p 0.8) weren't tried, because the worker has no field for them.
 - Atlas opened with "you're right, I was wrong" when its answer had been correct. A rule alone didn't stop that. The rule with one short example did, in all 3 such cases at chat's own setting.
+
+## 21. Files in chat (decision 273)
+
+The Owner attaches a file to a message and asks about it. First kinds: PDF, `.txt`, `.md` and `.csv`, up to 10 MB each and five to a message. Photos and scanned pages need a model that can see (`mlx-vlm`), whose memory use isn't measured yet; Word files come later. Interfaces are in `src/aiplatform/chat_files/`, `file_box.py` and `lead_files.py`; the work is queue tasks `af1` to `af7`, then the "+" menu in Brain.
+
+### 21.1 Where a file is kept
+
+In `tasks.db`, with the chat (`file_box.py`). Deleting the chat for good takes its files in the same transaction (§8.1, decision 272). A file that was picked and never sent goes after 24 hours. The name is a label only, never a path. An edited message keeps its files; a chat branched from another starts without them.
+
+### 21.2 Taking the text out
+
+Code decides what a file is from its bytes and its ending, and both must agree (`extract.py`). A PDF is read in a child process that gets only the bytes, with limits on time and written files, and on memory where the system enforces it (`pdf_child.py`). At most 200 pages and 300,000 characters count; the rest is left out and the reply says so.
+
+### 21.3 Reading it
+
+1. Before Atlas's first word, the engine itself reads the files of the newest message that has any. No tool does this, so no model can ask for a file.
+2. The text is cut into parts of 2,000 characters. With more than fit, the parts that share words with the question go first. At most six calls of five parts for the message the files came with, two for a later one, and no new call after 60 seconds. So a long document is read in part: about 60,000 characters at first, 20,000 for each follow-up.
+3. Each call goes through the web reader's checks (§17.3): parts with orders for an assistant are left out, the reader has no tools, and a point whose numbers aren't in its part is dropped. Its instructions differ in one way: a bill that asks for a payment is an ordinary fact here.
+4. Atlas gets the answers, facts with file and page, and notes such as "only part was read". It never gets the text.
+5. For that reply, and every later one in a chat with files, Atlas keeps only tools that look (`lead_files.AFTER_FILES`). A web search is still written from the Owner's typed words alone.
+
+**What this can't do.** Atlas can't quote a passage word for word or rewrite a document, since it never sees one. A table's layout is lost in a PDF. Both are the price of the rule, and a "work on my own file" mode would be a decision of its own.
+
+### 21.4 Adversarial review, 2026-12-30
+
+By the author before queueing. Each returned task gets a full frontier review.
+
+| # | Finding | Change |
+| --- | --- | --- |
+| 1 | A tool that reads files could be called by a model that a file has turned | No tool: the engine reads before the answer |
+| 2 | The web reader treats "please pay" as an attack, so every bill would be left out | Instructions of its own; text aimed at an assistant still counts |
+| 3 | A file's name reaches the prompt and is a stranger's text too | Cleaned, screened, 80 characters, and never used as a path |
+| 4 | In a chat with a file, the next message would have all tools again while the reply about it is still in the prompt | The limit holds for every message on a branch that has files |
+| 5 | A chat branched from it has no files but carries the last reply | It counts as having read outside text, so build cards from it are marked (§19) |
+| 6 | A refused file would stop a reply being written, or leave an empty chat | Files are checked before either |
+| 7 | A new table could outlive a deleted chat | Foreign keys that delete with it, and a test that lists every table |
+| 8 | A PDF can swell when unpacked, and macOS doesn't enforce the memory limit | The parser caps each stream at 75 MB, and the child ends after 30 seconds. What is left: a hostile file can use a few GB for that long |
+| 9 | The parser's own messages can hold words from the file | Never kept or logged; only two fixed codes leave the child |
+| 10 | Files grow the database and its backups | 10 MB each; they go with their chat. No limit on the total yet |
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 

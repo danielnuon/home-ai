@@ -13,6 +13,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "cost.status": ("Checking the spend", "Checked the spend"),
     "directory.profile": ("Looking someone up", "Looked someone up"),
     "directory.search": ("Looking through the team", "Looked through the team"),
+    "files.read": ("Reading your files", "Read your files"),
     "notes.list": ("Looking through your notes", "Looked through your notes"),
     "notes.read": ("Reading a note", "Read a note"),
     "notes.search": ("Searching your notes", "Searched your notes"),
