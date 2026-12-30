@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import os
-import signal
 import sys
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from pathlib import Path
 from unittest.mock import patch
 
@@ -34,7 +32,8 @@ def _read_proc_state(pid: int) -> str | None:
 
 def _wait_for_pids(pid_file: Path, sleep_fn: Callable) -> None:
     """Wait until both parent and child PID lines are written to the file."""
-    while True:
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
         try:
             content = pid_file.read_text().strip()
             if content.count("parent") >= 1 and content.count("child") >= 1:
@@ -42,6 +41,7 @@ def _wait_for_pids(pid_file: Path, sleep_fn: Callable) -> None:
         except FileNotFoundError:
             pass
         sleep_fn(0.05)
+    raise AssertionError("PID file never contained both parent and child lines")
 
 
 def _read_pids_from_file(pid_file: Path) -> list[int]:
@@ -76,7 +76,7 @@ def _wait_for_process_gone(pid: int) -> None:
     try:
         os.kill(pid, 0)
         state = _read_proc_state(pid)
-        assert state != "Z", f"Process {pid} is still running"
+        assert state == "Z", f"Process {pid} is still running"
     except ProcessLookupError:
         pass
 
@@ -158,12 +158,9 @@ class TestCheckRunner:
         assert "ruff" in str(exc_info.value)
 
         child_pid = int(pid_file.read_text().strip())
-        child_state = _read_proc_state(child_pid)
-        if child_state is not None:
-            assert child_state in (
-                "Z",
-                "D",
-            ), f"Child state is {child_state}, expected zombie or dead"
+        assert child_pid > 1
+        assert child_pid != os.getpid()
+        _wait_for_process_gone(child_pid)
 
     def test_no_end_output_stopped_before_timeout(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -195,10 +192,10 @@ class TestCheckRunner:
             "import os, time, sys\n"
             "pid = os.fork()\n"
             "if pid == 0:\n"
-            f'    with open("{pid_file}", "w") as f:\n'
-            "        f.write(str(os.getpid()))\n"
-            "    time.sleep(3600)\n"
+            "    time.sleep(15)\n"
             "    sys.exit(0)\n"
+            f'with open("{pid_file}", "w") as f:\n'
+            "    f.write(str(pid))\n"
             "sys.exit(0)\n"
         )
         runner = check_runner(tmp_path, "test-repo")
@@ -213,16 +210,9 @@ class TestCheckRunner:
         assert exit_code == 0
 
         child_pid = int(pid_file.read_text().strip())
-        # The child may be in its own process group, so kill it directly too
-        with suppress(ProcessLookupError):
-            os.kill(child_pid, signal.SIGKILL)
-        time.sleep(0.5)
-        child_state = _read_proc_state(child_pid)
-        if child_state is not None:
-            assert child_state in (
-                "Z",
-                "D",
-            ), f"Child state is {child_state}, expected zombie or dead"
+        assert child_pid > 1
+        assert child_pid != os.getpid()
+        _wait_for_process_gone(child_pid)
 
     def test_output_over_limit_raises(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -346,6 +336,12 @@ class TestCheckRunner:
 
         # Read the PIDs from the file
         pids = _read_pids_from_file(pid_file)
+
+        # Verify exactly two distinct PIDs, both above 1
+        assert len(pids) == 2
+        assert pids[0] != pids[1]
+        assert pids[0] > 1
+        assert pids[1] > 1
 
         # Verify both processes are gone: poll os.kill(pid, 0) for up to 5 seconds
         # A zombie child counts as gone: also accept "Z" as the state in /proc/<pid>/stat
