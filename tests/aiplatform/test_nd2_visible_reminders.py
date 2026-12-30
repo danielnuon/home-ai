@@ -4,11 +4,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from aiplatform.tool_server.identity import DataClass
-from tests.aiplatform.test_aivault_service import _note
+from tests.aiplatform.test_aivault_service import _note, vault  # noqa: F401
 from tests.aiplatform.test_bv1b_brief_op import _write
 
 
-def test_visible_reminders_scope(vault, tmp_path: Path):
+def test_visible_reminders_scope(vault, tmp_path: Path):  # noqa: F811
     """Public and internal visible notes show; restricted stays out."""
     vault.brief_uid = 0
 
@@ -63,7 +63,6 @@ def test_visible_reminders_scope(vault, tmp_path: Path):
     vault.refresh()
     answer = vault.handle(0, {"op": "brief.extras", "today": "2026-12-30"})
 
-    # Operation not implemented yet – expect failure
     assert answer["ok"]
     nudges = answer["nudges"]
 
@@ -73,7 +72,16 @@ def test_visible_reminders_scope(vault, tmp_path: Path):
 
     # Visible entries are public then internal, rel, when and cls correct
     cls_list = [n["cls"] for n in nudges]
-    assert cls_list == sorted(cls_list)
+    assert cls_list == ["public", "internal"]
+
+    rel_list = [n["rel"] for n in nudges]
+    assert rel_list == ["projects/site.md", "projects/roof.md"]
+
+    title_list = [n["title"] for n in nudges]
+    assert title_list == ["Public task", "Internal task"]
+
+    for n in nudges:
+        assert set(n.keys()) == {"rel", "title", "area", "when", "cls"}
 
     # No marker for health, restricted or body
     for n in nudges:
