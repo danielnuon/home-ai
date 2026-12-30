@@ -62,6 +62,13 @@ task contexts (the first A1 run). 12,000 was too slow the other way: a call that
 leaves no answer anyway and costs about 3 minutes before the no-thinking retry (R-65 replay,
 2026-12-09). 6,000 halves that, and the retry still answers."""
 
+QUICK_BUDGET = 3000
+"""Thinking tokens per call in a quick run. In 833 runs (2026-12-25 to 30) about one call in 37
+passed 6,000 tokens, mostly to run a command of one line; those calls took a quarter of all the
+time, and every run that ran out of time had at least two of them."""
+
+THOUGHT_TAIL = 2000
+"""Characters of a capped thought that a quick run's answer gets to see."""
 
 SEED_LIMIT = 2**31
 """Seeds are 1 to one less than this; the engine reads seed 0 as "always the likeliest token"."""
@@ -112,6 +119,28 @@ def to_call(body: dict[str, Any], review_model: str = "") -> Call:
             call, family=Family.REVIEW, model=review_model, reasoning_budget=REVIEW_REASONING
         )
     return call
+
+
+def decide_now(messages: tuple[dict[str, Any], ...], thought: str) -> tuple[dict[str, Any], ...]:
+    """The conversation with the end of a capped thought, and a request to act on it.
+
+    It goes at the end of the last message, so the model's cache of everything before it holds.
+
+    Args:
+        messages: The conversation that was sent.
+        thought: The thinking that reached the cap.
+
+    Returns:
+        The messages to ask again with; the same ones when there is no thought or nothing to add to.
+    """
+    tail = thought.strip()[-THOUGHT_TAIL:]
+    if not tail or not messages or not isinstance(messages[-1].get("content"), str):
+        return messages
+    note = (
+        f"\n\n<your_notes>\n{tail}\n</your_notes>\n"
+        "You have thought about this step long enough. Take the most likely next step now."
+    )
+    return (*messages[:-1], messages[-1] | {"content": messages[-1]["content"] + note})
 
 
 def _decoded(call: dict[str, Any]) -> dict[str, Any]:
@@ -234,8 +263,11 @@ _DIRECT_REQUESTS = 3
 class Shim:
     """The worker client and the key callers must present."""
 
-    def __init__(self, worker: RemoteWorker, key: str, review_model: str = "") -> None:
-        """Serve calls on ``worker`` for callers holding ``key``."""
+    def __init__(
+        self, worker: RemoteWorker, key: str, review_model: str = "", *, quick: bool = False
+    ) -> None:
+        """Serve calls on ``worker`` for callers holding ``key``; ``quick`` thinks shorter."""
+        self.quick = quick and not review_model
         self.worker = worker
         self.key = key
         self.review_model = review_model
@@ -252,6 +284,10 @@ class Shim:
             # back word for word). Qwen recommends sampling for coding. Reviews keep seed 0, so
             # the comparison with the frontier reviews stays like for like.
             call = dataclasses.replace(call, seed=1 + secrets.randbelow(SEED_LIMIT - 1))
+        if self.quick:
+            # No calls without thinking after two capped ones: the cap costs half as much here,
+            # and the answer already gets the end of the thought.
+            return dataclasses.replace(call, reasoning_budget=QUICK_BUDGET)
         with self._state_lock:
             if self._direct_left:
                 self._direct_left -= 1
@@ -301,6 +337,10 @@ class Shim:
             words.clear()
             attempts.clear()  # the capped thinking stays: it is why the agent took this step
             retry = dataclasses.replace(call, think=False, reasoning_budget=None)
+            if self.quick:
+                retry = dataclasses.replace(
+                    retry, messages=decide_now(call.messages, "".join(thoughts))
+                )
             retry.on_token = sink
             records = [*records, *self.worker.run(retry)]
             text = recovered("".join(words), "")
@@ -388,13 +428,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--review-model", default="")
+    parser.add_argument("--quick", action="store_true", help="half the thinking per call")
     args = parser.parse_args(argv)
     key = os.environ.get("LOCAL_CODER_SHIM_KEY", "")
     if len(key) < 32:
         sys.exit("LOCAL_CODER_SHIM_KEY must hold a random key of at least 32 characters")
     # The client reads the lock only for the pool report, which the shim never asks for.
     worker = RemoteWorker(cast(ModelsLock, None), args.token_file.read_text().strip())
-    _Server(args.port, Shim(worker, key, args.review_model)).serve_forever()
+    _Server(args.port, Shim(worker, key, args.review_model, quick=args.quick)).serve_forever()
 
 
 if __name__ == "__main__":

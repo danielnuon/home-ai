@@ -90,6 +90,7 @@ import run_export
 import sandbox_kills
 import shim
 import spec_check
+import spec_size
 import verify_gates
 import work_items
 import work_plan
@@ -643,7 +644,7 @@ class Queue:
             "gate_minutes": outcome.get("gate_minutes"),
             **self._usage_fields(outcome),
             **sandbox_kills.metrics_fields(outcome),
-            **{k: v if isinstance(v := outcome.get(k), bool) else None for k in ("helped", "led")},
+            **{k: v if isinstance(v := outcome.get(k), bool) else None for k in RUN_FLAGS},
         }
         try:
             with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
@@ -1406,13 +1407,18 @@ def sh(cmd: list[str], log: Path, timeout: int = 600, cwd: Path | None = None) -
     return proc.returncode
 
 
-def attempt_limits(task: Task) -> tuple[int, int]:
+def attempt_limits(task: Task, *, large: bool = False) -> tuple[int, int]:
     """Steps and minutes for this attempt: raised after a step-limit failure, else as specced.
 
     Most failures are the step limit (``LimitsExceeded``), not wrong code, so a retry after
-    one gets :data:`RETRY_STEP_FACTOR` times the limits, capped.
+    one gets :data:`RETRY_STEP_FACTOR` times the limits, capped. A ``large`` task
+    (``spec_size.is_large``) starts with more than its spec says.
     """
     steps, minutes = int(task["steps"]), int(task["minutes"])
+    if large:
+        more = spec_size.raised(steps, minutes)
+        steps = max(steps, min(more[0], MAX_RETRY_STEPS))
+        minutes = max(minutes, min(more[1], MAX_RETRY_MINUTES))
     runs = 0  # step-limit failures in a row, newest first: each one raises the limits again
     for entry in reversed(task.get("history") or []):
         if entry.get("exit_status") != "LimitsExceeded":
@@ -1431,6 +1437,10 @@ RUN_KEYS = ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sa
 """What the task's history and the metrics keep of a run's result."""
 
 
+RUN_FLAGS = ("led", "quick", "ruled")
+"""What a coin or the task's past gave a run, kept so that groups of runs can be compared."""
+
+
 def last_failure(task: Task) -> dict[str, Any]:
     """The attempt before this one, when this is a retry of the same spec; else empty.
 
@@ -1441,6 +1451,17 @@ def last_failure(task: Task) -> dict[str, Any]:
         return {}
     tried = [e for e in task.get("history") or [] if not e.get("infra")]
     return tried[-1] if tried else {}
+
+
+def large_task(task: Task, q: Queue) -> bool:
+    """Whether this is a coding task whose spec is large; one that can't be read is not."""
+    if task.get("job", "code") != "code":
+        return False
+    try:
+        text = (q.root / "tasks" / f"{task['id']}.md").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    return spec_size.is_large(text, id_list(parse_front(text).get("allowed_paths")))
 
 
 def attempt_spec(task: Task, q: Queue) -> Path:
@@ -1465,7 +1486,7 @@ def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any
     While it runs, its timeline is copied into Brain's export at most every 10 seconds.
     """
     spec = attempt_spec(task, q)
-    steps, minutes = attempt_limits(task)
+    steps, minutes = attempt_limits(task, large=large_task(task, q))
     trail = q.root / "runs" / task["id"] / str(task["attempts"]) / "timeline.jsonl"
     cmd = [str(PYTHON), str(HERE / "run.py"), "--repo", str(REPO), "--base", base,
            "--spec", str(spec), "--steps", str(steps),
@@ -2127,7 +2148,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
         if "mapping values are not allowed" in output or "while scanning" in output:
             raise AttemptFailed("spec front matter is not valid YAML; fix the spec", final=True)
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
-    brief.update({k: result.get(k) for k in (*RUN_KEYS, "helped", "led")})
+    brief.update({k: result.get(k) for k in (*RUN_KEYS, *RUN_FLAGS)})
     ended = _require_patch(result)
     brief["gate_minutes"] = result["gate_minutes"] = {}  # verify fills it, also when it fails
     passed, note = verify(task, result, log)

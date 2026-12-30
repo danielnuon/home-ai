@@ -45,7 +45,7 @@ from minisweagent.models.litellm_model import LitellmModel
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from coach import Coach, add_note, checks_script, install_command
 from job_usage import latest_speed, usage_for_run
-from lead import give, keep, lead_file
+from lead import give, keep, keep_originals, lead_file
 from review_diff import write_change
 from sandbox_kills import killed, oom_kills
 from shim import PLATFORM_PY, start_shim, worker_up
@@ -87,7 +87,9 @@ def server_up() -> bool:
         return False
 
 
-def start_server(log: Path, review_model: str = "") -> tuple[subprocess.Popen | None, str, int]:
+def start_server(
+    log: Path, review_model: str = "", *, quick: bool = False
+) -> tuple[subprocess.Popen | None, str, int]:
     """The model endpoint for this run: (process to stop or None, API key, port).
 
     An mlx-lm server already up is reused; with the platform's MLX worker up, the shim fronts
@@ -104,7 +106,7 @@ def start_server(log: Path, review_model: str = "") -> tuple[subprocess.Popen | 
         return None, "local", PORT
     if worker_up():
         try:
-            return start_shim(log)
+            return start_shim(log, quick=quick)
         except RuntimeError as err:
             sys.exit(str(err))
     env = os.environ | {"HF_HOME": str(Path.home() / "hf"), "HF_HUB_OFFLINE": "1"}
@@ -330,12 +332,12 @@ class TrimmedModel(LitellmModel):
 class TimelineAgent(DefaultAgent):
     """The default agent, appending one timeline line per step for Brain (decision 257)."""
 
-    helped = False
-    """Whether this run got the helpers; see ``run_and_tidy``."""
+    ruled = False
+    """Whether this run's prompt held the quality rules; see ``run_and_tidy``."""
     led = False
     """Whether this run could look at the files of the attempt before it."""
     coach: Coach | None = None
-    """Set for a run with helpers: it adds a note when the agent repeats itself or runs late."""
+    """Set for a run with checks: it adds a note when the agent repeats itself or runs late."""
 
     def __init__(
         self, *args: object, timeline: Timeline, model_log: Path, **kwargs: object
@@ -401,32 +403,44 @@ def make_agent(
     return agent, timeline
 
 
+def coin() -> bool:
+    """True for half of the runs."""
+    return secrets.randbelow(2) == 1
+
+
 def run_and_tidy(
     agent: TimelineAgent, spec_text: str, meta: dict, args: argparse.Namespace
 ) -> dict:
     """Give the agent its helpers, run it, then sort imports and format the spec's Python files.
 
-    A coin decides for each coding run whether it gets the helpers (one command for every check,
-    and the coach's notes), and ``metrics.jsonl`` records it, so the two halves of the same days'
-    work show what the helpers are worth. A review writes no code and gets neither.
+    A coding run gets one command for every check, the coach's notes, and its files as they were.
+    A coin decides whether its prompt also holds the quality rules, and ``metrics.jsonl`` records
+    it, so the two halves of the same days' work show what they are worth. A review gets none of it.
     """
-    allowed = meta.get("allowed_paths") or []
+    allowed = [] if args.review_model else meta.get("allowed_paths") or []
     script = "" if args.review_model else checks_script(meta.get("checks") or [], allowed)
-    agent.helped = bool(script) and secrets.randbelow(2) == 1
-    if agent.helped:
+    agent.ruled = not args.review_model and coin()
+    copied = agent.env.execute({"command": keep_originals(allowed)}) if allowed else {}
+    if script:
         agent.env.execute({"command": install_command(script)})
         agent.coach = Coach()
     lead = args.lead and lead_file(args.lead, args.base_sha)
     agent.led = bool(lead) and give(agent.env.container_id, lead)
-    outcome = agent.run(spec_text, helped=agent.helped, led=agent.led)
-    command = "" if args.review_model else tidy_command(allowed)
+    outcome = agent.run(
+        spec_text,
+        helped=bool(script),
+        led=agent.led,
+        originals="kept" in str(copied.get("output")),
+        ruled=agent.ruled,
+    )
+    command = tidy_command(allowed)
     if command:
         agent.env.execute({"command": command})
     return outcome
 
 
 def parse_args() -> argparse.Namespace:
-    """The command line."""
+    """The command line, and the coin for the length of the coder's thinking."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", type=Path, required=True)
     ap.add_argument("--spec", type=Path, required=True)
@@ -445,7 +459,10 @@ def parse_args() -> argparse.Namespace:
     )
     ap.add_argument("--review-base", default="", help="the commit the reviewed change starts from")
     ap.add_argument("--lead", type=Path, help="the failed attempt's task folder, to look at")
-    return ap.parse_args()
+    args = ap.parse_args()
+    # Half of the coding runs think shorter; ``metrics.jsonl`` tells the halves apart.
+    args.quick = not args.review_model and coin()
+    return args
 
 
 def paths_outside(touched: list[str], allowed: list[str]) -> list[str]:
@@ -497,7 +514,9 @@ def main() -> None:
     if args.review_model:
         write_change(repo, args.review_base, base_sha)
 
-    server, api_key, port = start_server(task_dir / "model-server.log", args.review_model)
+    server, api_key, port = start_server(
+        task_dir / "model-server.log", args.review_model, quick=args.quick
+    )
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
     model = TrimmedModel(
         model_name=f"openai/{args.review_model or MODEL}",
@@ -554,8 +573,9 @@ def main() -> None:
         "outside_allowed_paths": outside,
         "submission": (outcome.get("submission") or "")[-2000:],
         "usage": usage_for_run(task_dir / "model-server.log"),
-        "helped": agent.helped,
         "led": agent.led,
+        "quick": args.quick,
+        "ruled": agent.ruled,
         "sandbox": {"oom_kills": kills, "exit_137": agent.exit_137},
     }
     (task_dir / "result.json").write_text(json.dumps(result, indent=2))
