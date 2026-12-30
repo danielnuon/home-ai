@@ -67,7 +67,7 @@ class TestReadHostNormalSurvives:
             assert result.memory == "warning"
             assert result.swap_gb == 2.0
             assert result.thermal == "critical"
-            assert sentinel not in caplog.text
+            assert str(sentinel) not in caplog.text
         finally:
             cli.read_all = original_read_all
             if original_sample_host is not None:
