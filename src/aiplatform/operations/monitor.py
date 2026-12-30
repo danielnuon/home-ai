@@ -43,7 +43,6 @@ class Monitor:
     _offline_since: datetime | None = None
     _last: Readings | None = None
     _hardware: dict[str, object] | None = None
-    _tick_now: datetime | None = None
     prune_wanted: bool = False
 
     def __post_init__(self) -> None:
@@ -60,12 +59,14 @@ class Monitor:
     def tick(self, readings: Readings, now: datetime | None = None) -> Json:
         """Act on one set of readings and return the status section."""
         now = now or datetime.now(UTC)
-        self._tick_now = now
-        self._hardware = (
-            snapshot(self._last.hardware if self._last else None, readings.hardware, now)
-            if readings.hardware is not None
-            else None
-        )
+        try:
+            self._hardware = (
+                snapshot(self._last.hardware if self._last else None, readings.hardware, now)
+                if readings.hardware is not None
+                else None
+            )
+        except (TypeError, ValueError, OverflowError):
+            self._hardware = None  # counter resets cannot stop the safety checks
         self._last = readings
         step = self.ladder.observe(readings.thermal, now)
         self.degraded.sync(self._detect(readings, step, now))
@@ -101,7 +102,7 @@ class Monitor:
 
     def status(self, now: datetime | None = None) -> Json:
         """The ``operations`` section of the watchdog's status file."""
-        now = self._tick_now or now or datetime.now(UTC)
+        now = now or datetime.now(UTC)
         readings = self._last or Readings()
         today = now.date().isoformat()
         return {
