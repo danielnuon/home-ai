@@ -15,17 +15,23 @@ Queue tasks ag13 and ag14 write the bodies; the docstrings and constants are the
 in ``test_pivot_contracts.py``).
 """
 
+import argparse
+import json
+import os
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 from aiplatform.aivault import service as aivault_service
-from aiplatform.aivault.client import AivaultClient
+from aiplatform.aivault.client import AivaultClient, VaultCallError
+from aiplatform.jobs import __main__ as job_command
 from aiplatform.jobs import draft_runner
 from aiplatform.jobs.draft_runner import Model
-from aiplatform.personas import Persona
+from aiplatform.personas import Persona, load
+from aiplatform.tool_server.identity import DataClass
 
 PERSONA = "po-1-atlas"
 MAX_PICKS = 3
@@ -82,18 +88,6 @@ class Look:
     title: str
     detail: str
     text: str
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def build_messages(
@@ -280,8 +274,6 @@ def parse_reply(reply: str, looks: Sequence[Look]) -> list[dict[str, Any]]:
         ReplyError: The reply is too long, isn't that JSON object, or nests too deeply; always
             "The model's answer couldn't be read.", ``from None``.
     """  # noqa: DOC502 the queue task writing the body raises it
-    import json
-
     # Check length limit
     if len(reply) > MAX_REPLY_CHARS:
         raise ReplyError("The model's answer couldn't be read.") from None
@@ -313,10 +305,36 @@ def parse_reply(reply: str, looks: Sequence[Look]) -> list[dict[str, Any]]:
 
         pick = _try_parse_entry(entry, looks, num_looks, used_n)
         if pick is not None:
-            used_n.add(pick["n"])
+            used_n.add(pick.pop("n"))
             result.append(pick)
 
     return result
+
+
+def _look(client: AivaultClient, row: dict[str, Any]) -> Look | None:
+    """One candidate with its note's text, or None when the vault service refuses the note."""
+    cls = job_command.INPUT_CLASSES.get(row["cls"])
+    if cls is None:
+        raise ValueError("Invalid vault reply")
+    try:
+        text = client.read(cls, row["rel"]).get("text")
+    except VaultCallError:  # filed, moved or removed since the rules looked
+        return None
+    if not isinstance(text, str):
+        raise ValueError("Invalid vault reply")
+    return Look(row["rule"], row["cls"], row["rel"], row["title"], row["detail"], text)
+
+
+def _candidates(client: AivaultClient) -> tuple[list[dict[str, Any]], str]:
+    """The candidates and the watch list, with the type of every field that is used checked."""
+    answer = client.candidates()
+    rows, watch = answer.get("candidates"), answer.get("watch")
+    keys = ("rule", "cls", "rel", "title", "detail")
+    if not (isinstance(rows, list) and isinstance(watch, str)):
+        raise ValueError("Invalid vault reply")
+    if not all(isinstance(r, dict) and all(isinstance(r.get(k), str) for k in keys) for r in rows):
+        raise ValueError("Invalid vault reply")
+    return rows, watch
 
 
 def run(client: AivaultClient, model: Model, persona: Persona, today: date) -> dict[str, int]:
@@ -343,9 +361,37 @@ def run(client: AivaultClient, model: Model, persona: Persona, today: date) -> d
             call; or a ``ReplyError``.
         VaultCallError: From the first and the last call.
         RuntimeError: From the model.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = client, model, persona, today
-    _not_written("ag14-suggest-run")
+    """  # noqa: DOC503 the client and the model raise the other two
+    if "notes.read" not in persona.grants or persona.class_max < DataClass.INTERNAL:
+        raise ValueError("Missing persona note grants")
+    rows, watch = _candidates(client)
+    result = {"stored": 0, "left_out": 0, "candidates": len(rows)}
+    looks = [look for row in rows if (look := _look(client, row))]
+    if not looks:
+        return result
+    messages = build_messages(persona, looks, watch, today)
+    items = parse_reply(model.complete(messages, max_tokens=MAX_ANSWER_TOKENS), looks)
+    if items:
+        answer = client.suggest(items)
+        for name in ("stored", "left_out"):
+            if type(answer.get(name)) is not int:  # it is printed, so it must be a number
+                raise ValueError("Invalid vault reply")
+            result[name] = answer[name]
+    return result
+
+
+def _start(args: argparse.Namespace) -> dict[str, int]:
+    """Check the key, the spec and the persona, then look once."""
+    key = os.environ.get(job_command.MODEL_KEY_ENV, "")
+    spec = job_command.parse_spec(args.spec.read_text(encoding="utf-8"))
+    path = args.personas / f"{PERSONA}.md"
+    if not key or (spec.persona, spec.cls) != (PERSONA, "internal"):
+        raise ValueError("Invalid suggestion job")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Missing or invalid persona")
+    client = AivaultClient(args.socket) if args.socket else AivaultClient()
+    model = job_command.ShimModel(args.model_url, key)
+    return run(client, model, load(path), date.today())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -366,5 +412,22 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The exit status.
     """
-    _ = argv, Path
-    _not_written("ag14-suggest-run")
+    parser = argparse.ArgumentParser(prog="aiplatform.jobs.suggest")
+    parser.add_argument("--spec", type=Path, required=True)
+    parser.add_argument("--model-url", required=True)
+    parser.add_argument("--personas", type=Path, default=job_command.DEFAULT_PERSONAS)
+    parser.add_argument("--socket", type=Path)
+    args = parser.parse_args(argv)
+    result: dict[str, object]
+    try:
+        result = {"ok": True, **_start(args)}
+    except (ValueError, VaultCallError, RuntimeError, OSError):
+        # The caught text can hold a note's words, so none of it is printed.
+        sentence = "Atlas couldn't look for suggestions. Check the local services."
+        result = {"ok": False, "error": sentence}
+    sys.stdout.write(json.dumps(result) + "\n")
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
