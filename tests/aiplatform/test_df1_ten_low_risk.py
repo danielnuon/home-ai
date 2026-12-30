@@ -29,6 +29,7 @@ class FakeGitHub:
         self.pr_files_calls: list[int] = []
         self.check_state_calls: list[str] = []
         self.merge_calls: list[tuple[int, str]] = []
+        self.squash_shas: list[str] = []
         self._pr_number = 0
         self._merge_counter = 0
         self._pr_shas: dict[int, str] = {}
@@ -60,11 +61,21 @@ class FakeGitHub:
         self.check_state_calls.append(sha)
         return "success"
 
+    def merged_commit(self, number: int, branch: str, sha: str) -> str | None:
+        """Return the squash SHA if the PR was already merged, else None."""
+        if number >= len(self.squash_shas):
+            return None
+        if self.open_pr_calls[number - 1][0] != branch:
+            return None
+        return self.squash_shas[number - 1]
+
     def merge(self, number: int, sha: str) -> str:
-        """Merge the PR and return a distinct merge sha."""
+        """Merge the PR and return a distinct squash SHA based on 1000 + merge counter."""
         self._merge_counter += 1
         self.merge_calls.append((number, sha))
-        return format(self._merge_counter, "040x")
+        squash_sha = format(1000 + self._merge_counter, "040x")
+        self.squash_shas.append(squash_sha)
+        return squash_sha
 
 
 TODAY = date(2026, 1, 15)
@@ -133,10 +144,12 @@ def test_ten_low_risk_merges_eleventh_held() -> None:
 
     assert decisions[:10] == ["merge"] * 10
     assert decisions[10] == "hold"
-    assert ledger["merges"][0]["sha"] == gh.merge_calls[0][1]
-    assert ledger["merges"][0]["item"] == "task-01"
-    assert ledger["merges"][0]["risk"] == "R0"
-    assert ledger["merges"][0]["date"] == TODAY.isoformat()
+    for i in range(10):
+        assert ledger["merges"][i]["sha"] == gh.squash_shas[i]
+        assert ledger["merges"][i]["item"] == f"task-{i + 1:02d}"
+        assert ledger["merges"][i]["risk"] == "R0"
+        assert ledger["merges"][i]["date"] == TODAY.isoformat()
+        assert gh.merge_calls[i][1] != gh.squash_shas[i]
 
 
 def test_held_task_merges_next_day() -> None:
@@ -164,15 +177,27 @@ def test_held_task_merges_next_day() -> None:
         gh,
         ledger,
         patterns=PATTERNS,
+        today=TODAY,
+        allow_r1=False,
+    )
+    assert decision.action == "hold"
+    assert decision.reason == "daily merge cap reached"
+
+    decision = ig.step(
+        eleventh,
+        gh,
+        ledger,
+        patterns=PATTERNS,
         today=TOMORROW,
         allow_r1=False,
     )
     assert decision.action == "merge"
     assert len(ledger["merges"]) == 11
-    assert ledger["merges"][10]["sha"] == gh.merge_calls[10][1]
+    assert ledger["merges"][10]["sha"] == gh.squash_shas[10]
     assert ledger["merges"][10]["item"] == "task-11"
     assert ledger["merges"][10]["risk"] == "R0"
     assert ledger["merges"][10]["date"] == TOMORROW.isoformat()
+    assert gh.merge_calls[10][1] != gh.squash_shas[10]
 
 
 def test_merge_shas_are_unique() -> None:
