@@ -7,6 +7,7 @@ restore points) is shown empty or "not measured yet", never as a fixture figure 
 """
 
 from datetime import datetime
+from math import isinf, isnan
 from typing import Any
 
 from aiplatform.operations.resources import (
@@ -38,6 +39,19 @@ from control_center.contract.status import (
 )
 
 NOT_MEASURED = "not measured yet"
+
+
+def _format_swap(value: Any) -> str:
+    """Format swap_gb into the GB alert string or NOT_MEASURED."""
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return NOT_MEASURED
+    if isinstance(value, float) and (isnan(value) or isinf(value)):
+        return NOT_MEASURED
+    if value < 0 or value > 9007199254740991:
+        return NOT_MEASURED
+    return f"{value} GB · alert at 2 GB"
+
+
 CPU_CLASSES = [
     CpuClass(
         name="Interactive",
@@ -132,7 +146,7 @@ class OpsStatus(MockStatusAggregator):
         memory, thermal = _dict(ops.get("memory")), _dict(ops.get("thermal"))
         beat = _dict(ops.get("heartbeat"))
         level = str(memory.get("level", "normal"))
-        level = level if level in ("normal", "warning", "critical") else "normal"
+        valid_level = level if level in ("normal", "warning", "critical") else None
         degraded = _dict(ops.get("degraded"))
         now = self._world.clock()
         summary = (
@@ -140,11 +154,16 @@ class OpsStatus(MockStatusAggregator):
             if not degraded
             else StatusLabel(status="attention", label=f"{len(degraded)} degraded")
         )
-        pressure = {
+        pressure_map = {
             "normal": StatusLabel(status="healthy", label="Normal"),
             "warning": StatusLabel(status="attention", label="Warning"),
             "critical": StatusLabel(status="problem", label="Critical"),
-        }[level]
+        }
+        pressure = (
+            pressure_map[valid_level]
+            if valid_level
+            else StatusLabel(status="neutral", label=NOT_MEASURED)
+        )
         state = str(thermal.get("state", "unknown"))
         step = str(thermal.get("step", "nominal"))
         return SystemOverview(
@@ -153,7 +172,7 @@ class OpsStatus(MockStatusAggregator):
             zones=[],
             pressure=pressure,
             pressure_level=level,  # type: ignore[arg-type]
-            swap=f"{memory.get('swap_gb', 0)} GB · alert at 2 GB",
+            swap=_format_swap(memory.get("swap_gb")),
             tiles=[
                 Metric(name="Heartbeat", value=_ago(beat.get("last_success"), now)),
                 Metric(name="Degraded modes", value=str(len(degraded))),
