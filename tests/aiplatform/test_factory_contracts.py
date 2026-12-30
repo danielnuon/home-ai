@@ -36,7 +36,7 @@ CONTRACTS = {
     "repo_map": "15df2bb502364bc1",
     "verify_gates": "41647f7971982ef9",
     "export_privacy": "87019d02d04547d2",
-    "local_review": "93227492a1a42def",
+    "local_review": "380b40ea116ec6e5",
     "review_window": "ae6e09bd370e0472",
     "work_plan": "aeda0f7521529a43",
     "work_items": "734384442461410e",

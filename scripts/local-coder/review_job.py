@@ -112,7 +112,8 @@ or the diff. Write only {VERDICT_PATH} containing one fenced JSON
 block with the keys `verdict` ("approve" or "changes"), `findings` (`file`,
 `line`, `severity` "blocking" or "minor", `why`) and `probes` (`name` starting
 `test_`, `code` with one test function and its imports). "approve" may carry only minor
-findings.
+findings. Write `findings` and `probes` first and `verdict` as the last key, so that the verdict
+follows from them.
 
 Limits; an answer that breaks one is lost too: `line` is a number from 1 up, so use 1 for a
 finding about a whole file or about something missing. `why` has at most 500 characters, so two
