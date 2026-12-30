@@ -78,10 +78,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   they run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
-- Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
-  (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The queue
-  exports the rows (`at1`, `at2`, `at2t`), and Today shows them with acknowledge and snooze
-  (`at3`, `at4`).
+- Today shows queue alerts that need the Owner. The queue publishes the rows (`at1`, `at2`, `at2t`).
+  Brain reads them through `queue_alerts.py` and keeps acknowledgements and four-hour snoozes
+  across restarts (`at3`, `at4`). These actions leave the queue unchanged.
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
