@@ -21,6 +21,12 @@ GOOD_DIGEST = "a" * 64
 GOOD_EDITS = (Edit("notes/a.md", "old", "new"),)
 
 
+@pytest.fixture(autouse=True)
+def _setup_vault(tmp_path: Path) -> None:
+    """Create the _system vault folder with restricted permissions for every test."""
+    (tmp_path / "_system").mkdir(mode=0o700, exist_ok=True)
+
+
 def _make_suggestion(
     edits: tuple[Edit, ...] | None = None,
     kind: str = "note.edit",
@@ -73,7 +79,7 @@ def _every(tmp_path: Path) -> list[Suggestion]:
 def _write_json(tmp_path: Path, suggestion_id: str, data: dict) -> None:
     """Write JSON data directly to the suggestions folder."""
     folder = tmp_path / "_system" / s.FOLDER
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     (folder / (suggestion_id + ".json")).write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -130,6 +136,10 @@ class TestEditDamagedNonObject:
     def test_load_raises(self, tmp_path: Path) -> None:
         """A non-object in the edits list causes load to raise SuggestionError."""
         data = _make_json(edits=["not an object"])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -138,6 +148,10 @@ class TestEditDamagedNonObject:
     def test_every_returns_empty(self, tmp_path: Path) -> None:
         """every() returns [] when the only record is damaged."""
         data = _make_json(edits=[42])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         assert _every(tmp_path) == []
 
@@ -148,6 +162,10 @@ class TestEditBeforeBool:
     def test_load_raises(self, tmp_path: Path) -> None:
         """A boolean before field causes load to raise SuggestionError."""
         data = _make_json(edits=[{"rel": "notes/a.md", "before": True, "after": "new"}])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -160,6 +178,10 @@ class TestEditBeforeNumber:
     def test_load_raises(self, tmp_path: Path) -> None:
         """A numeric before field causes load to raise SuggestionError."""
         data = _make_json(edits=[{"rel": "notes/a.md", "before": 123, "after": "new"}])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -172,6 +194,10 @@ class TestEditBothNone:
     def test_load_raises(self, tmp_path: Path) -> None:
         """Both None in an edit causes load to raise SuggestionError."""
         data = _make_json(edits=[{"rel": "notes/a.md", "before": None, "after": None}])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -184,6 +210,10 @@ class TestEditAfterSameAsBefore:
     def test_load_raises(self, tmp_path: Path) -> None:
         """Identical before and after causes load to raise SuggestionError."""
         data = _make_json(edits=[{"rel": "notes/a.md", "before": "same", "after": "same"}])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -198,6 +228,10 @@ class TestEditExtraKey:
         data = _make_json(
             edits=[{"rel": "notes/a.md", "before": "old", "after": "new", "extra": "nope"}]
         )
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -210,6 +244,10 @@ class TestEditMissingKey:
     def test_load_raises(self, tmp_path: Path) -> None:
         """A missing key in an edit causes load to raise SuggestionError."""
         data = _make_json(edits=[{"rel": "notes/a.md", "before": "old"}])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -242,8 +280,12 @@ class TestEditRepeatedKey:
               "problem": ""
             }"""
         )
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         folder = tmp_path / "_system" / s.FOLDER
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         (folder / (GOOD_ID + ".json")).write_text(raw, encoding="utf-8")
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -256,6 +298,10 @@ class TestEditNonstringPath:
     def test_load_raises(self, tmp_path: Path) -> None:
         """A non-string rel in an edit causes load to raise SuggestionError."""
         data = _make_json(edits=[{"rel": 123, "before": "old", "after": "new"}])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -268,6 +314,10 @@ class TestEditTraversalPath:
     def test_load_raises(self, tmp_path: Path) -> None:
         """A traversal path in an edit causes load to raise SuggestionError."""
         data = _make_json(edits=[{"rel": "../escape.md", "before": "old", "after": "new"}])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
@@ -280,6 +330,10 @@ class TestEditOutsideClassPath:
     def test_load_raises(self, tmp_path: Path) -> None:
         """A path outside the class folder causes load to raise SuggestionError."""
         data = _make_json(edits=[{"rel": "documents/a.md", "before": "old", "after": "new"}])
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
         _write_json(tmp_path, GOOD_ID, data)
         with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
             _load(tmp_path)
