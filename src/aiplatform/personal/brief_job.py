@@ -4,8 +4,9 @@ The scheduler runs as root, so the job only reads ``personal.db`` (read-only; an
 gives an empty brief rather than being created with root's ownership) and writes the brief into
 its own folder as ``daily-<date>.json`` and ``daily-<date>.md``. Brain reads the recent briefs
 back through the scheduler's socket. Posting to ``#assistant`` waits for the Discord adapter.
-After the vault cutover marker exists, the weekly review's stale cases and leads come from the
-vault instead of ``personal.db``.
+After the verified migration marker exists, the daily brief reads obligations and leads from
+the vault service instead of ``personal.db``, and the weekly review's stale cases and leads
+come from the vault instead of ``personal.db``.
 """
 
 import datetime as dt
