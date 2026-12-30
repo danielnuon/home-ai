@@ -48,7 +48,7 @@ def test_add_to_body_ending_three_newlines() -> None:
     text = _fm_block({"type": "task"}) + "Some body text\n\n\n"
     add = "Added paragraph"
     result = changed_text(text, {}, add)
-    assert result.endswith("text\n\nAdded paragraph\n")
+    assert result == text + "Added paragraph\n"
 
 
 # ── Preserve existing newline characters ─────────────────────────────────
@@ -88,7 +88,7 @@ def test_at_least_two_before_one_after() -> None:
 def test_valid_front_block_replaces_key() -> None:
     """A key that is there has its line replaced in place."""
     text = _fm_block({"type": "task", "status": "active"}) + "body\n"
-    result = changed_text(text, {"status": "waiting"}, {})
+    result = changed_text(text, {"status": "waiting"}, "")
     assert "status: waiting" in result
     assert "status: active" not in result
 
@@ -96,7 +96,7 @@ def test_valid_front_block_replaces_key() -> None:
 def test_valid_front_block_adds_new_key() -> None:
     """A new key goes right before the closing ``---``."""
     text = _fm_block({"type": "task"}) + "body\n"
-    result = changed_text(text, {"area": "home"}, {})
+    result = changed_text(text, {"area": "home"}, "")
     assert "area: home" in result
     # area line must be before the closing ---
     area_idx = result.index("area: home")
@@ -113,6 +113,9 @@ def test_no_front_block_gets_one() -> None:
     result = changed_text(text, {"type": "task"}, "")
     assert result.startswith("---\n")
     assert "type: task" in result
+    # Check there is one blank line between the new closing --- and the body
+    close_idx = result.rindex("---")
+    assert result[close_idx + 3 :].startswith("\n\nSome body text\n")
 
 
 # ── Empty body without a block ───────────────────────────────────────────
@@ -120,10 +123,10 @@ def test_no_front_block_gets_one() -> None:
 
 def test_empty_body_without_block() -> None:
     """Empty body without a block gets a block and add."""
-    text = _fm_block({"type": "task"})
+    text = ""
     add = "Added paragraph"
-    result = changed_text(text, {}, add)
-    assert "Added paragraph" in result
+    result = changed_text(text, "", add)
+    assert result == "Added paragraph\n"
 
 
 # ── No change for empty front and empty add ─────────────────────────────
