@@ -199,13 +199,13 @@ def test_factory_items_not_in_input_data() -> None:
             item="immutable-a",
             risk="R0",
             audited=True,
-            commit="a",
+            commit="a" * 40,
         ),
         _make_factory_row(
             item="immutable-b",
             risk="R1",
             audited=False,
-            commit="b",
+            commit="b" * 40,
         ),
     ]
     data = _make_data(factory_items=original_rows)
@@ -223,19 +223,19 @@ def test_factory_items_model_dump_comparison() -> None:
             item="compare-one",
             risk="R2",
             audited=True,
-            commit="c",
+            commit="c" * 40,
         ),
         _make_factory_row(
             item="compare-two",
             risk="R0",
             audited=False,
-            commit="d",
+            commit="d" * 40,
         ),
         _make_factory_row(
             item="compare-three",
             risk="R1",
             audited=True,
-            commit="e",
+            commit="e" * 40,
         ),
     ]
     data = _make_data(factory_items=rows)
