@@ -62,7 +62,9 @@ describe("MiniHardware", () => {
     expect(screen.getByTestId("meter-GPU")).toHaveTextContent("18%");
     expect(screen.getByTestId("meter-Memory")).toHaveTextContent("of 16 GiB");
     expect(screen.getByTestId("meter-Memory")).toHaveTextContent("6 GiB");
-    expect(screen.getByText("Estimate includes active, wired and compressed pages.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Estimate includes active, wired and compressed pages."),
+    ).toBeInTheDocument();
   });
 
   it("shows 0% for an explicit zero GPU and not for a missing GPU", () => {
