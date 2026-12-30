@@ -30,7 +30,7 @@ class TestInsertMissingKeys:
 
     def test_two_missing_keys_before_closing(self) -> None:
         """New keys appear right before --- in the order of front."""
-        text = _make_note({"status": "active"})
+        text = _make_note({"type": "task"})
         result = changed_text(text, {"status": "active", "due": "2028-02-29"}, "")
         front, _body, _ = split_front_matter(result)
         assert front["status"] == "active"
@@ -39,7 +39,7 @@ class TestInsertMissingKeys:
         lines = result.split("\n")
         status_idx = next(i for i, line in enumerate(lines) if line.startswith("status:"))
         due_idx = next(i for i, line in enumerate(lines) if line.startswith("due:"))
-        closing_idx = next(i for i, line in enumerate(lines) if line == "---")
+        closing_idx = lines.index("---", 1)
         assert status_idx < due_idx < closing_idx
 
 
@@ -107,11 +107,17 @@ class TestEmptyFront:
 
     def test_empty_front_no_block(self) -> None:
         """Empty front means no front matter block in output."""
-        text = "---\nstatus: active\n---\nBody.\n"
+        text = "Body.\n"
         result = changed_text(text, {}, "")
         front, body, _ = split_front_matter(result)
         assert front == {}
         assert body == "Body.\n"
+
+    def test_unchanged_note_returned_as_is(self) -> None:
+        """An unchanged note is returned exactly as it was."""
+        original = "---\nstatus: active\n---\nBody.\n"
+        result = changed_text(original, {}, "")
+        assert result == original
 
 
 class TestBodyWhitespacePreserved:
