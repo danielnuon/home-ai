@@ -76,3 +76,50 @@ def recovery_plan(
     # action == "propose": return ((sha, item), ...) in response order
     items: tuple[tuple[str, str], ...] = tuple((sha, seen_sha[sha].item) for sha in shas)
     return (action, items)
+
+
+_INVALID_COMMIT = "invalid commit digest"
+
+
+def request_text(head: str, commits: Iterable[str]) -> tuple[str, str, str]:
+    """Build public-safe metadata for a proposed revert.
+
+    Args:
+        head: The expected head commit SHA (40-char lowercase hex).
+        commits: Iterable of commit SHAs, newest first. The first entry
+            must equal *head*. May be a generator.
+
+    Returns:
+        A ``(branch, title, body)`` tuple for the proposed recovery.
+
+    Raises:
+        ValueError: If *commits* is empty, contains duplicates, contains
+            entries that are not 40-character lowercase hex digests,
+            contains all-zero digests, has a non-string member or a bool,
+            or if the first entry does not equal *head*.
+    """
+    commits_list: list[str] = list(commits)
+    if not commits_list:
+        raise ValueError(_INVALID_COMMIT)
+    if commits_list[0] != head:
+        raise ValueError(_INVALID_COMMIT)
+    seen: set[str] = set()
+    for entry in commits_list:
+        if isinstance(entry, bool) or not isinstance(entry, str):
+            raise ValueError(_INVALID_COMMIT)
+        if len(entry) != 40:
+            raise ValueError(_INVALID_COMMIT)
+        if not all(c in "0123456789abcdef" for c in entry):
+            raise ValueError(_INVALID_COMMIT)
+        if entry == "0" * 40:
+            raise ValueError(_INVALID_COMMIT)
+        if entry in seen:
+            raise ValueError(_INVALID_COMMIT)
+        seen.add(entry)
+    branch = f"local/recover-{head}"
+    title = f"Factory recovery for {head[:12]}"
+    body_lines = ["Proposed rollback of factory commits"]
+    for sha in commits_list:
+        body_lines.append(f"- {sha}")
+    body = "\n".join(body_lines) + "\n"
+    return (branch, title, body)
