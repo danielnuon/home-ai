@@ -15,49 +15,65 @@ AREAS = ["dev", "captures", "finances"]
 def test_task_create_minimal() -> None:
     """A task create with just type, title and area returns the same dict."""
     values = {"type": "task", "title": "Build test", "area": "dev"}
-    assert check_values("note.create", values, AREAS) is values
+    expected = values.copy()
+    assert check_values("note.create", values, AREAS) == expected
+    assert values == expected
 
 
 def test_note_create_with_text() -> None:
     """A note create with type, title, area and text returns the same dict."""
     values = {"type": "note", "title": "Read spec", "area": "dev", "text": "Some text here."}
-    assert check_values("note.create", values, AREAS) is values
+    expected = values.copy()
+    assert check_values("note.create", values, AREAS) == expected
+    assert values == expected
 
 
 def test_task_filing_with_due() -> None:
     """A task filing with type, area and due returns the same dict."""
     values = {"type": "task", "area": "captures", "due": "2026-12-01"}
-    assert check_values("note.file", values, AREAS) is values
+    expected = values.copy()
+    assert check_values("note.file", values, AREAS) == expected
+    assert values == expected
 
 
 def test_task_filing_without_due() -> None:
     """A task filing with just type and area returns the same dict."""
     values = {"type": "task", "area": "captures"}
-    assert check_values("note.file", values, AREAS) is values
+    expected = values.copy()
+    assert check_values("note.file", values, AREAS) == expected
+    assert values == expected
 
 
 def test_due_only_edit() -> None:
     """A note.edit with only due returns the same dict."""
     values = {"due": "2026-12-01"}
-    assert check_values("note.edit", values, AREAS) is values
+    expected = values.copy()
+    assert check_values("note.edit", values, AREAS) == expected
+    assert values == expected
 
 
 def test_waiting_status_edit() -> None:
     """A note.edit with only status=waiting returns the same dict."""
     values = {"status": "waiting"}
-    assert check_values("note.edit", values, AREAS) is values
+    expected = values.copy()
+    assert check_values("note.edit", values, AREAS) == expected
+    assert values == expected
 
 
 def test_add_only_edit() -> None:
     """A note.edit with only add returns the same dict."""
     values = {"add": "New line of text."}
-    assert check_values("note.edit", values, AREAS) is values
+    expected = values.copy()
+    assert check_values("note.edit", values, AREAS) == expected
+    assert values == expected
 
 
 def test_note_done_empty_values() -> None:
     """note.done with an empty dict returns the same empty dict."""
     values: dict[str, str] = {}
-    assert check_values("note.done", values, AREAS) is values
+    expected = values.copy()
+    assert check_values("note.done", values, AREAS) == expected
+    assert values == expected
 
 
 # --- Invalid cases: must raise EditError with the exact message ---
