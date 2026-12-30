@@ -5,10 +5,10 @@ using the ``vault`` fixture and ``brief_uid=0``.
 """
 
 from aiplatform.aivault.service import VaultService
-from tests.aiplatform.test_aivault_service import BRAIN, TOOLS  # noqa: F401
+from tests.aiplatform.test_aivault_service import BRAIN, TOOLS, vault  # noqa: F401
 
 
-def _extras(vault: VaultService, today: object) -> dict:
+def _extras(vault: VaultService, today: object) -> dict:  # noqa: F811,ARG001
     """Call brief.extras with the given today value."""
     return vault.handle(0, {"op": "brief.extras", "today": today})
 
