@@ -319,7 +319,7 @@ def test_changed_text_add_no_front_matter() -> None:
     result = changed_text(text, {}, "add line")
     assert "---" not in result
     assert "add line" in result
-    assert result == "# Hello\nBody text\n\n\nadd line\n"
+    assert result == "# Hello\nBody text\n\nadd line\n"
 
 
 def test_changed_text_value_with_special_chars() -> None:
@@ -385,18 +385,21 @@ def _make_note_with_next_action(next_action: str) -> str:
     return "\n".join(lines)
 
 
-@given(st.text(min_size=1, max_size=50, alphabet=st.sampled_from(" abc:#")))
+@given(
+    st.text(min_size=1, max_size=50, alphabet=st.sampled_from(" abc:#")),
+    st.text(st.characters(codec="utf-8", exclude_characters="\r"), max_size=70),
+)
 @settings(max_examples=100)
-def test_changed_text_hypothesis(next_action: str) -> None:
-    r"""For text bodies without \\r and a next_action of letters, spaces, : and #
+def test_changed_text_hypothesis(next_action: str, body: str) -> None:
+    r"""For text bodies without \r and a next_action of letters, spaces, : and #
     (stripped, not blank), parse_note of the result has that next_action,
     and the old text's body is unchanged.
     """
     stripped = next_action.strip()
     if not stripped:
         return
-    old_text = _make_note_with_next_action(stripped)
-    old_text += "\n# Hello\nBody text\n"
+    old_text = _make_note_with_next_action("original")
+    old_text += "\n# Hello\n" + body
     result = changed_text(old_text, {"next_action": stripped}, "")
     note = parse_note(result, rel="notes/hello.md", cls=DataClass.PUBLIC)
     assert note.next_action == stripped
