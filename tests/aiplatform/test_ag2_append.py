@@ -171,48 +171,36 @@ def test_edit_error_repeated_known_key() -> None:
 
 def test_edit_error_exceeds_max_bytes() -> None:
     """Appending to a valid body that would exceed MAX_NOTE_BYTES raises."""
-    # Build a valid note body that is just under the limit
-    body = "x" * (MAX_NOTE_BYTES - 200)
-    text = _fm_block({"type": "task"}) + body + "\n"
-    add = "y" * 300  # would push over the limit
-    with pytest.raises(EditError, match=r"That note can't be changed here."):
-        changed_text(text, {}, add)
-
-
-# ── Exact byte-limit with ASCII padding ──────────────────────────────────
+    prefix = "# Café 🌱\n"
+    suffix = "\n\nadd\n"
+    pad = "x" * (MAX_NOTE_BYTES - len((prefix + suffix).encode("utf-8")) + 1)
+    text = prefix + pad
+    # Verify input fits
+    assert len(text.encode("utf-8")) <= MAX_NOTE_BYTES
+    # Verify result would exceed by exactly one byte
+    assert len((text + suffix).encode("utf-8")) == MAX_NOTE_BYTES + 1
+    with pytest.raises(EditError) as exc_info:
+        changed_text(text, {}, "add")
+    assert str(exc_info.value) == "That note can't be changed here."
 
 
 def test_exact_limit_ascii_padding() -> None:
     """Exact byte-limit result passes with ASCII padding and short heading."""
-    heading = "# Fix\n"
-    # We need the total result to be exactly MAX_NOTE_BYTES
-    # Build a valid note with front matter + heading
-    fm = _fm_block({"type": "task"})
-    # Calculate how much space we have
-    used = len((fm + heading).encode("utf-8"))
-    padding_size = MAX_NOTE_BYTES - used - 5  # 5 for "\n\nadd\n"
-    padding_size = max(padding_size, 0)
-    body = "x" * padding_size
-    text = fm + heading + body + "\n"
-    add = "add"
-    result = changed_text(text, {}, add)
-    assert len(result.encode("utf-8")) <= MAX_NOTE_BYTES
-
-
-# ── Exact byte-limit with real UTF-8 data ────────────────────────────────
+    prefix = "# Fix\n"
+    suffix = "\n\nadd\n"
+    pad = "x" * (MAX_NOTE_BYTES - len((prefix + suffix).encode("utf-8")))
+    text = prefix + pad
+    result = changed_text(text, {}, "add")
+    assert result == text + suffix
+    assert len(result.encode("utf-8")) == MAX_NOTE_BYTES
 
 
 def test_exact_limit_utf8_data() -> None:
     """Exact byte-limit result passes with real UTF-8 data and short heading."""
-    heading = "# Fix\n"
-    fm = _fm_block({"type": "task"})
-    # Use real UTF-8 emoji which are multi-byte
-    utf8_char = "🔧"  # 4 bytes in UTF-8
-    used = len((fm + heading).encode("utf-8"))
-    padding_size = (MAX_NOTE_BYTES - used - 5) // 4
-    padding_size = max(padding_size, 0)
-    body = utf8_char * padding_size
-    text = fm + heading + body + "\n"
-    add = "add"
-    result = changed_text(text, {}, add)
-    assert len(result.encode("utf-8")) <= MAX_NOTE_BYTES
+    prefix = "# Café 🌱\n"
+    suffix = "\n\nadd\n"
+    pad = "x" * (MAX_NOTE_BYTES - len((prefix + suffix).encode("utf-8")))
+    text = prefix + pad
+    result = changed_text(text, {}, "add")
+    assert result == text + suffix
+    assert len(result.encode("utf-8")) == MAX_NOTE_BYTES
