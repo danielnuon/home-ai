@@ -168,7 +168,12 @@ class TestCheckRunner:
         """A command that prints without end is stopped long before timeout_s=60."""
         monkeypatch.setattr("aiplatform.jobs.scan_run.MAX_OUTPUT", 100)
 
-        script = 'import sys; sys.stdout.write("A" * 200); sys.exit(0)'
+        script = (
+            "import sys; "
+            "for _ in range(200): "
+            '    print("A", end="", flush=True); '
+            "    time.sleep(0.1)"
+        )
         runner = check_runner(tmp_path, "test-repo")
 
         check = scan_batch.Check(
@@ -220,7 +225,12 @@ class TestCheckRunner:
         """Output over the limit raises TimeoutError."""
         monkeypatch.setattr("aiplatform.jobs.scan_run.MAX_OUTPUT", 100)
 
-        script = 'import sys; sys.stdout.write("A" * 200); sys.exit(0)'
+        script = (
+            "import sys; "
+            "for _ in range(200): "
+            '    print("A", end="", flush=True); '
+            "    time.sleep(0.1)"
+        )
         runner = check_runner(tmp_path, "test-repo")
 
         check = scan_batch.Check(
@@ -259,18 +269,11 @@ class TestCheckRunner:
             runner(check)
 
     def test_scan_batch_returns_record_and_incomplete(self, tmp_path: Path) -> None:
-        """scan_batch.run with checks monkeypatched returns the record and the incomplete name."""
+        """scan_batch.scan_batch with checks monkeypatched returns findings and incomplete."""
         script1 = (
             'import sys; sys.stdout.write("src/main.py:1:1: E501 line too long\\n"); sys.exit(1)'
         )
-        script2 = (
-            "import sys, time; "
-            "while True: "
-            "    sys.stdout.write("
-            '"x" * 50); '
-            "    sys.stdout.flush(); "
-            "    time.sleep(0.05)"
-        )
+        script2 = "import sys; sys.stdout.write('x' * 2_000_001); sys.exit(0)"
 
         def mock_checks() -> tuple[scan_batch.Check, ...]:
             return (
@@ -289,7 +292,7 @@ class TestCheckRunner:
         runner = check_runner(tmp_path, "test-repo")
 
         with patch.object(scan_batch, "checks", mock_checks):
-            findings, incomplete = scan_batch.run(runner)
+            findings, incomplete = scan_batch.scan_batch(runner)
 
         assert len(findings) == 1
         assert len(incomplete) == 1
