@@ -11,6 +11,7 @@ temporary user data escapes.
 import datetime as dt
 import json
 import sqlite3
+import unittest.mock
 from pathlib import Path
 
 from aiplatform.personal import brief_job
@@ -153,7 +154,7 @@ class TestAfterCutover:
 
         assert "weekly review for" in outcome
 
-    def test_no_temp_data_escapes(self, tmp_path: Path) -> None:
+    def test_no_temp_data_escapes(self, tmp_path: Path, monkeypatch) -> None:
         """No temporary user data leaks outside the test directory."""
         today = _today()
         db = tmp_path / "personal.db"
@@ -174,12 +175,21 @@ class TestAfterCutover:
             ),
         )
 
-        brief_job.run_weekly(
-            today,
-            db=db,
-            folder=folder,
-            vault=lambda: notes,
-        )
+        # Use a temporary path so no real default path is touched.
+        monkeypatch.setattr(brief_job, "DEFAULT_PATH", tmp_path / "forbidden" / "personal.db")
+
+        # Spy on open_read_only to verify it was called with the temporary db.
+        with unittest.mock.patch.object(
+            brief_job, "open_read_only", wraps=brief_job.open_read_only
+        ) as mock_open:
+            brief_job.run_weekly(
+                today,
+                db=db,
+                folder=folder,
+                vault=lambda: notes,
+            )
+
+        mock_open.assert_called_once_with(db)
 
         # The personal.db should not exist at the default location.
         assert not Path(brief_job.DEFAULT_PATH).exists()
