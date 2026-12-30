@@ -1,6 +1,7 @@
 """Tests for guide_docs cache-reads edge cases."""
 
 import os
+import stat
 from pathlib import Path
 from unittest.mock import patch
 
@@ -77,7 +78,8 @@ class TestBrokenUTF8:
 
         def tracked_close(fd: int) -> None:
             nonlocal close_count
-            close_count += 1
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                close_count += 1
             original_close(fd)
 
         with (
@@ -99,7 +101,8 @@ class TestBrokenUTF8:
 
         def tracked_close(fd: int) -> None:
             nonlocal close_count
-            close_count += 1
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                close_count += 1
             original_close(fd)
 
         with (
