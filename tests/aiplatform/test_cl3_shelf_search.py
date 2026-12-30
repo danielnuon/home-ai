@@ -6,6 +6,7 @@ behaviours added in this task.
 """
 
 import sqlite3
+import threading
 from typing import Any
 
 from aiplatform.history.index import HistoryIndex
@@ -127,9 +128,10 @@ class TestDeletedChatSearch:
         gone = {tid}
         ops.hidden = gone.__contains__
 
-        hits = history.search("Hello")
-        filtered = [h for h in hits if not ops.hidden(h.thread_id)]
-        assert len(filtered) == 0
+        assert len(history.search("Hello")) == 1
+        assert ops.ops()["history.search"]({"words": "Hello"})["hits"] == []
+        gone.clear()
+        assert len(ops.ops()["history.search"]({"words": "Hello"})["hits"]) == 1
 
     def test_gone_clear_and_reindex_brings_it_back(self) -> None:
         """gone.clear() and reindex(id) bring it back with its present title."""
@@ -187,10 +189,7 @@ class TestDeletedChatSearch:
         assert threads == 0
 
     def test_deletion_in_the_middle(self) -> None:
-        """A deletion in the middle: patch store.turns so that it starts a
-        thread which does gone.add(id) and unindex(id), and let reindex
-        finish; once that thread has ended the chat has no rows.
-        """
+        """A deletion from another thread while the chat is being indexed waits, then removes it."""
         ops, _store, _memory, history = _make_memory_ops()
 
         tid = ops.store.open_thread("atlas", "Test thread")
@@ -203,11 +202,17 @@ class TestDeletedChatSearch:
 
         original_turns = ops.store.turns
 
+        def delete() -> None:
+            gone.add(tid)
+            ops.unindex(tid)
+
+        deletion = threading.Thread(target=delete)
+
         def patched_turns(thread_id: str) -> list[Any]:
             result = original_turns(thread_id)
-            if thread_id == tid:
-                gone.add(tid)
-                ops.unindex(tid)
+            deletion.start()
+            deletion.join(timeout=0.2)
+            assert deletion.is_alive(), "the deletion has to wait until the index is written"
             return result
 
         ops.store.turns = patched_turns
@@ -215,6 +220,7 @@ class TestDeletedChatSearch:
         ops.reindex(tid)
 
         ops.store.turns = original_turns
+        deletion.join(timeout=5)
 
         entries = history.conn.execute(
             "SELECT COUNT(*) FROM entries WHERE thread_id = ?", (tid,)
@@ -224,6 +230,16 @@ class TestDeletedChatSearch:
         ).fetchone()[0]
         assert entries == 0
         assert threads == 0
+
+    def test_a_chat_that_is_gone_leaves_the_search(self) -> None:
+        """Indexing a chat whose thread no longer exists removes what was left of it."""
+        ops, _store, _memory, history = _make_memory_ops()
+        thread = {"id": "TH-OLD", "title": "Old", "lead": "atlas", "created": "2026-01-01",
+                  "last_activity": "2026-01-01", "state": "done", "outcome": None}  # fmt: skip
+        history.index_thread(thread, [{"id": "t", "author": "owner", "text": "Hello"}])
+        assert len(history.search("Hello")) == 1
+        ops.reindex("TH-OLD")
+        assert history.search("Hello") == []
 
     def test_note_stays_after_chat_hidden(self) -> None:
         """A note saved from a chat stays in memory.list after the chat is

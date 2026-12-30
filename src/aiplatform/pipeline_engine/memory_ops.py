@@ -88,7 +88,7 @@ class MemoryOps:
         self._flag = paused_flag
         self._clock = clock
         self._paused = paused_flag is not None and paused_flag.exists()
-        self._lock = threading.RLock()
+        self._lock = threading.Lock()
         self._forgotten: dict[str, dict[str, Any]] = {}
         self.hidden: Callable[[str], bool] = lambda _thread_id: False
         # Whether a chat is deleted (decision 272); set where the engine is put together.
@@ -128,9 +128,9 @@ class MemoryOps:
         found: dict[str, Json] = {}
         for item in items:
             tid = item.get("source_thread_id")
-            if tid and tid not in found and (thread := self.store.thread(tid)) is not None:
-                if self.hidden(tid):
-                    continue
+            if not tid or tid in found or self.hidden(tid):
+                continue
+            if (thread := self.store.thread(tid)) is not None:
                 found[tid] = {"title": thread["title"] or tid, "lead": thread["lead"]}
         return found
 
@@ -194,9 +194,7 @@ class MemoryOps:
         lead = str(request.get("lead", ""))
         thread_id = str(request.get("thread", ""))
         thread = self.store.thread(thread_id)
-        if thread is None or thread["lead"] != lead:
-            raise MemoryOpError("That conversation isn't there.")
-        if self.hidden(thread_id):
+        if thread is None or thread["lead"] != lead or self.hidden(thread_id):
             raise MemoryOpError("That conversation isn't there.")
         if thread["temporary"]:
             raise MemoryOpError("Not saved: a temporary chat keeps no memory.")
@@ -298,20 +296,16 @@ class MemoryOps:
     def reindex(self, thread_id: str) -> None:
         """Index a chat's words again, or take them out when it is deleted or gone."""
         with self._lock:
-            if self.hidden(thread_id):
-                self.history.remove(thread_id)
-                return
             thread = self.store.thread(thread_id)
-            if thread is None:
+            if thread is None or self.hidden(thread_id):
+                self.history.remove(thread_id)
                 return
             row = dict(thread) | {"summary": thread["outcome"]}
             turns = [
                 {"id": t.id, "author": t.author, "text": t.text}
                 for t in self.store.turns(thread["id"])
             ]
-            if self.hidden(thread_id):
-                self.history.remove(thread_id)
-                return
+            # A deletion from here on waits for the lock and then removes what this writes.
             self.history.index_thread(row, turns)
 
     def unindex(self, thread_id: str) -> None:

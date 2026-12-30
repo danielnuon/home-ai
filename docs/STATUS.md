@@ -309,8 +309,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
   with the passkey, and the two-week approval rate.
 - **The chat list** (decision 272): grouped by time, found by name, with pin, rename, archive and
-  delete. The pages, the API and the engine's interface (`chat_shelf.py`) are in; what the engine does
-  is queue tasks cl1 to cl7, in that order. Until cl6 is merged Brain shows the list without the "…"
+  delete. The pages, the API and the engine's shelf (`chat_shelf.py`: what is pinned, archived and
+  deleted, leaving the search, and deleting for good; cl1 to cl3) are in. Nothing calls it yet: that
+  is queue tasks cl4 to cl7, in that order. Until cl6 is merged Brain shows the list without the "…"
   menu for these, and until cl7 temporary chats are still not deleted after their 24 hours.
 - **Short messages on a phone** ("Archived", with Undo) had been landing below the screen since
   PR 301, on every page. They are above the bar again.
