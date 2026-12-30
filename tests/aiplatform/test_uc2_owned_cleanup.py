@@ -12,7 +12,7 @@ from tests.aiplatform.test_uc1a_read_and_save import _build_vault
 
 
 def _make_note_change(
-    change_id: str = "chg-20250601-120000-bbbbbbbb",
+    change_id: str = "chg-20250601-120000-bbbbbb",
 ) -> journal.Change:
     """A minimal new-note change for notes/a.md under DataClass.INTERNAL."""
     return journal.Change(
@@ -42,8 +42,11 @@ class TestPartialWriteCleanup:
         vault = _build_vault(tmp_path)
         change = _make_note_change()
 
+        reached = []
+
         def failing_write(fd: int, data: bytes) -> None:
             os.write(fd, b"abc")
+            reached.append(1)
             raise OSError("partial write")
 
         monkeypatch.setattr(journal, "_write_all", failing_write)
@@ -51,6 +54,7 @@ class TestPartialWriteCleanup:
         with pytest.raises(journal.ChangeError):
             journal.save(vault, change)
 
+        assert len(reached) == 1, "write callback was not reached exactly once"
         self._assert_no_tmp(vault, change.id)
 
     def test_file_replaced_during_write_fresh_file_remains(
@@ -69,7 +73,10 @@ class TestPartialWriteCleanup:
 
         fresh_file_path = notes_dir / "b.md"
 
+        reached = []
+
         def write_and_replace(fd: int, data: bytes) -> None:
+            reached.append(1)
             # Unlink the original note and replace with a different file with b"abc"
             note_path.unlink()
             fresh_file_path.write_bytes(b"abc")
@@ -79,6 +86,8 @@ class TestPartialWriteCleanup:
 
         with pytest.raises(journal.ChangeError):
             journal.save(vault, change)
+
+        assert len(reached) == 1, "write callback was not reached exactly once"
 
         # The fresh file must remain
         assert fresh_file_path.exists()
@@ -94,7 +103,10 @@ class TestPartialWriteCleanup:
         vault = _build_vault(tmp_path)
         change = _make_note_change()
 
+        reached = []
+
         def write_altered(fd: int, data: bytes) -> None:
+            reached.append(1)
             # Write altered bytes of the same size
             os.write(fd, b"ABCDEF")
             raise OSError("altered write")
@@ -103,6 +115,8 @@ class TestPartialWriteCleanup:
 
         with pytest.raises(journal.ChangeError):
             journal.save(vault, change)
+
+        assert len(reached) == 1, "write callback was not reached exactly once"
 
         # The temp file must be cleaned up
         self._assert_no_tmp(vault, change.id)
