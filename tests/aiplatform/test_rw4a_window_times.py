@@ -38,10 +38,10 @@ def test_night_keeps_the_date_it_started_on(now: datetime.datetime, expected: st
 @pytest.mark.parametrize(
     ("now", "minutes"),
     [
-        (_at(5, 23), 270),
-        (_at(6, 2), 90),
-        (_at(6, 2, 0, 30), 90),
-        (_at(6, 2, 59, 30), 31),
+        (_at(5, 23), 285),
+        (_at(6, 2), 105),
+        (_at(6, 2, 0, 30), 105),
+        (_at(6, 2, 59, 30), 46),
         (_at(5, 22), 0),
         (_at(6, 3), 0),
     ],

@@ -24,8 +24,8 @@ REVIEW_PREFIX = "rv-"
 REWORK_SUFFIX = "-rw"
 MAX_REWORK = 2
 """Review rounds that send a task back before it parks (spec v2 9.3.1)."""
-REVIEW_STEPS = 40
-REVIEW_MINUTES = 30
+REVIEW_STEPS = 60
+REVIEW_MINUTES = 45
 _PARSE_CHECK = (
     "python -c \"import sys, pathlib; sys.path.insert(0, 'scripts/local-coder'); import verdict; "
     f"verdict.parse_verdict(pathlib.Path('{VERDICT_PATH}').read_text())\""
@@ -54,8 +54,8 @@ def review_spec(task_id: str, base: str, title: str, spec_body: str, checks_note
     """The queue spec of the review task for one code task, as text.
 
     Front matter, in this order, one key per line: ``id: <review_id(task_id)>``,
-    ``job: review``, ``persona: qa-3-redline``, ``priority: 20``, ``steps: 40``,
-    ``minutes: 30``, ``data_class: public``, ``depends_on: [<task_id>]``, ``allowed_paths:``
+    ``job: review``, ``persona: qa-3-redline``, ``priority: 20``, ``steps: 60``,
+    ``minutes: 45``, ``data_class: public``, ``depends_on: [<task_id>]``, ``allowed_paths:``
     with the one item ``  - review/verdict.md``, and ``checks:`` with two items, ``  - test -s
     review/verdict.md`` and a run of ``verdict.parse_verdict`` on that file. Then the body:
 
