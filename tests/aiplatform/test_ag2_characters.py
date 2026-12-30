@@ -130,21 +130,21 @@ class TestValidPayloads:
         """A text value of exactly 500 characters is accepted."""
         text = "a" * 500
         values: dict[str, str] = {
-            "status": "active",
+            **_VALID_NOTE_CREATE,
             "text": text,
         }
-        result = check_values("note.edit", values, _AREAS)
+        result = check_values("note.create", values, _AREAS)
         assert result["text"] == text
 
     def test_text_at_501_chars_fails(self) -> None:
         """A text value of 501 characters raises EditError."""
         text = "a" * 501
         values: dict[str, str] = {
-            "status": "active",
+            **_VALID_NOTE_CREATE,
             "text": text,
         }
         with pytest.raises(EditError, match=r"That isn't a change Atlas can suggest."):
-            check_values("note.edit", values, _AREAS)
+            check_values("note.create", values, _AREAS)
 
     def test_add_at_500_chars_passes(self) -> None:
         """An add value of exactly 500 characters is accepted."""
@@ -254,21 +254,21 @@ class TestLineHandling:
         """text with 5 lines is accepted."""
         text = "line1\nline2\nline3\nline4\nline5"
         values: dict[str, str] = {
-            "status": "active",
+            **_VALID_NOTE_CREATE,
             "text": text,
         }
-        result = check_values("note.edit", values, _AREAS)
+        result = check_values("note.create", values, _AREAS)
         assert result["text"] == text
 
     def test_text_with_6_lines_refused(self) -> None:
         """text with 6 lines raises EditError."""
         text = "line1\nline2\nline3\nline4\nline5\nline6"
         values: dict[str, str] = {
-            "status": "active",
+            **_VALID_NOTE_CREATE,
             "text": text,
         }
         with pytest.raises(EditError, match=r"That isn't a change Atlas can suggest."):
-            check_values("note.edit", values, _AREAS)
+            check_values("note.create", values, _AREAS)
 
     def test_add_with_5_lines_accepted(self) -> None:
         """add with 5 lines is accepted."""
@@ -294,11 +294,11 @@ class TestLineHandling:
         """A line that is exactly '---' in text raises EditError."""
         text = "line1\n---\nline3"
         values: dict[str, str] = {
-            "status": "active",
+            **_VALID_NOTE_CREATE,
             "text": text,
         }
         with pytest.raises(EditError, match=r"That isn't a change Atlas can suggest."):
-            check_values("note.edit", values, _AREAS)
+            check_values("note.create", values, _AREAS)
 
     def test_inner_delimiter_in_add_refused(self) -> None:
         """A line that is exactly '---' in add raises EditError."""
@@ -314,10 +314,10 @@ class TestLineHandling:
         """A line containing x---y is accepted (not exactly '---')."""
         text = "line1\nx---y\nline3"
         values: dict[str, str] = {
-            "status": "active",
+            **_VALID_NOTE_CREATE,
             "text": text,
         }
-        result = check_values("note.edit", values, _AREAS)
+        result = check_values("note.create", values, _AREAS)
         assert result["text"] == text
 
     def test_add_line_containing_xdash_y_accepted(self) -> None:
@@ -368,11 +368,11 @@ class TestNoEcho:
         """Error message for a too-long text must not contain it."""
         text = "c" * 501
         values: dict[str, str] = {
-            "status": "active",
+            **_VALID_NOTE_CREATE,
             "text": text,
         }
         with pytest.raises(EditError) as exc_info:
-            check_values("note.edit", values, _AREAS)
+            check_values("note.create", values, _AREAS)
         error_msg = str(exc_info.value)
         assert text not in error_msg
 
