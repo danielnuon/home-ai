@@ -55,6 +55,38 @@ def _mypy_scores() -> tuple[str, int, int, int, int]:
     return ("bug", 3, 4, 2, 2)
 
 
+def _group_line(
+    groups: dict[tuple[str, str], dict[str, Any]],
+    path: str,
+    code: str,
+    message: str,
+    line: str,
+) -> None:
+    """Accumulate a parsed diagnostic into the groups mapping.
+
+    Args:
+        groups: The grouping dict keyed by (path, code).
+        path: The file path from the diagnostic.
+        code: The diagnostic code string.
+        message: The diagnostic message text.
+        line: The scrubbed raw line for evidence.
+    """
+    key = (path, code)
+    if key not in groups:
+        groups[key] = {
+            "path": path,
+            "code": code,
+            "title": _cut(_scrub(message), "title"),
+            "evidence_order": [line],
+            "evidence_set": {line},
+        }
+    else:
+        info = groups[key]
+        if line not in info["evidence_set"]:
+            info["evidence_set"].add(line)
+            info["evidence_order"].append(line)
+
+
 def _build_records(
     groups: dict[tuple[str, str], dict[str, Any]],
     tool_name: str,
@@ -141,20 +173,7 @@ def ruff_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
         if code == "invalid-syntax:":
             code = "invalid-syntax"
         message = m.group("message").strip()
-        key = (path, code)
-        if key not in groups:
-            groups[key] = {
-                "path": path,
-                "code": code,
-                "title": _cut(_scrub(message), "title"),
-                "evidence_order": [line],
-                "evidence_set": {line},
-            }
-        else:
-            info = groups[key]
-            if line not in info["evidence_set"]:
-                info["evidence_set"].add(line)
-                info["evidence_order"].append(line)
+        _group_line(groups, path, code, message, line)
 
     return _build_records(groups, "ruff", _ruff_scores, repo)
 
@@ -186,20 +205,7 @@ def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
         if code is None:
             code = "misc"
         message = m.group("message").strip()
-        key = (path, code)
-        if key not in groups:
-            groups[key] = {
-                "path": path,
-                "code": code,
-                "title": _cut(_scrub(message), "title"),
-                "evidence_order": [line],
-                "evidence_set": {line},
-            }
-        else:
-            info = groups[key]
-            if line not in info["evidence_set"]:
-                info["evidence_set"].add(line)
-                info["evidence_order"].append(line)
+        _group_line(groups, path, code, message, line)
 
     return _build_records(groups, "mypy", lambda _code: _mypy_scores(), repo)
 
