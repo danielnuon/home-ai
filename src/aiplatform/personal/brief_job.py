@@ -138,11 +138,12 @@ def run_daily(
             slim = vault_source.principals_only(records)
             try:
                 brief = collect(slim, inputs)
+                owner_row = slim.conn.execute(
+                    "SELECT id, display_name FROM principals WHERE relationship = 'self'"
+                ).fetchone()
+                owner = (owner_row[0], owner_row[1])
             finally:
                 slim.conn.close()
-            owner = slim.conn.execute(
-                "SELECT id, display_name FROM principals WHERE relationship = 'self'"
-            ).fetchone()
             brief = vault_source.add_notes(brief, vault(), today, owner)
     finally:
         records.conn.close()
