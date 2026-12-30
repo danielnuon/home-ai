@@ -52,10 +52,11 @@ class TestUndoInvalidActor:
         original_text = vault / layout.CLASS_DIRS[_CLS] / _REL
         records_before = list((vault / layout.SYSTEM / journal.FOLDER).iterdir())
 
+        assert original_text.read_text() == "new content\n"
         with pytest.raises(ChangeError):
             journal.undo(vault, change_id, actor=_UNKNOWN_ACTOR, now=_NOW)
 
-        assert original_text.read_text() == "original content\n"
+        assert original_text.read_text() == "new content\n"
         records_after = list((vault / layout.SYSTEM / journal.FOLDER).iterdir())
         assert records_after == records_before
 
@@ -92,11 +93,12 @@ class TestUndoNaiveNow:
         records_before = list((vault / layout.SYSTEM / journal.FOLDER).iterdir())
 
         naive_now = datetime(2025, 6, 1, 12, 0, 0)
+        assert original_text.read_text() == "new content\n"
 
         with pytest.raises(ChangeError):
             journal.undo(vault, change_id, actor=_KNOWN_ACTOR, now=naive_now)
 
-        assert original_text.read_text() == "original content\n"
+        assert original_text.read_text() == "new content\n"
         records_after = list((vault / layout.SYSTEM / journal.FOLDER).iterdir())
         assert records_after == records_before
 
@@ -107,12 +109,13 @@ class TestUndoNaiveNow:
         change_id = _commit_done(vault)
 
         original_text = vault / layout.CLASS_DIRS[_CLS] / _REL
+        assert original_text.read_text() == "new content\n"
         records_before = list((vault / layout.SYSTEM / journal.FOLDER).iterdir())
 
         with pytest.raises(ChangeError):
             journal.undo(vault, change_id, actor=_KNOWN_ACTOR, now=None)
 
-        assert original_text.read_text() == "original content\n"
+        assert original_text.read_text() == "new content\n"
         records_after = list((vault / layout.SYSTEM / journal.FOLDER).iterdir())
         assert records_after == records_before
 
