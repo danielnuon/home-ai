@@ -285,6 +285,8 @@ def recommend(  # noqa: PLR0913,PLR0917
 ) -> tuple[int, str]:
     """Recommend a single worker step with manual settings taking precedence.
 
+    Invalid argument types or values result in ValueError from _validate_args.
+
     Args:
         current: Current agent count, a plain int from 1 to ceiling.
         ceiling: Maximum agent count, a plain int from current to 8.
@@ -302,9 +304,6 @@ def recommend(  # noqa: PLR0913,PLR0917
         'pinned', 'memory', 'chat', 'stream', 'quality', 'hourly',
         'speed', 'evidence', 'locked', 'cooldown', 'idle', 'ceiling',
         'trial'.
-
-    Raises:
-        ValueError: If any argument has an invalid type or value.
     """
     _validate_args(current, ceiling, pin, ready, elapsed, locked)
 
