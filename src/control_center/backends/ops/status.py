@@ -145,8 +145,13 @@ class OpsStatus(MockStatusAggregator):
         ops = self._ops()
         memory, thermal = _dict(ops.get("memory")), _dict(ops.get("thermal"))
         beat = _dict(ops.get("heartbeat"))
-        level = str(memory.get("level", "normal"))
-        valid_level = level if level in ("normal", "warning", "critical") else None
+        raw_level = memory.get("level")
+        valid_level = (
+            raw_level
+            if isinstance(raw_level, str) and raw_level in ("normal", "warning", "critical")
+            else None
+        )
+        level = valid_level if valid_level else "normal"
         degraded = _dict(ops.get("degraded"))
         now = self._world.clock()
         summary = (
