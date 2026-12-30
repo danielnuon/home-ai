@@ -9,7 +9,7 @@ import importlib.util
 import plistlib
 import types
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -204,53 +204,30 @@ class TestNoHostCalls:
         mac_sys = _synthetic_sys("darwin")
         mac_os = _synthetic_os()
 
-        vm_stat_output = (
-            "Pages active: 20\n"
-            "Pages inactive: 15\n"
-            "Pages speculative: 3\n"
-            "Pages wired down: 10\n"
-            "Pages purgeable: 2\n"
-            'VM: "Purgeable": 5\n'
-        )
-        ioreg_xml = (
-            '<?xml version="1.0"?>\n'
-            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-            '<plist version="1.0">\n'
-            "<dict>\n"
-            "  <key>PerformanceStatistics</key>\n"
-            "  <dict>\n"
-            "    <key>Device Utilization %</key>\n"
-            "    <real>0</real>\n"
-            "  </dict>\n"
-            "</dict>\n"
-            "</plist>\n"
-        )
-        sysctl_output = "vm.swapusage: used = 0.00M"
-
         with (
-            patch.object(mod, "_VM") as mock_vm,
-            patch.object(mod, "_GPU") as mock_gpu,
-            patch.object(mod, "_SWAP") as mock_swap,
+            patch.object(mod, "_output", return_value=b"") as probe,
+            patch.object(mod.subprocess, "Popen") as popen,
             patch.object(mod, "_cpu_ticks") as mock_ticks,
             patch.object(mod, "_physical_memory") as mock_mem,
             patch.object(mod, "_storage") as mock_storage,
             patch.object(mod, "sys", mac_sys),
             patch.object(mod, "os", mac_os),
         ):
-            mock_vm.return_value = (vm_stat_output, 4096)
-            mock_gpu.return_value = ioreg_xml
-            mock_swap.return_value = sysctl_output
-            mock_ticks.return_value = 100
+            mock_ticks.return_value = (0, 0, 0, 0)
             mock_mem.return_value = 4 * 1024**3
             mock_storage.return_value = (50 * 1024**3, 100 * 1024**3)
 
-            sample_host()
+            result = sample_host()
 
-        # All mocks were called exactly once
-        assert mock_vm.call_count == 1
-        assert mock_gpu.call_count == 1
-        assert mock_swap.call_count == 1
+        assert result is not None
+        assert result.gpu_percent is None
+        assert result.memory_used_bytes is None
+        assert result.swap_used_bytes is None
         assert mock_ticks.call_count == 1
         assert mock_mem.call_count == 1
         assert mock_storage.call_count == 1
+        assert popen.call_count == 0
+        assert probe.call_count == 3
+        assert probe.call_args_list.count(call(mod._VM)) == 1
+        assert probe.call_args_list.count(call(mod._GPU)) == 1
+        assert probe.call_args_list.count(call(mod._SWAP)) == 1
