@@ -159,7 +159,7 @@ def ruff_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     return _build_records(groups, "ruff", _ruff_scores, repo)
 
 
-def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:  # noqa: C901
+def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     """Parse mypy scan output into FindingRecord tuples.
 
     Only ``error`` lines are considered; notes and summaries are ignored.
@@ -201,43 +201,7 @@ def mypy_records(text: str, repo: str) -> tuple[FindingRecord, ...]:  # noqa: C9
                 info["evidence_set"].add(line)
                 info["evidence_order"].append(line)
 
-    results: list[FindingRecord] = []
-    for info in groups.values():
-        path = info["path"]
-        code = info["code"]
-        category, sev, conf, br, eff = _mypy_scores()
-        seen: set[str] = set()
-        evidence_list: list[str] = []
-        for e in info["evidence_order"]:
-            if e not in seen:
-                seen.add(e)
-                evidence_list.append(e)
-        evidence_list = evidence_list[: LIMITS["evidence"]]
-        evidence_trimmed = [_cut(_scrub(e), "item") for e in evidence_list]
-        n = len(info["evidence_set"])
-        detail = f"{n} place{'s' if n != 1 else ''}"
-        rule = f"mypy:{code}"
-
-        record: dict[str, Any] = {
-            "rule": rule,
-            "category": category,
-            "title": info["title"],
-            "detail": detail,
-            "location": path,
-            "severity": sev,
-            "confidence": conf,
-            "blast_radius": br,
-            "effort": eff,
-            "evidence": evidence_trimmed,
-        }
-
-        try:
-            parsed = parse_record(json.dumps(record, ensure_ascii=False), repo)
-            results.append(parsed)
-        except ValueError:
-            pass
-
-    return tuple(results)
+    return _build_records(groups, "mypy", lambda _code: _mypy_scores(), repo)
 
 
 _VULTURE_LINE = re.compile(
