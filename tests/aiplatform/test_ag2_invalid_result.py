@@ -96,7 +96,8 @@ class TestChangedTextTrailingLineBreaks:
     def test_add_only_preserves_three_trailing_line_breaks(self) -> None:
         """An add-only edit keeps existing text intact when there are three trailing line breaks."""
         note = "---\ntype: note\nstatus: active\n---\nSome task body.\n\n\n"
-        result = changed_text(note, {}, "Added line\n")
+        result = changed_text(note, {}, "Added line")
         assert "Added line" in result
         # The original body with three trailing line breaks should be preserved.
         assert "Some task body.\n\n\n" in result
+        assert result == note + "Added line\n"
