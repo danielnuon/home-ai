@@ -16,7 +16,7 @@ def _make_stub(stdout_bytes: bytes | None, returncode: int = 0) -> tuple[MagicMo
     read_fd, write_fd = os.pipe()
     write_end = os.fdopen(write_fd, "wb")
     stub = MagicMock(spec=subprocess.Popen)
-    stub.stdout = os.fdopen(read_fd, "rb")
+    stub.stdout = os.fdopen(read_fd, "rb", closefd=False)
     stub.wait = MagicMock(return_value=returncode)
     write_end.write(stdout_bytes)
     write_end.close()
@@ -44,6 +44,7 @@ class TestBoundedOutputExactBound:
             result = _bounded_output(stub, limit=16, deadline=deadline)
             assert result == payload
         finally:
+            stub.stdout.close()
             os.close(read_fd)
 
     def test_15_bytes_with_limit_16_returns_all(self) -> None:
@@ -57,6 +58,7 @@ class TestBoundedOutputExactBound:
             result = _bounded_output(stub, limit=16, deadline=deadline)
             assert result == payload
         finally:
+            stub.stdout.close()
             os.close(read_fd)
 
 
@@ -74,6 +76,7 @@ class TestBoundedOutputAboveLimit:
             result = _bounded_output(stub, limit=16, deadline=deadline)
             assert result == b""
         finally:
+            stub.stdout.close()
             os.close(read_fd)
 
 
@@ -91,6 +94,7 @@ class TestBoundedOutputNonZeroReturnCode:
             result = _bounded_output(stub, limit=16, deadline=deadline)
             assert result == b""
         finally:
+            stub.stdout.close()
             os.close(read_fd)
 
 
@@ -108,6 +112,7 @@ class TestBoundedOutputDeadlinePast:
             result = _bounded_output(stub, limit=16, deadline=deadline)
             assert result == b""
         finally:
+            stub.stdout.close()
             os.close(read_fd)
 
 
