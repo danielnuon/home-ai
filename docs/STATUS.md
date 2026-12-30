@@ -388,7 +388,7 @@ answers "not built, and no phase of the plan builds it yet". Scheduling one move
   compact Jobs view use the Mac mini's watchdog sample. Overall CPU is measured between
   two samples. GPU is device utilization when available. Unified memory is an estimate
   from active, wired and compressed pages. Missing readings stay unknown and readings
-  more than 90 seconds old are hidden. memory zones, lanes, CPU shares and the
+  more than 90 seconds old are hidden. Memory zones, lanes, CPU shares and the
   model-time floor are not measured.
 - Services: the service log viewer (v1 R-53).
 - Backups: pruning and restore requests from Brain (v1 R-53).
