@@ -91,7 +91,7 @@ class TestNoteWithoutFrontMatter:
         result = changed_text(text, KNOWN_VALUES, "")
         front, body, _ = split_front_matter(result)
         assert front == KNOWN_VALUES
-        assert body == "Plain body text.\n"
+        assert body == "\nPlain body text.\n"
 
     def test_no_front_matter_with_add(self) -> None:
         """No front matter note with add gets block, body, blank, add, newline."""
@@ -99,7 +99,7 @@ class TestNoteWithoutFrontMatter:
         result = changed_text(text, KNOWN_VALUES, "extra\nline")
         front, body, _ = split_front_matter(result)
         assert front == KNOWN_VALUES
-        assert "Body only." in body
+        assert body == "\nBody only.\n\nextra\nline\n"
 
 
 class TestEmptyFront:
