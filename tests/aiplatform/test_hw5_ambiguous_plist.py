@@ -7,22 +7,11 @@ ambiguous or malformed plist data.
 import plistlib
 
 
-def _local_gpu_percent(data: bytes) -> float | None:
-    """Local stub: returns None for every input to force test failure."""
-    return None
+def gpu_percent(data: bytes) -> float | None:
+    """Import gpu_percent from the real module and return the result."""
+    from aiplatform.operations.mini_sensors import gpu_percent as read_gpu
 
-
-def _get_gpu_percent() -> callable:
-    """Import gpu_percent from the real module, falling back to the stub."""
-    try:
-        from aiplatform.operations.mini_sensors import gpu_percent as _real
-
-        return _real
-    except ImportError:
-        return _local_gpu_percent
-
-
-gpu_percent = _get_gpu_percent()
+    return read_gpu(data)
 
 
 VALID_PLIST = plistlib.dumps([{"PerformanceStatistics": {"Device Utilization %": 72}}])
@@ -65,40 +54,44 @@ def test_duplicate_device_utilization_key_different_value_returns_none() -> None
 def test_duplicate_performance_statistics_dict_returns_none() -> None:
     """A second PerformanceStatistics dict makes the reading ambiguous."""
     data = VALID_PLIST.replace(
-        b"</dict>\n</array>",
-        b"</dict>\n\t\t<dict>\n\t\t\t<key>PerformanceStatistics</key>\n\t\t\t<dict>\n\t\t\t\t<key>Device Utilization %</key>\n\t\t\t\t<integer>72</integer>\n\t\t\t</dict>\n\t\t</dict>\n</array>",
+        b"<key>PerformanceStatistics</key>",
+        b"<key>PerformanceStatistics</key><dict/><key>PerformanceStatistics</key>",
     )
     assert data != VALID_PLIST
+    assert data.count(b"<array>") == 1
     assert gpu_percent(data) is None
 
 
 def test_unrelated_key_not_a_date_returns_none() -> None:
     """An unrelated key containing not-a-date text returns None."""
     data = VALID_PLIST.replace(
-        b"<array>",
-        b"<array>\n\t<dict>\n\t\t<key>timestamp</key>\n\t\t<date>not-a-date</date>\n\t</dict>",
+        b"<key>PerformanceStatistics</key>",
+        b"<key>timestamp</key><date>not-a-date</date><key>PerformanceStatistics</key>",
     )
     assert data != VALID_PLIST
+    assert data.count(b"<array>") == 1
     assert gpu_percent(data) is None
 
 
 def test_unrelated_impossible_date_returns_none() -> None:
     """An unrelated key with an impossible date returns None."""
     data = VALID_PLIST.replace(
-        b"<array>",
-        b"<array>\n\t<dict>\n\t\t<key>timestamp</key>\n\t\t<date>0000-00-00T00:00:00Z</date>\n\t</dict>",
+        b"<key>PerformanceStatistics</key>",
+        b"<key>timestamp</key><date>0000-00-00T00:00:00Z</date><key>PerformanceStatistics</key>",
     )
     assert data != VALID_PLIST
+    assert data.count(b"<array>") == 1
     assert gpu_percent(data) is None
 
 
 def test_valid_unrelated_key_with_zero_preserves_zero() -> None:
     """A legitimate unrelated key alongside 0% reading preserves zero."""
     data = VALID_ZERO_PLIST.replace(
-        b"<array>",
-        b"<array>\n\t<dict>\n\t\t<key>timestamp</key>\n\t\t<date>2025-01-01T00:00:00Z</date>\n\t</dict>",
+        b"<key>PerformanceStatistics</key>",
+        b"<key>timestamp</key><date>2025-01-01T00:00:00Z</date><key>PerformanceStatistics</key>",
     )
     assert data != VALID_ZERO_PLIST
+    assert data.count(b"<array>") == 1
     assert gpu_percent(data) == 0.0
 
 
