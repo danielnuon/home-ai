@@ -18,8 +18,8 @@ def _make_suggestion(
     at: str = "2025-01-01T00:00:00+00:00",
     cls: DataClass = DataClass.PUBLIC,
     kind: str = "note.edit",
-    rel: str = "tasks.txt",
-    digest: str = "abc123",
+    rel: str = "notes/tasks.md",
+    digest: str = "a" * 64,
     title: str = "Fix the task list",
     did: str = "Fixed the task list",
     why: str = "The list was incomplete",
@@ -32,7 +32,7 @@ def _make_suggestion(
 ) -> suggestions.Suggestion:
     """Build a full-suggestion for testing."""
     if edits is None:
-        edits = (Edit(rel="tasks.txt", before="old", after="new"),)
+        edits = (Edit(rel="notes/tasks.md", before="old", after="new"),)
     return suggestions.Suggestion(
         id=id,
         at=at,
@@ -53,10 +53,9 @@ def _make_suggestion(
 
 
 def _vault_root(tmp_path: Path) -> Path:
-    """Return a _system folder inside tmp_path."""
-    root = tmp_path / "_system"
-    root.mkdir(mode=0o700)
-    return root
+    """Create tmp_path / "_system" mode 0o700 and return tmp_path."""
+    (tmp_path / "_system").mkdir(mode=0o700)
+    return tmp_path
 
 
 # ── save / load round-trip ──────────────────────────────────────────────
@@ -70,6 +69,7 @@ class TestSaveLoad:
     def test_round_trip_full(self, tmp_path: Path) -> None:
         """A suggestion with every field set comes back equal."""
         root = _vault_root(tmp_path)
+        assert not (root / "_system" / "suggestions").exists()
         sug = _make_suggestion()
         suggestions.save(root, sug)
         loaded = suggestions.load(root, sug.id)
@@ -86,7 +86,7 @@ class TestSaveLoad:
     def test_round_trip_before_none(self, tmp_path: Path) -> None:
         """A suggestion whose edit has before None comes back equal."""
         root = _vault_root(tmp_path)
-        sug = _make_suggestion(edits=(Edit(rel="new.txt", before=None, after="hi"),))
+        sug = _make_suggestion(edits=(Edit(rel="notes/new.md", before=None, after="hi"),))
         suggestions.save(root, sug)
         loaded = suggestions.load(root, sug.id)
         assert loaded == sug
@@ -104,7 +104,7 @@ class TestPermissions:
         """The folder has mode 0o700."""
         root = _vault_root(tmp_path)
         suggestions.save(root, _make_suggestion())
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         mode = stat.S_IMODE(folder.stat().st_mode)
         assert mode == 0o700
 
@@ -113,7 +113,7 @@ class TestPermissions:
         root = _vault_root(tmp_path)
         sug = _make_suggestion()
         suggestions.save(root, sug)
-        file_path = root / "suggestions" / f"{sug.id}.json"
+        file_path = root / "_system" / "suggestions" / f"{sug.id}.json"
         mode = stat.S_IMODE(file_path.stat().st_mode)
         assert mode == 0o600
 
@@ -122,7 +122,7 @@ class TestPermissions:
         root = _vault_root(tmp_path)
         sug = _make_suggestion()
         suggestions.save(root, sug)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         for entry in folder.iterdir():
             assert not entry.name.startswith(".")
 
@@ -135,7 +135,7 @@ class TestPermissions:
         suggestions.save(root, sug2)
         loaded = suggestions.load(root, sug2.id)
         assert loaded.title == "second"
-        assert len(list((root / "suggestions").iterdir())) == 2
+        assert len(list((root / "_system" / "suggestions").iterdir())) == 2
 
 
 # ── save: symlink refusal ───────────────────────────────────────────────
@@ -151,14 +151,14 @@ class TestSaveSymlink:
         root = _vault_root(tmp_path)
         real_folder = tmp_path / "real_suggestions"
         real_folder.mkdir(mode=0o700)
-        link = root / "suggestions"
+        link = root / "_system" / "suggestions"
         link.symlink_to(real_folder)
         sug = _make_suggestion()
         with pytest.raises(
             suggestions.SuggestionError, match=r"The suggestion couldn't be saved\."
         ):
             suggestions.save(root, sug)
-        assert not (root / "suggestions" / f"{sug.id}.json").exists()
+        assert not (root / "_system" / "suggestions" / f"{sug.id}.json").exists()
 
 
 # ── save: os.replace OSError ────────────────────────────────────────────
@@ -175,7 +175,7 @@ class TestSaveReplaceError:
         root = _vault_root(tmp_path)
         sug = _make_suggestion()
         suggestions.save(root, sug)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         target = folder / f"{sug.id}.json"
         target.unlink()
         target.mkdir()
@@ -221,7 +221,7 @@ class TestLoadErrors:
     def test_broken_json(self, tmp_path: Path) -> None:
         """Broken JSON "can't be read"."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         (folder / "sug-20250101-000000-abcdef.json").write_text("not json")
         with pytest.raises(suggestions.SuggestionError, match=r"That suggestion can't be read\."):
@@ -230,7 +230,7 @@ class TestLoadErrors:
     def test_version_2(self, tmp_path: Path) -> None:
         """Version 2 "can't be read"."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         data = {
             "version": 2,
@@ -238,8 +238,8 @@ class TestLoadErrors:
             "at": "2025-01-01T00:00:00+00:00",
             "cls": "note",
             "kind": "note.edit",
-            "rel": "tasks.txt",
-            "digest": "abc123",
+            "rel": "notes/tasks.md",
+            "digest": "a" * 64,
             "title": "test",
             "did": "done",
             "why": "why",
@@ -259,7 +259,7 @@ class TestLoadErrors:
     def test_true_version(self, tmp_path: Path) -> None:
         """``True`` as version "can't be read"."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         data = {
             "version": True,
@@ -267,8 +267,8 @@ class TestLoadErrors:
             "at": "2025-01-01T00:00:00+00:00",
             "cls": "note",
             "kind": "note.edit",
-            "rel": "tasks.txt",
-            "digest": "abc123",
+            "rel": "notes/tasks.md",
+            "digest": "a" * 64,
             "title": "test",
             "did": "done",
             "why": "why",
@@ -288,7 +288,7 @@ class TestLoadErrors:
     def test_unknown_state(self, tmp_path: Path) -> None:
         """An unknown state "can't be read"."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         data = {
             "version": 1,
@@ -296,8 +296,8 @@ class TestLoadErrors:
             "at": "2025-01-01T00:00:00+00:00",
             "cls": "note",
             "kind": "note.edit",
-            "rel": "tasks.txt",
-            "digest": "abc123",
+            "rel": "notes/tasks.md",
+            "digest": "a" * 64,
             "title": "test",
             "did": "done",
             "why": "why",
@@ -317,7 +317,7 @@ class TestLoadErrors:
     def test_unknown_kind(self, tmp_path: Path) -> None:
         """An unknown kind "can't be read"."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         data = {
             "version": 1,
@@ -325,8 +325,8 @@ class TestLoadErrors:
             "at": "2025-01-01T00:00:00+00:00",
             "cls": "note",
             "kind": "note.delete",
-            "rel": "tasks.txt",
-            "digest": "abc123",
+            "rel": "notes/tasks.md",
+            "digest": "a" * 64,
             "title": "test",
             "did": "done",
             "why": "why",
@@ -344,9 +344,9 @@ class TestLoadErrors:
             suggestions.load(root, "sug-20250101-000000-abcdef")
 
     def test_cls_restricted(self, tmp_path: Path) -> None:
-        """``cls`` restricted written as ``RESTRICTED`` loads correctly."""
+        """``cls`` restricted written as lower-case loads correctly."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         data = {
             "version": 1,
@@ -354,8 +354,8 @@ class TestLoadErrors:
             "at": "2025-01-01T00:00:00+00:00",
             "cls": "restricted",
             "kind": "note.edit",
-            "rel": "tasks.txt",
-            "digest": "abc123",
+            "rel": "notes/tasks.md",
+            "digest": "a" * 64,
             "title": "test",
             "did": "done",
             "why": "why",
@@ -375,7 +375,7 @@ class TestLoadErrors:
     def test_id_mismatch(self, tmp_path: Path) -> None:
         """A record whose id is another one "can't be read"."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         data = {
             "version": 1,
@@ -383,8 +383,8 @@ class TestLoadErrors:
             "at": "2025-01-01T00:00:00+00:00",
             "cls": "note",
             "kind": "note.edit",
-            "rel": "tasks.txt",
-            "digest": "abc123",
+            "rel": "notes/tasks.md",
+            "digest": "a" * 64,
             "title": "test",
             "did": "done",
             "why": "why",
@@ -404,7 +404,7 @@ class TestLoadErrors:
     def test_link_in_folder(self, tmp_path: Path) -> None:
         """A link can't be read."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         real_file = tmp_path / "real.json"
         real_file.write_text(
@@ -415,8 +415,8 @@ class TestLoadErrors:
                     "at": "2025-01-01T00:00:00+00:00",
                     "cls": "note",
                     "kind": "note.edit",
-                    "rel": "tasks.txt",
-                    "digest": "abc123",
+                    "rel": "notes/tasks.md",
+                    "digest": "a" * 64,
                     "title": "test",
                     "did": "done",
                     "why": "why",
@@ -437,7 +437,7 @@ class TestLoadErrors:
     def test_hardlink_in_folder(self, tmp_path: Path) -> None:
         """A file with two names (os.link) can't be read."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         sug = _make_suggestion()
         suggestions.save(root, sug)
@@ -449,7 +449,7 @@ class TestLoadErrors:
     def test_over_limit(self, tmp_path: Path) -> None:
         """One byte over the limit can't be read."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         data = {
             "version": 1,
@@ -457,8 +457,8 @@ class TestLoadErrors:
             "at": "2025-01-01T00:00:00+00:00",
             "cls": "note",
             "kind": "note.edit",
-            "rel": "tasks.txt",
-            "digest": "abc123",
+            "rel": "notes/tasks.md",
+            "digest": "a" * 64,
             "title": "test",
             "did": "done",
             "why": "w" * (suggestions.WHY_MAX + 1),
@@ -501,7 +501,7 @@ class TestEvery:
         root = _vault_root(tmp_path)
         sug = _make_suggestion()
         suggestions.save(root, sug)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         (folder / "sug-20250102-000000-bbbbbb.json").write_text("broken")
         result = suggestions.every(root)
         assert len(result) == 1
@@ -510,7 +510,7 @@ class TestEvery:
     def test_leaves_out_notes_txt(self, tmp_path: Path) -> None:
         """Leaves out ``notes.txt``."""
         root = _vault_root(tmp_path)
-        folder = root / "suggestions"
+        folder = root / "_system" / "suggestions"
         folder.mkdir(mode=0o700)
         sug = _make_suggestion()
         suggestions.save(root, sug)
@@ -520,8 +520,7 @@ class TestEvery:
 
     def test_no_folder(self, tmp_path: Path) -> None:
         """No folder gives ``[]``."""
-        root = tmp_path / "_system"
-        root.mkdir(mode=0o700)
+        root = _vault_root(tmp_path)
         result = suggestions.every(root)
         assert result == []
 
