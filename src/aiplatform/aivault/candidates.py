@@ -6,10 +6,11 @@ the bodies; the docstrings and constants are the contract (pinned in
 ``test_pivot_contracts.py``).
 """
 
+import math
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import NamedTuple, NoReturn
+from typing import NamedTuple
 
 from aiplatform.aivault import suggested_edits
 from aiplatform.tool_server.identity import DataClass
@@ -50,18 +51,6 @@ class Candidate:
     area: str
     """The area slug, or ``""``."""
     detail: str
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 class _Row(NamedTuple):
@@ -223,5 +212,11 @@ def pick(found: Sequence[Candidate], turn: int) -> list[Candidate]:
     Returns:
         The chosen candidates.
     """
-    _ = found, turn
-    _not_written("ag6-candidate-pick")
+    pages: list[list[Candidate]] = []
+    for rule in RULES:
+        mine = [one for one in found if one.rule == rule]
+        if mine:
+            start = turn % math.ceil(len(mine) / PER_RULE) * PER_RULE
+            pages.append(mine[start : start + PER_RULE])
+    taken = [page[place] for place in range(PER_RULE) for page in pages if place < len(page)]
+    return taken[:MAX_CANDIDATES]

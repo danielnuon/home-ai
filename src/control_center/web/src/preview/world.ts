@@ -137,6 +137,7 @@ export type PaidFeatureRow = [string, string, string, string, string];
 
 /** The read-only fixture views, with each variant a setting can select. */
 interface Fixtures {
+  build_progress: Schemas["BuildProgress"];
   hard_limits: Schemas["SettingsIndex"]["hard_limits"];
   linkable_accounts: Schemas["LinkableAccount"][];
   /** Personal rules that name a contact: id, title and the contacts they mention. */

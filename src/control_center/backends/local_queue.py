@@ -18,6 +18,7 @@ from typing import Any, Literal, cast, get_args
 
 from pydantic import ValidationError
 
+from control_center.backends.build_counts import build_counts
 from control_center.contract.local_queue import (
     LocalQueueOverview,
     QueueAttempt,
@@ -167,6 +168,25 @@ def _workers(value: Any, tasks: list[QueueTask]) -> int:
     return max(reported if reported <= MAX_WORKERS else DEFAULT_WORKERS, running)
 
 
+def _worker_setting(
+    data: dict[str, Any], workers: int, now: datetime
+) -> tuple[bool | None, str | None, datetime | None]:
+    """Only name a setting if it explains the count the page actually displays."""
+    # While draining a lower limit, Jobs shows all busy slots, not the new pin.
+    if _worker(data.get("workers")) != workers or workers > MAX_WORKERS:
+        return None, None, None
+    reason = data.get("workers_reason")
+    if reason not in ("pinned", "override", "default"):
+        return None, None, None
+    pinned = reason != "default"
+    if data.get("workers_pinned") is not pinned:
+        return None, None, None
+    since = _when(data.get("workers_since"))
+    if since is not None and since > now + FUTURE_SLACK:
+        since = None
+    return pinned, reason, since
+
+
 def _task(raw: dict[str, Any], now: datetime) -> QueueTask:
     last = raw.get("last_attempt")
     started = _when(raw.get("started"))
@@ -207,7 +227,7 @@ def _tasks(raw: list[Any], now: datetime) -> list[QueueTask]:
             continue
         try:
             out.append(_task(item, now))
-        except (ValidationError, ValueError, TypeError):
+        except (ValidationError, ValueError, TypeError, OverflowError):
             continue
     return out
 
@@ -230,9 +250,100 @@ def _stale(updated: datetime | None, tasks: list[QueueTask], now: datetime) -> b
     """Silent too long. The queue writes only on transitions, so a long run is allowed for."""
     if updated is None or updated > now + FUTURE_SLACK:
         return True
-    if any(t.state == "running" and not t.overdue for t in tasks):
+    # An undated, future or inconsistent start cannot extend the lifetime of the report.
+    if any(
+        t.state == "running"
+        and t.started is not None
+        and t.started <= now
+        and t.started - updated <= FUTURE_SLACK
+        and not t.overdue
+        for t in tasks
+    ):
         return False
     return now - updated > STALE_AFTER
+
+
+def _confirmed_target(raw: dict[str, Any], key: str, state: str) -> bool:
+    """A matching visible row must agree before any lossy display formatting."""
+    return (
+        raw.get("id") == key
+        and raw.get("state") == state
+        and raw.get("data_class", "public") == "public"
+        and raw.get("job", "code") == "code"
+        and raw.get("was_private", False) is False
+        and raw.get("work_step", False) is False
+    )
+
+
+def _build_tasks(
+    data: dict[str, Any],
+    totals: dict[str, int] | None,
+    counts: dict[str, int],
+    shown: list[QueueTask],
+) -> dict[str, str] | None:
+    """Admit bounded evidence only when consistent with the same fresh, complete report."""
+    if totals is None or type(data.get("version")) is not int or data["version"] != 1:
+        return None
+    raw = data.get("build_tasks")
+    if not isinstance(raw, dict) or not 0 < len(raw) <= 512:
+        return None
+    # Totals are available only after validating all rows and checking identifier uniqueness.
+    visible = {task.id: row for task, row in zip(shown, data["tasks"], strict=True)}
+    spare = {state: total - counts.get(state, 0) for state, total in totals.items()}
+    result: dict[str, str] = {}
+    for key, state in raw.items():
+        if (
+            not isinstance(key, str)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", key)
+            or not isinstance(state, str)
+            or state not in spare
+        ):
+            return None
+        if key in visible:
+            if not _confirmed_target(visible[key], key, state):
+                return None
+        else:
+            # Each off-screen id consumes a distinct slot in the correct state.
+            if spare[state] <= 0:
+                return None
+            spare[state] -= 1
+        result[key] = state
+    return result
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous repeated fields before a JSON decoder silently picks the last one."""
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("repeated JSON field")
+    return values
+
+
+def _next_check(
+    stale: bool,
+    updated: datetime | None,
+    tasks: list[QueueTask],
+    now: datetime,
+) -> datetime | None:
+    """Compute the next time to check the export again.
+
+    Returns None when the report is missing an update.
+    Schedules updated - FUTURE_SLACK when the timestamp is too far ahead,
+    enabling recovery of stale future reports.
+    Returns None when the report is stale after the future check.
+    Schedules now + 1 minute for running jobs.
+    Otherwise schedules updated + STALE_AFTER.
+    """
+    if updated is None:
+        return None
+    diff = updated - now
+    if diff > FUTURE_SLACK:
+        return now + (diff - FUTURE_SLACK)
+    if stale:
+        return None
+    if any(t.state == "running" and not t.overdue for t in tasks):
+        return now + timedelta(minutes=1)
+    return updated + STALE_AFTER
 
 
 def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
@@ -260,14 +371,25 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
         counts[task.state] = counts.get(task.state, 0) + 1
     own = data.get("counts")
     reported = [_int(own.get(state)) for state in FINISHED] if isinstance(own, dict) else []
+    workers = _workers(data.get("workers"), shown)
+    pinned, reason, since = _worker_setting(data, workers, now)
+    # Check for unique IDs and no dropped rows
+    unique_ids = {t.id for t in shown}
+    no_dropped = len(shown) == len(tasks)
+    is_stale = _stale(updated, shown, now)
+    build_counts_result = None
+    if updated is not None and not is_stale and no_dropped and len(unique_ids) == len(shown):
+        build_counts_result = build_counts(own, counts)
     return LocalQueueOverview(
         available=True,
         problem=None,
         updated=updated,
-        stale=_stale(updated, shown, now),
+        stale=is_stale,
         counts=counts,
         tasks=shown,
         finished_total=max(sum(reported), sum(counts.get(state, 0) for state in FINISHED)),
+        build_counts=build_counts_result,
+        build_tasks=_build_tasks(data, build_counts_result, counts, shown),
         events=[
             QueueEvent(
                 time=_when(e.get("time")),
@@ -278,7 +400,10 @@ def parse_export(data: Any, now: datetime) -> LocalQueueOverview:
             for e in events[:MAX_EVENTS]
             if isinstance(e, dict)
         ],
-        workers=_workers(data.get("workers"), shown),
+        workers=workers,
+        workers_pinned=pinned,
+        workers_reason=reason,
+        workers_since=since,
         activity=_activity(_list(data.get("activity"))),
         reviews=[
             QueueReviewList(name=_text(r.get("name"), 64), text=_text(r.get("text"), REVIEW_CAP))
@@ -294,6 +419,7 @@ class FileLocalQueue:
     def __init__(self, path: Path = EXPORT_PATH) -> None:
         """Read the export at `path`."""
         self._path = path
+        self._cache: tuple[str, bool, datetime | None] | None = None
 
     def overview(self) -> LocalQueueOverview:
         """The queue as of its last export, or an empty page that says why."""
@@ -307,7 +433,8 @@ class FileLocalQueue:
         except (OSError, ValueError):
             return empty("The queue's report could not be read: it is not a plain, small file.")
         try:
-            return parse_export(json.loads(data), datetime.now(UTC))
+            report = json.loads(data, object_pairs_hook=_unique_object)
+            return parse_export(report, datetime.now(UTC))
         except (ValueError, ValidationError, RecursionError):  # JSONDecodeError is a ValueError
             return empty("The queue's report is not in a shape Brain understands.")
 
@@ -316,5 +443,22 @@ class FileLocalQueue:
         try:
             info = self._path.lstat()
         except OSError:
+            self._cache = None
             return ""
-        return f"{info.st_mtime_ns}:{info.st_size}:{info.st_ino}"
+        marker = f"{info.st_mtime_ns}:{info.st_size}:{info.st_ino}"
+        now = datetime.now(UTC)
+        if self._cache is None or self._cache[0] != marker:
+            overview = self.overview()
+            stale = overview.stale
+            updated = overview.updated
+            next_check = _next_check(stale, updated, overview.tasks, now)
+            self._cache = (marker, stale, next_check)
+        else:
+            marker, stale, next_check = self._cache
+            if next_check is not None and now >= next_check:
+                overview = self.overview()
+                stale = overview.stale
+                updated = overview.updated
+                next_check = _next_check(stale, updated, overview.tasks, now)
+                self._cache = (marker, stale, next_check)
+        return f"{int(stale)}:{marker}"

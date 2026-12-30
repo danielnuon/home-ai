@@ -10,13 +10,14 @@ the brief's nudges stop; and warranty dates still come from the frozen ``assets`
 changed in a note doesn't show in the weekly review. Queue tasks bv2 to bv4 write the bodies.
 """
 
+import dataclasses
 import datetime as dt
 import sqlite3
 from pathlib import Path
-from typing import NoReturn
 
 from aiplatform import ipc
 from aiplatform.aivault.client import DEFAULT_SOCKET
+from aiplatform.personal import vault_brief, weekly
 from aiplatform.personal.brief import Brief, Item
 from aiplatform.personal.store import Records, migrate
 from aiplatform.personal.weekly import WeeklyReview
@@ -25,18 +26,6 @@ from aiplatform.vault.notes import Note
 
 VAULT_DOWN = Item("The vault did not answer, so its due items are missing", None, "vault")
 """Shown under approvals, like the gate's own line, so a gap is never silent."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _text(entry: dict[str, object], key: str) -> str | None:
@@ -55,7 +44,7 @@ def _text(entry: dict[str, object], key: str) -> str | None:
     value = entry.get(key, 0)
     if value is None or isinstance(value, str):
         return value
-    raise ValueError("bad value")
+    raise ValueError(f"expected str, got {type(value).__name__}")
 
 
 def _note(entry: object) -> Note:
@@ -165,8 +154,52 @@ def add_notes(
     Returns:
         A new brief; ``brief`` itself does not change.
     """
-    _ = brief, notes, today, owner
-    _not_written("bv3-brief-add-notes")
+    if notes is None:
+        approvals = (*brief.approvals, VAULT_DOWN)
+        return dataclasses.replace(brief, approvals=approvals)
+
+    principals: dict[str, str] = {}
+    for group in brief.groups:
+        principals[group.principal] = group.display_name
+    principals[owner[0]] = owner[1]
+
+    rows = [(owner[0], note, None) for note in notes]
+    groups = vault_brief.note_groups(rows, principals, today, away=brief.away)
+
+    if not groups:
+        return brief
+
+    # Find existing owner group in brief to merge items
+    existing_owner_idx: int | None = None
+    for idx, group in enumerate(brief.groups):
+        if group.principal == owner[0]:
+            existing_owner_idx = idx
+            break
+
+    if existing_owner_idx is not None:
+        existing = brief.groups[existing_owner_idx]
+
+        # Merge: combine existing due_cases/obligations with new ones, sorted
+        def _sorted(section: tuple[Item, ...]) -> tuple[Item, ...]:
+            return tuple(sorted(section, key=lambda i: (i.when or "", i.title)))
+
+        due_cases = _sorted(existing.due_cases + groups[0].due_cases)
+        obligations = _sorted(existing.obligations + groups[0].obligations)
+        new_owner_group = dataclasses.replace(
+            groups[0],
+            due_cases=due_cases,
+            agenda=existing.agenda,
+            obligations=obligations,
+        )
+        # Put new owner group first, keep other groups in order (minus existing owner)
+        other_groups = tuple(g for g in brief.groups if g.principal != owner[0])
+        new_groups = (new_owner_group, *other_groups)
+    else:
+        # No existing owner group: new one goes first
+        other_groups = brief.groups
+        new_groups = groups + other_groups
+
+    return dataclasses.replace(brief, groups=new_groups)
 
 
 def review_from_notes(
@@ -188,5 +221,34 @@ def review_from_notes(
     Returns:
         A new review.
     """
-    _ = review, notes, today
-    _not_written("bv4-weekly-from-notes")
+    if notes is None:
+        return dataclasses.replace(
+            review,
+            stale_cases=(VAULT_DOWN,),
+            leads=(),
+        )
+
+    stale_cutoff = today - dt.timedelta(days=weekly.STALE_DAYS)
+    stale_cases = []
+    leads = []
+
+    for note in notes:
+        if note.type == "task" and note.updated is not None and note.updated.date() <= stale_cutoff:
+            when_text: str = note.updated.date().isoformat()
+            stale_cases.append(Item(note.title, when_text, note.rel, note.area or ""))
+
+        if note.rel.startswith("notes/leads/"):
+            lead_when: str | None = note.updated.date().isoformat() if note.updated else None
+            leads.append(Item(note.title, lead_when, note.rel, note.area or ""))
+
+    # Sort stale_cases by when (None first) then title
+    stale_cases.sort(key=lambda i: (i.when or "", i.title))
+
+    # Sort leads by when (None first) then title
+    leads.sort(key=lambda i: (i.when or "", i.title))
+
+    return dataclasses.replace(
+        review,
+        stale_cases=tuple(stale_cases),
+        leads=tuple(leads),
+    )

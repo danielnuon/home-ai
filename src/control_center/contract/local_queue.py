@@ -7,6 +7,8 @@ Brain shows it and has no way to start, stop or change a task.
 from datetime import datetime
 from typing import Literal
 
+from pydantic import Field
+
 from control_center.contract.base import ContractModel
 
 QueueState = Literal["running", "pending", "review", "done", "blocked", "cancelled", "superseded"]
@@ -103,11 +105,21 @@ class LocalQueueOverview(ContractModel):
     finished_total: int = 0
     """Every job that passed its checks; ``tasks`` leaves out the oldest of a long queue."""
     events: list[QueueEvent]
+    build_tasks: dict[str, str] | None = Field(default=None, exclude=True)
+    """Internal evidence for release milestones. Never expose the id map in a response."""
+    build_counts: dict[str, int] | None = None
+    """Complete five workload totals; only when the report is fresh, valid and has unique IDs."""
     workers: int
     """How many jobs the queue runs at once; two from a queue that does not say."""
     activity: list[QueueHour]
     """The last 24 hours, oldest first; empty from a queue too old to report it."""
     reviews: list[QueueReviewList]
+    workers_pinned: bool | None = None
+    """True when an explicit worker count is set; unknown on a legacy report."""
+    workers_reason: str | None = None
+    """A short reason code supplied by the supervisor; no raw text."""
+    workers_since: datetime | None = None
+    """When the setting was observed to change."""
 
 
 class QueueRunCommand(ContractModel):

@@ -12,6 +12,7 @@ import { TemporaryWidget } from "./BuildWidgets";
 
 const progress: BuildProgress = {
   updated: "2026-12-11",
+  roadmap: null,
   focus: { phase: "11", slice: "11.2", title: "Work items on the boards", note: "" },
   next: ["11.4 no code before G4"],
   phases: [
@@ -112,4 +113,85 @@ test("the widget opens the System build page", async () => {
     "href",
     "/build-progress",
   );
+});
+
+test("on desktop the widget shows Plan updated date exactly once and no live-dot under build focus", async () => {
+  desktop(true);
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget />);
+  const dates = await screen.findAllByText("Plan updated 2026-12-11");
+  expect(dates).toHaveLength(1);
+  const buildFocus = dates[0]?.closest(".build-focus");
+  expect(buildFocus).toBeInTheDocument();
+  expect(buildFocus?.querySelector(".live-dot")).toBeNull();
+});
+
+test("on a phone the widget shows Plan updated date exactly once and no live-dot under build focus", async () => {
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget />);
+  const dates = await screen.findAllByText("Plan updated 2026-12-11");
+  expect(dates).toHaveLength(1);
+  const buildFocus = dates[0]?.closest(".build-focus");
+  expect(buildFocus).toBeInTheDocument();
+  expect(buildFocus?.querySelector(".live-dot")).toBeNull();
+});
+
+test("existing phase counts are still present on desktop", async () => {
+  desktop(true);
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget />);
+  const section = (await screen.findByRole("heading", { name: "System build" })).closest(
+    "section",
+  ) as HTMLElement;
+  expect(within(section).getByText("1 of 3 phases done")).toBeInTheDocument();
+  const rail = screen.getByRole("list", { name: "Build phases" });
+  expect(
+    within(rail).getByText("Phase 11 Development pipeline: being built, 2 of 11 slices"),
+  ).toBeInTheDocument();
+});
+
+test("on a phone the widget does not expand the next steps list", async () => {
+  fakeServer({ "GET /api/v1/build-progress": () => progress });
+  renderPage(<TemporaryWidget />);
+  expect(await screen.findByText("1 of 3 phases")).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Build phases" })).toBeInTheDocument();
+  expect(screen.queryByText("11.4 no code before G4")).toBeNull();
+});
+
+const progressWithNullSlices: BuildProgress = {
+  ...progress,
+  focus: { ...progress.focus, note: "Review pending for API contract" },
+  next: ["11.4 no code before G4", "12.1 design review"],
+  phases: progress.phases.map((p) =>
+    p.id === "11" ? { ...p, slices_done: null, slices_total: null } : p,
+  ),
+};
+
+test("SystemBuild with null slice counts, a distinct focus note, and two next steps renders correctly", async () => {
+  fakeServer({ "GET /api/v1/build-progress": () => progressWithNullSlices });
+  renderPage(<SystemBuild />, "/build-progress");
+  const focus = (await screen.findByRole("heading", { name: "Being built" })).closest(
+    "section",
+  ) as HTMLElement;
+  expect(within(focus).getByText("Building now")).toBeInTheDocument();
+  expect(screen.getByText("Review pending for API contract")).toBeInTheDocument();
+  expect(within(focus).queryByText(/of \d+ slices merged/)).toBeNull();
+  expect(within(focus).queryByText(/In progress/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Plan updated 2026-12-11")).toBeInTheDocument();
+  const dateElements = await screen.findAllByText("Plan updated 2026-12-11");
+  expect(dateElements).toHaveLength(1);
+  const nextStepsSection = screen
+    .getByRole("heading", { name: "Next steps" })
+    .closest("section") as HTMLElement;
+  expect(within(nextStepsSection).getByText("11.4 no code before G4")).toBeInTheDocument();
+  expect(within(nextStepsSection).getByText("12.1 design review")).toBeInTheDocument();
+});
+
+test("SystemBuild with null slice counts uses accessible scopes to verify Building now", async () => {
+  fakeServer({ "GET /api/v1/build-progress": () => progressWithNullSlices });
+  renderPage(<SystemBuild />, "/build-progress");
+  const building = await screen.findByRole("heading", { name: "Being built" });
+  const focusSection = within(building.closest("section") as HTMLElement);
+  expect(focusSection.getByText("Building now")).toBeInTheDocument();
+  expect(screen.getByText("Review pending for API contract")).toBeInTheDocument();
 });

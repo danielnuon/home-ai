@@ -49,7 +49,7 @@ the private spec; the ones that shape v2 are summarized in the v2 spec §12.
    (`scripts/local-coder/TASK_TEMPLATE.md`): one function or about 10 tests, 1 to 3 allowed files,
    checks that run offline, files to read given as line ranges.
 2. **The local queue builds it.** Specs dropped in the Mac's `queue/inbox/` run without any chat
-   session: `scripts/local-coder/task_queue.py` (a LaunchAgent, 2 workers) runs mini-swe-agent
+   session: `scripts/local-coder/task_queue.py` (a LaunchAgent, 1 to 8 workers, falls back to two) runs mini-swe-agent
    with the local model in a no-network container, re-runs the spec's checks in a fresh sandbox
    and pushes a `local/<id>` branch. `depends_on` chains tasks; `replaces:` splits a failed spec.
    Control files `done|retry|block|cancel|split|fix` steer it. See

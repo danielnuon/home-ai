@@ -6,13 +6,16 @@ another module with the same functions and constants, and its host in the
 ``lookup`` network profile. Its answer is a stranger's text: `reading` handles the words, and only
 addresses that pass `parse_results` can reach the Owner's source list.
 
-Queue task wl5 writes the bodies; the docstrings and constants are the contract (pinned in
+The docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``).
 """
 
-from typing import Any, NoReturn
+import re
+from typing import Any
+from urllib.parse import urlsplit
 
-from aiplatform.web_lookup.reading import Page
+from aiplatform.web_lookup.reading import Page, without_links
+from aiplatform.web_lookup.screen import clean
 
 HOST = "api.tavily.com"
 PATH = "/search"
@@ -21,21 +24,13 @@ HEADERS = {"X-Tavily-Access-Mode": "keyless"}
 MAX_URL = 500
 MAX_OPEN_TEXT = 12_000
 
+_ALLOWED = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~:/?#@!$&'*+,;=%"
+)
+
 
 class SearchError(ValueError):
     """The company's answer doesn't have the expected shape. The message holds none of it."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def request_body(query: str, when: str = "any") -> dict[str, Any]:
@@ -51,8 +46,14 @@ def request_body(query: str, when: str = "any") -> dict[str, Any]:
     Returns:
         The JSON body.
     """
-    _ = (query, when)
-    _not_written("wl5")
+    body: dict[str, Any] = {
+        "query": query,
+        "max_results": 5,
+        "search_depth": "basic",
+    }
+    if when != "any":
+        body["time_range"] = when
+    return body
 
 
 def open_body(url: str, query: str) -> dict[str, Any]:
@@ -68,8 +69,33 @@ def open_body(url: str, query: str) -> dict[str, Any]:
     Returns:
         The JSON body.
     """
-    _ = (url, query)
-    _not_written("wl5")
+    body: dict[str, Any] = {
+        "urls": [url],
+        "extract_depth": "basic",
+        "format": "text",
+    }
+    if query:
+        body["query"] = query
+        body["chunks_per_source"] = 5
+    return body
+
+
+def _url_ok(raw: str) -> bool:
+    """Only a plain DNS name can occupy the authority of a link sent to the Owner."""
+    # Check the original bytes before urlsplit strips controls or parses brackets.
+    if len(raw) > MAX_URL or not raw.startswith("https://") or not _ALLOWED.issuperset(raw):
+        return False
+    authority = urlsplit(raw).netloc
+    # Validate the entire authority. This also excludes user info, percent escapes,
+    # empty ports and malformed ports without asking urlsplit to convert a port.
+    name = authority.removesuffix(".").lower()
+    if "." not in name or len(name) > 253:
+        return False
+    labels = name.split(".")
+    # Browsers can interpret shortened, octal and hexadecimal hosts as IP addresses.
+    if re.fullmatch(r"[0-9]+|0x[0-9a-f]*", labels[-1]):
+        return False
+    return all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in labels)
 
 
 def safe_url(raw: Any) -> str | None:
@@ -86,8 +112,23 @@ def safe_url(raw: Any) -> str | None:
     Returns:
         The same address, or None.
     """
-    _ = raw
-    _not_written("wl5")
+    if not isinstance(raw, str):
+        return None
+    if _url_ok(raw):
+        return raw
+    return None
+
+
+def _clean_text(text: str) -> str:
+    """Clean and remove links from text.
+
+    Args:
+        text: The raw text.
+
+    Returns:
+        The cleaned text without links.
+    """
+    return without_links(clean(text))
 
 
 def parse_results(data: Any) -> list[Page]:
@@ -107,9 +148,35 @@ def parse_results(data: Any) -> list[Page]:
 
     Raises:
         SearchError: ``"unexpected answer"`` when ``data`` has no list ``results``.
-    """  # noqa: DOC502 raised by the body the queue task writes
-    _ = data
-    _not_written("wl5")
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+        raise SearchError("unexpected answer")
+    seen: set[str] = set()
+    pages: list[Page] = []
+    for item in data["results"]:
+        if len(pages) == 5:
+            break
+        if not isinstance(item, dict):
+            continue
+        title_raw = item.get("title")
+        content_raw = item.get("content")
+        url_raw = item.get("url")
+        if not isinstance(title_raw, str) or not isinstance(content_raw, str):
+            continue
+        if not content_raw.strip():
+            continue
+        if not isinstance(url_raw, str):
+            continue
+        url = safe_url(url_raw)
+        if url is None or url in seen:
+            continue
+        title = _clean_text(title_raw)[:200]
+        text = _clean_text(content_raw)[:2000]
+        if not text.strip():
+            continue
+        seen.add(url)
+        pages.append(Page(url=url, title=title, text=text))
+    return pages
 
 
 def parse_open(data: Any, url: str) -> Page | None:
@@ -128,6 +195,17 @@ def parse_open(data: Any, url: str) -> Page | None:
 
     Raises:
         SearchError: ``"unexpected answer"`` when ``data`` has no list ``results``.
-    """  # noqa: DOC502 raised by the body the queue task writes
-    _ = (data, url)
-    _not_written("wl5")
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+        raise SearchError("unexpected answer")
+    for item in data["results"]:
+        if not isinstance(item, dict):
+            continue
+        raw_content = item.get("raw_content")
+        if raw_content is None or not isinstance(raw_content, str):
+            continue
+        text = _clean_text(raw_content)[:MAX_OPEN_TEXT]
+        if not text.strip():
+            return None
+        return Page(url=url, title="", text=text)
+    return None

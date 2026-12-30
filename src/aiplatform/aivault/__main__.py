@@ -99,6 +99,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--brain-user", default="aiportal")
     parser.add_argument("--tools-user", default="aitools")
     parser.add_argument("--jobs-user", default="owner", help="the queue's job runner; '' for none")
+    parser.add_argument(
+        "--brief-user",
+        default="root",
+        help="the scheduler that writes the daily brief; '' for none",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     gate = GateClient(args.gate_socket)
@@ -107,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         brain_uid=pwd.getpwnam(args.brain_user).pw_uid,
         tools_uid=pwd.getpwnam(args.tools_user).pw_uid,
         jobs_uid=pwd.getpwnam(args.jobs_user).pw_uid if args.jobs_user else None,
+        brief_uid=pwd.getpwnam(args.brief_user).pw_uid if args.brief_user else None,
         audit=AuditClient(args.audit_socket).emit,
         redeem_view_proof=gate_redeemer(gate),
         killed=gate_killed(gate),

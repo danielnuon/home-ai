@@ -69,7 +69,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   `install-factory.sh` (`fw3`), which leaves it switched off. A change to `config/factory/` now
   restarts the queue too, so its checkout has the newest protected paths.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
-  hid it. Its bodies and page are still to come.
+  hid it. The route bodies, page and SessionIdeas adapter are ready (ia1, ia2), including the list
+  and revisions.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
 - Nothing repairs `main` when its checks fail. The parts are in: reading `main`'s history and the
@@ -78,9 +79,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   they run the failed jobs once more, then ask for a fix as a work item, or tell the Owner. They run in
   the factory pass, so they are off until it is on. Undoing a factory merge by itself (spec v2
   9.3.2) is left for the stage where R1 merges by itself.
-- Brain can't say that something needs the Owner. `at1` to `at4` export it from the queue
-  (`attention.py`) and show it as Today's alerts (`queue_alerts.py`). The queue
-  exports the rows (`at1`, `at2`, `at2t`); nothing shows them yet.
+- Today shows queue alerts that need the Owner. The queue publishes the rows (`at1`, `at2`, `at2t`).
+  Brain reads them through `queue_alerts.py` and keeps acknowledgements and four-hour snoozes
+  across restarts (`at3`, `at4`). These actions leave the queue unchanged.
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
@@ -89,6 +90,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   `pages/finance/Recaps.tsx`). A card is left out when the statements can't back it. Finance's own
   cash flow and budgets still count paying off an imported card as spending; the recap doesn't
   (`transfers.own_moves`).
+- The maintenance scan format (rfm4) records the checked commit, incomplete tools, and findings.
+  The reader (rfm14) validates the input. Running scans on a schedule and importing them in Brain
+  are still pending. The scanner and repairs are not active.
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
   real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
@@ -97,10 +101,11 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   read from the queue's `work.json` and answered through the outbox (specs `rq1` to `rq6`).
   Reading the list and one request is in (`rq1`, `rq2`), and so are the made-up ones (`rq4`)
   with tests of the routes (`rq5t`, `rq5u`).
-  The rest stays "not built" until the bodies are in. The page is built (`/idea-chats`): a box under each of Spark's
+  The page is built (`/idea-chats`): a box under each of Spark's
   questions, the framed idea with changes, the approval and the way to the install. New
-  work and "Your requests" on Jobs show only once it opens. To open it, wire `rfi5`,
-  check the page on real answers, then set `cleared` in `build.py`.
+  work and "Your requests" on Jobs show only once it opens. Live composition with `rfi5`
+  is still needed. `rq6` is already in the source tree. Check the page on real answers
+  before clearing the page.
 
 ## Brain updates
 
@@ -138,7 +143,12 @@ worker renews its offline copy of the app on every online visit.
 - Restricted finance (v1 Phase 10): restricted store, CSV/OFX import from Brain (decision 255),
   figures, holdings; Finance page is read-only behind the passkey (decision 252, PR 175).
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
-  two workers and pushes `local/<id>` branches for review. Specs can carry `gates:` so they sit
+  one to eight workers (two-worker default; the supervisor rereads `queue/workers` without
+  restarting (ac1)). The queue pushes `local/<id>` branches for review.
+  Brain's Jobs page shows agent slots and what set them (Manual, Command line or Default) from a fresh report.
+  Observed is when the supervisor first saw this combination.
+  A stale report omits the setting.
+  Specs can carry `gates:` so they sit
   in the queue until a condition is met: `done:<id>` (that task reviewed and merged) or a named
   gate opened by writing `queue/gates/<name>` once its condition is checked. A spec is checked when it arrives (`spec_check.py`: valid YAML, real paths) and blocked at once if it can't work; retries carry advice when the agent edited files it may not, and a step-limit failure gets one extra attempt.
 - Job timelines (decision 257, PR 189): the runner writes one line per agent step (reason,
@@ -163,6 +173,31 @@ Every merge is checked in the running Brain after install: the installed version
 the feature shows and works, and unbuilt parts are flagged as not built.
 
 ## Local queue and handoff
+
+
+The System build widget and Atlas share `src/control_center/data/build_progress.json` as a
+plan snapshot for the installed release. When a PR changes a phase, blocker or next step,
+the reviewer should include the matching plan update with the date and run
+`test_build_progress.py`. Only publish slice totals when they can be verified. Use the live
+queue for workload and do not equate a review branch to a merge or implementation counts to
+product completion.
+
+
+The System build widget also receives a separate task count from a fresh queue report.
+A task is open when it is in review, running, pending or blocked. Counts omit cancelled,
+superseded and queue-internal review jobs. The queue sends totals even when the task
+list shows only 600 rows. Stale or inconsistent reports hide the workload. Task counts
+are not an estimate of how much of the product is built.
+
+
+The System build reads the milestone list in `build_progress.json`. First version counts
+everyday essentials; Full build includes scheduled extensions. Later and optional stays
+outside both. Each milestone counts once, and only Done increases the percentage. The queue
+updates tracked public tasks as they move, independently of the 600-row window. For each
+new or changed milestone Codex or Claude should update its task ids, evidence and plan date.
+Use finish set to done only for a verified code deliverable, otherwise leave the default
+verify until a person checks the real outcome and updates the plan. References to a release
+snapshot need to remain valid.
 
 Codex and Claude send review findings back to the mini for bounded fixes and regression
 tests. Keep the original task open and record each follow-up id in the private handoff.
@@ -191,8 +226,11 @@ fixtures set distinct initial times so those checks work on coarse temporary fil
 
 The parallel-agent benchmark runner (`scripts/local-coder/bench_parallel.py`) is ready. Batched
 decode is built (mb3c to mb11): with `--batch-decode` the model service decodes concurrent streams
-in one batch, and a failed batch is replaced by a fresh one. The flag is off and nothing sets it.
-It has only run on fakes, not on the real model. Leave the worker count at two until measured.
+in one batch, and a failed batch is replaced by a fresh one. The MLX LaunchAgent requests batched
+decode with eight streams. The fixed 12-task benchmark ran with two, three and four workers
+on this Mac. The four-worker reference stays in use during the pass-rate check after a
+five-worker trial underperformed. Automatic allocation is off. See the proposal in
+[ADR 0002](architecture/adr/0002-dynamic-agent-slots.md).
 `task_queue.py` passes its own type check (ty1). `make lint` does not type-check `scripts/`, so a
 spec that edits that file carries the `mypy` check itself.
 
@@ -204,7 +242,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   Capture, Today and Jobs against the running service before recording Phase 2 acceptance.
 - **Live vault updates**: Brain now watches the vault service and refreshes Areas, notes and Today
   within about 3 seconds of a change, and a failed index pass is retried in full (ve1 to ve5, ve7).
-  The watcher now survives a refusal (ve8). Queued: ve9 and ve10 (notice an edit that keeps its timestamp).
+  The watcher now survives a refusal (ve8).
+  ve9 compares a content digest during a scan so an edit that preserves modification time can still
+  be indexed. ve10 also checks filesystem change time on files and directories when deciding to rescan, so an edit with restored modification time can be noticed. A later timestamp elsewhere in the class can still mask a change.
 - **Restricted areas after the passkey** (vs2b to vs4): the code is reviewed and waits for vs5, which
   repairs one client test.
 - **Page states for the release check**: the writer and its settings are in (vl7, vl8, vl13, vl14) and
@@ -222,12 +262,19 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   review reads warranty dates from the vault (nd1 to nd4); a daily job proposes where new captures
   belong, and moves nothing (ct1 to ct3); the vault keeps a local git history that only the vault
   service can open (vh1, vh2).
+- **Daily brief**: the scheduler requests open public and internal note metadata with restricted areas
+  and note bodies excluded (bv1a, bv1b). The helpers add due items and prepare a weekly review (bv3,
+  bv4). The live brief still needs bv5 and the verified migration marker. The brief keeps its "Waiting
+  on you" lines and the weekly review reads warranty dates from the vault (nd1 to nd4).
 - **Going back in Brain**: the app frame draws the Back button above every page opened from another
   page, so it also shows while a page loads, is locked or fails. It survives a reload, and a page
   opened directly goes back to the page it belongs under. An open chat still has only its own arrow
   to the chat list until the new chat design lands.
 - Brain's Capture page is now called **Quick notes**, at the Owner's request (2026-12-23). Only the
   words on screen changed: the address, the code and the vault folder still say `capture`.
+- **Change records in the vault**: records in `aivault/changes.py` (uc1) can be saved, checked
+  and listed locally. Applying changes, undo, the service routes and Brain wiring are still pending.
+  No live files were migrated.
 - Two more vault gaps have contracts and task specs. `fc1a` to `fc3` let the Owner file a capture
   from Brain: the vault service moves the note to its place and never replaces one
   (`aivault/filing.py`). `uc1` to `uc5` add a change journal (`aivault/changes.py`): the vault service
@@ -250,8 +297,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
 - **Proactive Atlas** (decision 265, spec v2 §15): mostly not built, and it waits for the first
-  working version. Written, but not joined to anything yet: the candidate rules (ag5), the gate's
-  `vault.apply` for the vault service only (ag7) and the times to look (ag15, ag15b). Atlas may look and suggest; every change needs an approval and has an undo.
+  working version. Written, but not joined to anything yet: the candidate rules (ag5),
+  the selection of up to 20 notes across rules per turn (ag6), the gate's
+  `vault.apply` for the vault service only (ag7) and the times to look (ag15, ag15b).
+  The job still needs wiring. Atlas may look and suggest; every change needs an approval
+  and has an undo.
   Its persona file no longer grants any tool that changes something. The vault's change journal comes
   first (uc1 to uc9). The Owner approved the pictures, and the rest is specified for the queue behind
   the first-version work: the suggestion store and exact edits (ag1 to ag4), candidate rules (ag5,
@@ -285,11 +335,15 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the
-  request through the proxy are written (`wl1` to `wl4`, `wl6`, `wl8`, `wl14`). Queue tasks up to
-  `wl17` write the rest; nothing runs yet, and chat still has no web tool. It will search up to
-  three times and open up to three pages per question, through Tavily without an account (the
-  Owner's choice). After `wl13` it needs a desk step: the policy's `lookup` hosts, the home town and
-  the planted-instruction check (`wl17`) on the real model.
+  request through the proxy are written (`wl1` to `wl4`, `wl6`, `wl8`, `wl14`). wl15 screens titles and text, reads the remaining pages together and checks the reply for planted instructions.
+  If the reply looks suspicious, it discards it and rereads each page separately when more than one remains.
+  The search adapter (wl5) filters result links.
+  The lookup loop (wl16) limits searches and opened pages and keeps page text out of later search requests.
+  Queue tasks up to `wl17` write the rest; nothing runs yet, and chat still has no web tool. It
+  will search up to three times and open up to three pages per question, through Tavily without an
+  account (the Owner's choice). After `wl13` it needs a desk step: the policy's `lookup` hosts,
+  the home town and the planted-instruction check (`wl17`) on the real model. Live lookup and the
+  real model check remain outstanding.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
   Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
   installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through
@@ -324,7 +378,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
    - The post-install validator compares full commit ids and checks the supplied Brain page states. It publishes one timestamp per pass and replaces each evidence file atomically. Producing a live build export, checking rendered pages and connecting the installer still need integration.
    - Voice (transcribe and speak through an injected runner) and Wayfinder (docs index and keyword search) are implemented and tested on fakes (v1–v4, w1–w4t). The local speech turn and Guide chunks and citations (vt3, wg1–wg2) are queued. Wayfinder's persona has platform grants only. Media and models plans were sent back for rework.
 
-   The idea chat's pure contract is in `src/aiplatform/jobs/idea_chat.py`: question prompt, question parsing, "frame it", rounds left and the request text, all written (ic2 to ic5). `src/aiplatform/jobs/maintenance_triage.py` picks the findings for the weekly triage, builds the reviewer's messages and records a scan's findings once each (mt1–mt4); nothing calls it yet. `src/aiplatform/jobs/idea_sessions.py` holds the session state machine (start, answer, frame, confirm; versioned JSON per session; model, vault note and request writer injected), all written (is1 to is9); `idea_frame.py` (framing prompt and note body, ii1–ii2) is reviewed. Brain's idea routes (`POST /idea-chats`, `GET /idea-chats/{id}`, `/answer`, `/frame`, `/confirm`) are in place on `MockIdeas` (im1, im2; route tests ir1); `SessionIdeas` adapts the session machine (ia1). Live wiring (local planner model, `aivault` note write, request folder) and the Brain page are frontier work after ia1. The review job formatter and verdict handling are implemented in `scripts/local-coder/review_job.py`. A failed probe or blocking finding sends work back for at most two rounds. The queue still needs to run the independent review and its probes. Planner tasks draft interfaces and specs into `scripts/local-coder/tasks/drafts/` for independent review before submission.
+   A helper checks a local triage reply against the scanner's evidence (rfm10); the weekly selection starts with findings never asked about, then the oldest reviews, up to 20 (rfm11a). The weekly job and automatic scheduling still need wiring.
+   The idea chat's pure contract is in `src/aiplatform/jobs/idea_chat.py`: question prompt, question parsing, "frame it", rounds left and the request text, all written (ic2 to ic5). `src/aiplatform/jobs/maintenance_triage.py` picks the findings for the weekly triage, builds the reviewer's messages and records a scan's findings once each (mt1–mt4); nothing calls it yet. The scan_batch.py helper (mt5) runs supplied checks, keeps one finding per fingerprint and lists incomplete tools separately. Scheduling and live scanners are still pending. `src/aiplatform/jobs/idea_sessions.py` holds the session state machine (start, answer, frame, confirm; versioned JSON per session; model, vault note and request writer injected), all written (is1 to is9); `idea_frame.py` (framing prompt and note body, ii1–ii2) is reviewed. Brain's idea routes (`POST /idea-chats`, `GET /idea-chats/{id}`, `/answer`, `/frame`, `/confirm`) are in place on `MockIdeas` (im1, im2; route tests ir1); `SessionIdeas` adapts the session machine (ia1). Live wiring (local planner model, `aivault` note write, request folder) and the Brain page are frontier work after ia1. The review job formatter and verdict handling are implemented in `scripts/local-coder/review_job.py`. A failed probe or blocking finding sends work back for at most two rounds. The queue still needs to run the independent review and its probes. Planner tasks draft interfaces and specs into `scripts/local-coder/tasks/drafts/` for independent review before submission.
 
 ## Brain gaps no phase builds yet
 
@@ -345,7 +400,6 @@ answers "not built, and no phase of the plan builds it yet". Scheduling one move
 - Memory: learning from chats, Used memory under a reply.
 - Personal (until Areas replaces it): editing or deleting routing rules, the checklist, undo,
   adding, removing or mapping principals.
-- Today: alerts (not in the v2 Today rollup).
 - Not built and unscheduled: Connections, Recently deleted.
 
 ## Open items

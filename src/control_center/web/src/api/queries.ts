@@ -142,9 +142,9 @@ export const usePersonas = () => useResource<T.PersonasOverview>(["personas"], "
 /** One persona with its prompt. */
 export const usePersona = (id: string) =>
   useResource<T.PersonaDetail>(["personas", id], `/personas/${encodeURIComponent(id)}`);
-/** Where the system build stands, for Today's temporary System build widget (decision 249). */
+/** Build progress: tracks the release plan against the live queue (decision 249). */
 export const useBuildProgress = () =>
-  useResource<T.BuildProgress>(["build-progress"], "/build-progress");
+  useResource<T.BuildProgress>(["local-queue", "build-progress"], "/build-progress");
 /** Maintenance page. */
 export const useMaintenance = () =>
   useResource<T.MaintenanceOverview>(["maintenance"], "/maintenance");

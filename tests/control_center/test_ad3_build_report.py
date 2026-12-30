@@ -131,14 +131,14 @@ def test_brain_reads_the_files_on_live_data_and_the_samples_otherwise(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, live: bool
 ) -> None:
     """The engine gets the same queue that the Jobs page shows, and never a sample on the Mac."""
-    monkeypatch.setattr(wiring, "EXPORT_PATH", tmp_path / "queue.json")
-    monkeypatch.setattr(wiring, "FileJobs", lambda: FileJobs(tmp_path / "queue.json"))
     seen: list[Any] = []
     real = wiring.build_standin
     monkeypatch.setattr(
         wiring, "build_standin", lambda options: seen.append(real(options)) or seen[-1]
     )
-    backends, _world = wiring.build_mock_backends(engine="standin", live=live)
+    backends, _world = wiring.build_mock_backends(
+        engine="standin", live=live, queue_export=tmp_path / "queue.json"
+    )
     parts = seen[0]
     thread_id = parts.store.open_thread("atlas", "test")
     session = parts.store.lead_session(thread_id, "full", "web")

@@ -1,5 +1,5 @@
 /**
- * @file System build: what each phase of the build is and where it stands (decision 249).
+ * @file System build: fresh task updates over the dated release plan.
  *
  * Opened from Today's temporary System build widget; retire it with the widget once the system
  * is built. Read-only: the data ships with each release in build_progress.json.
@@ -10,6 +10,8 @@ import { Page, Section } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { StatusText } from "../design/status";
 import { doneCount, Focus, PhaseRail, share } from "./today/BuildWidgets";
+import { BuildQueue } from "./today/BuildQueue";
+import { BuildMap } from "./today/BuildMap";
 
 /** Each state as the status words on a phase's card. */
 const STATE_LABEL: Record<BuildPhase["state"], StatusLabel> = {
@@ -59,15 +61,31 @@ function PhaseCard({ phase, focus }: { phase: BuildPhase; focus: boolean }) {
 /** The phases, grouped by state, the focus first. */
 function Phases({ progress }: { progress: BuildProgress }) {
   const { done, total } = doneCount(progress);
+  const focus = (
+    <div className="card stack build-card">
+      <Focus progress={progress} />
+      {progress.focus.note && <p className="muted small">{progress.focus.note}</p>}
+      {!progress.roadmap && <PhaseRail progress={progress} />}
+      {!progress.roadmap && (
+        <span className="muted small">
+          {done} of {total} required phases done
+        </span>
+      )}
+      <BuildQueue />
+    </div>
+  );
   return (
     <>
-      <div className="card stack build-card">
-        <Focus progress={progress} />
-        <PhaseRail progress={progress} />
-        <span className="muted small">
-          {done} of {total} required phases done · updated {progress.updated}
-        </span>
-      </div>
+      {progress.roadmap ? <BuildMap roadmap={progress.roadmap} context={focus} /> : focus}
+      {progress.next.length > 0 && (
+        <Section title="Next steps">
+          <ul className="build-list small">
+            {progress.next.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </Section>
+      )}
       {GROUPS.map(({ state, title }) => {
         const phases = progress.phases.filter((phase) => phase.state === state);
         if (phases.length === 0) return null;
@@ -91,10 +109,7 @@ function Phases({ progress }: { progress: BuildProgress }) {
 /** The page. */
 export default function SystemBuild() {
   return (
-    <Page
-      title="System build"
-      subtitle="Each phase of the build, what it does and where it stands · shown until the system is built"
-    >
+    <Page title="System build" subtitle="Where the build stands and what remains">
       <QueryState query={useBuildProgress()}>
         {(progress) => <Phases progress={progress} />}
       </QueryState>

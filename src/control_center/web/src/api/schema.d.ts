@@ -4404,6 +4404,39 @@ export interface components {
       note: string;
     };
     /**
+     * BuildMilestone
+     * @description One acceptance milestone independent of the queue.
+     *
+     *     First counts in full too. Later is outside both required totals.
+     */
+    BuildMilestone: {
+      /** Id */
+      id: string;
+      /** Group */
+      group: string;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: "first" | "full" | "later";
+      /** Title */
+      title: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "done" | "building" | "verify" | "waiting" | "unplanned";
+      /** Detail */
+      detail: string;
+      /** Evidence */
+      evidence: string;
+      /**
+       * Activity
+       * @default
+       */
+      activity: string;
+    };
+    /**
      * BuildPhase
      * @description One phase of the build plan.
      */
@@ -4438,6 +4471,24 @@ export interface components {
       next: string[];
       /** Phases */
       phases: components["schemas"]["BuildPhase"][];
+      roadmap: components["schemas"]["BuildRoadmap"] | null;
+    };
+    /**
+     * BuildRoadmap
+     * @description A versioned list of milestones for the release plan.
+     *
+     *     This is a dated release snapshot.
+     */
+    BuildRoadmap: {
+      /**
+       * Version
+       * @constant
+       */
+      version: 1;
+      /** Milestones */
+      milestones: components["schemas"]["BuildMilestone"][];
+      /** Reported */
+      reported: string | null;
     };
     /**
      * BuildStatus
@@ -6429,12 +6480,22 @@ export interface components {
       finished_total: number;
       /** Events */
       events: components["schemas"]["QueueEvent"][];
+      /** Build Counts */
+      build_counts: {
+        [key: string]: number;
+      } | null;
       /** Workers */
       workers: number;
       /** Activity */
       activity: components["schemas"]["QueueHour"][];
       /** Reviews */
       reviews: components["schemas"]["QueueReviewList"][];
+      /** Workers Pinned */
+      workers_pinned: boolean | null;
+      /** Workers Reason */
+      workers_reason: string | null;
+      /** Workers Since */
+      workers_since: string | null;
     };
     /**
      * LogLine

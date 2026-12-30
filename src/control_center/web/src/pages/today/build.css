@@ -50,6 +50,14 @@
   background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--line) 3px 4px);
 }
 
+.phase-step[data-unmeasured] {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--raised) 0 6px,
+    var(--mist-fill) 6px 8px
+  );
+}
+
 .phase.focus .phase-step::after {
   content: "";
   position: absolute;
@@ -91,10 +99,6 @@
   padding-left: 1.1em;
 }
 
-.build-focus .live-dot {
-  background: var(--mist-fill);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .phase-step > span,
   .phase.focus .phase-step::after {
@@ -118,4 +122,179 @@
 
 .phase-card .progress > span {
   background: var(--mist-fill);
+}
+
+/* Map-style progress ring and milestone rows (spec 9b) */
+
+.map-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.map-ring {
+  flex: none;
+  width: 102px;
+  height: 102px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  background: conic-gradient(var(--data-1) var(--map-percent, 0%), var(--raised) 0);
+  border-radius: var(--radius-pill);
+  corner-shape: round;
+}
+
+.map-ring::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
+  background: var(--surface);
+}
+
+.map-ring > span {
+  position: relative;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.55rem;
+}
+
+.map-caption {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.map-caption p {
+  margin: 0;
+}
+
+.map-compact {
+  width: 54px;
+  height: 54px;
+}
+
+.map-compact::before {
+  inset: 5px;
+}
+
+.map-compact > span {
+  font-size: 1rem;
+}
+
+@media (max-width: 410px) {
+  .map-ring:not(.map-compact) {
+    width: 78px;
+    height: 78px;
+  }
+
+  .map-ring:not(.map-compact)::before {
+    inset: 7px;
+  }
+
+  .map-ring:not(.map-compact) > span {
+    font-size: 1.24rem;
+  }
+
+  .map-summary {
+    gap: 12px;
+  }
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.map-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.map-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--line-strong);
+}
+
+.map-dot[data-state="done"] {
+  background: var(--data-1);
+}
+
+.map-dot[data-state="building"] {
+  background: var(--data-3);
+}
+
+.map-dot[data-state="verify"] {
+  background: var(--data-2);
+}
+
+.map-dot[data-state="waiting"] {
+  background: var(--mist-fill);
+}
+
+.map-dot[data-state="unplanned"] {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+}
+
+.map-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  gap: 8px;
+  padding: 0;
+}
+
+.map-toggle:focus-visible {
+  outline: auto;
+}
+
+.map-toggle .grow {
+  min-width: 0;
+}
+
+.map-meter {
+  height: 5px;
+  background: var(--raised);
+  border-radius: var(--radius-pill);
+  corner-shape: round;
+  overflow: hidden;
+}
+
+.map-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--data-1);
+  transform-origin: left;
+}
+
+.map-item {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.map-item p {
+  margin: 0;
+}
+
+/* Maintain readable contrast when Remaining only is active (spec 9c) */
+.build-map .filter-button[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 600;
 }
