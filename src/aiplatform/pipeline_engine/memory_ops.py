@@ -88,8 +88,10 @@ class MemoryOps:
         self._flag = paused_flag
         self._clock = clock
         self._paused = paused_flag is not None and paused_flag.exists()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._forgotten: dict[str, dict[str, Any]] = {}
+        self.hidden: Callable[[str], bool] = lambda _thread_id: False
+        # Whether a chat is deleted (decision 272); set where the engine is put together.
 
     def ops(self) -> dict[str, Callable[[Json], Json]]:
         """The operations, by name, for ``ChatEndpoints`` to serve to Brain."""
@@ -127,6 +129,8 @@ class MemoryOps:
         for item in items:
             tid = item.get("source_thread_id")
             if tid and tid not in found and (thread := self.store.thread(tid)) is not None:
+                if self.hidden(tid):
+                    continue
                 found[tid] = {"title": thread["title"] or tid, "lead": thread["lead"]}
         return found
 
@@ -188,8 +192,11 @@ class MemoryOps:
     def _owner_message(self, request: Json) -> Turn:
         """The referenced turn, if it is the Owner's message in a lead thread that keeps memory."""
         lead = str(request.get("lead", ""))
-        thread = self.store.thread(str(request.get("thread", "")))
+        thread_id = str(request.get("thread", ""))
+        thread = self.store.thread(thread_id)
         if thread is None or thread["lead"] != lead:
+            raise MemoryOpError("That conversation isn't there.")
+        if self.hidden(thread_id):
             raise MemoryOpError("That conversation isn't there.")
         if thread["temporary"]:
             raise MemoryOpError("Not saved: a temporary chat keeps no memory.")
@@ -278,6 +285,7 @@ class MemoryOps:
                     "excerpts": [{"turn": e.turn_id, "text": e.text} for e in h.excerpts],
                 }
                 for h in hits
+                if not self.hidden(h.thread_id)
             ]
         }
 
@@ -285,12 +293,28 @@ class MemoryOps:
         """Lead-loop listener: index the turn's thread again once a turn has finished."""
         if turn.state not in DONE_STATES:
             return
-        thread = self.store.thread(turn.thread_id)
-        if thread is None:
-            return
-        row = dict(thread) | {"summary": thread["outcome"]}
-        turns = [
-            {"id": t.id, "author": t.author, "text": t.text} for t in self.store.turns(thread["id"])
-        ]
+        self.reindex(turn.thread_id)
+
+    def reindex(self, thread_id: str) -> None:
+        """Index a chat's words again, or take them out when it is deleted or gone."""
         with self._lock:
+            if self.hidden(thread_id):
+                self.history.remove(thread_id)
+                return
+            thread = self.store.thread(thread_id)
+            if thread is None:
+                return
+            row = dict(thread) | {"summary": thread["outcome"]}
+            turns = [
+                {"id": t.id, "author": t.author, "text": t.text}
+                for t in self.store.turns(thread["id"])
+            ]
+            if self.hidden(thread_id):
+                self.history.remove(thread_id)
+                return
             self.history.index_thread(row, turns)
+
+    def unindex(self, thread_id: str) -> None:
+        """Take a chat out of the past-chat search; an unknown id changes nothing."""
+        with self._lock:
+            self.history.remove(thread_id)
