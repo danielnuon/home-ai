@@ -1,0 +1,321 @@
+"""Test that unsafe edit representations are rejected at the store boundary.
+
+Every test uses only temporary files under tmp_path. The module is stubbed, so tests
+fail against current behaviour and pass on the reviewer implementation.
+"""
+
+import json
+import textwrap
+from pathlib import Path
+
+import pytest
+
+import aiplatform.aivault.suggestions as s
+from aiplatform.aivault.changes import Edit
+from aiplatform.aivault.suggestions import Suggestion, SuggestionError
+from aiplatform.tool_server.identity import DataClass
+
+GOOD_ID = "sug-20250102-030405-abcdef"
+GOOD_AT = "2025-01-02T03:04:05+00:00"
+GOOD_DIGEST = "a" * 64
+GOOD_EDITS = (Edit("notes/a.md", "old", "new"),)
+
+
+def _make_suggestion(
+    edits: tuple[Edit, ...] | None = None,
+    kind: str = "note.edit",
+    rel: str = "notes/a.md",
+    cls: DataClass = DataClass.INTERNAL,
+    state: str = "open",
+    did: str = "Edited note",
+    title: str = "Edit note",
+    why: str = "One correction",
+    moved: str = "",
+    approval: str = "",
+    change: str = "",
+    problem: str = "",
+) -> Suggestion:
+    """Return a synthetic suggestion with the given fields."""
+    return Suggestion(
+        id=GOOD_ID,
+        at=GOOD_AT,
+        cls=cls,
+        kind=kind,
+        rel=rel,
+        digest=GOOD_DIGEST,
+        title=title,
+        did=did,
+        why=why,
+        edits=edits if edits is not None else GOOD_EDITS,
+        state=state,
+        moved=moved,
+        approval=approval,
+        change=change,
+        problem=problem,
+    )
+
+
+def _save(tmp_path: Path, suggestion: Suggestion) -> None:
+    """Save a suggestion via the real API."""
+    s.save(tmp_path, suggestion)
+
+
+def _load(tmp_path: Path, suggestion_id: str = GOOD_ID) -> Suggestion:
+    """Load a suggestion via the real API."""
+    return s.load(tmp_path, suggestion_id)
+
+
+def _every(tmp_path: Path) -> list[Suggestion]:
+    """List every suggestion via the real API."""
+    return s.every(tmp_path)
+
+
+def _write_json(tmp_path: Path, suggestion_id: str, data: dict) -> None:
+    """Write JSON data directly to the suggestions folder."""
+    folder = tmp_path / "_system" / s.FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / (suggestion_id + ".json")).write_text(json.dumps(data), encoding="utf-8")
+
+
+def _make_json(
+    edits: list[dict],
+    kind: str = "note.edit",
+    rel: str = "notes/a.md",
+    cls: str = "INTERNAL",
+    state: str = "open",
+    did: str = "Edited note",
+    title: str = "Edit note",
+    why: str = "One correction",
+    moved: str = "",
+    approval: str = "",
+    change: str = "",
+    problem: str = "",
+) -> dict:
+    """Build a raw JSON dict for a suggestion record."""
+    return {
+        "version": s.VERSION,
+        "id": GOOD_ID,
+        "at": GOOD_AT,
+        "cls": cls,
+        "kind": kind,
+        "rel": rel,
+        "digest": GOOD_DIGEST,
+        "title": title,
+        "did": did,
+        "why": why,
+        "edits": edits,
+        "state": state,
+        "moved": moved,
+        "approval": approval,
+        "change": change,
+        "problem": problem,
+    }
+
+
+class TestRoundTripGoodSuggestion:
+    """A valid suggestion round-trips through save and load."""
+
+    def test_round_trip(self, tmp_path: Path) -> None:
+        """A good suggestion saves and loads back unchanged."""
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        loaded = _load(tmp_path)
+        assert loaded.id == GOOD_ID
+        assert loaded.edits == GOOD_EDITS
+
+
+class TestEditDamagedNonObject:
+    """The edits list contains a non-object element."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A non-object in the edits list causes load to raise SuggestionError."""
+        data = _make_json(edits=["not an object"])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+    def test_every_returns_empty(self, tmp_path: Path) -> None:
+        """every() returns [] when the only record is damaged."""
+        data = _make_json(edits=[42])
+        _write_json(tmp_path, GOOD_ID, data)
+        assert _every(tmp_path) == []
+
+
+class TestEditBeforeBool:
+    """The before field is set to a boolean."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A boolean before field causes load to raise SuggestionError."""
+        data = _make_json(edits=[{"rel": "notes/a.md", "before": True, "after": "new"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditBeforeNumber:
+    """The before field is set to a number."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A numeric before field causes load to raise SuggestionError."""
+        data = _make_json(edits=[{"rel": "notes/a.md", "before": 123, "after": "new"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditBothNone:
+    """Both before and after are None."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """Both None in an edit causes load to raise SuggestionError."""
+        data = _make_json(edits=[{"rel": "notes/a.md", "before": None, "after": None}])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditAfterSameAsBefore:
+    """The after value is the same as before."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """Identical before and after causes load to raise SuggestionError."""
+        data = _make_json(edits=[{"rel": "notes/a.md", "before": "same", "after": "same"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditExtraKey:
+    """An edit object has an extra key."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """An extra key in an edit causes load to raise SuggestionError."""
+        data = _make_json(
+            edits=[{"rel": "notes/a.md", "before": "old", "after": "new", "extra": "nope"}]
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditMissingKey:
+    """An edit object is missing a required key."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A missing key in an edit causes load to raise SuggestionError."""
+        data = _make_json(edits=[{"rel": "notes/a.md", "before": "old"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditRepeatedKey:
+    """An edit object has a repeated key, injected via raw text."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A repeated key in an edit causes load to raise SuggestionError."""
+        raw = textwrap.dedent(
+            """\
+            {
+              "version": 1,
+              "id": "sug-20250102-030405-abcdef",
+              "at": "2025-01-02T03:04:05+00:00",
+              "cls": "INTERNAL",
+              "kind": "note.edit",
+              "rel": "notes/a.md",
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "title": "Edit note",
+              "did": "Edited note",
+              "why": "One correction",
+              "edits": [{"rel": "notes/a.md", "before": "old", "before": "new", "after": "new"}],
+              "state": "open",
+              "moved": "",
+              "approval": "",
+              "change": "",
+              "problem": ""
+            }"""
+        )
+        folder = tmp_path / "_system" / s.FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / (GOOD_ID + ".json")).write_text(raw, encoding="utf-8")
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditNonstringPath:
+    """The edit rel field is not a string."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A non-string rel in an edit causes load to raise SuggestionError."""
+        data = _make_json(edits=[{"rel": 123, "before": "old", "after": "new"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditTraversalPath:
+    """The edit rel field is a traversal path."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A traversal path in an edit causes load to raise SuggestionError."""
+        data = _make_json(edits=[{"rel": "../escape.md", "before": "old", "after": "new"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditOutsideClassPath:
+    """The edit rel field references a path outside the class folder."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A path outside the class folder causes load to raise SuggestionError."""
+        data = _make_json(edits=[{"rel": "documents/a.md", "before": "old", "after": "new"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestEditDuplicateEdit:
+    """The edits list contains an identical duplicate edit."""
+
+    def test_load_raises(self, tmp_path: Path) -> None:
+        """A duplicate edit causes load to raise SuggestionError."""
+        data = _make_json(
+            edits=[
+                {"rel": "notes/a.md", "before": "old", "after": "new"},
+                {"rel": "notes/a.md", "before": "old", "after": "new"},
+            ]
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+
+class TestValidNoteCreate:
+    """A valid note.create with before=None round-trips correctly."""
+
+    def test_round_trip(self, tmp_path: Path) -> None:
+        """A note.create with before=None saves and loads back correctly."""
+        sug = _make_suggestion(
+            edits=(Edit("notes/b.md", None, "brand new text"),),
+            kind="note.create",
+            rel="notes/b.md",
+        )
+        _save(tmp_path, sug)
+        loaded = _load(tmp_path)
+        assert loaded.kind == "note.create"
+        assert loaded.edits[0].rel == "notes/b.md"
+        assert loaded.edits[0].before is None
+        assert loaded.edits[0].after == "brand new text"
