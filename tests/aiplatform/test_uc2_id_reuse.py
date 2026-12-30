@@ -15,7 +15,7 @@ from tests.aiplatform.test_uc1a_read_and_save import _build_vault
 
 NOW = datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC)
 CHG_ID = "chg-20261230-120000-aaaaaa"
-EDITS = (journal.Edit(rel="notes/a.md", before="", after="hello"),)
+EDITS = (journal.Edit(rel="notes/a.md", before=None, after="hello"),)
 
 
 def _occupy(vault: Path, link_target: str | None = None) -> None:
@@ -93,7 +93,7 @@ class TestCommitOccupiedIdSymlink:
     def test_raises_change_error_after_retries(self, tmp_path: Path) -> None:
         """Eight checks (9 draws) then ChangeError, link untouched, no target created."""
         vault = _build_vault(tmp_path)
-        _occupy(vault, link_target="/tmp/phantom_target")
+        _occupy(vault, link_target=str(tmp_path / "phantom_target"))
 
         call_count = [0]
 
@@ -114,10 +114,10 @@ class TestCommitOccupiedIdSymlink:
         # The symlink must still exist and point to the same target
         path = vault / layout.SYSTEM / journal.FOLDER / f"{CHG_ID}.json"
         assert path.is_symlink()
-        assert path.readlink() == Path("/tmp/phantom_target")
+        assert path.readlink() == (tmp_path / "phantom_target")
 
         # No link target was created
-        assert not Path("/tmp/phantom_target").exists()
+        assert not (tmp_path / "phantom_target").exists()
 
         # No new note was created
         notes_dir = vault / layout.CLASS_DIRS[DataClass.INTERNAL] / "notes"
@@ -127,7 +127,7 @@ class TestCommitOccupiedIdSymlink:
     def test_new_draws_recorded(self, tmp_path: Path) -> None:
         """Verify the mock was called for each retry draw."""
         vault = _build_vault(tmp_path)
-        _occupy(vault, link_target="/tmp/phantom_target")
+        _occupy(vault, link_target=str(tmp_path / "phantom_target"))
 
         call_count = [0]
 
