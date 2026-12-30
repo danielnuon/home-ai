@@ -44,9 +44,9 @@ def _write_json(tmp_path: Path, data: dict) -> Path:
 
 def test_successful_save(tmp_path: Path) -> None:
     """Save a valid suggestion and verify the JSON file."""
-    system = _setup_system(tmp_path)
-    save(system, SUGGESTION)
-    suggestions_dir = system / "suggestions"
+    _setup_system(tmp_path)
+    save(tmp_path, SUGGESTION)
+    suggestions_dir = tmp_path / "_system" / "suggestions"
     assert suggestions_dir.is_dir()
     file_path = suggestions_dir / f"{SUG_ID}.json"
     assert file_path.is_file()
@@ -59,7 +59,7 @@ def test_successful_save(tmp_path: Path) -> None:
 
 def test_load_rejects_uppercase_cls(tmp_path: Path) -> None:
     """A cls of 'RESTRICTED' must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "RESTRICTED",
@@ -77,13 +77,13 @@ def test_load_rejects_uppercase_cls(tmp_path: Path) -> None:
     with pytest.raises(SuggestionError) as exc:
         from aiplatform.aivault.suggestions import load
 
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_non_bool_version(tmp_path: Path) -> None:
     """A version of True must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "internal",
@@ -101,13 +101,13 @@ def test_load_rejects_non_bool_version(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_short_digest(tmp_path: Path) -> None:
     """A digest shorter than 64 hex chars must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "internal",
@@ -125,13 +125,13 @@ def test_load_rejects_short_digest(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_nonhex_digest(tmp_path: Path) -> None:
     """A digest containing non-hex characters must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "internal",
@@ -149,13 +149,13 @@ def test_load_rejects_nonhex_digest(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_naive_at(tmp_path: Path) -> None:
     """An at without timezone must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "internal",
@@ -173,13 +173,13 @@ def test_load_rejects_naive_at(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_nonutc_at(tmp_path: Path) -> None:
     """An at with a non-UTC offset must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "internal",
@@ -197,13 +197,13 @@ def test_load_rejects_nonutc_at(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_impossible_moved(tmp_path: Path) -> None:
     """A moved date with an impossible day must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "internal",
@@ -222,13 +222,13 @@ def test_load_rejects_impossible_moved(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_why_too_long(tmp_path: Path) -> None:
     """A why of 241 characters must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "internal",
@@ -246,13 +246,13 @@ def test_load_rejects_why_too_long(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_title_surrogate(tmp_path: Path) -> None:
     """A title containing an escaped lone surrogate must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     surrogate = "\udcff"
     data = {
         "id": SUG_ID,
@@ -271,13 +271,13 @@ def test_load_rejects_title_surrogate(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_unexpected_top_level_key(tmp_path: Path) -> None:
     """An unexpected top-level key must be rejected."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "internal",
@@ -296,14 +296,14 @@ def test_load_rejects_unexpected_top_level_key(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_load_rejects_repeated_json_id_key(tmp_path: Path) -> None:
     """A JSON file with a repeated id key must be rejected."""
-    system = _setup_system(tmp_path)
-    suggestions_dir = system / "suggestions"
+    _setup_system(tmp_path)
+    suggestions_dir = tmp_path / "_system" / "suggestions"
     suggestions_dir.mkdir(mode=0o700)
     file_path = suggestions_dir / f"{SUG_ID}.json"
     raw = (
@@ -315,13 +315,13 @@ def test_load_rejects_repeated_json_id_key(tmp_path: Path) -> None:
     from aiplatform.aivault.suggestions import load
 
     with pytest.raises(SuggestionError) as exc:
-        load(system, SUG_ID)
+        load(tmp_path, SUG_ID)
     assert str(exc.value) == "That suggestion can't be read."
 
 
 def test_every_returns_empty_for_invalid(tmp_path: Path) -> None:
     """every() returns [] and leaves bytes unchanged for invalid data."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     data = {
         "id": SUG_ID,
         "cls": "RESTRICTED",
@@ -339,14 +339,14 @@ def test_every_returns_empty_for_invalid(tmp_path: Path) -> None:
     original_bytes = path.read_bytes()
     from aiplatform.aivault.suggestions import every
 
-    result = every(system)
+    result = every(tmp_path)
     assert result == []
     assert path.read_bytes() == original_bytes
 
 
 def test_valid_restricted_control(tmp_path: Path) -> None:
     """A valid lower-case restricted suggestion is accepted."""
-    system = _setup_system(tmp_path)
+    _setup_system(tmp_path)
     restricted_sug = Suggestion(
         id=SUG_ID,
         at="2025-01-02T03:04:05+00:00",
@@ -359,8 +359,8 @@ def test_valid_restricted_control(tmp_path: Path) -> None:
         why="One correction",
         edits=(Edit("notes/a.md", "old", "new"),),
     )
-    save(system, restricted_sug)
-    suggestions_dir = system / "suggestions"
+    save(tmp_path, restricted_sug)
+    suggestions_dir = tmp_path / "_system" / "suggestions"
     file_path = suggestions_dir / f"{SUG_ID}.json"
     assert file_path.is_file()
     raw = file_path.read_bytes()
@@ -370,8 +370,8 @@ def test_valid_restricted_control(tmp_path: Path) -> None:
 
 def test_save_creates_folder_with_0o700(tmp_path: Path) -> None:
     """The suggestions folder is created with 0o700 permissions."""
-    system = _setup_system(tmp_path)
-    save(system, SUGGESTION)
-    suggestions_dir = system / "suggestions"
+    _setup_system(tmp_path)
+    save(tmp_path, SUGGESTION)
+    suggestions_dir = tmp_path / "_system" / "suggestions"
     mode = stat.S_IMODE(suggestions_dir.stat().st_mode)
     assert mode == 0o700
