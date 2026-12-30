@@ -125,7 +125,7 @@ def test_empty_body_without_block() -> None:
     """Empty body without a block gets a block and add."""
     text = ""
     add = "Added paragraph"
-    result = changed_text(text, "", add)
+    result = changed_text(text, {}, add)
     assert result == "Added paragraph\n"
 
 
