@@ -21,7 +21,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aiplatform.inference.engine import Token
-from aiplatform.inference.router import Payload, Request, Router
+from aiplatform.inference.owner_hint import owner_hint
+from aiplatform.inference.router import Payload, Request, Router, Signals
 from aiplatform.inference.worker import Priority
 from aiplatform.pipeline_engine.model import ModelReply, Prompt, Stream
 from aiplatform.pipeline_engine.tools import TOOL_SCHEMAS
@@ -204,6 +205,7 @@ class EngineModel:
                 prompt_tokens=prompt.tokens(),
                 priority=Priority.INTERACTIVE,
                 task_id=prompt.session_id,
+                signals=Signals(owner_hint=owner_hint(prompt.last_owner_text())),
             ),
             payload,
         )
