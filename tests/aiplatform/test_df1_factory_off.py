@@ -143,8 +143,13 @@ def test_switch_is_symlink(work_dir: Path, call_list, monkeypatch):
     """Symlink at factory.enabled: factory reports off and calls nothing."""
     queue, checkout = _make_env(work_dir)
     switch_path = queue / "factory.enabled"
-    # Create a symlink instead of a regular file.
-    os.symlink("/dev/null", str(switch_path))
+    # Create a regular dummy file as the symlink target.
+    target = work_dir / "dummy"
+    target.write_text("harmless")
+    assert target.is_file()
+    os.symlink(str(target), str(switch_path))
+    assert switch_path.is_file()
+    assert switch_path.is_symlink()
 
     result, output = _run_main(queue, checkout, call_list, monkeypatch)
 
@@ -165,19 +170,27 @@ def test_switch_absent_no_git_calls(work_dir: Path, call_list, monkeypatch):
     # causes an early return before run() is entered.
     assert "subprocess.run" not in call_list
     assert "factory: off" in output
+    assert call_list == []
 
 
 def test_switch_symlink_no_credential_read(work_dir: Path, call_list, monkeypatch):
     """A symlink switch must not trigger any credential reading."""
     queue, checkout = _make_env(work_dir)
     switch_path = queue / "factory.enabled"
-    os.symlink("/dev/null", str(switch_path))
+    # Create a regular dummy file as the symlink target.
+    target = work_dir / "dummy"
+    target.write_text("harmless")
+    assert target.is_file()
+    os.symlink(str(target), str(switch_path))
+    assert switch_path.is_file()
+    assert switch_path.is_symlink()
 
     result, output = _run_main(queue, checkout, call_list, monkeypatch)
 
     assert result == 0
     assert "token_from_keychain" not in call_list
     assert "factory: off" in output
+    assert call_list == []
 
 
 def test_no_ci_report_with_off_switch(work_dir: Path, call_list, monkeypatch):
