@@ -88,6 +88,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   passkey rule as the Finance page (`finance_closes.py`). The scheduler daemon reads them (`mr1`,
   `mr2`, `mr1f`); Brain's routes (`mr3`) come next, and the page itself waits for a picture.
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
+  real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
 - Brain couldn't list idea chats, change a framed idea, or show what became of a confirmed one.
   The interfaces are in: `GET /idea-chats` and `/idea-chats/{id}/revise` (specs `is7`, `is8`,
   `ia2`, `im2`, `ir2t`), and `/requests` (list, requirements with their digest, approve, cancel),
