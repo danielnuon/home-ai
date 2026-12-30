@@ -114,6 +114,7 @@ from control_center.contract.shell import (
     TrashItem,
     TrashOverview,
 )
+from control_center.contract.speech import Dictation, SpeakRequest, SpokenReply, Transcript
 from control_center.contract.status import (
     BackupsOverview,
     DocsOverview,
@@ -1043,6 +1044,22 @@ class Ideas(Protocol):
 
     def revise(self, idea_id: str, text: str) -> IdeaView:
         """Frame a framed idea again with the Owner's change; the change joins the turns."""
+        ...
+
+
+class Speech(Protocol):
+    """Speech interface: transcribe audio dictation and speak text.
+
+    A transcript is editable text: it is never sent automatically and never
+    constitutes an approval.
+    """
+
+    def transcribe(self, body: Dictation) -> Transcript:
+        """Transcribe audio dictation into editable text."""
+        ...
+
+    def speak(self, body: SpeakRequest) -> SpokenReply:
+        """Synthesize text into spoken audio clips."""
         ...
 
 
