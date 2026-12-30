@@ -6,10 +6,13 @@ fixed-key mapping without exposing arm assignments to the auditor.
 
 from __future__ import annotations
 
+import copy
 import random
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import comparison
+
+_METRICS = ("blocking", "fixes", "survived", "model_s", "wall_s")
 
 
 def audit_keys(ids: Sequence[str], seed: int) -> dict[str, str]:
@@ -42,3 +45,50 @@ def audit_keys(ids: Sequence[str], seed: int) -> dict[str, str]:
     rng.shuffle(sorted_ids)
 
     return {f"case-{i + 1:02d}": sorted_ids[i] for i in range(20)}
+
+
+def audit_result(
+    ids: Sequence[str],
+    seed: int,
+    cases: Mapping[str, Mapping[str, int | float]],
+) -> dict[str, object]:
+    """Audit the two-path comparison with blinded observations.
+
+    Decodes the case keys, validates the observations, re-keys to
+    original identifiers, and delegates to ``comparison.compare``.
+
+    Args:
+        ids: Exactly twenty distinct, nonblank slice IDs.
+        seed: Seed for the private random number generator.
+        cases: Mapping from ``"case-01"`` through ``"case-20"`` to
+            metric dicts with keys blocking, fixes, survived, model_s,
+            wall_s.
+
+    Returns:
+        The aggregate dict from ``comparison.compare`` containing
+        ``"lean"``, ``"lifecycle"`` and ``"keep_lifecycle"``.
+
+    Raises:
+        ValueError: On any invalid input or overflow.
+    """
+    try:
+        key_map = audit_keys(ids, seed)
+    except ValueError:
+        raise ValueError("invalid input") from None
+
+    expected_keys = {f"case-{i + 1:02d}" for i in range(20)}
+    if not isinstance(cases, Mapping):
+        raise ValueError("invalid input")
+    if set(cases.keys()) != expected_keys:
+        raise ValueError("invalid input")
+    observations: dict[str, Mapping[str, int | float]] = {}
+    for case_id in expected_keys:
+        metrics = cases[case_id]
+        if not isinstance(metrics, Mapping):
+            raise ValueError("invalid input")
+        if set(metrics.keys()) != set(_METRICS):
+            raise ValueError("invalid input")
+
+    observations = {key_map[case_id]: dict(metrics) for case_id, metrics in cases.items()}
+    arms = comparison.assign_arms(ids, seed)
+    return comparison.compare(arms, copy.deepcopy(observations))
