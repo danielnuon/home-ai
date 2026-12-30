@@ -19,11 +19,7 @@ vi.mock("./MiniMeter", () => ({
     level: number | null;
     detail?: string;
   }) => (
-    <div
-      data-testid={`meter-${label}`}
-      data-value={value}
-      data-level={level ?? ""}
-    >
+    <div data-testid={`meter-${label}`} data-value={value} data-level={level ?? ""}>
       {label} {value}
       {detail ? ` ${detail}` : ""}
     </div>
@@ -32,7 +28,7 @@ vi.mock("./MiniMeter", () => ({
 
 type HardwareSample = NonNullable<SystemOverview["hardware"]>;
 
-const makeSample = (overrides: Partial<HardwareSample>): HardwareSample => ({
+const makeSample = (overrides: Partial<HardwareSample> = {}): HardwareSample => ({
   sampled_at: new Date().toISOString(),
   simulated: false,
   core_count: 10,
@@ -50,6 +46,7 @@ const makeSample = (overrides: Partial<HardwareSample>): HardwareSample => ({
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 beforeEach(() => {
@@ -61,18 +58,18 @@ describe("MiniHardware", () => {
     const sample = makeSample();
     render(<MiniHardware sample={sample} />);
     expect(screen.getByText("Mac mini")).toBeInTheDocument();
-    expect(screen.getByTestId("meter-CPU")).toHaveTextContent("32.0%");
-    expect(screen.getByTestId("meter-GPU")).toHaveTextContent("18.0%");
+    expect(screen.getByTestId("meter-CPU")).toHaveTextContent("32%");
+    expect(screen.getByTestId("meter-GPU")).toHaveTextContent("18%");
     expect(screen.getByTestId("meter-Memory")).toHaveTextContent("Estimated of");
   });
 
   it("shows 0% for an explicit zero GPU and not for a missing GPU", () => {
     const withZero = makeSample({ gpu_percent: 0 });
-    render(<MiniHardware sample={withZero} />);
-    expect(screen.getByTestId("meter-GPU")).toHaveTextContent("0.0%");
+    const { rerender } = render(<MiniHardware sample={withZero} />);
+    expect(screen.getByTestId("meter-GPU")).toHaveTextContent("0%");
 
     const missing = makeSample({ gpu_percent: null });
-    render(<MiniHardware sample={missing} />);
+    rerender(<MiniHardware sample={missing} />);
     expect(screen.getByTestId("meter-GPU")).toHaveTextContent("\u2014");
   });
 
@@ -86,7 +83,7 @@ describe("MiniHardware", () => {
     const sample = makeSample();
     render(<MiniHardware sample={sample} compact />);
     const cpuMeter = screen.getByTestId("meter-CPU");
-    expect(cpuMeter).toHaveTextContent("32.0%");
+    expect(cpuMeter).toHaveTextContent("32%");
     const memMeter = screen.getByTestId("meter-Memory");
     expect(memMeter).not.toHaveTextContent("Estimated of");
   });
@@ -112,7 +109,7 @@ describe("MiniHardware", () => {
 
   it("recovers to fresh after rerendering with a new sample", () => {
     const sample = makeSample();
-    render(<MiniHardware sample={sample} />);
+    const { rerender } = render(<MiniHardware sample={sample} />);
     expect(screen.queryByText("Readings are stale")).not.toBeInTheDocument();
 
     act(() => {
@@ -122,23 +119,19 @@ describe("MiniHardware", () => {
     expect(screen.getByText("Readings are stale")).toBeInTheDocument();
 
     const freshSample = makeSample({ sampled_at: new Date().toISOString() });
-    render(<MiniHardware sample={freshSample} />);
+    rerender(<MiniHardware sample={freshSample} />);
     expect(screen.queryByText("Readings are stale")).not.toBeInTheDocument();
   });
 
   it("shows unavailable for null data", () => {
     render(<MiniHardware sample={null} />);
-    expect(
-      screen.getByText("Hardware readings unavailable"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Hardware readings unavailable")).toBeInTheDocument();
   });
 
   it("shows unavailable for invalid sampled_at", () => {
     const sample = makeSample({ sampled_at: "not-a-date" });
     render(<MiniHardware sample={sample} />);
-    expect(
-      screen.getByText("Hardware readings unavailable"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Hardware readings unavailable")).toBeInTheDocument();
   });
 
   it("cleans up timer on unmount", () => {
