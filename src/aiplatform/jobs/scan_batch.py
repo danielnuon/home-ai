@@ -43,7 +43,9 @@ def checks() -> tuple[Check, ...]:
         "tests/control_center",
     )
     return (
-        Check(name="ruff", argv=("ruff", "check", "."), timeout_s=300),
+        Check(
+            name="ruff", argv=("ruff", "check", "--output-format", "concise", "."), timeout_s=300
+        ),
         Check(name="mypy", argv=("mypy",), timeout_s=600),
         Check(name="vulture", argv=("vulture",), timeout_s=300),
         Check(name="pytest", argv=pytest_argv, timeout_s=1200),
