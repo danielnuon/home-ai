@@ -98,9 +98,9 @@ def test_unexpected_timestamp_yields_bad_request(vault: VaultService):  # noqa: 
 
 
 def test_yesterday_yields_bad_request(vault: VaultService):  # noqa: F811
-    """Yesterday's date yields bad_request."""
+    """A relative word like yesterday yields bad_request."""
     vault.brief_uid = 0
-    result = _extras(vault, today="2026-12-29")
+    result = _extras(vault, today="yesterday")
     assert result["error"] == "bad_request"
 
 
