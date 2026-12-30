@@ -94,7 +94,7 @@ def test_a_partly_built_page_names_what_is_not_built(installed: Backends) -> Non
     assert "stage MT1" in note
     _, today = build.derive(installed).statuses["/"]
     assert "Not built yet:" in today
-    assert "the alerts" not in today  # no_phase sources are not named
+    assert "the alerts" not in today  # real sources are not named
 
 
 def test_gaps_no_phase_builds_stay_held_but_do_not_flag_the_page(installed: Backends) -> None:
