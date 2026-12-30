@@ -63,25 +63,34 @@ def test_brief_extras_field_boundary(vault: VaultService, monkeypatch: pytest.Mo
     vault.audit = lambda event: audit_events.append(event)
 
     with (
-        patch("aiplatform.aivault.extras.nudges", return_value=_nudge_rows()),
-        patch("aiplatform.aivault.extras.renewals", return_value=_renewal_rows()),
+        patch("aiplatform.aivault.extras.nudges") as nudges,
+        patch("aiplatform.aivault.extras.renewals") as renewals,
     ):
+        nudges.return_value = _nudge_rows()
+        renewals.return_value = _renewal_rows()
         answer = vault.handle(0, {"op": "brief.extras", "today": "2028-01-31"})
 
     assert answer["ok"], answer
 
-    extras = answer.get("extras", [])
-    assert len(extras) == 2
+    for extras in (answer["nudges"], answer["renewals"]):
+        assert len(extras) == 2
 
-    allowed_keys = {"rel", "title", "when", "area", "cls"}
-    for entry in extras:
-        assert set(entry.keys()) == allowed_keys, f"unexpected keys: {set(entry.keys())}"
+        allowed_keys = {"rel", "title", "when", "area", "cls"}
+        for entry in extras:
+            assert set(entry.keys()) == allowed_keys, f"unexpected keys: {set(entry.keys())}"
 
-    areas = {e["area"] for e in extras}
-    assert "health" not in areas
-    assert "empty" in areas
+        areas = {e["area"] for e in extras}
+        assert "health" not in areas
+        assert "empty" in areas
 
-    cls_values = [e["cls"] for e in extras]
-    assert cls_values == ["public", "internal"]
+        cls_values = [e["cls"] for e in extras]
+        assert cls_values == ["public", "internal"]
 
     assert audit_events == []
+
+    assert nudges.call_count == 2
+    assert renewals.call_count == 2
+    for call in nudges.call_args_list:
+        assert "health" in call.args[1]
+    for call in renewals.call_args_list:
+        assert "health" in call.args[1]
