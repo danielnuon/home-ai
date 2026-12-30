@@ -88,6 +88,8 @@ def test_steps_reply_tool_turns_oldest_first(store, thread):
     reply = store.add_turn(session, owner.id, "lead", "Hi there")
     tool1 = store.add_turn(session, reply.id, "tool", "first", tool="t1")
     tool2 = store.add_turn(session, reply.id, "tool", "second", tool="t2")
+    # Add an Owner turn under the reply to ensure steps doesn't return it
+    store.add_turn(session, reply.id, "owner", "Follow-up")
 
     steps = store.steps(reply.id)
     assert [s.id for s in steps] == [tool1.id, tool2.id]
@@ -139,15 +141,15 @@ def test_engine_switch_shows_first_owner_and_reply():
     new_owner = shown[0]
     assert new_owner["text"] == "Hello"
 
-    # Switch to the first Owner message (the edited one with "Hello")
+    # Switch to the first Owner message (the original question)
     e.endpoints.handle(
         UID,
-        {"op": "chat.switch", "lead": "atlas", "thread": thread_id, "turn": new_owner["id"]},
+        {"op": "chat.switch", "lead": "atlas", "thread": thread_id, "turn": owner["id"]},
     )
     wait_idle(e, thread_id)
 
     # The messages shown are the first question and its reply
     shown = turns(e, thread_id)
     assert len(shown) == 2
-    assert shown[0]["text"] == "Hello"
-    assert shown[1]["author"] == "lead"
+    assert shown[0]["text"] == "What is the status of work?"
+    assert shown[1]["text"] == _reply["text"]
