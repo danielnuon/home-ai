@@ -15,13 +15,13 @@ with the month before, the budgets, the place, the quiet days and the title stay
 import datetime as dt
 import re
 import sqlite3
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from typing import Literal
 
 from aiplatform.personal import coverage, finance_view, monthly, transfers
 from aiplatform.personal.figures import UNCATEGORIZED, budget_vs_actual
+from aiplatform.personal.payees import NO_NAME, one_line, place_name
 
 HOUSING = frozenset({"home", "housing", "mortgage", "rent"})
 """Category names (case-folded) kept out of the top list: the same payment leads every month."""
@@ -40,16 +40,10 @@ STEADY_SHARE = 0.05
 
 Title = Literal["big", "regular", "quiet", "steady", "full"]
 
-_PROCESSOR = re.compile(r"(?:dd|ic|paypal|pp|py|sp|sq|tst)\s*\*\s*", re.IGNORECASE)
-_STORE_NUMBER = re.compile(r"#\w+|\d{3,}")
-_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
-_VOWEL = re.compile(r"[AEIOUY]")
 _NOT_A_PLACE = re.compile(
     r"\b(?:atm|autopay|cash app|check|cheque|payment|transfer|venmo|withdrawal|zelle)\b",
     re.IGNORECASE,
 )
-NO_NAME = "Unnamed"
-"""Shown for a payee without a readable character."""
 
 
 @dataclass(frozen=True)
@@ -166,7 +160,8 @@ class Recap:
             empty while an account waits or a payment has no category.
         net_worth: The month-ends that every account has a balance for, back from this month to
             the first that lacks one or has other accounts, oldest first. An account that
-            reached 0 needs no newer balance.
+            reached 0 needs no newer balance. A balance is from its statement's day, not
+            always the month's last.
         net_worth_change_cents: The last of those against the one before, or None without it.
         title: The first that fits: ``big``, one payment of at least `BIG_SHARE` of all, with a
             category other than housing and not refunded; ``regular``, a place with
@@ -192,37 +187,6 @@ class Recap:
     net_worth_change_cents: int | None
     title: Title | None
     biggest: str | None
-
-
-def _one_line(text: str) -> str:
-    """``text`` without control and direction characters, on one line; `NO_NAME` if empty."""
-    kept = "".join(c if unicodedata.category(c)[0] != "C" else " " for c in text)
-    return " ".join(kept.split()) or NO_NAME
-
-
-def _quieter(word: str) -> str:
-    """A shouted word with one capital; initials (``CVS``, ``AT&T``) and codes stay."""
-    initials = len(word) <= 3 and not _VOWEL.search(unicodedata.normalize("NFD", word))
-    return word.capitalize() if _WORD.fullmatch(word) and not initials else word
-
-
-def place_name(payee: str) -> str:
-    """The name to show and to count visits by, from a statement's payee.
-
-    A card processor's prefix (``SQ *``) and a reference after ``*`` go, and so do store numbers
-    after the first word. Shouted names get capitals only at the start of words.
-
-    Args:
-        payee: The payee as the statement has it.
-
-    Returns:
-        The name; the whole payee when nothing else would be left; `NO_NAME` for an empty one.
-    """
-    text = _one_line(payee)
-    bare = _PROCESSOR.sub("", text, count=1) if _PROCESSOR.match(text) else text
-    first, *rest = bare.split("*")[0].split() or [text]
-    name = " ".join([first, *(word for word in rest if not _STORE_NUMBER.fullmatch(word))])
-    return " ".join(map(_quieter, name.split())) if name.isupper() else name
 
 
 @dataclass(frozen=True)
@@ -258,7 +222,7 @@ def _flow(conn: sqlite3.Connection, principal: str, month: str) -> _Flow:
                 Payment(
                     id=str(row["id"]),
                     day=int(row["date"][8:]),
-                    payee=_one_line(row["payee"]),
+                    payee=one_line(row["payee"]),
                     place=place_name(row["payee"]),
                     category=row["category"] or UNCATEGORIZED,
                     cents=-row["amount_cents"],
@@ -363,10 +327,12 @@ def _quiet(payments: tuple[Payment, ...], days_in_month: int) -> QuietDays:
     return QuietDays(quiet, longest, ends)
 
 
-def _net_worth(conn: sqlite3.Connection, principal: str, month: str) -> tuple[MonthEnd, ...]:
+def _net_worth(
+    conn: sqlite3.Connection, principal: str, accounts: tuple[coverage.Span, ...], month: str
+) -> tuple[MonthEnd, ...]:
     """The month-ends as `Recap.net_worth` documents them, oldest first."""
     points: list[MonthEnd] = []
-    accounts: set[str] | None = None
+    same: set[str] | None = None
     for each in reversed(finance_view.months_ending(month, NET_WORTH_MONTHS)):
         rows = conn.execute(
             "SELECT b.account_id, max(b.as_of) AS as_of, b.balance_cents FROM balances b "
@@ -374,11 +340,13 @@ def _net_worth(conn: sqlite3.Connection, principal: str, month: str) -> tuple[Mo
             "GROUP BY b.account_id",
             (principal, monthly.month_end(each)),
         ).fetchall()
+        end = monthly.month_end(each)
         named = {row["account_id"] for row in rows}
+        unknown = {span.account_id for span in accounts if span.first <= end} != named
         stale = any(row["as_of"] < f"{each}-01" and row["balance_cents"] != 0 for row in rows)
-        if not rows or stale or (accounts is not None and named != accounts):
+        if not rows or unknown or stale or (same is not None and named != same):
             break
-        accounts = named
+        same = named
         points.append(MonthEnd(each, sum(row["balance_cents"] for row in rows)))
     return tuple(reversed(points))
 
@@ -462,7 +430,7 @@ def collect(conn: sqlite3.Connection, principal: str, month: str) -> Recap:
     whole = bool(payments) and not waiting
     place = None if waiting else _place(payments, month)
     quiet = _quiet(payments, days) if whole else None
-    points = _net_worth(conn, principal, month)
+    points = _net_worth(conn, principal, accounts, month)
     by_category = before.payments if before and before.sorted and flow.sorted else None
     title = _title(flow, place, quiet, before.payments if before else None) if quiet else None
     biggest = _biggest(flow) if title == "big" else None

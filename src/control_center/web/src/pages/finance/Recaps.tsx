@@ -35,7 +35,7 @@ function Cover({ cover, onOpen }: { cover: RecapCover; onOpen: () => void }) {
       <RingsArt look={look} />
       <b>{monthName(cover.month)}</b>
       <span className="visually-hidden">{cover.month.slice(0, 4)} recap,</span>
-      <span>{cover.title ? TITLES[cover.title] : "Not complete yet"}</span>
+      <span>{cover.title ? TITLES[cover.title] : cover.month.slice(0, 4)}</span>
     </button>
   );
 }

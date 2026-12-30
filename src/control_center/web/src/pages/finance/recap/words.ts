@@ -68,13 +68,12 @@ const reasons: Record<RecapTitle, (recap: FinanceRecap) => string> = {
     const share = Math.round((biggest.cents / recap.money_out_cents) * 100);
     return `One payment, ${usd(biggest.cents)} at ${biggest.place}, was ${share}% of what went out.`;
   },
-  regular: ({ place }) =>
-    `${counted(place?.visits ?? 0, "visit")} to ${place?.name ?? ""}, more than anywhere else.`,
+  regular: ({ place }) => `${counted(place?.visits ?? 0, "visit")} to ${place?.name ?? ""}.`,
   quiet: ({ quiet }) => `${counted(quiet?.days.length ?? 0, "day")} without a single payment.`,
   steady: ({ month }) => `What went out was within 5% of ${monthBefore(month)}.`,
   full: ({ payments }) => {
-    const places = new Set(payments.map((payment) => payment.place.toLowerCase())).size;
-    return `${counted(payments.length, "payment")} at ${counted(places, "place")}.`;
+    const days = new Set(payments.map((payment) => payment.day)).size;
+    return `${counted(payments.length, "payment")} on ${counted(days, "day")}.`;
   },
 };
 

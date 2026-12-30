@@ -13,6 +13,7 @@ import re
 import sqlite3
 from datetime import date, timedelta
 
+from aiplatform.personal.payees import place_name
 from aiplatform.personal.store import Records
 
 
@@ -86,14 +87,16 @@ def label_transfers(records: Records, *, actor: str, window_days: int = 3) -> li
 OWN_WINDOW_DAYS = 5
 """How far apart the two sides of a move between one person's accounts may be."""
 
-_MOVE_WORDS = re.compile(
-    r"\b(?:ach|autopay|deposit|payment|pmt|pymt|thank you|transfer|trnsfr|xfer)\b", re.IGNORECASE
+_TRANSFER_WORDS = re.compile(r"\b(?:transfer|trnsfr|xfer)\b", re.IGNORECASE)
+_PAYMENT_WORDS = re.compile(
+    r"\b(?:ach|autopay|epay|payment|pmt|pymt|thank you|transfer|trnsfr|xfer)\b", re.IGNORECASE
 )
-_ONE_OF_OWN = (
-    "SELECT t.id, t.date, t.amount_cents, t.payee, t.account_id, a.type FROM transactions t "
+_REFUND_WORDS = re.compile(r"\b(?:refund|return|reversal)\b", re.IGNORECASE)
+_NEARBY = (
+    "SELECT t.id, t.date, t.amount_cents, t.payee, t.account_id, a.type, "
+    "t.category IS NULL OR UPPER(t.category) = 'TRANSFER' AS open FROM transactions t "
     "JOIN accounts a ON a.id = t.account_id WHERE a.principal = ? AND t.date BETWEEN ? AND ? "
-    "AND t.inter_principal_link IS NULL AND (t.category IS NULL OR UPPER(t.category) = 'TRANSFER') "
-    "ORDER BY t.date, t.id"
+    "AND t.inter_principal_link IS NULL ORDER BY t.date, t.id"
 )
 
 
@@ -101,9 +104,10 @@ def own_moves(conn: sqlite3.Connection, principal: str, first: str, last: str) -
     """The ids of both sides of each move between two of ``principal``'s own accounts.
 
     Paying off an imported card is the usual one: its purchases already are the spending. An
-    equal amount alone is no proof, so a pair must also be free of another category, arrive on a
-    credit card or be worded as a move, not go to a loan (paying that off is spending), and not
-    be a refund (money back on an account that paid the same amount in the 90 days before).
+    equal amount alone is no proof, so one side must also be worded as a transfer or, when the
+    money arrives on a credit card, as a payment. Money that arrives on a loan is never a move
+    (paying that off is spending), nor is a refund. A side with another category than transfer
+    isn't one either, except money that both sides call a payment to a card.
     Nothing is written. Every pair is returned in full, so a caller can show what it left out.
 
     Args:
@@ -117,10 +121,11 @@ def own_moves(conn: sqlite3.Connection, principal: str, first: str, last: str) -
     """
     start = date.fromisoformat(first) - timedelta(days=OWN_WINDOW_DAYS)
     end = date.fromisoformat(last) + timedelta(days=OWN_WINDOW_DAYS)
-    rows = conn.execute(_ONE_OF_OWN, (principal, start.isoformat(), end.isoformat())).fetchall()
-    arrived = [r for r in rows if r["amount_cents"] > 0 and not _is_refund(conn, r)]
+    rows = conn.execute(_NEARBY, (principal, start.isoformat(), end.isoformat())).fetchall()
+    arrived = [r for r in rows if r["amount_cents"] > 0 and r["open"] and not _is_refund(conn, r)]
     found: set[str] = set()
-    for out in (r for r in rows if r["amount_cents"] < 0):
+    # Those without a category of their own choose first.
+    for out in sorted((r for r in rows if r["amount_cents"] < 0), key=lambda r: not r["open"]):
         sides = [r for r in arrived if r["id"] not in found and _is_move(out, r)]
         if sides:
             nearest = min(sides, key=lambda side: (_days_apart(out, side), side["id"]))
@@ -141,19 +146,32 @@ def _is_move(out: sqlite3.Row, into: sqlite3.Row) -> bool:
     return (
         out["amount_cents"] == -into["amount_cents"]
         and out["account_id"] != into["account_id"]
-        and into["type"] != "loan"
         and _days_apart(out, into) <= OWN_WINDOW_DAYS
-        and (
-            into["type"] == "credit" or any(_MOVE_WORDS.search(row["payee"]) for row in (out, into))
-        )
+        and _worded_as_move(out, into)
     )
 
 
+def _worded_as_move(out: sqlite3.Row, into: sqlite3.Row) -> bool:
+    """Whether the kind of account and the payees show a move (`own_moves`)."""
+    if into["type"] == "loan":
+        return False
+    words = _PAYMENT_WORDS if into["type"] == "credit" else _TRANSFER_WORDS
+    said = [words.search(row["payee"]) is not None for row in (out, into)]
+    if out["open"]:
+        return any(said)
+    return into["type"] == "credit" and all(said)
+
+
 def _is_refund(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
-    """Whether the account paid this very amount in the 90 days before."""
-    found = conn.execute(
-        "SELECT 1 FROM transactions WHERE account_id = ? AND amount_cents = ? "
-        "AND date BETWEEN date(?, '-90 days') AND ? LIMIT 1",
+    """Whether the payee says so, or the same place got this amount in the 90 days before."""
+    if _REFUND_WORDS.search(row["payee"]):
+        return True
+    if _PAYMENT_WORDS.search(row["payee"]):
+        return False
+    paid = conn.execute(
+        "SELECT payee FROM transactions WHERE account_id = ? AND amount_cents = ? "
+        "AND date BETWEEN date(?, '-90 days') AND ?",
         (row["account_id"], -row["amount_cents"], row["date"], row["date"]),
-    ).fetchone()
-    return found is not None
+    ).fetchall()
+    place = place_name(row["payee"]).casefold()
+    return any(place_name(other["payee"]).casefold() == place for other in paid)

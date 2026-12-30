@@ -340,19 +340,18 @@ const worth: Make = (recap) => {
   const name = monthName(recap.month);
   return {
     id: "worth",
-    label: `Net worth at the end of ${name}`,
+    label: `Net worth, from the last balances in ${name}`,
     ground: "#a9d3f5",
     ink: "#10233b",
     light: true,
     render: () => (
       <>
         <HillsArt ends={recap.net_worth} />
-        <p className="recap-in">Net worth at the end of {name}</p>
+        <p className="recap-in">Net worth, from the last balances in {name}</p>
         <Figure value={now.cents} show={usd} at={0.2} />
         {change !== null && (
           <p className="recap-in" style={after(0.5)}>
-            {change < 0 ? "Down" : "Up"} {usd(Math.abs(change))} since the end of{" "}
-            {monthBefore(recap.month)}.
+            {change < 0 ? "Down" : "Up"} {usd(Math.abs(change))} since {monthBefore(recap.month)}.
           </p>
         )}
       </>
@@ -407,7 +406,12 @@ function highlights(recap: FinanceRecap): Tile[] {
   const top = categories.find((line) => !line.housing && line.cents > 0);
   const last = ends.at(-1);
   const all: (Tile | false | undefined)[] = [
-    top && ["Top category", named(top.category), "#ffc145", "#23201a"],
+    top && [
+      recap.waiting.length > 0 ? "Top category so far" : "Top category",
+      named(top.category),
+      "#ffc145",
+      "#23201a",
+    ],
     place !== null && ["Most visited", place.name, "#4a1f4a", "#ffe3ee"],
     still !== null && ["No-spend days", String(still.days.length), "#0c6b60", "#ffffff"],
     last && ["Net worth", usd(last.cents), "#a9d3f5", "#10233b"],

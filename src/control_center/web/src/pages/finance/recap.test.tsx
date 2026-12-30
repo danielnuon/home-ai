@@ -82,7 +82,7 @@ test("a full month has every card, and a missing statement leaves out what it ca
   expect(ids(partial)).toEqual(["cover", "five", "worth", "poster"]);
   expect(textOf(partial, "cover")).toContain("cover all of September: Example Card ••0002.");
   expect(textOf(partial, "five")).toContain("so far, after housing");
-  expect(textOf(partial, "poster")).toContain("At a glance");
+  expect(textOf(partial, "poster")).toMatch(/At a glance.*Top category so far/);
   expect(textOf(partial, "poster")).not.toMatch(/Went out|Stayed|Most visited|No-spend/);
 });
 
@@ -108,10 +108,10 @@ test("net worth going down says down, and a debt has a minus sign", () => {
 });
 
 test.each<[RecapTitle, string]>([
-  ["regular", "11 visits to Blue Door Coffee, more than anywhere else."],
+  ["regular", "11 visits to Blue Door Coffee."],
   ["quiet", "13 days without a single payment."],
   ["steady", "What went out was within 5% of August."],
-  ["full", "24 payments at 8 places."],
+  ["full", "24 payments on 13 days."],
 ])("the title %s says why", (title, reason) => {
   const quiet = {
     days: Array.from({ length: 13 }, (_, n) => n + 1),
@@ -119,9 +119,9 @@ test.each<[RecapTitle, string]>([
     longest_ends: 13,
   };
   const payments = september.payments.slice(0, 24);
-  const places = new Set(payments.map((payment) => payment.place)).size;
+  const days = new Set(payments.map((payment) => payment.day)).size;
   expect(titleReason({ ...september, quiet, payments, title })).toBe(
-    title === "full" ? reason.replace("8", String(places)) : reason,
+    title === "full" ? reason.replace("13", String(days)) : reason,
   );
 });
 

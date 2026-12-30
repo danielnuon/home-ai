@@ -16,6 +16,9 @@ from aiplatform.personal.monthly import month_end
 STARTS_BY = 7
 """A first row up to this day of a month still makes that month whole."""
 
+IDLE_MONTHS = 2
+"""An account at 0 without a payment for this many months before a month is out of use."""
+
 FORGOTTEN_MONTHS = 12
 """An account with nothing for this many months before a month is no longer waited for."""
 
@@ -29,14 +32,12 @@ class Span:
         name: ``<institution> ••<last4>``, on one line.
         first: The oldest date of a transaction or balance.
         newest: The newest one.
-        last_balance_cents: The newest balance, or None without any.
     """
 
     account_id: str
     name: str
     first: str
     newest: str
-    last_balance_cents: int | None
 
 
 def spans(conn: sqlite3.Connection, principal: str) -> tuple[Span, ...]:
@@ -50,9 +51,7 @@ def spans(conn: sqlite3.Connection, principal: str) -> tuple[Span, ...]:
         One `Span` per account.
     """
     rows = conn.execute(
-        "SELECT a.id, a.institution, a.last4, min(d.day) AS first, max(d.day) AS newest, "
-        "(SELECT b.balance_cents FROM balances b WHERE b.account_id = a.id "
-        " ORDER BY b.as_of DESC LIMIT 1) AS balance "
+        "SELECT a.id, a.institution, a.last4, min(d.day) AS first, max(d.day) AS newest "
         "FROM accounts a JOIN (SELECT account_id, date AS day FROM transactions "
         "UNION ALL SELECT account_id, as_of FROM balances) d ON d.account_id = a.id "
         "WHERE a.principal = ? GROUP BY a.id ORDER BY a.id",
@@ -62,7 +61,7 @@ def spans(conn: sqlite3.Connection, principal: str) -> tuple[Span, ...]:
     for row in rows:
         digits = f" ••{row['last4']}" if row["last4"] else ""
         name = " ".join(row["institution"].split()) + digits
-        found.append(Span(row["id"], name, row["first"], row["newest"], row["balance"]))
+        found.append(Span(row["id"], name, row["first"], row["newest"]))
     return tuple(found)
 
 
@@ -79,6 +78,16 @@ def _any(conn: sqlite3.Connection, account_id: str, first: str, last: str, *tabl
     )
 
 
+def _balance(conn: sqlite3.Connection, account_id: str, day: str) -> int | None:
+    """The account's newest balance up to ``day``, or None without one."""
+    row = conn.execute(
+        "SELECT balance_cents FROM balances WHERE account_id = ? AND as_of <= ? "
+        "ORDER BY as_of DESC LIMIT 1",
+        (account_id, day),
+    ).fetchone()
+    return None if row is None else int(row[0])
+
+
 def _is_open(conn: sqlite3.Connection, span: Span, month: str) -> bool:
     """Whether the account's statements may leave out part of ``month``."""
     first, last = f"{month}-01", month_end(month)
@@ -86,13 +95,15 @@ def _is_open(conn: sqlite3.Connection, span: Span, month: str) -> bool:
         return False
     if span.first > f"{month}-{STARTS_BY:02d}":
         return True
-    before = f"{months_ending(month, 3)[0]}-01"
-    moved = _any(conn, span.account_id, before, last, "transactions")
-    if span.newest >= last:
-        return moved and not _any(conn, span.account_id, first, last, "transactions", "balances")
-    if span.last_balance_cents == 0 and not moved:
+    if span.newest >= last and _any(conn, span.account_id, first, last, "transactions", "balances"):
         return False
-    return span.newest >= f"{months_ending(month, FORGOTTEN_MONTHS + 1)[0]}-01"
+    before, forgotten = (
+        f"{months_ending(month, back + 1)[0]}-01" for back in (IDLE_MONTHS, FORGOTTEN_MONTHS)
+    )
+    idle = not _any(conn, span.account_id, before, last, "transactions")
+    if idle and _balance(conn, span.account_id, last) == 0:
+        return False
+    return _any(conn, span.account_id, forgotten, last, "transactions", "balances")
 
 
 def open_accounts(
@@ -100,10 +111,10 @@ def open_accounts(
 ) -> tuple[Span, ...]:
     """The accounts whose statements may leave out part of ``month``.
 
-    An account is open when its first row comes after day `STARTS_BY` of the month; when nothing
-    is dated on or after the month's last day; or when the month is empty between months that
-    aren't. Left out are accounts that start later, that have a balance of 0 and no payment in
-    this month or the two before, or that have had nothing for `FORGOTTEN_MONTHS` months.
+    An account is open when its first row comes after day `STARTS_BY` of the month, when nothing
+    is dated on or after the month's last day, or when the month itself is empty. Left out are
+    accounts that start later, that were at 0 with no payment in the month or the `IDLE_MONTHS`
+    before, or that had nothing in the month or the `FORGOTTEN_MONTHS` before.
 
     Args:
         conn: The restricted store.
