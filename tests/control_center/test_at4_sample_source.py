@@ -54,11 +54,15 @@ def test_sample_alerts_stay_isolated(tmp_path: Path, monkeypatch: pytest.MonkeyP
     gate_alerts = backends.gate.alerts()
     alert_ids = [a.id for a in gate_alerts]
     assert "alert-default" not in alert_ids
-    assert "alert-picked" in alert_ids
+    assert "alert-picked" not in alert_ids
 
     # Assert its gate.alert_action on the default id raises NotFoundError
     with pytest.raises(NotFoundError):
         backends.gate.alert_action("alert-default", AlertAction(action="acknowledge"))
+
+    # Assert its gate.alert_action on the picked id also raises NotFoundError
+    with pytest.raises(NotFoundError):
+        backends.gate.alert_action("alert-picked", AlertAction(action="acknowledge"))
 
     # Verify both reports unchanged
     assert fallback.read_text() == (
@@ -73,3 +77,4 @@ def test_sample_alerts_stay_isolated(tmp_path: Path, monkeypatch: pytest.MonkeyP
     # Verify the temporary store was never created (or at least not modified)
     # The store file should remain as we wrote it (empty alerts)
     assert state.exists()
+    assert state.read_text() == '{"version": 1, "alerts": {}}'
