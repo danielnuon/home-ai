@@ -30,9 +30,9 @@ function Unavailable() {
 function Stale({ time }: { time: string }) {
   return (
     <div className="mini-hw-stale">
-      Readings are stale
+      <span>Readings are stale</span>
       <br />
-      {time}
+      <small>{time}</small>
     </div>
   );
 }
@@ -49,7 +49,6 @@ function Header({
   stamp: string;
   state: "fresh" | "stale" | "missing";
 }) {
-  const time = clockTime(stamp);
   return (
     <div className="mini-hw-head">
       <strong>Mac mini</strong>
@@ -58,8 +57,8 @@ function Header({
           <span className="mini-hw-simulated">Sample data</span>
         )}
         {state === "fresh" && (
-          <span style={{ fontSize: 11, color: "#555" }}>
-            Updated {time}
+          <span className="small muted mini-hw-meta">
+            Updated {clockTime(stamp)}
           </span>
         )}
       </div>
@@ -200,31 +199,18 @@ export function MiniHardware({
   sample: SystemOverview["hardware"];
   compact?: boolean;
 }) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(timer);
   }, []);
 
-  if (!sample) {
-    return (
-      <div className="card mini-hw">
-        <Header
-          simulated={false}
-          stamp=""
-          state="missing"
-        />
-        <Unavailable />
-      </div>
-    );
-  }
+  const state = sampleState(sample?.sampled_at, now);
 
-  const state = sampleState(sample.sampled_at, now);
-
-  if (state === "missing") {
+  if (!sample || state === "missing") {
     return (
-      <div className="card mini-hw">
+      <div className={compact ? "card mini-hw mini-hw-compact" : "card mini-hw"}>
         <Header
           simulated={false}
           stamp=""
@@ -237,7 +223,7 @@ export function MiniHardware({
 
   if (state === "stale") {
     return (
-      <div className={`card ${compact ? "mini-hw-compact" : "mini-hw"}`}>
+      <div className={compact ? "card mini-hw mini-hw-compact" : "card mini-hw"}>
         <Header
           simulated={sample.simulated}
           stamp={sample.sampled_at}
@@ -249,7 +235,7 @@ export function MiniHardware({
   }
 
   return (
-    <div className={`card ${compact ? "mini-hw-compact" : "mini-hw"}`}>
+    <div className={compact ? "card mini-hw mini-hw-compact" : "card mini-hw"}>
       <Fresh sample={sample} compact={compact} />
     </div>
   );
