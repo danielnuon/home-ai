@@ -60,7 +60,9 @@ describe("MiniHardware", () => {
     expect(screen.getByText("Mac mini")).toBeInTheDocument();
     expect(screen.getByTestId("meter-CPU")).toHaveTextContent("32%");
     expect(screen.getByTestId("meter-GPU")).toHaveTextContent("18%");
-    expect(screen.getByTestId("meter-Memory")).toHaveTextContent("Estimated of");
+    expect(screen.getByTestId("meter-Memory")).toHaveTextContent("of 16 GiB");
+    expect(screen.getByTestId("meter-Memory")).toHaveTextContent("6 GiB");
+    expect(screen.getByText("Estimate includes active, wired and compressed pages.")).toBeInTheDocument();
   });
 
   it("shows 0% for an explicit zero GPU and not for a missing GPU", () => {
@@ -85,14 +87,14 @@ describe("MiniHardware", () => {
     const cpuMeter = screen.getByTestId("meter-CPU");
     expect(cpuMeter).toHaveTextContent("32%");
     const memMeter = screen.getByTestId("meter-Memory");
-    expect(memMeter).not.toHaveTextContent("Estimated of");
+    expect(memMeter).not.toHaveTextContent("of 16 GiB");
   });
 
   it("renders full estimated memory with readable binary units", () => {
     const sample = makeSample({ memory_used_bytes: 6_442_450_432 });
     render(<MiniHardware sample={sample} />);
     const memMeter = screen.getByTestId("meter-Memory");
-    expect(memMeter).toHaveTextContent("Estimated of");
+    expect(memMeter).toHaveTextContent("of 16 GiB");
   });
 
   it("transitions to stale after advancing clock 100s with no rerender", () => {
