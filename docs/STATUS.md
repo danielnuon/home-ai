@@ -327,6 +327,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   left") says what it measures, the work that starts without help, "Passed" and "Pass rate"
   replace "Finished" and "Passed", since that number never meant merged, and a finished list that
   was cut says how many jobs there are.
+- **Planner repository map** (`scripts/local-coder/repo_map.py`, rm1, rm2): collects the local planner file names, public signatures and the first line of docs within a size budget. The ten-request replay and 72-hour independent run are still required.
 - **Known-bug check for the local reviewer**: `scripts/local-coder/seeded_review.py` can read the
   known bugs, build the change that hides one, decide which the local reviewer caught and print the
   report (se1 to se4). The queue wiring (se5, se6) comes next.
