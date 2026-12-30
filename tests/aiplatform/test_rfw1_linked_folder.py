@@ -142,7 +142,7 @@ class TestLinkedDirectoryRejection:
         docs_root.mkdir()
 
         for label, rel_path in guide_docs.APPROVED:
-            full = docs_root / rel_path
+            full = tmp_path / rel_path
             full.parent.mkdir(parents=True, exist_ok=True)
             full.write_text(f"---\ntitle: {label}\n---\nContent for {label}")
 
