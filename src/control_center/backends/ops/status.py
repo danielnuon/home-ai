@@ -177,7 +177,7 @@ class OpsStatus(MockStatusAggregator):
                 ),
                 step="No action" if step == "nominal" else f"{step.capitalize()} step taken",
                 serious_minutes=int(thermal.get("serious_minutes_today", 0)),
-                note="Read every 30 seconds by the watchdog (8.11.4).",
+                note="The watchdog checks every 20 seconds by default.",
             ),
             drives=[self._drive(_dict(d)) for d in _list(ops.get("drives"))],
             model_time=ModelTimeShare(
