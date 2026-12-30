@@ -30,7 +30,204 @@ def _is_valid_number(value: object) -> bool:
     return not value < 0
 
 
-def trial_verdict(  # noqa: PLR0913,PLR0912,PLR0911,C901,PLR0917
+class _VerdictInputs:
+    """Inputs for trial_verdict helpers."""
+
+    comparable: bool
+    completed: int
+    median_tps: float
+    trial_pass: float
+    baseline_pass: float
+    hourly_ratio: float
+    n: int
+    speed_ratio: float
+
+
+def _validate_n(n: object) -> bool:
+    """Check n is a plain int from 1 to 7.
+
+    Args:
+        n: The value to check.
+
+    Returns:
+        True if n is valid.
+    """
+    if not isinstance(n, int) or isinstance(n, bool):
+        return False
+    return 1 <= n <= 7
+
+
+def _validate_completed(completed: object) -> bool:
+    """Check completed is a plain int >= 0.
+
+    Args:
+        completed: The value to check.
+
+    Returns:
+        True if completed is valid.
+    """
+    if not isinstance(completed, int) or isinstance(completed, bool):
+        return False
+    return completed >= 0
+
+
+def _validate_comparable(comparable: object) -> bool:
+    """Check comparable is an actual bool.
+
+    Args:
+        comparable: The value to check.
+
+    Returns:
+        True if comparable is valid.
+    """
+    return isinstance(comparable, bool)
+
+
+def _validate_floats(
+    speed_ratio: float,
+    hourly_ratio: float,
+    baseline_pass: float,
+    trial_pass: float,
+    median_tps: float,
+) -> bool:
+    """Check all float args are finite non-negative, no bools.
+
+    Args:
+        speed_ratio: Trial tokens-per-second divided by previous reference.
+        hourly_ratio: Trial accepted-per-hour divided by previous reference.
+        baseline_pass: Fixed four-worker baseline pass rate (<= 1).
+        trial_pass: Trial window pass rate (<= 1).
+        median_tps: Median decode speed per stream in tokens/s.
+
+    Returns:
+        True if all float values are valid.
+    """
+    for _arg_val in (speed_ratio, hourly_ratio, baseline_pass, trial_pass, median_tps):
+        if not _is_valid_number(_arg_val):
+            return False
+    return not (baseline_pass > 1.0 or trial_pass > 1.0)
+
+
+def _check_data_sufficient(
+    comparable: bool,
+    completed: int,
+) -> str | None:
+    """Check whether we have enough comparable data.
+
+    Args:
+        comparable: Whether the comparison window is valid.
+        completed: Number of completed tasks.
+
+    Returns:
+        'more-data' if insufficient, else None.
+    """
+    if not comparable or completed < 20:
+        return "more-data"
+    return None
+
+
+def _check_median_tps(median_tps: float) -> str | None:
+    """Check median tps threshold.
+
+    Args:
+        median_tps: Median decode speed per stream in tokens/s.
+
+    Returns:
+        'stream' if below threshold, else None.
+    """
+    if median_tps < 15:
+        return "stream"
+    return None
+
+
+def _check_quality(
+    trial_pass: float,
+    baseline_pass: float,
+) -> str | None:
+    """Check quality using Decimal for precise boundary comparison.
+
+    Args:
+        trial_pass: Trial window pass rate (<= 1).
+        baseline_pass: Fixed four-worker baseline pass rate (<= 1).
+
+    Returns:
+        'quality' if below threshold, else None or 'unknown' on error.
+    """
+    try:
+        trial_d = Decimal(str(trial_pass))
+        baseline_d = Decimal(str(baseline_pass))
+        threshold_d = Decimal("0.05")
+    except (InvalidOperation, ValueError):
+        return "unknown"
+
+    if trial_d < baseline_d - threshold_d:
+        return "quality"
+    return None
+
+
+def _check_hourly(hourly_ratio: float) -> str | None:
+    """Check hourly ratio threshold.
+
+    Args:
+        hourly_ratio: Trial accepted-per-hour divided by previous reference.
+
+    Returns:
+        'hourly' if below threshold, else None.
+    """
+    if hourly_ratio < 1:
+        return "hourly"
+    return None
+
+
+def _check_speed(n: int, speed_ratio: float) -> str | None:
+    """Check speed ratio threshold.
+
+    Args:
+        n: Current agent count.
+        speed_ratio: Trial tokens-per-second divided by previous reference.
+
+    Returns:
+        'speed' if below threshold, else None.
+    """
+    speed_threshold = 1.0 + 0.5 / n
+    if speed_ratio < speed_threshold:
+        return "speed"
+    return None
+
+
+def _verdict_from_inputs(inputs: _VerdictInputs) -> str:
+    """Compute the trial verdict from validated inputs.
+
+    Args:
+        inputs: The validated trial inputs.
+
+    Returns:
+        One of: 'more-data', 'stream', 'quality', 'hourly', 'speed', 'pass'.
+    """
+    result = _check_data_sufficient(inputs.comparable, inputs.completed)
+    if result is not None:
+        return result
+
+    result = _check_median_tps(inputs.median_tps)
+    if result is not None:
+        return result
+
+    result = _check_quality(inputs.trial_pass, inputs.baseline_pass)
+    if result is not None:
+        return result
+
+    result = _check_hourly(inputs.hourly_ratio)
+    if result is not None:
+        return result
+
+    result = _check_speed(inputs.n, inputs.speed_ratio)
+    if result is not None:
+        return result
+
+    return "pass"
+
+
+def trial_verdict(  # noqa: PLR0913,PLR0917
     n: int,
     completed: int,
     comparable: bool,
@@ -56,60 +253,26 @@ def trial_verdict(  # noqa: PLR0913,PLR0912,PLR0911,C901,PLR0917
         One of: 'unknown', 'more-data', 'stream', 'quality', 'hourly',
         'speed', 'pass'.
     """
-    # Validate n: must be a plain int from 1 to 7
-    if not isinstance(n, int) or isinstance(n, bool):
+    if not _validate_n(n):
         return "unknown"
-    if not (1 <= n <= 7):
+    if not _validate_completed(completed):
         return "unknown"
-
-    # Validate completed: must be a plain int >= 0
-    if not isinstance(completed, int) or isinstance(completed, bool):
+    if not _validate_comparable(comparable):
         return "unknown"
-    if completed < 0:
+    if not _validate_floats(speed_ratio, hourly_ratio, baseline_pass, trial_pass, median_tps):
         return "unknown"
 
-    # Validate comparable: must be an actual bool
-    if not isinstance(comparable, bool):
-        return "unknown"
+    inputs = _VerdictInputs()
+    inputs.comparable = comparable
+    inputs.completed = completed
+    inputs.median_tps = median_tps
+    inputs.trial_pass = trial_pass
+    inputs.baseline_pass = baseline_pass
+    inputs.hourly_ratio = hourly_ratio
+    inputs.n = n
+    inputs.speed_ratio = speed_ratio
 
-    # Validate all float args: finite non-negative, no bools
-    for _arg_val in (speed_ratio, hourly_ratio, baseline_pass, trial_pass, median_tps):
-        if not _is_valid_number(_arg_val):
-            return "unknown"
-
-    # Pass rates must be <= 1
-    if baseline_pass > 1.0 or trial_pass > 1.0:
-        return "unknown"
-
-    # Need comparable data and sufficient samples
-    if not comparable or completed < 20:
-        return "more-data"
-
-    # Check speed-per-agent threshold
-    if median_tps < 15:
-        return "stream"
-
-    # Check quality using Decimal for precise boundary comparison
-    try:
-        trial_d = Decimal(str(trial_pass))
-        baseline_d = Decimal(str(baseline_pass))
-        threshold_d = Decimal("0.05")
-    except (InvalidOperation, ValueError):
-        return "unknown"
-
-    if trial_d < baseline_d - threshold_d:
-        return "quality"
-
-    # Check hourly ratio
-    if hourly_ratio < 1:
-        return "hourly"
-
-    # Check speed ratio: must be >= 1 + 0.5/n
-    speed_threshold = 1.0 + 0.5 / n
-    if speed_ratio < speed_threshold:
-        return "speed"
-
-    return "pass"
+    return _verdict_from_inputs(inputs)
 
 
 def _check_int(name: str, value: object) -> int:
