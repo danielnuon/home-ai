@@ -43,7 +43,7 @@ MODULE_CONTRACTS = {
     "control_center.backends.mock.ideas": "01e1bc4f9136c4df",
     "control_center.backends.outbox": "92bad6839860b378",
     "control_center.backends.job_outbox": "7919419d0af442e4",
-    "control_center.backends.ideas": "a980223d6fcfca11",
+    "control_center.backends.ideas": "72fafb6d0f70a641",
     "control_center.backends.requests": "fe8c9cccecf3443b",
     "control_center.backends.mock.requests": "daab31ad8757f443",
     "aiplatform.aivault.listings": "75a7ba38751e93a2",

@@ -5,6 +5,9 @@ the request writer; this adapter only turns sessions into ``IdeaView`` and error
 backend errors, so the routes stay free of rules.
 """
 
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import cast
 
 from aiplatform.jobs import idea_chat
@@ -56,6 +59,10 @@ class SessionIdeas:
     couldn't be read. Try again.")``. To tell them apart, this class checks the session's state
     and the text itself before calling, and treats any ``ValueError`` after those checks as a
     reply error. Other exceptions propagate.
+
+    One change runs at a time: a planner call takes up to a minute, and a second tap or a phone
+    that sends again would read the same old session and lose the first change. The second one gets
+    ``ConflictError``. Reading is never held up.
     """
 
     def __init__(self, sessions: IdeaSessions) -> None:
@@ -65,6 +72,17 @@ class SessionIdeas:
             sessions: The wired state machine.
         """
         self._sessions = sessions
+        self._changing = threading.Lock()
+
+    @contextmanager
+    def _one_change(self) -> Iterator[None]:
+        """Hold off a second change until this one is saved."""
+        if not self._changing.acquire(blocking=False):
+            raise ConflictError("Spark is still working on your last message. Wait a moment.")
+        try:
+            yield
+        finally:
+            self._changing.release()
 
     def recent(self) -> IdeaList:
         """The newest ``IDEAS_SHOWN`` conversations; the title is ``idea_title`` of the idea."""
@@ -81,31 +99,33 @@ class SessionIdeas:
 
     def revise(self, idea_id: str, text: str) -> IdeaView:
         """Add the Owner's change to a framed idea and frame it again."""
-        if not text.strip():
-            raise ConflictError("text is blank")
-        try:
-            session = self._sessions.get(idea_id)
-        except KeyError:
-            raise NotFoundError("No such idea.") from None
-        if session.state != "framed":
-            raise ConflictError("session is not framed")
-        try:
-            session = self._sessions.revise(idea_id, text)
-        except ValueError:
-            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-        return to_view(session)
+        with self._one_change():
+            if not text.strip():
+                raise ConflictError("text is blank")
+            try:
+                session = self._sessions.get(idea_id)
+            except KeyError:
+                raise NotFoundError("No such idea.") from None
+            if session.state != "framed":
+                raise ConflictError("session is not framed")
+            try:
+                session = self._sessions.revise(idea_id, text)
+            except ValueError:
+                raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+            return to_view(session)
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation."""
-        if not text.strip():
-            raise ConflictError("idea is blank")
-        try:
-            session = self._sessions.start(text)
-        except KeyError:
-            raise NotFoundError("No such idea.") from None
-        except ValueError:
-            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-        return to_view(session)
+        with self._one_change():
+            if not text.strip():
+                raise ConflictError("idea is blank")
+            try:
+                session = self._sessions.start(text)
+            except KeyError:
+                raise NotFoundError("No such idea.") from None
+            except ValueError:
+                raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+            return to_view(session)
 
     def get(self, idea_id: str) -> IdeaView:
         """One conversation."""
@@ -117,44 +137,47 @@ class SessionIdeas:
 
     def answer(self, idea_id: str, text: str) -> IdeaView:
         """Add an answer."""
-        if not text.strip():
-            raise ConflictError("text is blank")
-        try:
-            session = self._sessions.get(idea_id)
-        except KeyError:
-            raise NotFoundError("No such idea.") from None
-        if session.state != "asking":
-            raise ConflictError("session is not asking")
-        try:
-            session = self._sessions.answer(idea_id, text)
-        except ValueError:
-            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-        return to_view(session)
+        with self._one_change():
+            if not text.strip():
+                raise ConflictError("text is blank")
+            try:
+                session = self._sessions.get(idea_id)
+            except KeyError:
+                raise NotFoundError("No such idea.") from None
+            if session.state != "asking":
+                raise ConflictError("session is not asking")
+            try:
+                session = self._sessions.answer(idea_id, text)
+            except ValueError:
+                raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+            return to_view(session)
 
     def frame(self, idea_id: str) -> IdeaView:
         """Frame now."""
-        try:
-            session = self._sessions.get(idea_id)
-        except KeyError:
-            raise NotFoundError("No such idea.") from None
-        if session.state == "confirmed":
-            raise ConflictError("session is confirmed")
-        try:
-            session = self._sessions.frame(idea_id)
-        except ValueError:
-            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-        return to_view(session)
+        with self._one_change():
+            try:
+                session = self._sessions.get(idea_id)
+            except KeyError:
+                raise NotFoundError("No such idea.") from None
+            if session.state == "confirmed":
+                raise ConflictError("session is confirmed")
+            try:
+                session = self._sessions.frame(idea_id)
+            except ValueError:
+                raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+            return to_view(session)
 
     def confirm(self, idea_id: str) -> IdeaView:
         """Write the request."""
-        try:
-            session = self._sessions.get(idea_id)
-        except KeyError:
-            raise NotFoundError("No such idea.") from None
-        if session.state != "framed":
-            raise ConflictError("session is not framed")
-        try:
-            session = self._sessions.confirm(idea_id)
-        except ValueError:
-            raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-        return to_view(session)
+        with self._one_change():
+            try:
+                session = self._sessions.get(idea_id)
+            except KeyError:
+                raise NotFoundError("No such idea.") from None
+            if session.state != "framed":
+                raise ConflictError("session is not framed")
+            try:
+                session = self._sessions.confirm(idea_id)
+            except ValueError:
+                raise RefusedError("The planner's reply couldn't be read. Try again.") from None
+            return to_view(session)

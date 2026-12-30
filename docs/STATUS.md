@@ -70,7 +70,10 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   restarts the queue too, so its checkout has the newest protected paths.
 - The idea chat moved to `/api/v1/idea-chats`: the old Work board also declared `POST /ideas` and
   hid it. The route bodies, page and SessionIdeas adapter are ready (ia1, ia2), including the list
-  and revisions.
+  and revisions. On the installed Brain the chat now runs on the local model, saves its notes
+  through the vault service and hands confirmed requests to the outbox (`rfi5`), one change at a
+  time. The page stays closed until a real run on the Mac has been read (`scripts/idea_trial.py`)
+  and a desk install has made the outbox folder.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
 - Nothing repairs `main` when its checks fail. The parts are in: reading `main`'s history and the
