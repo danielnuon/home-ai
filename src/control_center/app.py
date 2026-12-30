@@ -136,7 +136,17 @@ def export_page_states(config: Config, states: PageStates) -> None:
             config.build_export.unlink(missing_ok=True)
 
 
-def create_app(config: Config) -> FastAPI:  # noqa: C901
+def _start_hardware(backends: Backends, tasks: list[asyncio.Task[None]]) -> None:
+    """Start hardware watching on the bus if the status supports it."""
+    if not isinstance(backends.status, OpsStatus):
+        return
+    read = getattr(backends.status, "hardware_stamp", None)
+    if not callable(read):
+        return
+    tasks.append(asyncio.create_task(watch_hardware(read, backends.bus.changed)))
+
+
+def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
     live = config.data == "live"
@@ -160,17 +170,13 @@ def create_app(config: Config) -> FastAPI:  # noqa: C901
         # Nothing is simulated on the installed Brain (decision 222); updates are watched there.
         export_page_states(config, states)
         tasks: list[asyncio.Task[None]] = []
-        try:  # noqa: PLR1702
+        try:
             if live:
                 tasks.append(asyncio.create_task(watch_updates(backends)))
                 tasks.append(asyncio.create_task(watch_vault(backends)))
                 schedule = watch_schedule(backends.engine.schedule, backends.bus.changed)
                 tasks.append(asyncio.create_task(schedule))
-                if isinstance(backends.status, OpsStatus):
-                    read = getattr(backends.status, "hardware_stamp", None)
-                    if callable(read):
-                        hardware = watch_hardware(read, backends.bus.changed)
-                        tasks.append(asyncio.create_task(hardware))
+                _start_hardware(backends, tasks)
             else:
                 tasks.append(asyncio.create_task(simulate_activity(world)))
             yield
