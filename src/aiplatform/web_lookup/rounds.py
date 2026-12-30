@@ -4,17 +4,19 @@ Security-critical. The order of work is decided by this code. A page can influen
 only: which of the results already found is opened, and whether another search is made. It never
 gets a word into a search, and an address written inside a page is never opened.
 
-Queue task wl16 writes the body of `Rounds.run`; the docstrings and constants are the contract
+The docstrings and constants are the contract
 (pinned in ``test_factory_contracts.py``).
 """
 
+import secrets
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, NoReturn
+from typing import Any
 
-from aiplatform.web_lookup.reading import Point
+from aiplatform.web_lookup import query, reading, search, service, sift, weather
+from aiplatform.web_lookup.reading import Page, Point
 
 type Ask = Callable[[list[dict[str, str]]], str]
 
@@ -57,18 +59,6 @@ class Found:
     unread: bool = False
     ignored: int = 0
     """How many results were left out because they held orders for an assistant."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 @dataclass(frozen=True)
@@ -137,6 +127,246 @@ class Rounds:
         Raises:
             NothingToLookUp: As above.
             DaemonRefused: As above.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = (texts, links, today)
-        _not_written("wl16")
+        """
+        run = _Run(self, tuple(texts), today, self.clock())
+        try:
+            first = run.write()
+            if first is None:
+                raise NothingToLookUp
+            if first.kind == "weather":
+                return run.weather(first)
+            if first.kind == "page":
+                if not links:
+                    raise NothingToLookUp
+                run.links(links)
+            else:
+                run.searches(first)
+        except DaemonRefused:
+            if not run.sent:
+                raise
+        except _Stop:
+            pass
+        return run.result()
+
+
+class _Stop(Exception):
+    """A deadline or a failed follow-up ends a lookup without losing earlier work."""
+
+
+def _page(raw: object) -> Page:
+    """Accept only a daemon page with a usable address and both text fields."""
+    if not isinstance(raw, dict):
+        raise DaemonRefused
+    url = search.safe_url(raw.get("url"))
+    title, text = raw.get("title"), raw.get("text")
+    if url is None or not isinstance(title, str) or not isinstance(text, str) or not text.strip():
+        raise DaemonRefused
+    return Page(url, title, text)
+
+
+@dataclass(frozen=True)
+class _Read:
+    """Keep the reader's local source numbers tied to exactly the pages it saw."""
+
+    urls: tuple[str, ...]
+    reply: sift.Sifted
+    opened: bool
+
+    def usable(self) -> tuple[str, ...]:
+        """Exclude pages screened out before this answer was accepted."""
+        return tuple(url for i, url in enumerate(self.urls, 1) if i not in self.reply.ignored)
+
+
+def _citations(reads: list[_Read], ignored: set[str]) -> tuple[tuple[str, ...], tuple[Point, ...]]:
+    """Assign numbers by first use, preferring facts from opened pages over snippets."""
+    numbers: dict[str, int] = {}
+    points: list[Point] = []
+    for batch in sorted(reads, key=lambda item: not item.opened):
+        for point in batch.reply.points:
+            url = batch.urls[point.source - 1]
+            if url in ignored or (url not in numbers and len(numbers) >= MAX_SOURCES):
+                continue
+            points.append(Point(point.text, numbers.setdefault(url, len(numbers) + 1)))
+            if len(points) == MAX_POINTS:
+                return tuple(numbers), tuple(points)
+    if not numbers:
+        pages = (url for batch in reads for url in batch.urls if url not in ignored)
+        return tuple(dict.fromkeys(pages))[:5], ()
+    return tuple(numbers), tuple(points)
+
+
+@dataclass
+class _Run:
+    """Keep the writer's Owner-only history separate from the tool-less reader's findings."""
+
+    model: Rounds
+    texts: tuple[str, ...]
+    today: date
+    start: float
+    tried: list[str] = field(default_factory=list)
+    sent: list[str] = field(default_factory=list)
+    seen: set[str] = field(default_factory=set)
+    opened: set[str] = field(default_factory=set)
+    ignored: set[str] = field(default_factory=set)
+    reads: list[_Read] = field(default_factory=list)
+
+    def _budget(self) -> None:
+        if self.model.clock() - self.start >= BUDGET_S:
+            raise _Stop
+
+    def _ask(self, ask: Ask, messages: list[dict[str, str]]) -> str:
+        """Check the clock on reader retries and isolated rereads, too."""
+        self._budget()
+        try:
+            return ask(messages)
+        except Exception:
+            if len(self.tried) > 1 or (ask is self.model.write and self.tried):
+                raise _Stop from None
+            raise
+
+    def write(self) -> query.Lookup | None:
+        """Never pass the daemon's expanded search, a source or a reader reply to the writer."""
+        for _ in range(2):
+            try:
+                prompts = query.messages(self.texts, self.today, secrets.token_hex(8), self.tried)
+                return query.parse(self._ask(self.model.write, prompts))
+            except query.QueryError:
+                continue
+        return None
+
+    def _request(self, request: dict[str, Any]) -> dict[str, Any]:
+        """A daemon error can carry only a known, fixed code across this boundary."""
+        self._budget()
+        try:
+            reply = self.model.call(request)
+        except (OSError, ValueError):
+            raise DaemonRefused from None
+        if not isinstance(reply, dict):
+            raise DaemonRefused
+        if reply.get("ok") is not True:
+            code = reply.get("error")
+            if reply.get("ok") is False and isinstance(code, str) and code in service.MESSAGES:
+                raise DaemonRefused(code)
+            raise DaemonRefused
+        return reply
+
+    def weather(self, item: query.Lookup) -> Found:
+        """Weather is a single request and cannot lead to a search."""
+        data = self._request({"op": "weather", "place": item.place, "days": item.days})
+        forecast = data.get("forecast")
+        if not isinstance(forecast, dict):
+            raise DaemonRefused
+        place = forecast.get("place")
+        if not isinstance(place, str) or not place.strip():
+            raise DaemonRefused
+        return Found(
+            (f"weather in {place}",), (weather.SOURCE_URL,), forecast=forecast, settled=True
+        )
+
+    def _reader(self, prompts: list[dict[str, str]]) -> str:
+        return self._ask(self.model.reader, prompts)
+
+    def _read(self, question: str, pages: list[Page], *, opened: bool) -> sift.Sifted:
+        """Save the exact source list, even if the full text invalidates an earlier snippet."""
+        if not pages:
+            return sift.Sifted()
+        self._budget()
+        answer = sift.sift(self._reader, question, pages)
+        urls = tuple(page.url for page in pages)
+        self.ignored.update(urls[i - 1] for i in answer.ignored)
+        self.reads.append(_Read(urls, answer, opened))
+        return answer
+
+    def _open(self, url: str, words: str) -> Page:
+        """Do not accept a redirect or a page address supplied by a reader."""
+        if search.safe_url(url) is None:
+            raise DaemonRefused
+        response = self._request({"op": "open", "url": url, "query": words})
+        page = _page(response.get("page"))
+        if page.url != url:
+            raise DaemonRefused
+        return page
+
+    def links(self, links: Sequence[str]) -> None:
+        """Use only the Owner's links and ask about each page separately."""
+        failed: DaemonRefused | None = None
+        for url in dict.fromkeys(links[:MAX_OPENED]):
+            try:
+                page = self._open(url, "")
+            except DaemonRefused as error:
+                failed = failed or error
+                continue
+            if not self.sent:
+                self.sent.append("your link")
+            self._read(self.texts[-1], [page], opened=True)
+        if not self.sent and failed is not None:
+            raise failed
+
+    def _search(self, item: query.Lookup) -> list[Page]:
+        result = self._request(
+            {"op": "search", "query": item.query, "when": item.when, "near_home": item.near_home}
+        )
+        sent, raw = result.get("sent"), result.get("pages")
+        if not isinstance(sent, str) or not sent.strip():
+            raise DaemonRefused
+        if not isinstance(raw, list) or len(raw) > reading.MAX_PAGES:
+            raise DaemonRefused
+        pages: list[Page] = []
+        for entry in raw:
+            page = _page(entry)
+            if page.url not in self.seen:
+                self.seen.add(page.url)
+                pages.append(page)
+        self.tried.append(item.query)
+        self.sent.append(sent)
+        return pages
+
+    def _follow(self, words: str, pages: list[Page], wanted: tuple[int, ...]) -> bool:
+        """Count attempts, including refusals. The reader supplies only checked indexes."""
+        attempts = 0
+        for number in wanted:
+            if attempts >= OPENED_PER_SEARCH or len(self.opened) >= MAX_OPENED:
+                break
+            url = pages[number - 1].url
+            if url in self.ignored or url in self.opened:
+                continue
+            attempts += 1
+            self.opened.add(url)
+            try:
+                page = self._open(url, words)
+            except DaemonRefused:
+                continue
+            if self._read(words, [page], opened=True).settled:
+                return True
+        return False
+
+    def searches(self, item: query.Lookup) -> None:
+        """Only a fresh query written from the original Owner history may start a round."""
+        while True:
+            pages = self._search(item)
+            result = self._read(item.query, pages, opened=False)
+            if result.settled or self._follow(item.query, pages, result.open):
+                return
+            if len(self.tried) >= MAX_SEARCHES:
+                return
+            next_item = self.write()
+            if next_item is None or next_item.kind != "search":
+                return
+            if next_item.query.casefold() in {words.casefold() for words in self.tried}:
+                return
+            item = next_item
+
+    def result(self) -> Found:
+        """Withdraw mixed answers when a previously clean source is later rejected."""
+        urls, points = _citations(self.reads, self.ignored)
+        retained = [batch for batch in self.reads if self.ignored.isdisjoint(batch.usable())]
+        answers = tuple(text for batch in retained for text in batch.reply.answers)
+        return Found(
+            searched=tuple(self.sent),
+            urls=urls,
+            answers=answers[-MAX_ANSWERS:],
+            points=points,
+            settled=any(batch.reply.settled for batch in retained),
+            unread=bool(self.reads) and all(batch.reply.unread for batch in self.reads),
+            ignored=len(self.ignored),
+        )
