@@ -60,6 +60,7 @@ class TestMiniMacosApprovedCommands:
 
         mock_popen = MagicMock()
         mock_popen.return_value.poll.return_value = 0
+        mock_popen.return_value.__enter__.return_value = mock_popen.return_value
         monkeypatch.setattr(mac.subprocess, "Popen", mock_popen)
         monkeypatch.setattr(mac, "_bounded_output", lambda proc, limit, deadline: b"gpu_output")
 
@@ -71,7 +72,7 @@ class TestMiniMacosApprovedCommands:
             stderr=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             cwd="/",
-            env={"LC_ALL": "C"},
+            env={"LC_ALL": "C", "PATH": "/usr/bin:/usr/sbin:/bin:/sbin"},
         )
 
     def test_vm_command_argv(self, monkeypatch) -> None:
@@ -80,6 +81,7 @@ class TestMiniMacosApprovedCommands:
 
         mock_popen = MagicMock()
         mock_popen.return_value.poll.return_value = 0
+        mock_popen.return_value.__enter__.return_value = mock_popen.return_value
         monkeypatch.setattr(mac.subprocess, "Popen", mock_popen)
         monkeypatch.setattr(mac, "_bounded_output", lambda proc, limit, deadline: b"vm_output")
 
@@ -91,7 +93,7 @@ class TestMiniMacosApprovedCommands:
             stderr=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             cwd="/",
-            env={"LC_ALL": "C"},
+            env={"LC_ALL": "C", "PATH": "/usr/bin:/usr/sbin:/bin:/sbin"},
         )
 
     def test_swap_command_argv(self, monkeypatch) -> None:
@@ -100,6 +102,7 @@ class TestMiniMacosApprovedCommands:
 
         mock_popen = MagicMock()
         mock_popen.return_value.poll.return_value = 0
+        mock_popen.return_value.__enter__.return_value = mock_popen.return_value
         monkeypatch.setattr(mac.subprocess, "Popen", mock_popen)
         monkeypatch.setattr(mac, "_bounded_output", lambda proc, limit, deadline: b"swap_output")
 
@@ -111,7 +114,7 @@ class TestMiniMacosApprovedCommands:
             stderr=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             cwd="/",
-            env={"LC_ALL": "C"},
+            env={"LC_ALL": "C", "PATH": "/usr/bin:/usr/sbin:/bin:/sbin"},
         )
 
     def test_no_shell_used(self, monkeypatch) -> None:
@@ -120,6 +123,7 @@ class TestMiniMacosApprovedCommands:
 
         mock_popen = MagicMock()
         mock_popen.return_value.poll.return_value = 0
+        mock_popen.return_value.__enter__.return_value = mock_popen.return_value
         monkeypatch.setattr(mac.subprocess, "Popen", mock_popen)
         monkeypatch.setattr(mac, "_bounded_output", lambda proc, limit, deadline: b"output")
 
@@ -136,13 +140,13 @@ class TestMiniMacosBoundedOutput:
         """GPU bounded output limit is 2097152 bytes."""
         import aiplatform.operations.mini_macos as mac
 
-        assert mac._GPU_LIMIT == 2097152
+        assert mac.REGISTRY_LIMIT == 2097152
 
     def test_text_limit_is_16384(self) -> None:
         """Text bounded output limit is 16384 bytes."""
         import aiplatform.operations.mini_macos as mac
 
-        assert mac._TEXT_LIMIT == 16384
+        assert mac.TEXT_LIMIT == 16384
 
 
 class TestMiniMacosKillOnTimeout:
@@ -153,11 +157,12 @@ class TestMiniMacosKillOnTimeout:
         import aiplatform.operations.mini_macos as mac
 
         mock_proc = MagicMock()
+        mock_proc.__enter__.return_value = mock_proc
         mock_proc.poll.return_value = None  # still running
         mock_popen = MagicMock(return_value=mock_proc)
 
         def raise_timeout(proc, limit, deadline):
-            raise mac.TimeoutError("timed out")
+            raise TimeoutError("timed out")
 
         monkeypatch.setattr(mac.subprocess, "Popen", mock_popen)
         monkeypatch.setattr(mac, "_bounded_output", raise_timeout)
@@ -171,6 +176,7 @@ class TestMiniMacosKillOnTimeout:
         import aiplatform.operations.mini_macos as mac
 
         mock_proc = MagicMock()
+        mock_proc.__enter__.return_value = mock_proc
         mock_proc.poll.return_value = None  # still running
         mock_popen = MagicMock(return_value=mock_proc)
 
@@ -193,6 +199,7 @@ class TestMiniMacosNoKillOnComplete:
         import aiplatform.operations.mini_macos as mac
 
         mock_proc = MagicMock()
+        mock_proc.__enter__.return_value = mock_proc
         mock_proc.poll.return_value = 0  # completed
         mock_popen = MagicMock(return_value=mock_proc)
         monkeypatch.setattr(mac.subprocess, "Popen", mock_popen)
