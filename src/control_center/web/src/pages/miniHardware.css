@@ -8,6 +8,32 @@
   min-width: 0;
 }
 
+.mini-hw-link {
+  display: grid;
+  gap: var(--space-2);
+  color: inherit;
+  text-decoration: none;
+}
+
+.mini-hw-link > span {
+  justify-content: end;
+  color: var(--data-1);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.mini-hw-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.mini-hw-stale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .mini-hw-head {
   display: flex;
   align-items: baseline;
@@ -25,6 +51,7 @@
   display: grid;
   gap: var(--space-2);
   min-width: 0;
+  align-content: start;
 }
 
 .mini-hw-value {
@@ -48,8 +75,10 @@
 
 .mini-hw-details {
   display: flex;
+  flex-direction: column;
   flex-wrap: wrap;
   gap: var(--space-2);
+  font-size: 0.875rem;
 }
 
 .mini-hw-compact {
