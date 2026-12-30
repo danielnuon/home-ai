@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import hashlib
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from aiplatform.jobs.finding_request import requirement
 from aiplatform.jobs.maintenance_triage import weekly_findings
-from aiplatform.maintenance.findings import Finding
+from aiplatform.jobs.triage_reply import Verdict, proven_test
+from aiplatform.maintenance.findings import Finding, Findings
 
 LIMIT = 20
 
@@ -46,3 +49,55 @@ def select_week(
         if eid in triaged:
             prior_dates[eid] = triaged[eid]
     return (selected, prior_dates)
+
+
+def apply_verdict(
+    findings: Findings,
+    before: Finding,
+    verdict: Verdict,
+    write_request: Callable[[str, str], str],
+) -> tuple[str, str]:
+    """Re-read findings before applying a triage verdict.
+
+    Re-reads the finding's status to detect changes during the model call.
+    Moves open to unconfirmed if not real, unconfirmed to open if real.
+    Returns the verdict outcome and optional request text.
+
+    Args:
+        findings: The findings register to query and update.
+        before: The finding as it was before the model call.
+        verdict: The model's verdict on the finding.
+        write_request: A callable that writes a review request and returns text.
+
+    Returns:
+        A tuple of (outcome, result) where outcome is one of
+        "changed", "doubted", "real", or "unsent".
+    """
+    current = findings.get(before.id)
+    if current.status != before.status:
+        return ("changed", "")
+
+    if verdict.real and current.status == "unconfirmed":
+        findings.set_status(current.id, "open")
+        current = findings.get(current.id)
+    elif not verdict.real and current.status == "open":
+        findings.set_status(current.id, "unconfirmed")
+        current = findings.get(current.id)
+
+    if not verdict.real:
+        return ("doubted", "")
+
+    node = proven_test(current, verdict)
+    if not node:
+        return ("real", "")
+
+    key = "finding-" + hashlib.sha256(current.id.encode()).hexdigest()[:16]
+    try:
+        req = requirement(current, node)
+    except ValueError:
+        return ("unsent", "")
+    try:
+        result = write_request(key, req)
+        return ("real", result)
+    except Exception:  # noqa: BLE001
+        return ("unsent", "")
