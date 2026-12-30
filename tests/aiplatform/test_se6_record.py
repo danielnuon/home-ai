@@ -80,8 +80,8 @@ def test_add_seed_review_success(tmp_path: Path) -> None:
     assert record["seed_day"] == "2026-01-15"
     assert record["seed_path"] == seed.path
     assert record["seed_lines"] == [1, 2, 3]
-    # State is queued
-    assert record["state"] == "queued"
+    # State is pending
+    assert record["state"] == "pending"
 
 
 def test_add_seed_review_no_seed_name_in_title(tmp_path: Path) -> None:
@@ -249,5 +249,5 @@ def test_add_seed_review_eligible_task(tmp_path: Path) -> None:
     # The reviewed task is still review state
     task = q.load("a")
     assert task["state"] == "review"
-    # The review record is queued
-    assert record["state"] == "queued"
+    # The review record is pending
+    assert record["state"] == "pending"

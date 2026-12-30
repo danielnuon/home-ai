@@ -858,7 +858,6 @@ class Queue:
             seed_day=day.isoformat(),
             seed_path=seed.path,
             seed_lines=list(change.lines),
-            state="queued",
         )
         self.save(record, "queued")
 
