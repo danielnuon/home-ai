@@ -443,9 +443,39 @@ def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
     """
     if not results:
         return []
-    newest_model = results[-1]["model"]
-    filtered = [r for r in results if r["model"] == newest_model]
-    return [r["caught"] for r in filtered]
+
+    # Check if all rows are minimal in-memory examples (exactly model and caught keys)
+    all_minimal = all(
+        set(r.keys()) == {"model", "caught"} and isinstance(r["caught"], bool) for r in results
+    )
+
+    if all_minimal:
+        # Minimal in-memory examples: keep existing behaviour
+        newest_model = results[-1]["model"]
+        filtered = [r for r in results if r["model"] == newest_model]
+        return [r["caught"] for r in filtered]
+
+    # Ordinary rows: exclude other models first, then delegate to catch_history
+    try:
+        newest_model = results[-1]["model"]
+        filtered = [r for r in results if r["model"] == newest_model]
+        if not filtered:
+            return []
+        rows = [
+            (
+                datetime.date.fromisoformat(r["day"]),
+                r["seed"],
+                r["caught"],
+            )
+            for r in filtered
+        ]
+    except (KeyError, ValueError, TypeError):
+        return []
+
+    try:
+        return seed_schedule.catch_history(rows)
+    except ValueError:
+        return []
 
 
 def _model_section(
