@@ -96,7 +96,7 @@ class TestStepView:
 
     def test_running_state(self) -> None:
         """Streaming state maps to 'running' with empty result."""
-        turn = _turn(state="streaming", tool="directory.search")
+        turn = _turn(state="streaming", tool="directory.search", text='{"employees": [1, 2]}')
         view = step_view(turn)
         assert view["state"] == "running"
         assert view["result"] == ""
@@ -114,7 +114,7 @@ class TestStepView:
 
     def test_failed_state(self) -> None:
         """Stopped state maps to 'failed' with empty result."""
-        turn = _turn(state="stopped", tool="directory.search")
+        turn = _turn(state="stopped", tool="directory.search", text='{"employees": [1, 2]}')
         view = step_view(turn)
         assert view["state"] == "failed"
         assert view["result"] == ""
