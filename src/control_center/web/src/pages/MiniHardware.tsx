@@ -82,28 +82,18 @@ function Grid({
   memTotal: number | null;
   compact: boolean;
 }) {
-  const cpuLevel = cpu !== null ? cpu : null;
-  const gpuLevel = gpu !== null ? gpu : null;
   const memLevel = fraction(memUsed, memTotal);
-  const memValue = percent(
-    memLevel !== null ? Math.round(memLevel) : null
-  );
-  const memDetail =
-    !compact && memTotal !== null
-      ? "Estimated of " + gib(memTotal)
-      : undefined;
+  const compactValue = percent(memLevel === null ? null : Math.round(memLevel));
 
   return (
     <div className="mini-hw-grid">
-      <MiniMeter label="CPU" value={percent(cpu)} level={cpuLevel} />
-      <MiniMeter label="GPU" value={percent(gpu)} level={gpuLevel} />
+      <MiniMeter label="CPU" value={percent(cpu)} level={cpu} />
+      <MiniMeter label="GPU" value={percent(gpu)} level={gpu} />
       <MiniMeter
         label="Memory"
-        value={compact ? percent(
-          memLevel !== null ? Math.round(memLevel) : null
-        ) : gib(memUsed)}
+        value={compact ? compactValue : gib(memUsed)}
         level={memLevel}
-        detail={memDetail}
+        detail={!compact && memTotal !== null ? "Estimated of " + gib(memTotal) : undefined}
       />
     </div>
   );
