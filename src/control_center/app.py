@@ -22,12 +22,14 @@ from control_center.backends.errors import (
     StepUpRequiredError,
 )
 from control_center.backends.mock.activity import simulate_activity
+from control_center.backends.ops.status import OpsStatus
 from control_center.backends.protocols import Backends
 from control_center.backends.vault_client import AivaultVault
 from control_center.build import BuildStatus, PageStates, build_status, derive
 from control_center.build_export import publish_build
 from control_center.config import Config
 from control_center.contract.version import API_PREFIX
+from control_center.hardware_watch import watch_hardware
 from control_center.routes import (
     accounts,
     build_progress,
@@ -134,7 +136,7 @@ def export_page_states(config: Config, states: PageStates) -> None:
             config.build_export.unlink(missing_ok=True)
 
 
-def create_app(config: Config) -> FastAPI:
+def create_app(config: Config) -> FastAPI:  # noqa: C901
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
     live = config.data == "live"
@@ -158,12 +160,17 @@ def create_app(config: Config) -> FastAPI:
         # Nothing is simulated on the installed Brain (decision 222); updates are watched there.
         export_page_states(config, states)
         tasks: list[asyncio.Task[None]] = []
-        try:
+        try:  # noqa: PLR1702
             if live:
                 tasks.append(asyncio.create_task(watch_updates(backends)))
                 tasks.append(asyncio.create_task(watch_vault(backends)))
                 schedule = watch_schedule(backends.engine.schedule, backends.bus.changed)
                 tasks.append(asyncio.create_task(schedule))
+                if isinstance(backends.status, OpsStatus):
+                    read = getattr(backends.status, "hardware_stamp", None)
+                    if callable(read):
+                        hardware = watch_hardware(read, backends.bus.changed)
+                        tasks.append(asyncio.create_task(hardware))
             else:
                 tasks.append(asyncio.create_task(simulate_activity(world)))
             yield
