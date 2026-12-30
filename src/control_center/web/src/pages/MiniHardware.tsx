@@ -119,7 +119,9 @@ function Details({
         Thermal: {thermal ?? "\u2014"} | Disk free: {gib(diskFree)}
       </div>
       {memPct !== null && (
-        <div className="mini-hw-estimate">Estimate includes active, wired and compressed pages.</div>
+        <div className="mini-hw-estimate">
+          Estimate includes active, wired and compressed pages.
+        </div>
       )}
     </div>
   );
