@@ -73,8 +73,6 @@ AREAS: tuple[Area, ...] = (
         "waiting items and the systems tiles.",
         ("/today", "/alerts"),
         no_phase=(
-            "gate.alerts",  # alerts are not in the v2 Today rollup
-            "gate.alert_action",
             "gate.list_decisions",  # the v1 gate log, not restored (spec v2 8.1)
             "engine.setup_steps",  # Setup folds into System (spec v2 8.1)
             "status.spend",  # Spend stays off until burst is on (spec v2 8.1)

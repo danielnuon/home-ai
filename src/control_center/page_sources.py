@@ -75,6 +75,8 @@ MASKED_ON_LIVE: dict[str, str] = {
     "engine.personal": "OpsEngine.personal empties the fixture cases and records on live data.",
     "engine.work_board": "The inner board has no fixture reviews on live data; EngineWork "
     "replaces threads, items and the WIP count.",
+    "gate.alert_action": "Only a simulated world can update a fixture alert.",
+    "gate.alerts": "Only a simulated world can read fixture alerts. Live data uses the queue.",
     "gate.decide": "Gate cards go to the gate; only a mock-world card (none on live data) reaches "
     "the mock.",
     "gate.edit_draft": "Gate cards are refused; only a mock-world card (none on live data) reaches "

@@ -92,7 +92,7 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
     gate = (
         MockApprovalGate(world)
         if gate_socket is None
-        else GateBridge(world, GateClient(gate_socket))
+        else GateBridge(world, GateClient(gate_socket), queue_export=queue_export)
     )
     releases: Releases = (
         MockReleases(bus, live=live)

@@ -104,7 +104,7 @@ async def watch_updates(backends: Backends) -> None:
         queue = backends.local_queue.fingerprint()
         if queue != last_queue:  # the Local agents page (decision 230)
             last_queue = queue
-            backends.bus.changed("local-queue")
+            backends.bus.changed("local-queue", "today")
 
 
 VAULT_POLL_SECONDS = 3.0
