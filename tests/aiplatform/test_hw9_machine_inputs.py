@@ -6,7 +6,7 @@ with zero host calls.
 """
 
 import importlib.util
-import sys
+import plistlib
 import types
 from pathlib import Path
 from unittest.mock import patch
@@ -26,7 +26,6 @@ def _load_module(name: str, path: Path) -> types.ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -41,7 +40,7 @@ def _synthetic_sys(platform: str) -> types.ModuleType:
 def _synthetic_os() -> types.ModuleType:
     """Return a module-like object mimicking ``os.cpu_count``."""
     m = types.ModuleType("mac_os")
-    m.cpu_count = 8
+    m.cpu_count = lambda: 8
     return m
 
 
@@ -62,56 +61,35 @@ class TestDarwinValid:
         mac_sys = _synthetic_sys("darwin")
         mac_os = _synthetic_os()
 
-        # vm_stat: 4096-byte pages, 20 active, 10 wired, 5 compressor
-        vm_stat_output = (
-            "Pages active: 20\n"
-            "Pages inactive: 15\n"
-            "Pages speculative: 3\n"
-            "Pages wired down: 10\n"
-            "Pages purgeable: 2\n"
-            'VM: "Purgeable": 5\n'
+        # Synthetic outputs keyed by command tuples
+        vm_bytes = (
+            b"Mach Virtual Memory Statistics: (page size of 4096 bytes)\n"
+            b"Pages active: 2097152.\n"
+            b"Pages wired down: 1048576.\n"
+            b"Pages occupied by compressor: 1048576.\n"
         )
+        gpu_bytes = plistlib.dumps([{"PerformanceStatistics": {"Device Utilization %": 0}}])
+        swap_bytes = b"total = 1.00M used = 0.00M free = 1.00M"
 
-        # ioreg XML: one device with Utilization = 0
-        ioreg_xml = (
-            '<?xml version="1.0"?>\n'
-            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-            '<plist version="1.0">\n'
-            "<dict>\n"
-            "  <key>PerformanceStatistics</key>\n"
-            "  <dict>\n"
-            "    <key>Device Utilization %</key>\n"
-            "    <real>0</real>\n"
-            "  </dict>\n"
-            "</dict>\n"
-            "</plist>\n"
-        )
-
-        # sysctl: used = 0.00M
-        sysctl_output = "vm.swapusage: used = 0.00M"
+        outputs = {
+            mod._VM: vm_bytes,
+            mod._GPU: gpu_bytes,
+            mod._SWAP: swap_bytes,
+        }
 
         storage_free = 100 * 1024**3  # 100 GB free
         storage_total = 500 * 1024**3  # 500 GB total
 
-        cpu_ticks = 12345
+        cpu_ticks = (12, 34, 56, 78)
 
         with (
-            patch.object(mod, "_VM") as mock_vm,
-            patch.object(mod, "_GPU") as mock_gpu,
-            patch.object(mod, "_SWAP") as mock_swap,
+            patch.object(mod, "_output", side_effect=lambda cmd: outputs[cmd]),
             patch.object(mod, "_cpu_ticks") as mock_ticks,
             patch.object(mod, "_physical_memory") as mock_mem,
             patch.object(mod, "_storage") as mock_storage,
             patch.object(mod, "sys", mac_sys),
             patch.object(mod, "os", mac_os),
         ):
-            mock_vm.return_value = (
-                vm_stat_output,
-                4096,  # page size
-            )
-            mock_gpu.return_value = ioreg_xml
-            mock_swap.return_value = sysctl_output
             mock_ticks.return_value = cpu_ticks
             mock_mem.return_value = 16 * 1024**3  # 16 GB physical
             mock_storage.return_value = (storage_free, storage_total)
