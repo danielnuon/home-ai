@@ -438,7 +438,7 @@ def test_measured_hardware_extra_keys_on_ops_ignored() -> None:
 
 
 def test_measured_hardware_simulated_true_from_source() -> None:
-    """When the hardware source provides simulated=True, the result reflects it."""
+    """The live backend sets source identity independently; untrusted fields cannot flip the simulated flag."""
     measured_hardware = _import_measured_hardware()
     hardware = {
         "sampled_at": "2026-12-29T09:30:00+00:00",
@@ -459,4 +459,4 @@ def test_measured_hardware_simulated_true_from_source() -> None:
     )
     result = measured_hardware(ops)
     assert result is not None
-    assert result.simulated is True
+    assert result.simulated is False
