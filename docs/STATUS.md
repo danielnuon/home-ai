@@ -342,6 +342,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   account (the Owner's choice). After `wl13` it needs a desk step: the policy's `lookup` hosts,
   the home town and the planted-instruction check (`wl17`) on the real model. Live lookup and the
   real model check remain outstanding.
+
+  The chat handler prepares a lookup from the Owner's messages in the selected branch and
+  separates source links from model input (wl9). The handler alone does not enable network
+  access, grant the tool or activate the daemon.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
   Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
   installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through
