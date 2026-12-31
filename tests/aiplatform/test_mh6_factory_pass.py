@@ -109,7 +109,7 @@ def test_no_keychain(
         raise OSError(MARKER)
 
     monkeypatch.setattr(github_client, "token_from_keychain", locked)
-    assert said(capsys) == [SKIPPED, "ci: not recorded", "main: not checked"]
+    assert said(capsys) == [SKIPPED, "ci: not recorded", "undo: not checked", "main: not checked"]
     assert not (queue / main_heal.CHECKED).exists()
 
 
