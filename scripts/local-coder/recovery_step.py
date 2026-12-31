@@ -76,7 +76,9 @@ def _validate_merged_sha(merged_sha: str | None, pr_state: str) -> None:
     if pr_state == "merged":
         if merged_sha is None:
             raise ValueError("merged_sha must be provided for merged PR")
-        if not _HEX_SHA_RE.match(merged_sha) or merged_sha == _ZERO_SHA:
+        if not isinstance(merged_sha, str):
+            raise ValueError("merged_sha must be a 40-char nonzero lowercase hex SHA")
+        if not _HEX_SHA_RE.fullmatch(merged_sha) or merged_sha == _ZERO_SHA:
             raise ValueError("merged_sha must be a 40-char nonzero lowercase hex SHA")
     elif merged_sha is not None:
         raise ValueError("merged_sha must be None for non-merged PR")
