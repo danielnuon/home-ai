@@ -4,14 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.aiplatform.test_ig42_known_bug_figures import (
-    _line,
-    _run,
-    seeded_review,
-)
-from tests.aiplatform.test_ig42_known_bug_figures import (
-    queue as _queue_fixture,  # noqa: F401
-)
+from tests.aiplatform import test_ig42_known_bug_figures as known
+from tests.aiplatform.test_ig42_known_bug_figures import _line, _run, seeded_review
+
+queue = known.queue
 
 
 def test_conflicting_copy_after_30_successes(
@@ -41,7 +37,7 @@ def test_conflicting_copy_before_30_successes(
 
 
 def test_repeated_success_counts_once_and_merges_t1(queue: Path) -> None:
-    """The same success repeated three times plus thirty other successes merges t1."""
+    """The same success repeated three times plus 29 other successes merges t1."""
     rows = [_line(0)] * 3
     rows.extend(_line(n) for n in range(1, 30))
     (queue / seeded_review.RESULTS_FILE).write_text("".join(rows))
