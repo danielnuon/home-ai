@@ -308,6 +308,16 @@ def run(
         _remove_all(made)
 
 
+def _left_notes(root: Path, token: str) -> list[Path]:
+    """Return paths of acceptance notes left behind in the vault."""
+    left: list[Path] = []
+    for cls in (DataClass.INTERNAL, DataClass.RESTRICTED):
+        note_path = class_dir(root, cls) / "notes" / f"acceptance-{token}.md"
+        if os.path.lexists(note_path):
+            left.append(note_path)
+    return left
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the check and print the report: ``--root`` and ``--socket``.
 
@@ -341,7 +351,17 @@ def main(argv: list[str] | None = None) -> int:
             sleep=time.sleep,
         )
     except (OSError, ValueError) as error:
-        print(f"Could not make the test notes: {type(error).__name__}", file=sys.stderr)  # noqa: T201
+        error_name = type(error).__name__
+        left = _left_notes(args.root, token)
+        if left:
+            print(f"The check stopped: {error_name}", file=sys.stderr)  # noqa: T201
+            for note_path in left:
+                print(  # noqa: T201
+                    f"A test note is left: delete {note_path.relative_to(args.root)} in the vault.",
+                    file=sys.stderr,
+                )
+        else:
+            print(f"Could not make the test notes: {error_name}", file=sys.stderr)  # noqa: T201
         return 1
 
     for check in checks:
