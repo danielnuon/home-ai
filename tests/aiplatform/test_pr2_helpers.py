@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -20,6 +21,8 @@ sys.path.insert(0, str(_HERE))
 coach = importlib.import_module("coach")
 lead = importlib.import_module("lead")
 tq = importlib.import_module("task_queue")
+shim = importlib.import_module("shim")
+spec_size = importlib.import_module("spec_size")
 trim = importlib.import_module("trim")
 
 
@@ -131,31 +134,131 @@ class FakeAgent:
 
 
 @pytest.mark.parametrize(
-    ("coin", "review", "checks", "helped"),
+    ("heads", "review", "job", "checks", "helped", "ruled"),
     [
-        (1, "", ["true"], True),
-        (0, "", ["true"], False),
-        (1, "m", ["true"], False),
-        (1, "", [], False),
+        (1, "", "code", ["true"], True, True),
+        (0, "", "code", ["true"], True, False),
+        (1, "m", "code", ["true"], False, False),
+        (1, "", "plan", ["true"], True, False),
+        (0, "", "code", [], False, False),
     ],
 )
-def test_a_coin_gives_half_the_coding_runs_the_helpers(
+def test_every_coding_run_gets_the_helpers_and_half_the_rules(
     run_mod: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
-    coin: int,
+    heads: int,
     review: str,
+    job: str,
     checks: list[str],
     helped: bool,
+    ruled: bool,
 ) -> None:
-    """The script is there before the agent starts; a review never gets it."""
-    monkeypatch.setattr(run_mod.secrets, "randbelow", lambda _n: coin)
+    """The script is there before the agent starts; a review gets none of it."""
+    monkeypatch.setattr(run_mod.secrets, "randbelow", lambda _n: heads)
     agent = FakeAgent()
     args = Namespace(review_model=review, lead=None, base_sha="b")
-    run_mod.run_and_tidy(agent, "spec", {"checks": checks}, args)
-    asked = ("spec", {"helped": helped, "led": False})
+    run_mod.run_and_tidy(agent, "spec", {"checks": checks, "job": job}, args)
+    switches = {"helped": helped, "led": False, "originals": False, "ruled": ruled}
     script = run_mod.install_command(run_mod.checks_script(checks, []))
-    assert agent.did == ([script, asked] if helped else [asked])
+    assert agent.did == ([script] if helped else []) + [("spec", switches)]
     assert (agent.coach is not None) is helped
+    assert agent.ruled is ruled
+
+
+@pytest.mark.parametrize(("printed", "told"), [("kept\n", True), ("", False)])
+def test_the_agent_is_told_of_its_files_only_when_there_are_any(
+    run_mod: Any,  # noqa: F811
+    printed: str,
+    told: bool,
+) -> None:
+    """A task that only makes new files has nothing to undo."""
+    agent = FakeAgent()
+    agent.env.execute = lambda action: agent.did.append(action["command"]) or {"output": printed}
+    args = Namespace(review_model="", lead=None, base_sha="b")
+    run_mod.run_and_tidy(agent, "spec", {"allowed_paths": ["src/a.py"]}, args)
+    assert agent.did[0] == lead.keep_originals(["src/a.py"])
+    assert agent.did[1][1]["originals"] is told
+
+
+def test_the_prompt_asks_for_no_switch_the_run_forgets(run_mod: Any) -> None:  # noqa: F811
+    """The template is strict: a name nobody passes would stop every run."""
+    text = (_HERE / "agent.yaml").read_text().split("instance_template: |")[1]
+    text = text.split("\nmodel:")[0]
+    agent = FakeAgent()
+    args = Namespace(review_model="", lead=None, base_sha="b")
+    run_mod.run_and_tidy(agent, "spec", {}, args)
+    assert set(re.findall(r"\{%-? if (\w+)", text)) == set(agent.did[0][1])
+    assert text.count("{%- if ") == text.count("{%- endif ") == 4
+
+
+def test_the_files_are_copied_as_they_were(tmp_path: Path) -> None:
+    """Under the same paths, without folders and files that do not exist yet."""
+    work, kept = tmp_path / "work", tmp_path / "kept"
+    (work / "src").mkdir(parents=True)
+    (work / "src" / "a b.py").write_text("old\n")
+    command = lead.keep_originals(["src/a b.py", "src/new.py", "src"])
+    command = command.replace("/work", str(work)).replace(lead.ORIGINALS, str(kept))
+    done = subprocess.run(["sh", "-c", command], capture_output=True, text=True, check=True)
+    assert done.stdout == "kept\n"
+    assert [p.name for p in kept.rglob("*") if p.is_file()] == ["a b.py"]
+    assert (kept / "src" / "a b.py").read_text() == "old\n"
+    assert lead.keep_originals([]) == ""
+
+
+BOTH = ["src/a.py", "tests/test_a.py"]
+
+
+@pytest.mark.parametrize(
+    ("body", "allowed", "large"),
+    [
+        ("x" * 2201, BOTH, True),
+        ("x" * 2200, BOTH, False),
+        ("x" * 2201, ["scripts/a.py", "tests/test_a.py"], True),
+        ("x" * 2201, ["src/a.py"], False),
+        ("x" * 2201, ["tests/test_a.py"], False),
+        ("x" * 2201, [], False),
+        ("x" * 2201 + "\ncat <<'EOF' > src/a.py\n", BOTH, False),
+    ],
+)
+def test_a_long_spec_for_code_and_tests_is_large(
+    body: str, allowed: list[str], large: bool
+) -> None:
+    """The front matter does not count, and an edit that is ready to run is no work."""
+    front = "---\nid: a\nnote: " + "y" * 3000 + "\n---\n"
+    assert spec_size.is_large(front + body, allowed) is large
+
+
+@pytest.mark.parametrize(
+    ("front", "size", "room"),
+    [
+        ("steps: 60\nminutes: 40", 2201, (90, 60)),
+        ("steps: 60\nminutes: 40", 100, (60, 40)),
+        ("steps: 60\nminutes: 40\njob: plan", 2201, (60, 40)),
+        ("steps: 190\nminutes: 80", 2201, (tq.MAX_RETRY_STEPS, tq.MAX_RETRY_MINUTES)),
+        ("steps: 210\nminutes: 100", 2201, (210, 100)),
+    ],
+)
+@pytest.mark.parametrize("way", ["inbox", "work item"])
+def test_a_large_task_is_queued_with_more_room(
+    tmp_path: Path, way: str, front: str, size: int, room: tuple[int, int]
+) -> None:
+    """In its record, so claiming and draining plan with the time it may really take."""
+    listed = f"allowed_paths: [{', '.join(BOTH)}]"
+    spec = f"---\nid: t1\n{listed}\n{front}\n---\nCreate a.py.\n" + "x" * size
+    if way == "inbox":
+        q = queue_with(tmp_path, t1=spec)
+    else:
+        q = queue_with(tmp_path)
+        q.add_work("item", "t1", spec)
+    task = q.load("t1")
+    assert (task["steps"], task["minutes"]) == room
+    assert tq.attempt_limits(task) == room
+
+
+def test_a_large_task_gets_still_more_after_a_step_limit() -> None:
+    """The retry's factor counts from the raised numbers, up to the caps."""
+    task = {"steps": 90, "minutes": 60, "history": [{"exit_status": "LimitsExceeded"}]}
+    assert tq.attempt_limits(task) == (135, tq.MAX_RETRY_MINUTES)
 
 
 @pytest.fixture
@@ -291,13 +394,15 @@ def test_a_retry_gets_the_failed_attempts_folder(
 
 
 @pytest.mark.parametrize(("value", "kept"), [(True, True), (False, False), ("yes", None)])
-def test_the_metrics_say_who_had_help(tmp_path: Path, value: Any, kept: bool | None) -> None:
+def test_the_metrics_say_which_half_a_run_was_in(
+    tmp_path: Path, value: Any, kept: bool | None
+) -> None:
     """Without this the two halves could not be told apart."""
     q = queue_with(tmp_path, t1=SPEC)
     task = q.load("t1")
-    q.finish(task, {"ok": False, "note": "x", "helped": value})
+    q.finish(task, {"ok": False, "note": "x", "quick": value})
     line = json.loads((q.root / "metrics.jsonl").read_text())
-    assert (line["helped"], line["led"]) == (kept, None)
+    assert (line["quick"], line["ruled"]) == (kept, None)
 
 
 def talk(
@@ -420,3 +525,59 @@ def test_a_restricted_retry_gets_no_output(
         tq._run_code_path({"id": "t", "data_class": data_class}, "abc", None, log, {})
     assert "check failed: a (exit 1)" in caught.value.feedback
     assert ("a private line" in caught.value.feedback) is quoted
+
+
+@pytest.mark.parametrize(
+    ("review", "job", "server", "worker", "thrown"),
+    [
+        ("", "code", False, True, True),
+        ("", None, False, True, True),
+        ("m", "code", False, True, False),
+        ("", "plan", False, True, False),
+        ("", "code", True, True, False),
+        ("", "code", False, False, False),
+    ],
+)
+def test_the_length_coin_is_thrown_only_where_it_counts(
+    run_mod: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    review: str,
+    job: str | None,
+    server: bool,
+    worker: bool,
+    thrown: bool,
+) -> None:
+    """A run whose thinking nobody shortens belongs to neither half."""
+    monkeypatch.setattr(run_mod, "server_up", lambda: server)
+    monkeypatch.setattr(run_mod, "worker_up", lambda: worker)
+    meta = {"job": job} if job else {}
+    for side in (0, 1):
+        monkeypatch.setattr(run_mod.secrets, "randbelow", lambda _n, side=side: side)
+        got = run_mod.quick_coin(Namespace(review_model=review), meta)
+        assert got is (bool(side) if thrown else None)
+
+
+@pytest.mark.parametrize("quick", [True, False])
+def test_the_coin_reaches_the_shim(
+    run_mod: Any,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    quick: bool,
+) -> None:
+    """A switch lost on the way would make both halves the same and the comparison worthless."""
+    seen: list[list[str]] = []
+
+    def start(cmd: list[str], **_k: Any) -> Any:
+        seen.append(cmd)
+        return SimpleNamespace(poll=lambda: 1, terminate=lambda: None)
+
+    token = tmp_path / "token"
+    token.write_text("t")
+    monkeypatch.setattr(shim, "WORKER_TOKEN", token)
+    monkeypatch.setattr(shim.subprocess, "Popen", start)
+    monkeypatch.setattr(run_mod, "server_up", lambda: False)
+    monkeypatch.setattr(run_mod, "worker_up", lambda: True)
+    monkeypatch.setattr(run_mod, "start_shim", shim.start_shim)
+    with pytest.raises(SystemExit):
+        run_mod.start_server(tmp_path / "log", quick=quick)
+    assert ("--quick" in seen[0]) is quick

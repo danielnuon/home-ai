@@ -38,11 +38,14 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def start_shim(log: Path, review_model: str = "") -> tuple[subprocess.Popen[bytes], str, int]:
+def start_shim(
+    log: Path, review_model: str = "", *, quick: bool = False
+) -> tuple[subprocess.Popen[bytes], str, int]:
     """Start ``worker_shim.py`` in front of the running MLX worker; returns it and its key.
 
     The worker already holds the resident model, so the agent's calls go to it, at batch
-    priority, instead of to a second copy (decision 224).
+    priority, instead of to a second copy (decision 224). ``quick`` halves the coder's thinking
+    per call; see ``worker_shim.QUICK_BUDGET``.
     """
     if not WORKER_TOKEN.is_file():
         raise RuntimeError(f"the MLX worker is up but its token is not at {WORKER_TOKEN}")
@@ -52,6 +55,8 @@ def start_shim(log: Path, review_model: str = "") -> tuple[subprocess.Popen[byte
            "--token-file", str(WORKER_TOKEN)]  # fmt: skip
     if review_model:
         cmd.extend(["--review-model", review_model])
+    if quick:
+        cmd.append("--quick")
     env = {"PATH": os.environ.get("PATH", ""), "LOCAL_CODER_SHIM_KEY": key}
     proc = subprocess.Popen(cmd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)
     request = urllib.request.Request(

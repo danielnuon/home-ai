@@ -90,6 +90,7 @@ import run_export
 import sandbox_kills
 import shim
 import spec_check
+import spec_size
 import verify_gates
 import weekly_numbers
 import work_items
@@ -371,6 +372,7 @@ class Queue:
             spec.unlink()
             task = new_task(task_id, meta, old)
             task["title"] = spec_title(text, task_id)
+            give_room(task, text)
             # A task based on a dependency's branch may name files that branch creates.
             exists = self.path_exists if not task["depends_on"] else (lambda _path: True)
             found = spec_check.problems(text, exists)
@@ -395,6 +397,7 @@ class Queue:
         (self.root / "tasks" / f"{task_id}.md").write_text(spec)
         task = new_task(task_id, parse_front(spec), None)
         task.update(title=spec_title(spec, task_id), work_item=item)
+        give_room(task, spec)
         if task["job"] == "plan":
             task["work_step"] = "requirements" if task_id.endswith("-req") else "plan"
         found = spec_check.problems(spec, lambda _path: True)  # an earlier task may make the file
@@ -644,7 +647,7 @@ class Queue:
             "gate_minutes": outcome.get("gate_minutes"),
             **self._usage_fields(outcome),
             **sandbox_kills.metrics_fields(outcome),
-            **{k: v if isinstance(v := outcome.get(k), bool) else None for k in ("helped", "led")},
+            **{k: v if isinstance(v := outcome.get(k), bool) else None for k in RUN_FLAGS},
         }
         try:
             with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
@@ -966,6 +969,19 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
         and meta.get("data_class", "public") == "public"
         else None,
     }
+
+
+def give_room(task: Task, spec: str) -> None:
+    """Raise a new task's steps and minutes when it is coding work with a large spec.
+
+    Written into the task, so that everything that plans with its minutes sees the real number.
+    """
+    allowed = id_list(parse_front(spec).get("allowed_paths"))
+    if task["job"] != "code" or not spec_size.is_large(spec, allowed):
+        return
+    steps, minutes = spec_size.raised(task["steps"], task["minutes"])
+    task["steps"] = max(task["steps"], min(steps, MAX_RETRY_STEPS))
+    task["minutes"] = max(task["minutes"], min(minutes, MAX_RETRY_MINUTES))
 
 
 def render_status(
@@ -1430,6 +1446,10 @@ def attempt_limits(task: Task) -> tuple[int, int]:
 
 RUN_KEYS = ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sandbox")
 """What the task's history and the metrics keep of a run's result."""
+
+
+RUN_FLAGS = ("led", "quick", "ruled")
+"""What a coin or the task's past gave a run, kept so that groups of runs can be compared."""
 
 
 def last_failure(task: Task) -> dict[str, Any]:
@@ -2128,7 +2148,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
         if "mapping values are not allowed" in output or "while scanning" in output:
             raise AttemptFailed("spec front matter is not valid YAML; fix the spec", final=True)
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
-    brief.update({k: result.get(k) for k in (*RUN_KEYS, "helped", "led")})
+    brief.update({k: result.get(k) for k in (*RUN_KEYS, *RUN_FLAGS)})
     ended = _require_patch(result)
     brief["gate_minutes"] = result["gate_minutes"] = {}  # verify fills it, also when it fails
     passed, note = verify(task, result, log)
