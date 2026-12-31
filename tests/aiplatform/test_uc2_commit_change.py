@@ -1,5 +1,6 @@
 """Making a recorded change (uc2): every edit or none, and never over somebody else's text."""
 
+import fcntl
 import os
 import re
 import stat
@@ -259,6 +260,7 @@ def test_what_cannot_be_put_back_is_kept_on_record(
 
 def test_files_and_folders_are_synced(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Two files are written and three edits change a folder."""
+    monkeypatch.delattr(fcntl, "F_FULLFSYNC", raising=False)
     fsync, kinds = os.fsync, []
 
     def spy(fd: int) -> None:
