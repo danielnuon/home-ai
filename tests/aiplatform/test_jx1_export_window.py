@@ -88,15 +88,15 @@ def test_limit_1_blocked_wins_without_running() -> None:
     assert result[0]["id"] == "c"
 
 
-def test_limit_1_review_wins_without_blocked() -> None:
-    """Without blocked, the review one."""
+def test_limit_1_pending_wins_without_blocked() -> None:
+    """Without blocked, the pending one."""
     tasks = [
         _task("a", "pending", "2025-01-01"),
         _task("b", "review", "2025-01-02"),
     ]
     result = tq.export_window(tasks, limit=1)
     assert len(result) == 1
-    assert result[0]["id"] == "b"
+    assert result[0]["id"] == "a"
 
 
 def test_more_open_than_limit_no_closed_kept() -> None:
@@ -168,15 +168,34 @@ def test_cancelled_later_than_pending_keeps_pending() -> None:
     assert result[0]["id"] == "a"
 
 
-def test_pending_later_than_review_keeps_review() -> None:
-    """Limit 1: a pending task updated later than a review one; the review one is kept."""
+def test_review_later_than_pending_keeps_pending() -> None:
+    """Limit 1: a review task updated later than a pending one; the pending one is kept."""
     tasks = [
-        _task("a", "pending", "2025-01-02"),
-        _task("b", "review", "2025-01-01"),
+        _task("a", "pending", "2025-01-01"),
+        _task("b", "review", "2025-01-02"),
     ]
     result = tq.export_window(tasks, limit=1)
     assert len(result) == 1
-    assert result[0]["id"] == "b"
+    assert result[0]["id"] == "a"
+
+
+def test_waiting_tasks_push_out_only_the_oldest_reviews() -> None:
+    """Limit 4: three review tasks and two older pending tasks.
+
+    Pending has higher priority than review, so p1, p2 come first.
+    The oldest review (r1) is pushed out.
+    Kept ids in original order: r2, r3, p1, p2.
+    """
+    tasks = [
+        _task("r1", "review", "2025-01-01"),
+        _task("r2", "review", "2025-01-02"),
+        _task("r3", "review", "2025-01-03"),
+        _task("p1", "pending", "2025-01-01"),
+        _task("p2", "pending", "2025-01-02"),
+    ]
+    result = tq.export_window(tasks, limit=4)
+    ids = [t["id"] for t in result]
+    assert ids == ["r2", "r3", "p1", "p2"]
 
 
 def test_three_closed_two_newest_kept() -> None:
