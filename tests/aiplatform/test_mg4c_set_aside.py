@@ -2,6 +2,8 @@
 
 import io
 import json
+import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,14 @@ def _entry(row_id: str, body: str = "Text.") -> migration_write.Entry:
     """One made-up case as the move renders it."""
     text = f"---\ntype: note\n---\n\n# A\n\n{body}\n\nMigrated from personal.db cases {row_id}."
     return ("cases", row_id, f"notes/cases/a-{row_id}.md", text)
+
+
+@pytest.fixture(autouse=True)
+def _keep_umask() -> Iterator[None]:
+    """The child sets the process's umask; put it back, or later tests write with the wrong mode."""
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
 
 
 @pytest.fixture

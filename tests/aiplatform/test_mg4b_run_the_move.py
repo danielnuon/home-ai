@@ -2,10 +2,11 @@
 
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -101,6 +102,14 @@ class Desk:
         """Every note's path in the internal class."""
         top = self.root / "internal"
         return sorted(str(p.relative_to(top)) for p in top.rglob("*.md"))
+
+
+@pytest.fixture(autouse=True)
+def _keep_umask() -> Iterator[None]:
+    """The child sets the process's umask; put it back, or later tests write with the wrong mode."""
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
 
 
 @pytest.fixture
