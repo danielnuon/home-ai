@@ -62,34 +62,35 @@ def _validate_numeric(value: object, name: str, *, nonnegative: bool = True) -> 
     if value is None:
         raise ValueError(f"row missing '{name}'")
     if isinstance(value, bool):
-        raise ValueError(f"'{name}' must not be bool")
+        raise ValueError(f"'{name}' must not be a bool")
     if not isinstance(value, (int, float)):
-        raise ValueError(f"'{name}' must be int or float")
+        raise ValueError(f"'{name}' must be numeric")
+    value = float(value)
     if nonnegative and value < 0:
-        raise ValueError(f"'{name}' must be non-negative")
+        raise ValueError(f"'{name}' must be nonnegative")
     if not math.isfinite(value):
         raise ValueError(f"'{name}' must be finite")
-    return float(value)
+    return value
 
 
 def _validate_row(row: Mapping[str, object]) -> tuple[str, int, float, float, float]:
-    """Validate a single attempt row and return its key components.
+    """Validate and unpack a single attempt row.
 
     Args:
         row: A mapping with keys ``id``, ``attempt``, ``prefill_ms``,
             ``decode_ms``, and ``wall_s``.
 
     Returns:
-        A tuple of (id, attempt, prefill_ms, decode_ms, wall_s).
+        A tuple of (row_id, attempt, prefill_ms, decode_ms, wall_s).
 
     Raises:
-        ValueError: If any field is missing, malformed, or out of range.
+        ValueError: If any required field is missing or invalid.
     """
     row_id = row.get("id")
     if row_id is None:
         raise ValueError("row missing 'id'")
     if not isinstance(row_id, str):
-        raise ValueError("'id' must be a string")
+        raise ValueError(f"'id' must be a string, got {type(row_id).__name__}")
     if not row_id.strip():
         raise ValueError("'id' must not be blank")
 
@@ -124,7 +125,7 @@ def _ids_with_rows(seen_pairs: set[tuple[str, int]], valid_ids: set[str]) -> Non
         raise ValueError(f"expected one or more rows per id; missing: {sorted(missing)}")
 
 
-def attempt_cost(
+def _compute_cost(
     ids: Collection[str],
     rows: Iterable[Mapping[str, object]],
 ) -> tuple[float, float]:
@@ -180,3 +181,37 @@ def attempt_cost(
         raise ValueError("computed cost is non-finite")
 
     return (model_total, wall_total)
+
+
+def attempt_cost(
+    ids: Collection[str],
+    rows: Iterable[Mapping[str, object]],
+) -> tuple[float, float]:
+    """Compute total model and wall seconds for one comparison slice.
+
+    Aggregates all supplied attempts for the given slice IDs, including
+    failed or infrastructure attempts.  Returns the sum of model seconds
+    (prefill_ms / 1000 + decode_ms / 1000) and wall seconds across every
+    valid attempt row.
+
+    Args:
+        ids: A nonempty collection of distinct, nonblank string IDs that
+            identify the slice.
+        rows: An iterable of row mappings.  Each row must have keys
+            ``id``, ``attempt``, ``prefill_ms``, ``decode_ms``, and
+            ``wall_s``.  Exactly one or more rows must exist per named ID
+            and no rows may reference IDs outside *ids*.
+
+    Returns:
+        A ``(model_seconds, wall_seconds)`` tuple summed via ``math.fsum``.
+
+    Raises:
+        ValueError: If *ids* is empty, contains duplicates or blanks,
+            is a bare string, a row is missing or malformed, an
+            (id, attempt) pair is duplicated, a row references an unknown
+            ID, or a computed value is non-finite.
+    """
+    try:
+        return _compute_cost(ids, rows)
+    except (ValueError, TypeError, OverflowError) as _exc:
+        raise ValueError("invalid attempt cost") from None
