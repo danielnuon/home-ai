@@ -4,21 +4,27 @@ The scheduler runs as root, so the job only reads ``personal.db`` (read-only; an
 gives an empty brief rather than being created with root's ownership) and writes the brief into
 its own folder as ``daily-<date>.json`` and ``daily-<date>.md``. Brain reads the recent briefs
 back through the scheduler's socket. Posting to ``#assistant`` waits for the Discord adapter.
+Once the move's marker exists beside ``personal.db``, cases, obligations and leads come from the
+vault service instead.
 """
 
 import datetime as dt
 import json
 import os
 import sqlite3
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from aiplatform.personal import vault_source
 from aiplatform.personal.brief import Brief, collect
 from aiplatform.personal.brief_inputs import Sources, gather
 from aiplatform.personal.brief_render import plain_lines, render, summary
 from aiplatform.personal.store import DEFAULT_PATH, Records, migrate
 from aiplatform.personal.weekly import WeeklyReview, collect_weekly, render_weekly, weekly_summary
+from aiplatform.vault import cutover
+from aiplatform.vault.notes import Note
 
 BRIEF_DIR = DEFAULT_PATH.parent / "briefs"
 KEEP = 14
@@ -106,6 +112,7 @@ def run_daily(
     db: Path = DEFAULT_PATH,
     folder: Path = BRIEF_DIR,
     sources: Sources | None = None,
+    vault: Callable[[], tuple[Note, ...] | None] = vault_source.open_notes,
 ) -> str:
     """Collect, write and describe today's brief.
 
@@ -115,34 +122,60 @@ def run_daily(
         folder: The briefs folder.
         sources: The gate and ``tasks.db`` for approvals, threads and away mode (decision 231);
             None reads neither, which gives a brief from ``personal.db`` alone.
+        vault: Asks the vault service for the open notes; None from it means no answer. Only
+            called after the move.
 
     Returns:
         The run's one-line outcome.
     """
     inputs = gather(today, sources or Sources(gate=None, tasks_db=None))
+    moved = cutover.moved(db.parent / cutover.MARKER.name)
     records = open_read_only(db)
     try:
-        brief = collect(records, inputs)
+        if not moved:
+            brief = collect(records, inputs)
+        else:
+            slim = vault_source.principals_only(records)
+            try:
+                brief = collect(slim, inputs)
+                owner_row = slim.conn.execute(
+                    "SELECT id, display_name FROM principals WHERE relationship = 'self'"
+                ).fetchone()
+                owner = (owner_row[0], owner_row[1])
+            finally:
+                slim.conn.close()
+            brief = vault_source.add_notes(brief, vault(), today, owner)
     finally:
         records.conn.close()
     write_brief(brief, folder)
     return f"brief for {brief.date}: {summary(brief)}"
 
 
-def run_weekly(today: dt.date, *, db: Path = DEFAULT_PATH, folder: Path = BRIEF_DIR) -> str:
+def run_weekly(
+    today: dt.date,
+    *,
+    db: Path = DEFAULT_PATH,
+    folder: Path = BRIEF_DIR,
+    vault: Callable[[], tuple[Note, ...] | None] = vault_source.open_notes,
+) -> str:
     """Collect, write and describe today's weekly review.
 
     Args:
         today: The review's date in the Owner's time zone.
         db: ``personal.db``.
         folder: The briefs folder.
+        vault: Asks the vault service for the open notes; None from it means no answer. Only
+            called after the move.
 
     Returns:
         The run's one-line outcome.
     """
+    moved = cutover.moved(db.parent / cutover.MARKER.name)
     records = open_read_only(db)
     try:
         review = collect_weekly(records, today)
+        if moved:
+            review = vault_source.review_from_notes(review, vault(), today)
     finally:
         records.conn.close()
     write_weekly(review, folder)

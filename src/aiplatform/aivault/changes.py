@@ -514,7 +514,7 @@ def _make(root: Path, cls: DataClass, edit: Edit, temp: str) -> None:
         ChangeConflictError: The note was changed meanwhile, so nothing was made.
         FileExistsError: A new note's name was taken in the meantime, so nothing was made.
         OSError: The disk refused; the note may still be changed when only a sync failed.
-    """  # noqa: DOC502 raised by the calls
+    """  # noqa: DOC502, DOC503 raised by the calls
     *folders, name = layout.parts(edit.rel, cls)
     parent = layout._walk(root, cls, tuple(folders))
     try:
@@ -525,6 +525,8 @@ def _make(root: Path, cls: DataClass, edit: Edit, temp: str) -> None:
         else:
             _replace_file(root, cls, edit, parent, temp)
         _sync(parent)
+    except layout.VaultPathError:  # Something else touched it in the same instant.
+        raise OSError("the note's place changed") from None
     finally:
         os.close(parent)
 
