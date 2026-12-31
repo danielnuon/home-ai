@@ -322,9 +322,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.
-  The page is built. The engine sends no steps until `cs1` to `cs4` are in (`steps.py`), so the
-  line shows only "Thinking" before the first word, and "Save for after" stays hidden until `sa1`
-  to `sa3` are in (`later.py`). Attaching files is still to come. Not yet looked at in the
+  The page is built. The engine returns stored steps under the reply (cs1 to cs3), and Brain can
+  read them.
+  Live progress as tools run still awaits cs4. "Save for after" stays hidden until `sa1` to `sa3`
+  are in (`later.py`). Attaching files is still to come. Not yet looked at in the
   installed Brain.
 - **Numbers on the Jobs page**: checked against the queue's own records on 2026-12-24: "Per try"
   (was "Per job") now averages every try that did some work in the last 24 hours, a job put on
@@ -359,6 +360,16 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **Products from one directive** (decision 266, spec v2 §16): designed, not built, and it waits for
   the first working version and factory stage F3. The research service, a repository per product,
   the release service and the Products page are all missing.
+
+- **Parts written ahead of their wiring** (nothing calls them yet): Atlas's suggestions as lines for
+  the daily brief (`personal/brief_suggestions.py`, ag22), possible payments for a bill, for the
+  Owner to choose from (`personal/payment_candidates.py`, fm1), the note for a finished image and
+  the image engine's shell (mi1 to mi3, mi5), which video length and size the Mac can handle
+  (`mv0` to `mv2`), dictation with one retry on a second runner (vt3, vt5) and Wayfinder's question
+  text with its sources (rfw2, rfw2b).
+- **"Think hard" in chat**: "think hard", "use the best model" or `/deep` in the Owner's message now
+  asks the router for the stronger model, or for more thinking when that model isn't loaded (rfs4,
+  rfs5).
 
 ## Next
 
