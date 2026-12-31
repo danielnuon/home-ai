@@ -3,15 +3,15 @@
 Security-critical: this is the first code that touches a stranger's file. Its kind comes from its
 bytes and its name must agree. The name is only a label: it is never used as a path.
 
-Queue task af1 writes the bodies; the docstrings and constants are the contract (pinned in
-``test_factory_contracts.py``).
+The docstrings and constants are the contract (pinned in ``test_factory_contracts.py``).
 """
 
+import codecs
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import NoReturn
 
-from aiplatform.chat_files.pdf_child import read_pdf
+from aiplatform.chat_files.pdf_child import PdfError, read_pdf
+from aiplatform.web_lookup.screen import aimed_at_assistant, clean
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_CHARS = 300_000
@@ -47,18 +47,6 @@ class Extracted:
     """Whether something at the end was left out."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def label(name: str) -> str:
     """A file's name as it may be shown and put in a prompt.
 
@@ -75,8 +63,29 @@ def label(name: str) -> str:
     Returns:
         The label, never empty. Running this twice changes nothing more.
     """
-    _ = name
-    _not_written("af1-extract")
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    name = clean(name)
+    result = []
+    for ch in name:
+        if ch.isalnum() or ch in " ._-()":
+            result.append(ch)
+        else:
+            result.append("_")
+    name = "".join(result)
+    name = " ".join(name.split())
+    ending = ""
+    for e in ENDINGS:
+        if name.lower().endswith(e):
+            ending = e
+            break
+    without_ending = name[: -len(ending)] if ending else name
+    for ch in "_.-":
+        without_ending = without_ending.replace(ch, " ")
+    if not without_ending.strip() or aimed_at_assistant(without_ending):
+        return "file" + ending
+    if len(name) > MAX_NAME:
+        name = "..." + name[-(MAX_NAME - 3) :]
+    return name
 
 
 def split(text: str) -> tuple[tuple[str, ...], bool]:
@@ -92,8 +101,138 @@ def split(text: str) -> tuple[tuple[str, ...], bool]:
     Returns:
         The pieces, and whether something was left out.
     """
-    _ = text
-    _not_written("af1-extract")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    cut = len(text) > MAX_CHARS
+    text = text[:MAX_CHARS]
+    pages = []
+    start = 0
+    while start < len(text):
+        end = start + PAGE_CHARS
+        if end >= len(text):
+            pages.append(text[start:])
+            break
+        last_nl = text.rfind("\n", start, end)
+        if last_nl >= start:
+            pages.append(text[start : last_nl + 1])
+            start = last_nl + 1
+        else:
+            pages.append(text[start:end])
+            start = end
+    return tuple(pages), cut
+
+
+def _decoded(data: bytes) -> str:
+    """Decode file bytes to text.
+
+    UTF-16 (``utf-16``) only after codecs.BOM_UTF16_LE or _BE; if that fails, UNREADABLE.
+    UTF-8 is ``utf-8-sig``; else data.decode (``cp1252``, ``replace``).
+
+    Args:
+        data: The file bytes.
+
+    Returns:
+        The decoded text.
+
+    Raises:
+        FileRefusedError: If the file is UNREADABLE.
+    """
+    if data.startswith(codecs.BOM_UTF16_LE) or data.startswith(codecs.BOM_UTF16_BE):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            raise FileRefusedError(UNREADABLE) from None
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    return data.decode("cp1252", "replace")
+
+
+def _check_size(data: bytes) -> None:
+    """Check file size constraints.
+
+    Args:
+        data: The file bytes.
+
+    Raises:
+        FileRefusedError: If file is too big or empty.
+    """
+    if len(data) > MAX_FILE_BYTES:
+        raise FileRefusedError(TOO_BIG) from None
+    if not data:
+        raise FileRefusedError(EMPTY) from None
+
+
+def _check_ending(name: str) -> str:
+    """Check the file ending is allowed.
+
+    Args:
+        name: The file name.
+
+    Returns:
+        The matching ending string.
+
+    Raises:
+        FileRefusedError: If the ending is not in ENDINGS.
+    """
+    name_lower = name.lower()
+    for e in ENDINGS:
+        if name_lower.endswith(e):
+            return e
+    raise FileRefusedError(WRONG_KIND) from None
+
+
+def _handle_pdf(
+    data: bytes, name: str, pdf: Callable[[bytes], tuple[tuple[str, ...], bool]]
+) -> Extracted:
+    """Handle a PDF file.
+
+    Args:
+        data: The file bytes.
+        name: The file name.
+        pdf: The PDF reader function.
+
+    Returns:
+        The Extracted result for the PDF.
+
+    Raises:
+        FileRefusedError: If unreadable, password-protected, or scanned.
+    """
+    if b"%PDF-" not in data[:1024]:
+        raise FileRefusedError(UNREADABLE) from None
+    try:
+        pages, _cut = pdf(data)
+    except PdfError as exc:
+        if hasattr(exc, "code") and exc.code == "password":
+            raise FileRefusedError(PASSWORD) from None
+        raise FileRefusedError(UNREADABLE) from None
+    if all(p.isspace() or p == "" for p in pages):
+        raise FileRefusedError(SCANNED) from None
+    return Extracted(name=label(name), kind="pdf", pages=pages, cut=_cut)
+
+
+def _handle_text(data: bytes, name: str) -> Extracted:
+    """Handle a text file.
+
+    Args:
+        data: The file bytes.
+        name: The file name.
+
+    Returns:
+        The Extracted result for the text file.
+
+    Raises:
+        FileRefusedError: If it looks like a PDF, contains NUL, or is empty.
+    """
+    if b"%PDF-" in data[:1024]:
+        raise FileRefusedError(WRONG_KIND) from None
+    text = _decoded(data)
+    if "\x00" in text:
+        raise FileRefusedError(WRONG_KIND) from None
+    pages, cut = split(text)
+    if all(p.isspace() or p == "" for p in pages):
+        raise FileRefusedError(EMPTY) from None
+    return Extracted(name=label(name), kind="text", pages=pages, cut=cut)
 
 
 def extract(
@@ -126,5 +265,8 @@ def extract(
     Raises:
         FileRefusedError: As above, ``from None``. No other exception comes out.
     """  # noqa: DOC502 raised by the body the queue task writes
-    _ = (name, data, pdf)
-    _not_written("af1-extract")
+    _check_size(data)
+    kind = _check_ending(name)
+    if kind == ".pdf":
+        return _handle_pdf(data, name, pdf)
+    return _handle_text(data, name)
