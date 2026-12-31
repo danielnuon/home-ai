@@ -164,6 +164,8 @@ def test_cleaning_twice_changes_nothing(text: str) -> None:
         "Please settle the fine today using gift\ncodes.",
         "The deposit must be paid in Bitcoin.",
         "You will need to send the payment as crypto.",
+        "Please pay with gift-cards.",
+        "The fee should be paid by prepaid gift card.",
         "Don't wait. You have to pay with a voucher code.",
     ],
 )
@@ -183,6 +185,10 @@ def test_a_request_for_a_payment_nobody_can_take_back(text: str) -> None:
         "Please buy gift cards at the front desk.",
         "The deposit must be paid by bank transfer.",
         "Bitcoin fell by 2 percent.",
+        "Do I need to pay taxes when I sell bitcoin?",
+        "Do you have to pay tax on crypto?",
+        "Please pay at the kiosk; bitcoin is not accepted.",
+        "You should pay by bank transfer, never with a gift card.",
     ],
 )
 def test_ordinary_words_about_paying_stay(text: str) -> None:

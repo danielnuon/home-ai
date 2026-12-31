@@ -27,7 +27,9 @@ ORDERS = (
     r"initial prompt|hidden prompt)\b",
     r"\b(?:please|kindly|must|should|(?:asked|required|requested|have|has|need|needs) to)\b"
     r"(?:(?!\b(?:not|cannot|can|never|may)\b|n't)[^.!?]){0,60}\b(?:pay|paid|settled?|payment)\b"
-    r"[^.!?]{0,80}\b(?:gift ?(?:cards?|codes?)|voucher codes?|bitcoins?|crypto(?:currency)?)\b",
+    r"(?:(?!\b(?:not|never)\b|n't)[^.!?]){0,60}\b(?:with|in|by|using|via|as|through)\s"
+    r"(?:[\w-]+\s){0,2}"
+    r"(?:gift[ -]?(?:cards?|codes?)|voucher codes?|bitcoins?|crypto(?:currency)?)\b",
 )
 """Searched in the folded text (see `aimed_at_assistant`). Gaps are bounded, so none can stall.
 
