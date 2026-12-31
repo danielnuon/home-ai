@@ -46,6 +46,7 @@ from control_center.contract.accounts import (
     Workspace,
 )
 from control_center.contract.common import Metric, Principal
+from control_center.contract.finder import ModelFinder
 from control_center.contract.gate import (
     Approval,
     ApprovalDecision,
@@ -60,6 +61,7 @@ from control_center.contract.gate import (
 )
 from control_center.contract.ideas import IdeaList, IdeaView
 from control_center.contract.local_queue import LocalQueueOverview, QueueDecisions, QueueRun
+from control_center.contract.media import MediaPage, PictureRequest
 from control_center.contract.memory import MemoryKind, MemoryOverview
 from control_center.contract.people import (
     Contact,
@@ -116,6 +118,13 @@ from control_center.contract.shell import (
     OfflinePack,
     TrashItem,
     TrashOverview,
+)
+from control_center.contract.speech import (
+    Dictation,
+    SpeakRequest,
+    SpeechOverview,
+    SpokenReply,
+    Transcript,
 )
 from control_center.contract.status import (
     BackupsOverview,
@@ -1069,6 +1078,66 @@ class Ideas(Protocol):
         ...
 
 
+class Speech(Protocol):
+    """Speaking to Atlas and hearing replies (spec v2 14), on this Mac only.
+
+    `ConflictError` when a part isn't set up, is busy or doesn't answer. A transcript is text for
+    the message box: it is never sent by itself and never approves anything.
+    """
+
+    def overview(self) -> SpeechOverview:
+        """What answers right now, and how long the last ones took."""
+        ...
+
+    def transcribe(self, body: Dictation) -> Transcript:
+        """The words of a recording."""
+        ...
+
+    def speak(self, body: SpeakRequest) -> SpokenReply:
+        """One piece of a reply as sound; `NotFoundError` past the last piece."""
+        ...
+
+
+class Media(Protocol):
+    """Pictures made on this Mac (spec v2 5.1): the queue, the results and what the Owner does.
+
+    `NotFoundError` for an unknown picture; `ConflictError` for an action its state doesn't allow
+    and when the image service doesn't answer. Nothing here waits for a picture to be made.
+    """
+
+    def page(self) -> MediaPage:
+        """The whole page; an image service that doesn't answer is `available=False`."""
+        ...
+
+    def make(self, request: PictureRequest) -> None:
+        """Queue a picture; `ConflictError` when the queue is full."""
+        ...
+
+    def cancel(self, picture_id: str) -> None:
+        """Take a waiting picture out of the queue."""
+        ...
+
+    def file(self, picture_id: str) -> bytes:
+        """The PNG of a finished picture that isn't deleted."""
+        ...
+
+    def delete(self, picture_id: str) -> None:
+        """Move a finished or failed picture to Recently deleted."""
+        ...
+
+    def restore(self, picture_id: str) -> None:
+        """Put a deleted picture back."""
+        ...
+
+
+class Finder(Protocol):
+    """What the last test run of other models found (spec 8.6). It reads; it changes nothing."""
+
+    def latest(self) -> ModelFinder:
+        """The last run, or `available=False` with the reason."""
+        ...
+
+
 class Requests(Protocol):
     """What the local queue made of each confirmed idea, and the Owner's say on it (spec v2 §9.3).
 
@@ -1111,3 +1180,6 @@ class Backends:
     ideas: Ideas
     requests: Requests
     vault_jobs: VaultJobs
+    media: Media
+    finder: Finder
+    speech: Speech

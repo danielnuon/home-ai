@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -29,9 +30,11 @@ from control_center.contract.version import API_PREFIX
 from control_center.routes import (
     accounts,
     build_progress,
+    finder,
     gate,
     ideas,
     local_queue,
+    media,
     memory,
     ops,
     people,
@@ -41,6 +44,7 @@ from control_center.routes import (
     requests,
     session,
     shell,
+    speech,
     status,
     updates,
     vault,
@@ -186,6 +190,7 @@ def create_app(config: Config) -> FastAPI:
         app.add_middleware(NotBuiltMiddleware, states=states)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_exception_handler(BackendError, _backend_error)
+    app.add_exception_handler(RequestValidationError, _bad_request)
     app.add_exception_handler(SessionExpiredError, _session_expired)
 
     api = APIRouter(prefix=API_PREFIX, dependencies=[OwnerOnly, CsrfChecked])
@@ -208,6 +213,9 @@ def create_app(config: Config) -> FastAPI:
         vault,
         personas,
         ideas,
+        media,
+        finder,
+        speech,
     ):
         api.include_router(module.router)
     api.add_api_route(
@@ -233,6 +241,13 @@ def create_app(config: Config) -> FastAPI:
 
     _serve_front_end(app, config.web_dist)
     return app
+
+
+async def _bad_request(_: Request, error: Exception) -> JSONResponse:
+    """Say which field is wrong without sending it back: it can be the Owner's voice or words."""
+    problems = error.errors() if isinstance(error, RequestValidationError) else []
+    detail = [{key: p[key] for key in ("type", "loc", "msg")} for p in problems]
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 
 async def _backend_error(_: Request, error: Exception) -> JSONResponse:

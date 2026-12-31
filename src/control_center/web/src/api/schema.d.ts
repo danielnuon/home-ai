@@ -3955,6 +3955,206 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/media": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Media
+     * @description The queue, the finished pictures and the numbers above them.
+     */
+    get: operations["media_api_v1_media_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/media/pictures": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make Picture
+     * @description Put a picture in the queue; 409 when the queue is full.
+     */
+    post: operations["make_picture_api_v1_media_pictures_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/media/pictures/{picture_id}/file": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Picture File
+     * @description The finished picture itself, as PNG; 404 when there is none.
+     */
+    get: operations["picture_file_api_v1_media_pictures__picture_id__file_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/media/pictures/{picture_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel Picture
+     * @description Take a waiting picture out of the queue; 409 once it has started.
+     */
+    post: operations["cancel_picture_api_v1_media_pictures__picture_id__cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/media/pictures/{picture_id}/delete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Delete Picture
+     * @description Move a finished or failed picture to Recently deleted.
+     */
+    post: operations["delete_picture_api_v1_media_pictures__picture_id__delete_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/media/pictures/{picture_id}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Restore Picture
+     * @description Put a deleted picture back.
+     */
+    post: operations["restore_picture_api_v1_media_pictures__picture_id__restore_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/model-finder": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Model Finder
+     * @description The last run's result; a missing report is an answer, not an error.
+     */
+    get: operations["model_finder_api_v1_model_finder_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/speech": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Speech
+     * @description Whether dictation and reading aloud answer, and how long the last ones took.
+     */
+    get: operations["speech_api_v1_speech_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/speech/transcribe": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Transcribe
+     * @description The words of a recording; 409 when dictation isn't set up or doesn't answer.
+     */
+    post: operations["transcribe_api_v1_speech_transcribe_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/speech/speak": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Speak
+     * @description One piece of a reply as sound; 404 past the last piece, 409 when reading doesn't answer.
+     */
+    post: operations["speak_api_v1_speech_speak_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/build": {
     parameters: {
       query?: never;
@@ -5250,6 +5450,14 @@ export interface components {
       current: boolean;
     };
     /**
+     * Dictation
+     * @description A recording to turn into text: a WAV file in base64.
+     */
+    Dictation: {
+      /** Audio Base64 */
+      audio_base64: string;
+    };
+    /**
      * DiffFile
      * @description One changed file in a review request's diff (spec 7.2, the review diff viewer).
      */
@@ -5700,6 +5908,42 @@ export interface components {
     FinanceRecaps: {
       /** Recaps */
       recaps: components["schemas"]["RecapCover"][];
+    };
+    /**
+     * FinderRefusal
+     * @description A model the run refused to test, and why, in the run's own words.
+     */
+    FinderRefusal: {
+      /** Name */
+      name: string;
+      /** Reasons */
+      reasons: string[];
+    };
+    /**
+     * FinderRow
+     * @description One kind of work: the model in use beside the one the run would pick.
+     *
+     *     Scores are 0 to 1, None when that model wasn't tested in the run. `found` is empty when the run
+     *     has no pick for this work. `better` is true only when `found` is another model with a higher
+     *     score. Speeds are in tokens per second, None when unknown.
+     */
+    FinderRow: {
+      /** Family */
+      family: string;
+      /** Current */
+      current: string;
+      /** Current Score */
+      current_score: number | null;
+      /** Current Tps */
+      current_tps: number | null;
+      /** Found */
+      found: string;
+      /** Found Score */
+      found_score: number | null;
+      /** Found Tps */
+      found_tps: number | null;
+      /** Better */
+      better: boolean;
     };
     /**
      * Finding
@@ -6575,6 +6819,43 @@ export interface components {
       running: boolean;
     };
     /**
+     * MediaPage
+     * @description The Media page: the queue, the finished pictures and the numbers above them.
+     *
+     *     `available` is false when the image service doesn't answer, with `problem` in plain words.
+     *     `queue` holds running and waiting pictures, the one that goes first at the top, and `failed`
+     *     those of the last seven days. `waiting_for` says why a waiting picture hasn't started, or is
+     *     empty. `seconds_left` is an estimate from recent pictures, None before the first one.
+     */
+    MediaPage: {
+      /** Available */
+      available: boolean;
+      /** Problem */
+      problem: string;
+      /** Queue */
+      queue: components["schemas"]["Picture"][];
+      /** Max Waiting */
+      max_waiting: number;
+      /** Waiting For */
+      waiting_for: string;
+      /** Seconds Left */
+      seconds_left: number | null;
+      /** Failed */
+      failed: components["schemas"]["Picture"][];
+      /** Pictures */
+      pictures: components["schemas"]["Picture"][];
+      /** Total */
+      total: number;
+      /** This Week */
+      this_week: number;
+      /** Deleted */
+      deleted: components["schemas"]["Picture"][];
+      /** Used Gb */
+      used_gb: number;
+      /** Free Gb */
+      free_gb: number | null;
+    };
+    /**
      * MemoryEdit
      * @description A change to an item: new text, pinned or unpinned. A field left out is unchanged.
      */
@@ -6764,6 +7045,32 @@ export interface components {
     MetricCatalog: {
       /** Groups */
       groups: components["schemas"]["TrendGroup"][];
+    };
+    /**
+     * ModelFinder
+     * @description The last run's result.
+     *
+     *     `available` is false when there is no readable report; `problem` then says so in plain words.
+     *     `complete` is false when the run stopped early: the tests done so far are kept, but nothing is
+     *     recommended. `started` and `finished` are ISO times.
+     */
+    ModelFinder: {
+      /** Available */
+      available: boolean;
+      /** Problem */
+      problem: string;
+      /** Started */
+      started: string | null;
+      /** Finished */
+      finished: string | null;
+      /** Complete */
+      complete: boolean;
+      /** Tested */
+      tested: number;
+      /** Rows */
+      rows: components["schemas"]["FinderRow"][];
+      /** Refused */
+      refused: components["schemas"]["FinderRefusal"][];
     };
     /**
      * ModelTimeShare
@@ -7149,6 +7456,58 @@ export interface components {
       personas: components["schemas"]["PersonaCard"][];
       /** Unreadable */
       unreadable: components["schemas"]["UnreadablePersona"][];
+    };
+    /**
+     * Picture
+     * @description One picture, from waiting in the queue to finished or deleted.
+     *
+     *     `seed` repeats a picture with the same words; `seconds` is how long it took. `error` is a short
+     *     plain sentence for a failed one. `deleted` is when it was deleted, and it goes for good
+     *     `DELETED_DAYS` later.
+     */
+    Picture: {
+      /** Id */
+      id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "running" | "done" | "failed" | "cancelled";
+      /** Width */
+      width: number;
+      /** Height */
+      height: number;
+      /** Created */
+      created: string;
+      /** Started */
+      started: string | null;
+      /** Finished */
+      finished: string | null;
+      /** Prompt */
+      prompt: string;
+      /** Seed */
+      seed: number | null;
+      /** Asked By */
+      asked_by: string;
+      /** Seconds */
+      seconds: number | null;
+      /** Error */
+      error: string;
+      /** Deleted */
+      deleted: string | null;
+    };
+    /**
+     * PictureRequest
+     * @description What the Owner asks for on the Media page.
+     */
+    PictureRequest: {
+      /** Prompt */
+      prompt: string;
+      /**
+       * Shape
+       * @enum {string}
+       */
+      shape: "square" | "wide" | "tall";
     };
     /**
      * PlatformState
@@ -8457,6 +8816,52 @@ export interface components {
       source: "measured" | "simulated" | "estimate";
     };
     /**
+     * SpeakRequest
+     * @description A reply to read aloud, one piece at a time.
+     *
+     *     The whole text goes with every request, so nothing is kept between them. ``piece`` counts from
+     *     0. Asking for the next one while this one plays leaves no gap.
+     */
+    SpeakRequest: {
+      /** Text */
+      text: string;
+      /**
+       * Voice
+       * @default heart
+       * @enum {string}
+       */
+      voice: "heart" | "bella" | "michael" | "george";
+      /**
+       * Speed
+       * @default normal
+       * @enum {string}
+       */
+      speed: "slower" | "normal" | "faster";
+      /**
+       * Piece
+       * @default 0
+       */
+      piece: number;
+    };
+    /**
+     * SpeechOverview
+     * @description What works right now, for the numbers on the Voice page.
+     */
+    SpeechOverview: {
+      dictation: components["schemas"]["SpeechPart"];
+      reading: components["schemas"]["SpeechPart"];
+    };
+    /**
+     * SpeechPart
+     * @description Dictation or reading: whether it answers, and how many seconds the last one took.
+     */
+    SpeechPart: {
+      /** Ready */
+      ready: boolean;
+      /** Seconds */
+      seconds: number | null;
+    };
+    /**
      * SpendForecast
      * @description Where this month is heading, and where that figure comes from (spec 7.18).
      */
@@ -8486,6 +8891,25 @@ export interface components {
       /** Ledger */
       ledger: components["schemas"]["LedgerEntry"][];
       forecast: components["schemas"]["SpendForecast"];
+    };
+    /**
+     * SpokenReply
+     * @description One piece of a reply, read aloud.
+     *
+     *     ``clips`` holds its WAV file in base64 and ``texts`` the words in it, so the page can light up
+     *     what is being read; both are empty when the reply has nothing to read. ``pieces`` is how many
+     *     pieces the whole reply has.
+     */
+    SpokenReply: {
+      /** Clips */
+      clips: string[];
+      /** Texts */
+      texts: string[];
+      /**
+       * Pieces
+       * @default 0
+       */
+      pieces: number;
     };
     /**
      * Stage
@@ -8914,6 +9338,14 @@ export interface components {
       setup_key: string;
       /** Message */
       message: string;
+    };
+    /**
+     * Transcript
+     * @description The words of a recording, for the message box. The Owner sends them, not this.
+     */
+    Transcript: {
+      /** Text */
+      text: string;
     };
     /**
      * TranscriptEntry
@@ -16901,6 +17333,364 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  media_api_v1_media_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MediaPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  make_picture_api_v1_media_pictures_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PictureRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MediaPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  picture_file_api_v1_media_pictures__picture_id__file_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        picture_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cancel_picture_api_v1_media_pictures__picture_id__cancel_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        picture_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MediaPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_picture_api_v1_media_pictures__picture_id__delete_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        picture_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MediaPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restore_picture_api_v1_media_pictures__picture_id__restore_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        picture_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MediaPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  model_finder_api_v1_model_finder_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelFinder"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  speech_api_v1_speech_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SpeechOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  transcribe_api_v1_speech_transcribe_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Dictation"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Transcript"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  speak_api_v1_speech_speak_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SpeakRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SpokenReply"];
         };
       };
       /** @description Validation Error */

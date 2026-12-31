@@ -11,7 +11,7 @@ allowed_paths:
   - src/aiplatform/personal/brief_job.py
   - tests/aiplatform/test_nd4_extras_switch.py
 checks:
-  - python -m pytest -q tests/aiplatform/test_nd4_extras_switch.py tests/aiplatform/test_bv5_brief_switch.py tests/aiplatform/test_operations_brief.py tests/aiplatform/test_nd3_vault_extras.py
+  - python -m pytest -q tests/aiplatform/test_nd4_extras_switch.py tests/aiplatform/test_bv5_after_move.py tests/aiplatform/test_bv5_after_week.py tests/aiplatform/test_operations_brief.py tests/aiplatform/test_nd3_vault_extras.py
   - ruff check src/aiplatform/personal/brief_job.py tests/aiplatform/test_nd4_extras_switch.py
   - ruff format --check src/aiplatform/personal/brief_job.py tests/aiplatform/test_nd4_extras_switch.py
   - mypy --follow-imports=silent src/aiplatform/personal/brief_job.py
@@ -27,7 +27,7 @@ Connect src/aiplatform/personal/vault_extras.py (already in your checkout) in sr
 
 ## Tests
 Create tests/aiplatform/test_nd4_extras_switch.py.
-Use the helpers of tests/aiplatform/test_bv5_brief_switch.py; pass both `vault` and `extras` as fakes.
+Import `add_due_case` and `_make_note` from tests/aiplatform/test_bv5_after_move.py and `_setup_db` (it has a warranty) from tests/aiplatform/test_bv5_after_week.py; pass both `vault` and `extras` as fakes.
 - No marker: `extras` is never called by either job (pass one that raises `AssertionError`).
 - Marker: a nudge is in the written brief once, under "Waiting on you", in the group `Me`; a warranty from the vault is in the weekly review, and the one in the old database's `assets` table is not.
 - Marker, `extras` returns None: the brief is written with the line whose ref is `vault-extras`; when `vault` returns None too, only the line with ref `vault` is there. The weekly review keeps the old database's warranty line.
@@ -37,7 +37,8 @@ Use the helpers of tests/aiplatform/test_bv5_brief_switch.py; pass both `vault` 
 - `sed -n '/^def run_daily/,/^def recent/p' src/aiplatform/personal/brief_job.py`
 - `sed -n 1,30p src/aiplatform/personal/brief_job.py`
 - `grep -n "^def \|^class " -A4 src/aiplatform/personal/vault_extras.py`
-- `sed -n 1,60p tests/aiplatform/test_bv5_brief_switch.py`
+- `sed -n 18,105p tests/aiplatform/test_bv5_after_move.py`
+- `sed -n 27,75p tests/aiplatform/test_bv5_after_week.py`
 
 ## Boundaries
 Only the listed paths. Never edit a test_*contracts.py file, or a docstring or constant it pins. No network, no new packages, only made-up values. Never put a note's title, path or text, or a search query, in an error message or a log. This handles private notes: an independent reviewer reads every line.

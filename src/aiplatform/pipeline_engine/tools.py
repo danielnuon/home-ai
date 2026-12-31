@@ -62,10 +62,14 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "work.status": _schema("Open conversation threads and how many are in each state."),
     "pipeline.status": _schema(
         "The build of this platform: what the coding agents are doing, what waits, "
-        "what is stuck, what needs the Owner, and the plan. Read it before you say "
-        "anything about the build.",
-        view="overview, running, waiting, review, problems, requests, plan or item.",
-        item="The id, for the view item.",
+        "what is stuck, what needs the Owner, and the plan. Call it for every question "
+        "about the build that the last result here doesn't answer. "
+        "To say what one task is, how it stands or why it failed, call it with view item "
+        "and the task's id, even for an id you don't know.",
+        view="overview; running (what the agents are building now); waiting; review; problems "
+        "(stuck work); requests; plan (the steps ahead, not what is being built); or item (one "
+        "task or request).",
+        item="The id, such as ab1-short-name, for the view item.",
     ),
     "cost.status": _schema("This month's cloud spend and its cap."),
     "work.propose_resolution": _schema(

@@ -259,6 +259,22 @@ AREAS: tuple[Area, ...] = (
         "Model assignments, the token panel, candidates and selection runs.",
         ("/models",),
     ),
+    # Holds the Models page's "Better models" part. When it opens, move the path up and delete this.
+    Area(
+        "/model-finder",
+        "Better models",
+        "Arrives with stage S1, the model selector (spec v2 14)",
+        "What the last test run of other models found. Waits for task mf1 and a real run.",
+        ("/model-finder",),
+    ),
+    Area(
+        "/media",
+        "Media",
+        "Arrives with stage M1, local pictures (spec v2 14)",
+        "Pictures made on this Mac: ask for one, watch the queue, keep or delete the results.",
+        ("/media",),
+        private=True,
+    ),
     Area(
         "/spend",
         "Spend",
@@ -364,6 +380,14 @@ AREAS: tuple[Area, ...] = (
         "Arrives with stage V1, voice with Atlas (spec v2 14)",
         "Voice profiles.",
         ("/voice",),
+    ),
+    Area(
+        "/speech",
+        "Speaking and listening",
+        "Arrives with stage V1, voice with Atlas (spec v2 14)",
+        "Speak to Atlas and hear replies, on this Mac only.",
+        ("/speech",),
+        private=True,  # opens once the voice server runs on the Mac and Chat has the buttons
     ),
     Area(
         "/search",
