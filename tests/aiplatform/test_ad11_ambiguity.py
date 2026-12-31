@@ -229,7 +229,7 @@ class TestValidOriginFields:
 
     def test_empty_lists(self, tmp_path: Path) -> None:
         """Ordinary empty lists for origin fields should allow ordinary work."""
-        row = _make_row("ok-2", depends_on=[], replaced_by=[], work_item=None)
+        row = _make_row("ok-2", depends_on=[], replaced_by=[])
         status_path = tmp_path / "status.json"
         _write_status(status_path, [row])
         result = integrator._review_snapshot(status_path)
@@ -246,6 +246,13 @@ class TestValidOriginFields:
     def test_valid_work_item_string(self, tmp_path: Path) -> None:
         """A valid nonempty ordinary work item string should allow ordinary work."""
         row = _make_row("ok-6", work_item="SCR-1234")
+        row["local_review"] = {
+            "sha": row["sha"],
+            "verdict": "approve",
+            "blocks": False,
+            "findings": [],
+            "probes": 0,
+        }
         status_path = tmp_path / "status.json"
         _write_status(status_path, [row])
         result = integrator._review_snapshot(status_path)
