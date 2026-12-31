@@ -22,9 +22,7 @@ def _make_large_py(path: Path, size: int) -> None:
     Uses a very short public function followed by a comment padded
     with ASCII space characters to reach the target size.
     """
-    prefix = "def _helper():\n    pass  # "
-    comment = "x" * (size - len(prefix.encode("utf-8")))
-    path.write_bytes(prefix.encode("utf-8") + comment.encode("utf-8"))
+    _make_large_py_with_public_func(path, size)
 
 
 def _make_large_py_with_public_func(path: Path, size: int) -> None:
