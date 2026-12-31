@@ -4,14 +4,18 @@ Security-critical. The words of a file go only to a model call without tools, th
 `web_lookup.sift`, which screens them, checks the form of what comes back and drops a part that
 holds orders for an assistant. What leaves here is checked fields, never a file's text.
 
-Queue task af2 writes the bodies; the docstrings and constants are the contract (pinned in
+The docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``).
 """
 
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import NoReturn
+
+from aiplatform.web_lookup import sift
+from aiplatform.web_lookup.reading import Page
+from aiplatform.web_lookup.sift import Sifted
 
 type Ask = Callable[[list[dict[str, str]]], str]
 
@@ -90,18 +94,6 @@ class FileReading:
     """Nothing could be read, so nothing is known about the files."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def parts_of(files: Sequence[Source]) -> list[Part]:
     r"""Every file cut into parts, in order.
 
@@ -114,8 +106,24 @@ def parts_of(files: Sequence[Source]) -> list[Part]:
     Returns:
         The parts.
     """
-    _ = files
-    _not_written("af2-read-files")
+    parts: list[Part] = []
+    for fi, source in enumerate(files, 1):
+        for pi, text in enumerate(source.pages, 1):
+            parts.extend(_part_generator(fi, pi, text))
+    return parts
+
+
+def _part_generator(fi: int, pi: int, text: str) -> list[Part]:
+    parts: list[Part] = []
+    start = 0
+    while start < len(text):
+        end = start + PART_CHARS
+        idx = text.rfind("\n", start, end)
+        part = text[start:end] if idx == -1 else text[start : idx + 1]
+        if part.strip():
+            parts.append(Part(file=fi, page=pi, text=part))
+        start = idx + 1 if idx != -1 else end
+    return parts
 
 
 def pick(parts: Sequence[Part], question: str, most: int) -> list[Part]:
@@ -134,8 +142,16 @@ def pick(parts: Sequence[Part], question: str, most: int) -> list[Part]:
     Returns:
         The kept parts, in the order of ``parts``.
     """
-    _ = (parts, question, most)
-    _not_written("af2-read-files")
+    question_words = set(re.findall(r"[^\W_]{3,}", question.casefold()))
+    if len(parts) <= most:
+        return list(parts)
+    scored: list[tuple[int, int, Part]] = []
+    for i, part in enumerate(parts):
+        part_words = set(re.findall(r"[^\W_]{3,}", part.text.casefold()))
+        shared = len(question_words & part_words)
+        scored.append((-shared, i, part))
+    scored.sort()
+    return [p for _, _, p in scored[:most]]
 
 
 def read_files(  # noqa: PLR0913 the last two are for tests and Stop
@@ -175,5 +191,159 @@ def read_files(  # noqa: PLR0913 the last two are for tests and Stop
     Returns:
         What was learned. No exception comes out.
     """
-    _ = (ask, question, files, groups, stopped, clock)
-    _not_written("af2-read-files")
+    start_time = clock()
+    parts = parts_of(files)
+    if not parts:
+        return FileReading(unread=True, whole=False)
+    picked = pick(parts, question, groups * GROUP)
+    whole = len(picked) == len(parts)
+    groups_of_parts: list[list[Part]] = [
+        picked[i : i + GROUP] for i in range(0, len(picked), GROUP)
+    ]
+    all_sifted, total_ignored = _run_sifts(
+        ask, question, groups_of_parts, start_time, clock, stopped
+    )
+    if not all_sifted:
+        return FileReading(unread=True, whole=whole)
+    answers = _gather_answers(all_sifted)
+    facts = _gather_facts(all_sifted, groups_of_parts)
+    whole = _check_whole(
+        whole=whole,
+        all_sifted=all_sifted,
+        picked=picked,
+        parts=parts,
+        facts=facts,
+        answers=answers,
+    )
+    facts.sort(key=lambda f: (f.file, f.page))
+    return FileReading(
+        answers=tuple(answers),
+        facts=tuple(facts),
+        whole=whole,
+        ignored=total_ignored,
+        unread=not any(not s.unread for _, s in all_sifted),
+    )
+
+
+def _run_sifts(  # noqa: PLR0913, PLR0917
+    ask: Ask,
+    question: str,
+    groups_of_parts: list[list[Part]],
+    start_time: float,
+    clock: Callable[[], float],
+    stopped: Callable[[], bool],
+) -> tuple[list[tuple[int, Sifted]], int]:
+    all_sifted: list[tuple[int, Sifted]] = []
+    total_ignored = 0
+    for gi, group in enumerate(groups_of_parts):
+        if stopped() or clock() - start_time >= BUDGET_S:
+            break
+        all_sifted.append(_sift_group(ask, question, group, gi))
+        s = all_sifted[-1][1]
+        total_ignored += len(s.ignored)
+    return all_sifted, total_ignored
+
+
+def _sift_group(
+    ask: Ask,
+    question: str,
+    group: list[Part],
+    gi: int,
+) -> tuple[int, Sifted]:
+    pages = [Page(url="", title=f"{p.file}, page {p.page}", text=p.text) for p in group]
+    try:
+        sifted = sift.sift(
+            lambda messages: ask([{"role": "system", "content": SYSTEM}, *messages[1:]]),
+            question,
+            pages,
+        )
+    except Exception:  # noqa: BLE001
+        return (gi, Sifted(unread=True))
+    return (gi, sifted)
+
+
+def _gather_answers(
+    all_sifted: list[tuple[int, Sifted]],
+) -> list[str]:
+    answer_seen: set[str] = set()
+    answers: list[str] = []
+    for _gi, sifted in all_sifted:
+        if sifted.unread:
+            continue
+        for answer in sifted.answers:
+            if answer not in answer_seen and len(answers) < MAX_ANSWERS:
+                answer_seen.add(answer)
+                answers.append(answer)
+    return answers
+
+
+def _gather_facts(
+    all_sifted: list[tuple[int, Sifted]],
+    groups_of_parts: list[list[Part]],
+) -> list[Fact]:
+    group_facts: list[list[Fact]] = []
+    for gi, sifted in all_sifted:
+        if sifted.unread:
+            continue
+        g = groups_of_parts[gi]
+        gf: list[Fact] = []
+        for pt in sifted.points:
+            p = g[pt.source - 1]
+            gf.append(Fact(pt.text, p.file, p.page))
+        group_facts.append(gf)
+    taken = _take_turns(group_facts)
+    return _dedup_facts(taken)
+
+
+def _take_turns(group_facts: list[list[Fact]]) -> list[Fact]:
+    taken: list[Fact] = []
+    max_len = max((len(gf) for gf in group_facts), default=0)
+    for col in range(max_len):
+        _take_from_col(group_facts, col, taken)
+        if len(taken) >= MAX_POINTS:
+            break
+    return taken
+
+
+def _take_from_col(group_facts: list[list[Fact]], col: int, taken: list[Fact]) -> None:
+    for row in range(len(group_facts)):
+        if col < len(group_facts[row]):
+            taken.append(group_facts[row][col])
+            if len(taken) >= MAX_POINTS:
+                break
+
+
+def _dedup_facts(taken: list[Fact]) -> list[Fact]:
+    seen: set[tuple[int, int, str]] = set()
+    facts: list[Fact] = []
+    for fact in taken:
+        key = (fact.file, fact.page, fact.text)
+        if key not in seen:
+            seen.add(key)
+            if len(facts) < MAX_POINTS:
+                facts.append(fact)
+    return facts
+
+
+def _check_whole(  # noqa: PLR0913
+    *,
+    whole: bool,
+    all_sifted: list[tuple[int, Sifted]],
+    picked: list[Part],
+    parts: list[Part],
+    facts: list[Fact],
+    answers: list[str],
+) -> bool:
+    if not _check_groups_read(all_sifted):
+        return False
+    if len(picked) < len(parts):
+        return False
+    if len(facts) >= MAX_POINTS:
+        return False
+    if len(answers) >= MAX_ANSWERS:
+        return False
+    return whole
+
+
+def _check_groups_read(all_sifted: list[tuple[int, Sifted]]) -> bool:
+    return all(not sifted.unread for _gi, sifted in all_sifted)
