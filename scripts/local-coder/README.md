@@ -129,8 +129,7 @@ The LaunchAgent runs the supervisor from `~/home-ai/wt-queue`, a detached worktr
 ## Advisory local review
 
 A second local model reviews finished branches beside the frontier review, so its catches and
-misses can be counted before anyone relies on it. The contract is `local_review.py`; queue tasks
-lr1 to lr7 write it and connect it to the queue.
+misses can be counted before anyone relies on it. The contract is `local_review.py`.
 
 - While a reviewer model is loaded, the queue adds `rv-<id>` tasks for public code branches: those
   in review, and closed ones that already have a frontier verdict. At most two are open at once.
@@ -148,10 +147,12 @@ lr1 to lr7 write it and connect it to the queue.
 The reviewer is the 27B, which does not fit in memory beside the 35B coder. The nightly review
 window below swaps them. Branches with a known defect and branches the frontier review took as is
 take turns, so both missed defects and false alarms are counted.
+The advisory reviews are read-only: they never write `review` or approve a branch. Only the
+Owner activates the later gates that write review approval or trigger integrator merges.
 
 ### The nightly review window
 
-Queue tasks rw1 to rw7 build it; the contract is `review_window.py`.
+The contract is `review_window.py`.
 
 - **When:** from 01:00 for at most four hours, once a night, and only when a branch waits for a
   review. `config/factory/review_window.json` sets the hours and turns it off. No coding runs
