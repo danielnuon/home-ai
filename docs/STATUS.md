@@ -322,8 +322,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   PR 301, on every page. They are above the bar again.
 - **Files in chat** (decision 273, spec v2 §21): PDF, text, Markdown and CSV files attached to a
   message, read by a model call without tools. The PDF child is written; the rest are interfaces
-  (`chat_files/`, `file_box.py`, `lead_files.py`) with queue tasks `af1` to `af7`. The "+" menu in
-  Brain comes after them. Photos wait for a model that can see.
+  (`chat_files/`, `file_box.py`, `lead_files.py`) with queue tasks `af1` to `af7`. The first ones
+  came back and need corrections (`af1-f1`, `af2-f1`, `af2-f2`). The "+" menu in Brain comes after
+  them. Photos wait for a model that can see.
 - **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.

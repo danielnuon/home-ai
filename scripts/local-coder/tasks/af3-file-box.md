@@ -6,7 +6,7 @@ priority: 14
 steps: 60
 minutes: 40
 data_class: public
-depends_on: [cl2-purge, af1-extract]
+depends_on: [cl2-purge, af1-f1]
 allowed_paths:
   - src/aiplatform/pipeline_engine/file_box.py
   - tests/aiplatform/test_af3_file_box.py
