@@ -17,6 +17,8 @@ Phase 3, the isolation layer (written and tested, installed after Phase 0a):
 - `aiplatform.docker_api_proxy`: the filtering Docker API proxy (spec C13).
 - `aiplatform.egress_proxy`: per-profile outbound allowlists (spec C9).
 - `aiplatform.web_lookup`: Atlas's web searches and forecasts (spec v2 section 17).
+- `aiplatform.chat_files`: the text of files attached in chat (spec v2 section 21). Its PDF reader
+  is third-party (`pypdf`) and runs only in a child process.
 - `aiplatform.tool_server`: the tool server, policy engine, lanes and scratch folders (spec C2).
 
 Phase 4, the approval gate (written and tested, installed after Phase 0a):
