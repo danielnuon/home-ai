@@ -336,6 +336,7 @@ class _Handler(BaseHTTPRequestHandler):
         with service.guard:
             if call_id:
                 service.running[call_id] = call
+        payload: dict[str, Any] | None = None
         try:
             payload = self._run(service, call)
         finally:
