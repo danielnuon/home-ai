@@ -20,11 +20,10 @@ checks:
 # Pictures: list, delete and put back in the job table
 
 ## Goal
-Brain's Media page needs the finished pictures with their words, and a 30-day "Recently deleted". No database with this table exists anywhere yet, so there is nothing to migrate.
+Brain's Media page needs the finished pictures with their words, and a 30-day "Recently deleted". The table already has the column `deleted` (`SCHEMA`); leave `SCHEMA` and every existing test as they are.
 
-1. In `SCHEMA` add `deleted REAL` after `finished REAL` (a comma before it).
-2. Below `SEED_MAX` add `WEEK_S = 7 * 86_400` and `KEEP_DELETED_S = 30 * 86_400`, each with a one-line docstring below it.
-3. Add these methods at the end of `ImageQueue`. All times come from `self.clock()`, called once per method. `jobs()` stays as it is: it must keep leaving the prompt out.
+1. Below `SEED_MAX` add `WEEK_S = 7 * 86_400` and `KEEP_DELETED_S = 30 * 86_400`, each with a one-line docstring below it.
+2. Add these methods at the end of `ImageQueue`. All times come from `self.clock()`, called once per method. `jobs()` stays as it is: it must keep leaving the prompt out.
    - `library(self, limit: int = 200) -> dict[str, Any]` returns `{"queue", "failed", "pictures", "deleted", "total", "this_week"}`. The first four are lists of rows with exactly the keys `id, status, prompt, width, height, seed, requested_by, created, started, finished, deleted` (prompt, sizes, seed and requested_by come from `request_from_json(row["request_json"])`). `queue`: running rows first, then queued ones by `created, id` ascending. `failed`: status failed, not deleted, `finished >= now - WEEK_S`, newest finished first. `pictures`: status done, not deleted, newest finished first. `deleted`: rows with `deleted` set, newest deleted first. `failed`, `pictures` and `deleted` hold at most `limit` rows each, with `limit` clamped to 1 to 200; ties sort by `id` descending. `total` counts all done rows that aren't deleted, also those past the limit; `this_week` those of them with `finished >= now - WEEK_S`. Cancelled rows appear nowhere.
    - `delete(self, job_id: str) -> bool`: one UPDATE that sets `deleted` to now where the id matches, the status is done or failed and `deleted IS NULL`; True when a row changed.
    - `restore(self, job_id: str) -> bool`: one UPDATE that sets `deleted` to NULL where the id matches and `deleted IS NOT NULL`; True when a row changed.

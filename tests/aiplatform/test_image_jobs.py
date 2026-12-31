@@ -265,4 +265,4 @@ def test_the_schema_and_limits_are_unchanged() -> None:
         image_jobs.WORKSPACE.pattern,
         image_jobs.CONTROL.pattern,
     )
-    assert _prefix(repr(limits)) == "cb70e7b3e73efa9b"
+    assert _prefix(repr(limits)) == "33a14b2f04ea86c3"
