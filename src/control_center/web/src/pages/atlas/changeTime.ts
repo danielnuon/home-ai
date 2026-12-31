@@ -1,3 +1,5 @@
+/** @file The time of a change in the browser's own time zone, in plain words. */
+
 /** Format a change timestamp as Today/Yesterday or full date in local time. */
 export function changeTime(at: string, now: Date = new Date()): string {
   const date = new Date(at);
