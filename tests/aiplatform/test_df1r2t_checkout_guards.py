@@ -21,8 +21,9 @@ def test_invalid_sha_raises_valueerror(tmp_path: Path) -> None:
         "-1234567890123456789012345678901234567890",
         " 123456789012345678901234567890123456789",
     ]:
-        with unittest.mock.patch("subprocess.run"), pytest.raises(ValueError):
+        with unittest.mock.patch("subprocess.run") as m, pytest.raises(ValueError):
             _checkout(tmp_path / "trusted", tmp_path / "fresh", sha)
+            m.assert_not_called()
 
 
 def test_checkout_works(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
