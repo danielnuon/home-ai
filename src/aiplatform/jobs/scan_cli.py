@@ -13,12 +13,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from aiplatform.jobs.scan_batch import scan_batch
-from aiplatform.jobs.scan_export import MAX_RECORDS, ScanExport, write
+from aiplatform.jobs.scan_export import MAX_RECORDS, ScanExport, from_text, write
 from aiplatform.jobs.scan_run import check_runner
 from aiplatform.maintenance.findings import FindingRecord, priority
 
-_REPO_RE: re.Pattern[str] = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
-_COMMIT_RE: re.Pattern[str] = re.compile(r"^[0-9a-f]{40}$")
+_REPO_RE: re.Pattern[str] = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+_COMMIT_RE: re.Pattern[str] = re.compile(r"[0-9a-f]{40}")
 
 
 def _sort_key(rec: FindingRecord) -> tuple[float, str]:
@@ -43,11 +43,11 @@ def main(argv: list[str] | None = None, now: Callable[[], datetime] | None = Non
     parser.add_argument("--out", required=True, help="Output file path.")
     args = parser.parse_args(argv)
 
-    if not _REPO_RE.match(args.repo):
+    if not _REPO_RE.fullmatch(args.repo):
         print("error: --repo must match [a-z0-9][a-z0-9-]{0,63}", file=sys.stderr)  # noqa: T201
         return 2
 
-    if not _COMMIT_RE.match(args.commit):
+    if not _COMMIT_RE.fullmatch(args.commit):
         print("error: --commit must be 40 lowercase hex characters", file=sys.stderr)  # noqa: T201
         return 2
 
@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None, now: Callable[[], datetime] | None = Non
         sorted_records = sorted_records[:MAX_RECORDS]
         incomplete_list.append("record-limit")
 
-    scanned = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    scanned = now_dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     export = ScanExport(
         repo=args.repo,
@@ -88,11 +88,7 @@ def main(argv: list[str] | None = None, now: Callable[[], datetime] | None = Non
         return 2
 
     try:
-        from aiplatform.jobs.scan_export import from_text
-
-        with open(out_path) as f:
-            text = f.read()
-        from_text(text, args.repo)
+        from_text(out_path.read_text(encoding="utf-8"), args.repo)
     except (ValueError, OSError):
         print(f"error: could not read back {out_path}", file=sys.stderr)  # noqa: T201
         return 2
