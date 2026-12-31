@@ -172,14 +172,10 @@ class TestLongTruncation:
 class TestPytestHeadings:
     """Pytest heading handling and edge cases."""
 
-    def test_missing_heading_still_works(self) -> None:
-        """Without a heading, all FAILED/ERROR lines are processed."""
-        text = "FAILED tests/x.py::test_a - assertion failed"
-        records = pytest_records(text, "test-repo")
-        assert len(records) == 1
-        rec = records[0]
-        assert rec.rule == "pytest:test_a"
-        assert rec.detail == "assertion failed"
+    def test_missing_heading_gives_no_records(self) -> None:
+        """Without a heading the run was cut off, and such lines are captured logs."""
+        text = "FAILED tests/x.py::test_a - logged\nERROR tests/x.py - logged"
+        assert pytest_records(text, "test-repo") == ()
 
     def test_two_headings_only_after_last(self) -> None:
         """Only lines after the last heading are processed."""

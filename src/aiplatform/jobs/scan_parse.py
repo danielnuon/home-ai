@@ -315,9 +315,6 @@ def vulture_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
     return tuple(results)
 
 
-_HEADING = re.compile(r"^={2,}\s*(.+?)\s*={2,}$")
-
-
 def _parse_pytest_prefix(prefix: str) -> tuple[str, str, str] | None:
     """Parse a FAILED or ERROR prefix into (node, path, rule_part).
 
@@ -356,7 +353,8 @@ def pytest_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
 
     Only lines after the last pytest heading (a line of ``=`` surrounding
     ``short test summary info``) are considered.  Lines before the heading
-    are ignored even if they look like ``FAILED`` or ``ERROR`` lines.
+    are ignored even if they look like ``FAILED`` or ``ERROR`` lines, and
+    without a heading there are no records: the run was cut off.
     Failed nodes must contain ``::``.  Duplicate node ids produce one
     record.  Node identifiers longer than 2000 characters are skipped.
     The detail field is clipped to ``LIMITS['detail']`` and the evidence
@@ -380,11 +378,10 @@ def pytest_records(text: str, repo: str) -> tuple[FindingRecord, ...]:
         if stripped == "short test summary info":
             heading_idx = i
 
-    for i, raw_line in enumerate(lines):
-        # Skip lines at or before the last heading
-        if heading_idx >= 0 and i <= heading_idx:
-            continue
+    if heading_idx < 0:
+        return ()
 
+    for raw_line in lines[heading_idx + 1 :]:
         line = _scrub(raw_line)
 
         # Partition at first " - " to get prefix and message
