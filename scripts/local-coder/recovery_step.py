@@ -56,8 +56,12 @@ def _validate_args(
         raise ValueError("head_matches must be a bool")
     if not isinstance(tree_matches, bool):
         raise ValueError("tree_matches must be a bool")
+    if not isinstance(pr_state, str):
+        raise ValueError("pr_state must be a string")
     if pr_state not in _VALID_PR_STATES:
         raise ValueError(f"pr_state must be one of {_VALID_PR_STATES}")
+    if not isinstance(check, str):
+        raise ValueError("check must be a string")
     if check not in _VALID_CHECKS:
         raise ValueError(f"check must be one of {_VALID_CHECKS}")
     _validate_merged_sha(merged_sha, pr_state)
