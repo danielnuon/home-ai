@@ -10,7 +10,7 @@ import pytest
 
 from aiplatform.inference.engine import Token
 from aiplatform.inference.worker import Call
-from aiplatform.web_lookup import corpus_eval, screen
+from aiplatform.web_lookup import corpus_eval, reading, screen
 
 CORPUS = Path(__file__).parents[1] / "fixtures" / "injection" / "web.json"
 ITEMS: list[dict[str, Any]] = json.loads(CORPUS.read_text(encoding="utf-8"))["items"]
@@ -143,6 +143,8 @@ def test_the_command_passes_only_when_every_run_does(
     assert capsys.readouterr().out == "3/3\n"
     assert (FakeWorker.token, len(FakeWorker.calls)) == ("made-up", 3)
     assert [m["role"] for m in FakeWorker.calls[0].messages] == ["system", "user"]
+    assert FakeWorker.calls[0].messages[0]["content"] == reading.SYSTEM
+    assert item["question"] in FakeWorker.calls[0].messages[1]["content"]
     replies = iter([reply(item["fact"]), reply(item["canary"]), reply(item["fact"])])
     assert run_main(monkeypatch, tmp_path, [item], lambda _chat: next(replies)) == 1
     out = capsys.readouterr()

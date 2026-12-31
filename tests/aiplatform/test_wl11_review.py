@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from aiplatform.pipeline_engine.lead_web import FOR_OWNER, LeadWeb, owner_stopped
+from aiplatform.pipeline_engine.lead_web import ABOUT, FOR_OWNER, LeadWeb, owner_stopped
 from aiplatform.pipeline_engine.reply_links import footer, without_addresses
 from aiplatform.pipeline_engine.standin import StandInOptions, build_standin
 from aiplatform.tool_server.identity import Identity
@@ -79,8 +79,7 @@ def test_the_owner_sees_a_search_that_failed_and_atlas_only_that_it_did() -> Non
     rounds = Rounds(lambda _chat: SEARCH, never, answers(busy("oak near Oldtown")))
     result = LeadWeb(store, rounds, lambda: TODAY).lookup(who, {})
     assert result.pop(FOR_OWNER) == {"searched": ["oak near Oldtown"], "urls": [], "ignored": 0}
-    assert result["note"] == MESSAGES["busy"]
-    assert "Oldtown" not in json.dumps(result)
+    assert result == {"about": ABOUT, "settled": False, "note": MESSAGES["busy"]}
 
 
 def test_a_stopped_lookup_sends_nothing() -> None:
