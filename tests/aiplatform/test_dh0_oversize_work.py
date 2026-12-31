@@ -14,13 +14,11 @@ tq = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(tq)
 
 
-def test_oversize_work_blocked(tmp_path) -> None:
+def test_oversize_work_blocked(tmp_path, monkeypatch) -> None:
     """Oversized goal blocks the job; a small task stays pending."""
-    import task_queue
-
-    task_queue.REPO = tmp_path / "noop-repo"
+    monkeypatch.setattr(tq, "REPO", tmp_path / "noop-repo")
     q = tq.Queue(tmp_path / "q")
-    item = "a" + "x" * 84999
+    item = "request-one"
     spec = (
         "---\n"
         "id: dh0-oversize\n"
@@ -30,8 +28,9 @@ def test_oversize_work_blocked(tmp_path) -> None:
         "checks:\n"
         "  - python -m pytest --collect-only -q tests/aiplatform/test_dh0_oversize_work.py\n"
         "---\n"
-        "body\n"
+        "\n## Goal\n" + "x" * 85000 + "\n"
     )
+    assert len(spec) > 85000
     q.add_work(item, "dh0-oversize", spec)
     task = q.load("dh0-oversize")
     assert task["state"] == "blocked"
