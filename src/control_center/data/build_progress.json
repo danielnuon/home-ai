@@ -747,11 +747,7 @@
           "df1h-recovery-step",
           "df1it-pass-restart",
           "df1st-watched-reply",
-          "df1tt-watch-success",
           "df1ut-watch-entry",
-          "df1ot-probe-proof",
-          "df1pt-stale-approval",
-          "df1qt-snapshot-evidence",
           "df1v-respect-identities",
           "df1w-refuse-invalid-state",
           "df1xt-recovery-matrix",
@@ -760,10 +756,7 @@
           "df1a2t-generic-refusal",
           "df1b2t-zero-evidence",
           "df1c2t-distinct-branches",
-          "df1d2t-paid-probes",
-          "df1e2t-failed-probe",
           "df1h2t-plain-functions",
-          "df1i2t-pure-advice",
           "df1j2t-real-subject",
           "df1k2t-refusal-subject",
           "df1l2t-stale-subject",
@@ -893,17 +886,13 @@
         "detail": "Force budget, path and overflow failures, confirm recovery and verify a repeated failure parks.",
         "evidence": "Recovery H0 · exit trial",
         "tasks": [
-          "dh0a-reading-list",
-          "dh0b-budget-measure",
           "dh0ct-arrival-budget",
           "dh0dt-work-budget",
           "dh0e-failure-next",
           "dh0ft-lineage-retry",
           "dh0lt-oversized-body",
-          "dh0h-named-range",
-          "dh0i-inline-reads",
-          "dh0jt-file-budget",
-          "dh0kt-block-before-io"
+          "dh0e-f1",
+          "dh0m-spec-budget"
         ]
       },
       {
