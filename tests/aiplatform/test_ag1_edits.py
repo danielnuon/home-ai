@@ -87,7 +87,7 @@ def _make_json(
     edits: list[dict],
     kind: str = "note.edit",
     rel: str = "notes/a.md",
-    cls: str = "INTERNAL",
+    cls: str = "internal",
     state: str = "open",
     did: str = "Edited note",
     title: str = "Edit note",
@@ -128,6 +128,38 @@ class TestRoundTripGoodSuggestion:
         loaded = _load(tmp_path)
         assert loaded.id == GOOD_ID
         assert loaded.edits == GOOD_EDITS
+
+
+class TestValidRawSuggestion:
+    """A valid raw suggestion written via _write_json round-trips correctly."""
+
+    def test_valid_raw_loads(self, tmp_path: Path) -> None:
+        """A valid raw suggestion writes, loads, and appears in every()."""
+        data = _make_json(edits=[{"rel": "notes/a.md", "before": "old", "after": "new"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        loaded = _load(tmp_path)
+        assert loaded.edits == GOOD_EDITS
+        all_sugs = _every(tmp_path)
+        assert len(all_sugs) == 1
+        assert all_sugs[0].edits == GOOD_EDITS
+
+
+class TestThreeEditsRefused:
+    """Three otherwise-valid, different edits are refused by _load."""
+
+    def test_three_edits_raises(self, tmp_path: Path) -> None:
+        """Three edits cause load to raise SuggestionError."""
+        data = _make_json(
+            edits=[
+                {"rel": "notes/a.md", "before": "old1", "after": "new1"},
+                {"rel": "notes/a.md", "before": "old2", "after": "new2"},
+                {"rel": "notes/a.md", "before": "old3", "after": "new3"},
+            ]
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
 
 
 class TestEditDamagedNonObject:
@@ -265,7 +297,7 @@ class TestEditRepeatedKey:
               "version": 1,
               "id": "sug-20250102-030405-abcdef",
               "at": "2025-01-02T03:04:05+00:00",
-              "cls": "INTERNAL",
+              "cls": "internal",
               "kind": "note.edit",
               "rel": "notes/a.md",
               "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
