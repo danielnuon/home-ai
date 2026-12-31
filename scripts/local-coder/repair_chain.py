@@ -3,6 +3,8 @@
 import re
 from collections.abc import Iterable
 
+from repair_path import proposal as _repair_path_proposal
+
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}$")
 
 
@@ -86,3 +88,77 @@ def lineage_root(task: str, links: Iterable[tuple[str, str]]) -> str:
         current = parent_map[current]
 
     return current
+
+
+def family_action(
+    task: str,
+    cause: str,
+    second_failure: bool,
+    links: Iterable[tuple[str, str]],
+    actions: Iterable[tuple[str, str, str]],
+) -> str:
+    """Apply one shared repair budget across split siblings.
+
+    Converts each ``(task_id, action_id, kind)`` event to the
+    lineage root of its task_id, then calls
+    :func:`repair_path.proposal` with the chosen root, cause,
+    second_failure, and the deduplicated stream of root events.
+
+    Args:
+        task: The current task id to trace back from.
+        cause: The failure cause recorded by the queue.
+        second_failure: Whether this is a second failure of certain causes.
+        links: An iterable of ``(child, parent)`` tuples describing
+            the repair or split lineage.
+        actions: An iterable of ``(task_id, action_id, kind)`` tuples
+            representing the full task lineage.
+
+    Returns:
+        An action name such as ``"retry_more_steps"``, ``"split"`` or
+        ``"park"``.
+
+    Raises:
+        ValueError: If *task* is not a valid id, links contain invalid
+            shape or type, any id is invalid, a parent conflict exists,
+            a cycle is detected, actions contain malformed tuples,
+            wrong types, or conflicting action kinds.
+    """
+    try:
+        return _family_action_impl(task, cause, second_failure, links, actions)
+    except ValueError:
+        raise ValueError("invalid repair history") from None
+
+
+def _family_action_impl(
+    task: str,
+    cause: str,
+    second_failure: bool,
+    links: Iterable[tuple[str, str]],
+    actions: Iterable[tuple[str, str, str]],
+) -> str:
+    """Internal implementation of family_action."""
+    # Materialize links once to allow multiple passes
+    links_list = list(links)
+
+    # Find the lineage root for the current task
+    root = lineage_root(task, links_list)
+
+    # Convert each action to its lineage root and deduplicate
+    seen: set[tuple[str, str, str]] = set()
+    root_events: list[tuple[str, str, str]] = []
+    for action in actions:
+        if not isinstance(action, tuple) or len(action) != 3:
+            raise ValueError("invalid repair history") from None
+        task_id, action_id, kind = action
+        if not isinstance(task_id, str) or not isinstance(action_id, str):
+            raise ValueError("invalid repair history") from None
+        if not isinstance(kind, str):
+            raise ValueError("invalid repair history") from None
+        event_root = lineage_root(task_id, links_list)
+        event_key = (event_root, action_id, kind)
+        if event_key not in seen:
+            seen.add(event_key)
+            root_events.append(event_key)
+
+    # Call repair_path.proposal with the chosen root and deduplicated events
+    return _repair_path_proposal(root, cause, second_failure=second_failure, events=root_events)
