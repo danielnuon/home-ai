@@ -16,7 +16,9 @@ from control_center import wiring
 from control_center.backends.errors import ConflictError
 from control_center.backends.ideas import SessionIdeas
 from control_center.backends.live_ideas import live_ideas
+from control_center.backends.media import LiveMedia
 from control_center.backends.mock.ideas import MockIdeas
+from control_center.backends.mock.media import MockMedia
 from control_center.backends.outbox import Outbox
 from control_center.backends.vault_client import AivaultVault
 from tests.control_center.conftest import empty_vault_service
@@ -141,7 +143,8 @@ def test_only_the_installed_local_engine_gets_the_real_chat(
 ) -> None:
     """Live data on the local engine gets it, with the vault and data folder it was given."""
     seen: list[tuple[Any, ...]] = []
-    router = SimpleNamespace(worker=SimpleNamespace(arbiter=SimpleNamespace(lock=None)))
+    worker = SimpleNamespace(arbiter=SimpleNamespace(lock=None), token="made-up", port=9)
+    router = SimpleNamespace(worker=worker)
     local = SimpleNamespace(router=router, endpoints=SimpleNamespace())
     monkeypatch.setattr(wiring, "build_local", lambda _options: local)
     monkeypatch.setattr(wiring, "model_label", lambda _lock: "Sample")
@@ -160,8 +163,11 @@ def test_only_the_installed_local_engine_gets_the_real_chat(
     )
     if not live:
         assert isinstance(backends.ideas, MockIdeas) and seen == []
+        assert isinstance(backends.media, MockMedia)
         return
     assert isinstance(backends.ideas, SessionIdeas)
+    assert isinstance(backends.media, LiveMedia)
+    assert (backends.media._client._token, backends.media._client._port) == ("made-up", 9)
     assert isinstance(backends.vault, AivaultVault) and backends.vault.path == socket
     ((got_router, got_vault, got_dir, got_request),) = seen
     assert (got_router, got_dir) == (router, tmp_path)

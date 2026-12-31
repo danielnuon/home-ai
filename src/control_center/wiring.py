@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import cast
 
 from aiplatform.approval_gate.client import GateClient
+from aiplatform.inference.client import RemoteWorker
+from aiplatform.inference.image_client import ImageClient
 from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
 from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_label
@@ -22,6 +24,7 @@ from control_center.backends.live_ideas import live_ideas
 from control_center.backends.local_queue import EXPORT_PATH
 from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.local_speech import LocalSpeech
+from control_center.backends.media import LiveMedia
 from control_center.backends.mock.chat import MockLeadChat
 from control_center.backends.mock.engine import MockPipelineEngine
 from control_center.backends.mock.finder import MockFinder
@@ -48,6 +51,7 @@ from control_center.backends.protocols import (
     Ideas,
     LeadChat,
     LocalQueue,
+    Media,
     PipelineEngine,
     Releases,
     Requests,
@@ -114,6 +118,7 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
     live_vault = AivaultVault(vault_socket)
     outbox = Outbox()  # one for ideas and requests: its lock covers every file Brain drops
     ideas: Ideas = MockIdeas()
+    media: Media = MockMedia()
     jobs: LocalQueue = FileJobs(queue_export) if live else MockLocalQueue()
     requests: Requests = (
         FileRequests(queue_export.with_name(EXPORT_NAME), outbox) if live else MockRequests()
@@ -134,6 +139,8 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         status = EngineStatus(world, local)
         if live:
             ideas = live_ideas(local.router, live_vault, data_dir, outbox.request)
+            worker = cast(RemoteWorker, local.router.worker)
+            media = LiveMedia(ImageClient(worker.token, worker.port))
     pipeline: PipelineEngine = MockPipelineEngine(world)
     if ops_socket is not None:
         client = OpsClient(ops_socket)
@@ -163,8 +170,8 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         vault=live_vault if live else MockVault(),  # spec v2 7.1
         vault_jobs=JobOutbox() if live else MockVaultJobs(),
         ideas=ideas,
-        media=MockMedia(),  # live after md5 (the model worker's image routes)
+        media=media,
         speech=LocalSpeech() if live else MockSpeech(),
-        finder=MockFinder(),  # live after mf1 and a first run (the selector's report file)
+        finder=MockFinder(),  # FileFinder (mf1) takes over once a run writes the selector's report
     )
     return backends, world

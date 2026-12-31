@@ -274,7 +274,7 @@ AREAS: tuple[Area, ...] = (
         "Arrives with stage M1, local pictures (spec v2 14)",
         "Pictures made on this Mac: ask for one, watch the queue, keep or delete the results.",
         ("/media",),
-        private=True,
+        private=True,  # connected; cleared once the Mac has the image model and its folders
     ),
     Area(
         "/spend",
