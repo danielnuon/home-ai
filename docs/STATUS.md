@@ -364,6 +364,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   account (the Owner's choice). Left: the desk step in the
   [runbook](../scripts/install/RUNBOOK.md#web-lookups-for-atlas-deskadmin-once), which starts with 27
   made-up questions, 23 with planted instructions, on the real model (`wl17`). No live lookup has been made.
+  Its first run on 2026-12-31 gave 75 of 81. No order got through, but the reader called a page's own
+  rules orders, and "Result 1" in its reply counted as a made-up number. Both are corrected; the desk
+  step waits for the release with the fix.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
   Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
   installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through

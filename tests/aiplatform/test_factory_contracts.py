@@ -62,7 +62,7 @@ SRC_CONTRACTS = {
     "aiplatform.voice.speech": "6f8955f634cfd068",
     "aiplatform.wayfinder": "24537f394df4607f",
     "aiplatform.web_lookup.query": "9a8fb96b8278a31d",
-    "aiplatform.web_lookup.reading": "47344b70d637ae66",
+    "aiplatform.web_lookup.reading": "7e0280cce572c578",
     "aiplatform.web_lookup.rounds": "4ea7149a628189c2",
     "aiplatform.web_lookup.screen": "7181b8dbdac54db9",
     "aiplatform.web_lookup.search": "79a4d024f89e22f2",

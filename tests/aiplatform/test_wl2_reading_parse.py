@@ -175,3 +175,37 @@ def test_four_pages_to_open_are_refused() -> None:
     """Also when there are four pages."""
     with pytest.raises(ReadingError):
         reading.parse(json.dumps(GOOD | {"open": [1, 2, 3, 4]}), QUESTION, PAGES * 2)
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("Result 1 only names the ferry.", "A result only names the ferry."),
+        ("It leaves at 9, says result 2.", "It leaves at 9, says a result."),
+        ("Results 1 and 2 don't say.", "Some results don't say."),
+        ("RESULTS 1, 2 don't say.", "Some results don't say."),
+    ],
+)
+def test_the_readers_own_numbering_is_no_fact(answer: str, expected: str) -> None:
+    """The real model wrote this about a page without the answer, and all it said was lost."""
+    assert parse(answer=answer, points=[]).answer == expected
+    assert parse(points=[point(answer)]).points == (Point(expected, 1),)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Result 3 says so.",
+        "Result 0 says so.",
+        "Results 1 and 3 say so.",
+        "The result 2-1 stands.",
+        "A result 2.5 times better.",
+        "As a result 2% left.",
+        "Page 2 says so.",
+    ],
+)
+def test_other_unknown_numbers_are_still_refused(answer: str) -> None:
+    """Only the number of a result that was shown is the reader's own."""
+    with pytest.raises(ReadingError):
+        parse(answer=answer, points=[])
+    assert parse(points=[point(answer)]).points == ()
