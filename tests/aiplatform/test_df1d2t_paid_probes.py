@@ -21,7 +21,7 @@ from tests.aiplatform.test_lr6a_review_run import (
 def test_approved_item_with_probes_calls_review_probes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """An approved review with two probes calls _run_review_probes once."""
+    """An approved review with two probes runs each of them alone, in order."""
     q = tq.Queue(tmp_path / "q")
     q.save(
         tq.new_task("a", {"data_class": "public"}, None)
@@ -48,7 +48,7 @@ def test_approved_item_with_probes_calls_review_probes(
     assert lr["verdict"] == "approve"
     assert lr["blocks"] is False
     assert lr["probes"] == 2
-    assert calls == [(SHA, ("test_one", "test_two"))]
+    assert calls == [(SHA, ("test_one",)), (SHA, ("test_two",))]
     assert lr["probe_result"] == {"sha": SHA, "count": 2, "passed": True}
 
 
