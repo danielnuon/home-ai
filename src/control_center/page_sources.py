@@ -308,6 +308,7 @@ SOURCE_LABELS: dict[str, str] = {
     "vault.file_capture": "filing a quick note",
     "vault.note": "a vault note",
     "vault.recent": "the newest notes and drafts",
+    "vault.search": "searching notes",
     "vault.today": "the vault section of Today",
     "vault_jobs.start": "starting a job on notes",
 }

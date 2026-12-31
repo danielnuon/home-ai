@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 
 from aiplatform import ipc
+from aiplatform.aivault.client import DEFAULT_SOCKET
 from aiplatform.inference import lock as lockfile
 from aiplatform.inference.client import RemoteWorker
 from aiplatform.inference.families import Family
@@ -23,6 +24,7 @@ from aiplatform.jobs.idea_ask import router_ask
 from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.engine_model import EngineModel
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
+from aiplatform.pipeline_engine.lead_notes import LeadNotes
 from aiplatform.pipeline_engine.lead_web import READER_ROLE, TIMEOUT_S, WRITER_ROLE, LeadWeb
 from aiplatform.pipeline_engine.standin import (
     LEAD_ROLES,
@@ -53,6 +55,7 @@ class LocalOptions:
         settings: The lead loop's settings.
         build: A callable returning a build report, or None.
         web_socket: The web lookup daemon's socket.
+        vault_socket: The vault service's socket, which chat reads notes through.
     """
 
     data_dir: Path
@@ -62,6 +65,7 @@ class LocalOptions:
     settings: LoopSettings = field(default_factory=LoopSettings)
     build: Callable[[], BuildReport] | None = None
     web_socket: Path = SOCKET
+    vault_socket: Path = DEFAULT_SOCKET
 
 
 def model_label(lock: lockfile.ModelsLock) -> str:
@@ -112,6 +116,7 @@ def build_local(opts: LocalOptions) -> EngineParts:
         settings=opts.settings,
         build=opts.build,
         web=lambda store: lead_web(store, router, opts.web_socket),
+        notes=LeadNotes(opts.vault_socket),
     )
     core = Core(router, ledger, model, model, opts.policy_path, worker.name)
     parts = assemble(core, store_opts)

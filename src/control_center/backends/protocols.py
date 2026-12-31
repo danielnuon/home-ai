@@ -158,6 +158,7 @@ from control_center.contract.vault import (
     FileCaptureResult,
     JobStart,
     JobStarted,
+    NoteHits,
     NoteView,
     RecentFolder,
     RecentNotes,
@@ -1014,6 +1015,10 @@ class Vault(Protocol):
 
     def today(self) -> VaultToday:
         """Overdue, due-soon and waiting items across the areas Brain may show."""
+        ...
+
+    def search(self, query: str) -> NoteHits:
+        """Public and internal notes that hold every word of `query`."""
         ...
 
     def capture(self, request: CaptureRequest) -> CaptureResult:

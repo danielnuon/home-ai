@@ -249,8 +249,10 @@ def test_installed_brain_opens_memory_and_search_on_the_engine() -> None:
             live.post(f"/api/v1/memory/{item['id']}/restore").json()["items"][0]["id"] == item["id"]
         )
 
-        (section,) = live.get("/api/v1/search", params={"q": "oolong"}).json()["sections"]
+        section, notes = live.get("/api/v1/search", params={"q": "oolong"}).json()["sections"]
         assert section["name"] == "Past chats"
+        # No vault service runs here: the page says so, and the past chats still show.
+        assert notes == {"name": "Notes can't be searched right now", "results": []}
         assert [r["href"] for r in section["results"]] == [f"/chat?lead=atlas&thread={thread}"]
         assert (
             live.post("/api/v1/guide/ask", json={"question": "hi", "path": "/"}).status_code == 404

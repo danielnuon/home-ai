@@ -6,6 +6,7 @@ a name outside that list is answered "no such tool" by the loop and never reache
 Every offered call goes through ``ToolServer.call``, which decides, audits and runs it, exactly as
 for a sub-agent. In Phase 5 the leads answer on test data with read-only platform tools (24),
 plus ``work.propose_resolution``, which the engine checks before it resolves anything (15.8.7).
+Atlas also reads the Owner's public and internal notes through the vault service (`lead_notes`).
 """
 
 from collections import Counter
@@ -30,9 +31,13 @@ LEAD_TOOLS = frozenset(
         "cost.status",
         "work.propose_resolution",
         "web.lookup",
+        "notes.list",
+        "notes.read",
+        "notes.search",
     }
 )
-"""Everything a lead may call in Phase 5. File, Git, exec and personal tools are absent.
+"""Everything a lead may call. File, Git, exec and other personal tools are absent. The notes tools
+only read, and only Atlas's profile has them.
 ``web.lookup`` is the only web tool, for Atlas alone, and takes no arguments."""
 
 
@@ -82,6 +87,13 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "link to. Use it whenever the answer may have changed or you are not sure, and again for "
         "each follow-up question. It takes no arguments: it reads the Owner's own words. Once per "
         "message.",
+    ),
+    "notes.list": _schema("What is due soon, overdue or waiting in the Owner's notes."),
+    "notes.search": _schema(
+        "Find the Owner's notes by words in them.", query="One or two words to look for."
+    ),
+    "notes.read": _schema(
+        "Read one of the Owner's notes.", path="The path that notes.list or notes.search gave."
     ),
 }
 """What the model is told about each lead tool (R-42); the tool server still decides each call."""

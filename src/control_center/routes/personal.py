@@ -2,9 +2,11 @@
 
 from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
 
+from control_center.backends.errors import BackendError
 from control_center.contract.common import Principal
 from control_center.contract.personal import (
     Case,
@@ -21,7 +23,9 @@ from control_center.contract.today import (
     ChatSend,
     ChatThread,
     ChatTitle,
+    SearchResult,
     SearchResults,
+    SearchSection,
     TodayOverview,
 )
 from control_center.routes import BackendsDep, StepUp
@@ -76,7 +80,34 @@ def setup_action(step_id: str, body: SetupAction, backends: BackendsDep) -> Setu
 @router.get("/search")
 def search(backends: BackendsDep, q: Annotated[str, Query(max_length=200)] = "") -> SearchResults:
     """Search everything the Owner can see."""
-    return backends.engine.search(q)
+    results = backends.engine.search(q)
+    return _with_notes(results, backends, q) if q.strip() else results
+
+
+def _with_notes(results: SearchResults, backends: BackendsDep, query: str) -> SearchResults:
+    """``results`` with the matching notes after them.
+
+    An outage is said in the section's name, so it never looks like "nothing matched", and the
+    past chats still show.
+    """
+    try:
+        hits = backends.vault.search(query).hits
+    except BackendError:
+        notes = SearchSection(name="Notes can't be searched right now", results=[])
+    else:
+        if not hits:
+            return results
+        found = [
+            SearchResult(
+                id=f"{hit.cls}/{hit.rel}",
+                title=hit.title,
+                meta=hit.snippet,
+                href=f"/notes/{hit.cls}/{quote(hit.rel)}",
+            )
+            for hit in hits
+        ]
+        notes = SearchSection(name="Notes", results=found)
+    return results.model_copy(update={"sections": [*results.sections, notes]})
 
 
 @router.get("/chat/{lead_id}")

@@ -394,7 +394,7 @@ AREAS: tuple[Area, ...] = (
         "/search",
         "Search",
         "The Guide arrives with stage W1, Wayfinder (spec v2 14)",
-        "Search across your past chats, and the Guide.",
+        "Search across your past chats and notes, and the Guide.",
         ("/search", "/guide"),
         private=True,
         cleared=True,

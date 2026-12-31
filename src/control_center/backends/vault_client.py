@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from aiplatform.ipc import call
 from control_center.backends.errors import (
     BackendError,
@@ -83,7 +85,12 @@ class AivaultVault:
 
     def search(self, query: str) -> NoteHits:
         """Search notes matching the query."""
-        return NoteHits.model_validate(self._ask("brain.search", query=query))
+        answer = self._ask("brain.search", query=query)
+        try:
+            return NoteHits.model_validate(answer)
+        except ValidationError:  # its text quotes the answer, so it isn't passed on
+            msg = "The vault service's answer can't be read."
+            raise ConflictError(msg) from None
 
     def capture(self, request: CaptureRequest) -> CaptureResult:
         """A new note under ``<cls>/captures/``."""
