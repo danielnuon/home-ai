@@ -91,7 +91,7 @@ def test_recent_reads_only_names_this_module_makes(bench: Bench, name: str) -> N
 
 def test_sessions_are_stored_as_utf8(bench: Bench) -> None:
     """Whatever the machine's own encoding is."""
-    bench.replies = ["1. Où?", "1. Où?", GOOD]
+    bench.replies = ["1. Où?", "1. Déjà?", GOOD]
     session = bench.sessions.start("Un café \U0001f600")
     bench.sessions.answer(session.id, "là")
     framed = bench.sessions.answer(session.id, "frame it")
