@@ -2,7 +2,7 @@
 # Phase 3 install (spec 24.1; R-30). Run as: sudo ./install-isolation.sh   (from deskadmin)
 # Only after Phase 0a passes and the Phase 1 services are installed (R-27). Idempotent.
 # It makes the folders the isolation layer needs, installs policy.yaml and the rendered Colima
-# config, and loads the four services. It never mounts the Owner's home into the VM.
+# config, and loads the five services. It never mounts the Owner's home into the VM.
 set -euo pipefail
 
 OWNER="${OWNER:-owner}"
@@ -24,10 +24,12 @@ mkdirp "$DATA_ROOT/work"         aitools aiwork   2770
 mkdirp "$DATA_ROOT/work/.scratch" aitools aiwork  2770
 mkdirp "$DATA_ROOT/cache"        aitools aiwork   2770
 mkdirp /var/aiplatform/egress    aiegress aitools 2750
+mkdirp /var/aiplatform/web       aiegress aiegress 755
 mkdirp /var/aiplatform/tools     aitools aitools  700
 mkdirp /var/aiplatform/docker    "$OWNER" aidocker 750
 mkdirp /var/log/aiplatform/tool-server  aitools  aitools  700
 mkdirp /var/log/aiplatform/egress-proxy aiegress aiegress 700
+mkdirp /var/log/aiplatform/web-lookup   aiegress aiegress 700
 
 if [[ ! -f /etc/aiplatform/policy.yaml ]]; then
   install -o root -g wheel -m 644 "$REPO/config/policy.yaml" /etc/aiplatform/policy.yaml
@@ -67,7 +69,7 @@ load_job() {  # domain source-plist installed-plist owner group
   launchctl print "$1/$label" >/dev/null 2>&1 || launchctl bootstrap "$1" "$3"
   echo "loaded $label"
 }
-for daemon in egress-proxy tool-server; do
+for daemon in egress-proxy web-lookup tool-server; do
   load_job system "$REPO/launchd/com.aiplatform.$daemon.plist" \
     "/Library/LaunchDaemons/com.aiplatform.$daemon.plist" root wheel
 done

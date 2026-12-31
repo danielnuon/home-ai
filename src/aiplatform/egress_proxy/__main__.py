@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8405)
     parser.add_argument("--control", type=Path, default=DEFAULT_CONTROL)
     parser.add_argument("--policy", type=Path, default=DEFAULT_PATH)
-    parser.add_argument("--allow-user", action="append", default=["aitools"])
+    parser.add_argument("--allow-user", action="append", default=["aitools", "aiegress"])
     parser.add_argument("--audit-socket", type=Path, default=AUDIT_SOCKET)
     args = parser.parse_args(argv)
     policy = load_policy(args.policy)
