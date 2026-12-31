@@ -139,9 +139,9 @@ lr1 to lr7 write it and connect it to the queue.
 - `local_review.py --root ~/home-ai/queue` prints the report: defects caught, false alarms and one
   row per task. The last valid line for an id counts.
 
-**No reviewer model can run yet.** The candidate is the 27B, which does not fit in memory
-beside the 35B coder. The nightly review window below swaps them. Until it is installed, no
-review task is made.
+The reviewer is the 27B, which does not fit in memory beside the 35B coder. The nightly review
+window below swaps them. Branches with a known defect and branches the frontier review took as is
+take turns, so both missed defects and false alarms are counted.
 
 ### The nightly review window
 
