@@ -103,3 +103,82 @@ def _audit_result(
 
     arms = comparison.assign_arms(ids, seed)
     return comparison.compare(arms, observations)
+
+
+def score_trial(
+    ids: Sequence[str],
+    seed: int,
+    findings: Mapping[str, Mapping[str, int]],
+    costs: Mapping[str, tuple[float, float]],
+) -> dict[str, object]:
+    """Score a trial by combining blinded counts with measured times.
+
+    Maps blinded case names to original IDs via audit_keys, pairs each
+    finding with its corresponding (model_s, wall_s) from *costs*, and
+    delegates to audit_result.
+
+    Args:
+        ids: Exactly twenty distinct, nonblank slice IDs.
+        seed: Seed for the private random number generator.
+        findings: Mapping from ``"case-01"`` through ``"case-20"`` to
+            dicts with keys blocking, fixes, survived.
+        costs: Mapping from original IDs to (model_s, wall_s) tuples.
+
+    Returns:
+        The aggregate dict from audit_result containing
+        ``"lean"``, ``"lifecycle"`` and ``"keep_lifecycle"``.
+
+    Raises:
+        ValueError: If any input is malformed, missing keys, has wrong
+            types, or overflows.
+    """
+    try:
+        return _score_trial(ids, seed, findings, costs)
+    except (ValueError, TypeError, OverflowError):
+        exc = ValueError("invalid trial")
+        exc.__suppress_context__ = True
+        raise exc from None
+
+
+def _score_trial(
+    ids: Sequence[str],
+    seed: int,
+    findings: Mapping[str, Mapping[str, int]],
+    costs: Mapping[str, tuple[float, float]],
+) -> dict[str, object]:
+    """Internal score logic without exception wrapping."""
+    key_map = audit_keys(ids, seed)
+
+    original_ids = set(ids)
+    expected_keys = {f"case-{i + 1:02d}" for i in range(20)}
+    if not isinstance(findings, Mapping):
+        raise ValueError("invalid trial")
+    if set(findings.keys()) != expected_keys:
+        raise ValueError("invalid trial")
+    if not isinstance(costs, Mapping):
+        raise ValueError("invalid trial")
+    if set(costs.keys()) != original_ids:
+        raise ValueError("invalid trial")
+
+    cases: dict[str, dict[str, int | float]] = {}
+    for case_id in expected_keys:
+        finding = findings[case_id]
+        if not isinstance(finding, Mapping):
+            raise ValueError("invalid trial")
+        if set(finding.keys()) != {"blocking", "fixes", "survived"}:
+            raise ValueError("invalid trial")
+        original_id = key_map[case_id]
+        if original_id not in costs:
+            raise ValueError("invalid trial")
+        cost = costs[original_id]
+        if not isinstance(cost, tuple) or len(cost) != 2:
+            raise ValueError("invalid trial")
+        cases[case_id] = {
+            "blocking": finding["blocking"],
+            "fixes": finding["fixes"],
+            "survived": finding["survived"],
+            "model_s": cost[0],
+            "wall_s": cost[1],
+        }
+
+    return audit_result(ids, seed, cases)
