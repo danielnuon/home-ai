@@ -33,7 +33,7 @@ CONTRACTS = {
     "validator": "d63d1f357ab7ba44",
     "gates": "6a86426711d553db",
     "heal": "1e31b1d08283613a",
-    "repo_map": "15df2bb502364bc1",
+    "repo_map": "29f5f5a107bbf09d",
     "verify_gates": "41647f7971982ef9",
     "export_privacy": "87019d02d04547d2",
     "local_review": "012eaa0ec1d2a276",

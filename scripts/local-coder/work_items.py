@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import review_proof
 import work_plan
 
 FOLDER = "work"
@@ -243,6 +244,24 @@ def failed_jobs(folder: Path, sha: object) -> list[str]:
     return jobs if all(isinstance(j, str) for j in jobs) else []
 
 
+def _local_verdict(review: object, sha: object) -> str:
+    """Only count a review on the current head, with any requested probes accounted for."""
+    if not isinstance(review, dict) or not isinstance(sha, str) or not sha:
+        return ""
+    if review.get("sha") != sha:
+        return ""
+    verdict = str(review.get("verdict") or "none")
+    if verdict != "approve":
+        return verdict
+    if review.get("blocks") is not False:
+        return "changes"
+    if review.keys() & {"version", "probes", "probe_result"} and not review_proof.approved(
+        review, sha
+    ):
+        return "none"
+    return verdict
+
+
 def facts(folder: Path, by_id: Mapping[str, Mapping[str, Any]], act: bool) -> work_plan.Facts:
     """What is true of one item now, for ``work_plan.decide``.
 
@@ -266,11 +285,7 @@ def facts(folder: Path, by_id: Mapping[str, Mapping[str, Any]], act: bool) -> wo
     review = (by_id.get(ids[-1]) or {}).get("local_review") if ids else None
     jobs = failed_jobs(folder, by_id[ids[-1]].get("sha")) if ids and ids[-1] in by_id else []
     ci = "" if not jobs else "fixable" if set(jobs) <= set(work_plan.CI_JOBS) else "other"
-    verdict = ""
-    if review and review.get("sha") and review["sha"] == by_id[ids[-1]].get("sha"):
-        verdict = str(review.get("verdict") or "none")
-        if verdict == "approve" and review.get("blocks") is not False:
-            verdict = "changes"
+    verdict = _local_verdict(review, by_id[ids[-1]].get("sha")) if ids and ids[-1] in by_id else ""
     return work_plan.Facts(
         cancelled=os.path.lexists(folder / CANCELLED),
         requirements=all(read_file(folder / f) is not None for f in (REQUIREMENTS, SHOWN)),

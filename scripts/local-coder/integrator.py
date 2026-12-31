@@ -24,6 +24,7 @@ from typing import Any
 
 import diffcheck
 import merge_policy
+import review_proof
 import seeded_review
 import work_items
 from github_client import GitHub
@@ -348,9 +349,7 @@ def _review_snapshot(path: Path) -> list[Task]:
     if not isinstance(rows, list):
         raise ValueError("expected a list of tasks")
     tasks = ready(rows)
-    approvals = sum(row.get("state") == "review" and row.get("review") == "approve" for row in rows)
-    if len(tasks) != approvals:
-        raise ValueError("incomplete approved task")
+    _check_approvals(rows, tasks)
     # Include rejected and inactive rows when detecting contradictory reviews.
     counts = Counter(row["id"] for row in rows if isinstance(row.get("id"), str))
     for task in tasks:
@@ -358,6 +357,16 @@ def _review_snapshot(path: Path) -> list[Task]:
         if counts[task.id] != 1:
             raise ValueError(f"ambiguous reviews for {task.id}")
     return tasks
+
+
+def _check_approvals(rows: list[dict[str, Any]], tasks: list[Task]) -> None:
+    """An exported mark alone is never sufficient evidence for an automated work item."""
+    approved = [r for r in rows if r.get("state") == "review" and r.get("review") == "approve"]
+    if len(tasks) != len(approved):
+        raise ValueError("incomplete approved task")
+    for row in approved:
+        if "work_item" in row and not review_proof.approved(row.get("local_review"), row["sha"]):
+            raise ValueError("work item lacks a current passing review")
 
 
 def _check_history(merges: list[dict[str, Any]]) -> None:
@@ -417,6 +426,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ledger", required=True)
     parser.add_argument("--patterns", required=True)
     parser.add_argument("--allow-r1", action="store_true")
+    parser.add_argument(
+        "--watch-main",
+        action="store_true",
+        help="stop after a merge or uncertain reply until the supervisor checks main again",
+    )
     args = parser.parse_args(argv)
 
     ledger = load_ledger(args.ledger)
@@ -438,12 +452,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     raised = False
     for task in tasks:
+        previous = len(ledger["merges"])
+        uncertain = False
         try:
             decision = step(task, gh, ledger, patterns, today, args.allow_r1)
             print(f"{task.id}: {decision.action} ({decision.reason})")  # noqa
         except (github_client.GitHubError, OSError) as exc:
-            print(f"{task.id}: {exc}")  # noqa
+            message = "I/O error" if args.watch_main and isinstance(exc, OSError) else str(exc)
+            print(f"{task.id}: {message}")  # noqa
             raised = True
+            uncertain = task.id in ledger["prs"]
         save_ledger(args.ledger, ledger)
+        if args.watch_main and (uncertain or len(ledger["merges"]) != previous):
+            break
 
     return 1 if raised else 0

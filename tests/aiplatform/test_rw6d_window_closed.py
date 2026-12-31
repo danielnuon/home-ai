@@ -17,7 +17,7 @@ GOOD = patch(_verdict_text("approve", [], []))
 
 def _review(q: Any) -> dict[str, Any]:
     """The review task the queue makes for ``a``."""
-    task: dict[str, Any] = tq.new_task("rv-a", {"job": "review"}, None)
+    task: dict[str, Any] = tq.new_task("rv-a", {"job": "review", "data_class": "public"}, None)
     task.update(reviews="a", review_sha=SHA, review_base=BASE, review_model="qwen3.6-27b")
     q.save(task, "queued")
     return task
