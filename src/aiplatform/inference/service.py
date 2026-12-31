@@ -337,10 +337,13 @@ class _Handler(BaseHTTPRequestHandler):
             if call_id:
                 service.running[call_id] = call
         try:
-            self._run(service, call)
+            payload = self._run(service, call)
         finally:
             with service.guard:
-                service.running.pop(call_id, None)
+                if service.running.get(call_id) is call:
+                    service.running.pop(call_id, None)
+            if payload is not None:
+                self._line(payload, call)
 
     def _control(self, body: dict[str, Any], call_id: str) -> None:
         """Answer ``/v1/cancel`` and ``/v1/mode``; a bad mode request raises ``ValueError``."""
@@ -375,7 +378,7 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             call.cancel.set()
 
-    def _run(self, service: WorkerService, call: Call) -> None:
+    def _run(self, service: WorkerService, call: Call) -> dict[str, Any]:
         timer = FirstWord()
         records: list[CallRecord] = []
 
@@ -387,15 +390,15 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             records = service.worker.run(call)
         except ContextTooLong as exc:
-            self._line({"error": "context_too_long", "message": str(exc)}, call)
+            return {"error": "context_too_long", "message": str(exc)}
         except NotLoaded as exc:
-            self._line({"error": "not_loaded", "message": str(exc)}, call)
+            return {"error": "not_loaded", "message": str(exc)}
         except Exception as exc:  # the engine failed; the caller hears it, the worker lives on
             log.exception("call failed")
             message = f"{type(exc).__name__}: {exc}"[:300]
-            self._line({"error": "engine_error", "message": message}, call)
+            return {"error": "engine_error", "message": message}
         else:
-            self._line({"records": [asdict(r) for r in records]}, call)
+            return {"records": [asdict(r) for r in records]}
         finally:
             service.note_first_word(call, timer, records)
 
