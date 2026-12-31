@@ -683,35 +683,35 @@ class VaultService:
             ]
         }
 
-    def _load_change(self, request: Json) -> changes.Change:
-        """The change a request names, after the passkey check for a restricted one."""
+    def _load_change(self, request: Json, *, nameless_too: bool) -> changes.Change:
+        """The change a request names, after the passkey check for a restricted one.
+
+        ``nameless_too`` asks for the passkey also when ``brain.changes`` keeps the paths back.
+        """
         change_id = _text(request, "change", 64)
         try:
             change = changes.load(self.root, change_id)
         except changes.ChangeError as exc:
             raise Refusal("refused", str(exc)) from None
-        if change.cls not in BRAIN_CLASSES and not self.stepped_up(request.get("proof")):
+        guarded = change.cls not in BRAIN_CLASSES or (nameless_too and self._nameless(change))
+        if guarded and not self.stepped_up(request.get("proof")):
             raise Refusal("step_up_required", "restricted notes need a passkey step-up")
         return change
 
     def _nameless(self, change: changes.Change) -> bool:
-        """Whether ``brain.changes`` keeps this change's paths back."""
-        newer = [c for c in changes.recent(self.root, BRAIN_CLASSES) if c.id > change.id]
-        rows = _changed_notes(self.root, [*newer, change])[-1]
-        return any(not row["rel"] for row in rows)
+        """Whether ``brain.changes`` shows no path for this change, or no longer lists it."""
+        found = changes.recent(self.root, BRAIN_CLASSES)
+        for listed, rows in zip(found, _changed_notes(self.root, found), strict=True):
+            if listed.id == change.id:
+                return any(not row["rel"] for row in rows)
+        return True  # Too old for the list: what hid it later may not be in there either.
 
     def brain_change(self, request: Json) -> Json:
         """One change with its notes' text before, after and today.
 
-        A change that ``brain.changes`` lists without paths needs the passkey like a restricted one.
+        A change that ``brain.changes`` lists without paths, or no longer lists, needs the passkey.
         """
-        change = self._load_change(request)
-        if (
-            change.cls in BRAIN_CLASSES
-            and self._nameless(change)
-            and not self.stepped_up(request.get("proof"))
-        ):
-            raise Refusal("step_up_required", "restricted notes need a passkey step-up")
+        change = self._load_change(request, nameless_too=True)
         return {
             "id": change.id,
             "at": change.at,
@@ -745,7 +745,7 @@ class VaultService:
 
     def brain_undo(self, request: Json) -> Json:
         """Take back one change to notes, which is itself a change that can be undone."""
-        change = self._load_change(request)
+        change = self._load_change(request, nameless_too=False)
         try:
             new = changes.undo(self.root, change.id, actor="owner", now=datetime.now(UTC))
         except changes.ChangeError as exc:
@@ -759,8 +759,12 @@ class VaultService:
         }
 
     def brain_forget(self, request: Json) -> Json:
-        """Remove one change's record and the text in it; the notes stay as they are."""
-        change = self._load_change(request)
+        """Remove one change's record and the text in it; the notes stay as they are.
+
+        Older changes to the same note may show their paths again, because this record was what
+        told that the note was in a restricted area. So that needs the passkey.
+        """
+        change = self._load_change(request, nameless_too=True)
         try:
             changes.forget(self.root, change.id)
         except changes.ChangeError as exc:

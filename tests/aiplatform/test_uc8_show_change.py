@@ -286,25 +286,74 @@ def test_jobs_forbidden(vault: VaultService) -> None:  # noqa: F811
     assert vault.handle(999, {"op": "brain.change", "change": "x"})["error"] == "forbidden"
 
 
+def _edit(
+    service: VaultService, second: int, rel: str, before: str | None, after: str | None
+) -> None:
+    """A recorded edit of an internal note."""
+    changes.commit(
+        service.root,
+        DataClass.INTERNAL,
+        (changes.Edit(rel, before, after),),
+        actor="owner",
+        kind="edit",
+        now=datetime(2030, 1, 1, 0, 0, second, tzinfo=UTC),
+    )
+
+
+def _hidden_later(service: VaultService) -> str:
+    """A note that is added, then put in a restricted area, then removed; its first text."""
+    seen, hidden = _note("note", "home-yard", "Plan"), _note("note", "health", "Plan")
+    _edit(service, 0, "notes/plan.md", None, seen)
+    assert _change(service, _changes(service)[0]["id"])["notes"][0]["after"] == seen
+    _edit(service, 1, "notes/plan.md", seen, hidden)
+    _edit(service, 2, "notes/plan.md", hidden, None)
+    return seen
+
+
+def test_forgetting_what_hides_a_change_needs_the_passkey(vault: VaultService) -> None:  # noqa: F811
+    """Without a proof the records that hide the first change stay, and it stays hidden."""
+    _hidden_later(vault)
+    vault.redeem_view_proof = lambda proof: proof == "good"
+    listed = [change["id"] for change in _changes(vault)]
+    for change_id in listed:
+        asked = {"op": "brain.forget", "change": change_id, "proof": "wrong"}
+        assert vault.handle(BRAIN, asked)["error"] == "step_up_required"
+    assert [change["id"] for change in _changes(vault)] == listed
+    assert _change(vault, listed[-1])["error"] == "step_up_required"
+    asked = {"op": "brain.forget", "change": listed[0], "proof": "good"}
+    assert vault.handle(BRAIN, asked)["ok"] is True
+
+
+def test_undoing_a_nameless_change_shows_nothing(vault: VaultService) -> None:  # noqa: F811
+    """An undo needs no proof there: its answer has no path, and the older change stays hidden."""
+    _hidden_later(vault)
+    listed = [change["id"] for change in _changes(vault)]
+    for change_id in listed[:2]:
+        undone = _undo(vault, change_id)
+        assert undone["ok"] is True
+        assert undone["notes"][0]["rel"] == ""
+    assert _change(vault, listed[-1])["error"] == "step_up_required"
+
+
+def test_a_change_too_old_for_the_list_needs_the_passkey(vault: VaultService) -> None:  # noqa: F811
+    """What hid it may be too old to be seen as well."""
+    seen = _hidden_later(vault)
+    first = _changes(vault)[-1]["id"]
+    for number in range(changes.RECENT_MAX):
+        _edit(vault, 3 + number, f"notes/other-{number}.md", None, seen)
+    assert first not in {change["id"] for change in _changes(vault)}
+    vault.redeem_view_proof = lambda proof: proof == "good"
+    for op in ("brain.change", "brain.forget"):
+        assert vault.handle(BRAIN, {"op": op, "change": first})["error"] == "step_up_required"
+    assert _change(vault, first, "good")["notes"][0]["after"] == seen
+
+
 def test_hidden_area_needs_the_passkey(vault: VaultService) -> None:  # noqa: F811
     """A change listed without its path shows neither path nor text without a proof.
 
     That holds for the older change too, from before the note was put in a restricted area.
     """
-    seen, hidden = _note("note", "home-yard", "Plan"), _note("note", "health", "Plan")
-    rel = "notes/plan.md"
-    steps = ((None, seen), (seen, hidden), (hidden, None))
-    for second, (before, after) in enumerate(steps):
-        changes.commit(
-            vault.root,
-            DataClass.INTERNAL,
-            (changes.Edit(rel, before, after),),
-            actor="owner",
-            kind="edit",
-            now=datetime(2030, 1, 1, 0, 0, second, tzinfo=UTC),
-        )
-        if second == 0:
-            assert _change(vault, _changes(vault)[0]["id"])["notes"][0]["after"] == seen
+    seen = _hidden_later(vault)
     vault.redeem_view_proof = lambda proof: proof == "good"
     listed = _changes(vault)
     assert len(listed) == 3
@@ -314,7 +363,7 @@ def test_hidden_area_needs_the_passkey(vault: VaultService) -> None:  # noqa: F8
             assert refused["error"] == "step_up_required"
             assert "lan" not in str(refused)
     shown = _change(vault, listed[-1]["id"], "good")
-    assert shown["notes"][0]["rel"] == rel
+    assert shown["notes"][0]["rel"] == "notes/plan.md"
     assert shown["notes"][0]["after"] == seen
 
 
