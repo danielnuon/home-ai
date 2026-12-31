@@ -58,6 +58,40 @@ def _validate_identity(
         raise ValueError("Mismatched identity")
 
 
+def _validate_source_records(
+    merges_list: list[merge_policy.MergeRecord],
+) -> None:
+    """Validate source records before building lookup sets.
+
+    Only accept nonblank str sha and item and bool reverted.
+    Reject duplicate SHA, duplicate item, repeated identical row
+    or ambiguous unrelated row via fixed ValueError without data.
+    """
+    seen_sha: set[str] = set()
+    seen_item: set[str] = set()
+    seen_rows: set[tuple[str, str]] = set()
+    for record in merges_list:
+        sha = record.sha
+        item = record.item
+        reverted = record.reverted
+        if not isinstance(sha, str) or not sha:
+            raise ValueError("Invalid source record")
+        if not isinstance(item, str) or not item:
+            raise ValueError("Invalid source record")
+        if not isinstance(reverted, bool):
+            raise ValueError("Invalid source record")
+        if sha in seen_sha:
+            raise ValueError("Invalid source record")
+        seen_sha.add(sha)
+        if item in seen_item:
+            raise ValueError("Invalid source record")
+        seen_item.add(item)
+        row_key = (sha, item)
+        if row_key in seen_rows:
+            raise ValueError("Invalid source record")
+        seen_rows.add(row_key)
+
+
 def marked(
     merges: Iterable[merge_policy.MergeRecord],
     targets: Iterable[tuple[str, str]],
@@ -82,6 +116,7 @@ def marked(
             or non-tuple target pair.
     """
     merges_list = list(merges)
+    _validate_source_records(merges_list)
     targets_list = list(targets)
 
     if not targets_list:
