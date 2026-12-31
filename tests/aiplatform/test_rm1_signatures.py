@@ -1,5 +1,6 @@
 """Tests for the signatures function in scripts/local-coder/repo_map.py."""
 
+import keyword
 import sys
 from pathlib import Path
 
@@ -158,7 +159,9 @@ def test_invalid_source_syntax_error() -> None:
 
 @settings(max_examples=100)
 @given(
-    st.from_regex(r"[a-zA-Z_][a-zA-Z0-9_]*", fullmatch=True).filter(lambda n: not n.startswith("_"))
+    st.from_regex(r"[a-zA-Z_][a-zA-Z0-9_]*", fullmatch=True).filter(
+        lambda n: not n.startswith("_") and not keyword.iskeyword(n)
+    )
 )
 def test_hypothesis_simple_name(name: str) -> None:
     """For generated valid identifiers not starting with '_',
