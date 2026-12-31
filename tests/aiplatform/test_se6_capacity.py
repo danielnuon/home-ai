@@ -1,9 +1,9 @@
 """Tests for plan_seeds capacity: two slots, one done, one more, then none."""
 
+import datetime
 import sys
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -38,12 +38,17 @@ def _make_change(
 
 
 def _patch_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Patch seeded_review.build to return a minimal change for any seed."""
+    """Give every seed a minimal change, and plan for one fixed day."""
+    real_due = tq.seeded_review.due
 
     def fake_build(s: tq.seeded_review.Seed, ref: str, git: Any) -> tq.seeded_review.Change:
         return _make_change()
 
-    patch.object(tq.seeded_review, "build", fake_build).start()
+    def fixed_due(seeds: Any, day: Any, known: Any, room: int) -> list[tuple[str, str]]:
+        return real_due(seeds, datetime.date(2027, 1, 5), known, room)
+
+    monkeypatch.setattr(tq.seeded_review, "build", fake_build)
+    monkeypatch.setattr(tq.seeded_review, "due", fixed_due)
 
 
 class TestPlanSeedsCapacity:
