@@ -4,7 +4,6 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,7 +22,6 @@ from control_center.backends.errors import (
 )
 from control_center.backends.mock.activity import simulate_activity
 from control_center.backends.protocols import Backends
-from control_center.backends.vault_client import AivaultVault
 from control_center.build import BuildStatus, PageStates, build_status, derive
 from control_center.build_export import publish_build
 from control_center.config import Config
@@ -146,9 +144,8 @@ def create_app(config: Config) -> FastAPI:
         ops_socket=ops_socket,
         engine_dir=config.engine_dir,
         queue_export=config.queue_export,
+        vault_socket=config.vault_socket,
     )
-    if live:  # the vault service where the config says
-        backends = replace(backends, vault=AivaultVault(config.vault_socket))
     # Page states follow the backends this Brain actually runs on (decision 250).
     states = derive(backends)
     started_at = datetime.now(UTC)
