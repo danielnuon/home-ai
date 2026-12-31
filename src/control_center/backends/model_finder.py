@@ -187,63 +187,66 @@ class FileFinder:
                 }
         return found_data
 
-    def _build_measured_data(self, measured: list[Any]) -> dict[str, Any]:
-        """Build measured data lookup.
+    def _build_measured_data(self, measured: list[Any]) -> dict[tuple[str, str], Any]:
+        """Build measured data lookup keyed by (family, model).
 
         Args:
             measured: The measured list from the report.
 
         Returns:
-            A dict of family -> measured info.
+            A dict of (family, model) -> measured info.
         """
-        measured_data: dict[str, Any] = {}
+        measured_data: dict[tuple[str, str], Any] = {}
         for row in measured:
             model = row[0]
             family = row[1]
             score = row[2]
-            decode_tps = row[3] if len(row) > 3 else 0.0
             _validate_score(score)
-            _validate_speed(decode_tps)
-            measured_data[family] = {
+            measured_data[(family, model)] = {
                 "model": model,
                 "score": score,
-                "tps": decode_tps,
             }
         return measured_data
 
     def _build_rows(
         self,
         complete: bool,
-        measured_data: dict[str, Any],
+        measured_data: dict[tuple[str, str], Any],
         found_data: dict[str, Any],
     ) -> list[FinderRow]:
         """Build rows for each family excluding EMBED.
 
         Args:
             complete: Whether the run is complete.
-            measured_data: The measured data lookup.
+            measured_data: The measured data lookup keyed by (family, model).
             found_data: The found data lookup.
 
         Returns:
             A list of FinderRow.
         """
-        families_order = [
-            Family.CONVERSE,
-            Family.REASON,
-            Family.CODE,
-            Family.REVIEW,
-            Family.EXTRACT,
-            Family.WRITE,
-            Family.VISION,
-        ]
+        families_order = [f for f in Family if f != Family.EMBED]
 
         rows: list[FinderRow] = []
         for family in families_order:
             family_name = family.value
+            # Skip families in neither lock.assignments nor the plan
+            in_lock = family in self._lock.assignments
+            in_plan = family_name in found_data
+            if not in_lock and not in_plan:
+                continue
+
             current_assignment = self._lock.assignments.get(family)
             current_model = current_assignment.model if current_assignment else ""
 
-            current_score, current_tps = self._get_current(family_name, measured_data)
+            current_score, current_tps = self._get_current(
+                family_name, measured_data, current_model
+            )
+
+            # Get current_tps from lock assignment
+            if current_assignment:
+                tps_val = current_assignment.decode_tps
+                current_tps = tps_val if tps_val != 0 else None
+
             found_model, found_score, found_tps = self._get_found(family_name, found_data)
 
             better = self._is_better(
@@ -272,24 +275,25 @@ class FileFinder:
     def _get_current(
         self,
         family_name: str,
-        measured_data: dict[str, Any],
+        measured_data: dict[tuple[str, str], Any],
+        current_model: str,
     ) -> tuple[float | None, float | None]:
         """Get current model info from measured data.
 
         Args:
             family_name: The family name.
-            measured_data: The measured data lookup.
+            measured_data: The measured data lookup keyed by (family, model).
+            current_model: The current model name for this family.
 
         Returns:
             A tuple of (current_score, current_tps).
         """
         current_score: float | None = None
         current_tps: float | None = None
-        if family_name in measured_data:
-            m = measured_data[family_name]
+        if current_model and (family_name, current_model) in measured_data:
+            m = measured_data[(family_name, current_model)]
             current_score = m["score"]
-            tps_val = m["tps"]
-            current_tps = tps_val if tps_val != 0 else None
+        # current_tps comes from the lock's decode_tps, not from measured data
         return current_score, current_tps
 
     def _get_found(
@@ -311,7 +315,7 @@ class FileFinder:
         found_tps: float | None = None
         if family_name in found_data:
             fd = found_data[family_name]
-            found_model = fd["model"]
+            found_model = _clean_name(fd["model"])
             found_score = fd["score"]
             found_tps = fd["tps"]
         return found_model, found_score, found_tps

@@ -397,3 +397,194 @@ class TestNoEMBED:
         assert result.available is True
         families_in_rows = [r.family for r in result.rows]
         assert "EMBED" not in families_in_rows
+
+
+class TestMultipleMeasuredPerFamily:
+    """Multiple measured rows per family: last one should not win."""
+
+    def test_last_model_wins_current_score(self, tmp_path: Path) -> None:
+        """One family has two measured rows, the current model at 0.9 first and another at 0.5 last.
+        The plan finds 0.7. current_score is 0.9 and better is False.
+        """
+        lock = standin_lock()
+        measured = [
+            ["standin-converse", "CONVERSE", 0.9],
+            ["some-other-model", "CONVERSE", 0.5],
+        ]
+        plan = {
+            "families": {
+                "CONVERSE": {"model": "standin-converse", "score": 0.7, "decode_tps": 50},
+            }
+        }
+        report = _make_report(measured=measured, plan=plan)
+        _write_report(tmp_path / "report.json", report)
+        finder = FileFinder(tmp_path / "report.json", lock)
+        result = finder.latest()
+
+        assert result.available is True
+        converse_row = next(r for r in result.rows if r.family == "CONVERSE")
+        # The current model is standin-converse (from lock), its score is 0.9
+        assert converse_row.current_score == 0.9
+        assert converse_row.found == "standin-converse"
+        assert converse_row.found_score == 0.7
+        # same model, so better is False
+        assert converse_row.better is False
+
+    def test_current_model_not_measured(self, tmp_path: Path) -> None:
+        """Only another model was measured for the family. current_score is None and better is False."""
+        lock = standin_lock()
+        measured = [
+            ["some-other-model", "CONVERSE", 0.5],
+        ]
+        plan = {
+            "families": {
+                "CONVERSE": {"model": "standin-converse", "score": 0.7, "decode_tps": 50},
+            }
+        }
+        report = _make_report(measured=measured, plan=plan)
+        _write_report(tmp_path / "report.json", report)
+        finder = FileFinder(tmp_path / "report.json", lock)
+        result = finder.latest()
+
+        assert result.available is True
+        converse_row = next(r for r in result.rows if r.family == "CONVERSE")
+        # standin-converse is not in measured, so current_score is None
+        assert converse_row.current_score is None
+        assert converse_row.found == "standin-converse"
+        assert converse_row.found_score == 0.7
+        assert converse_row.better is False
+
+
+class TestCurrentTPSFromLock:
+    """current_tps comes from the lock assignment's decode_tps, not from measured."""
+
+    def test_current_tps_from_lock(self, tmp_path: Path) -> None:
+        """current_tps comes from the lock (replace one assignment's decode_tps with 30)."""
+        from aiplatform.inference.families import Family
+        from aiplatform.inference.lock import Assignment, CatalogEntry, ModelsLock, PlanInfo
+
+        catalog = {
+            "standin-converse": CatalogEntry(
+                repo="standin/standin-converse",
+                revision="0" * 40,
+                sha256="0" * 64,
+                quant="4bit",
+                family_of_origin=Family.CONVERSE,
+                license="apache-2.0",
+                size_gb=1.0,
+                path="/var/aiplatform/data/models/standin-converse",
+                kv_bytes_per_token=20 * 1024,
+            ),
+        }
+        lock = ModelsLock(
+            catalog=catalog,
+            assignments={
+                Family.CONVERSE: Assignment(
+                    "standin-converse",
+                    decode_tps=30.0,
+                ),
+            },
+            resident_set=["standin-converse"],
+            specialists=[],
+            fallback="standin-converse",
+            plan=PlanInfo(
+                cdr_id="test",
+                in_effect_at="2026-01-01T00:00:00",
+                expected_switches_per_day=1.0,
+            ),
+        )
+        measured = [
+            ["standin-converse", "CONVERSE", 0.5],
+        ]
+        plan = {
+            "families": {
+                "CONVERSE": {"model": "standin-converse", "score": 0.6, "decode_tps": 100},
+            }
+        }
+        report = _make_report(measured=measured, plan=plan)
+        _write_report(tmp_path / "report.json", report)
+        finder = FileFinder(tmp_path / "report.json", lock)
+        result = finder.latest()
+
+        assert result.available is True
+        converse_row = next(r for r in result.rows if r.family == "CONVERSE")
+        # current_tps should come from the lock's decode_tps (30.0), not from measured
+        assert converse_row.current_tps == 30.0
+
+
+class TestControlCharAndMissingFamily:
+    """Control characters are cleaned and missing families are skipped."""
+
+    def test_control_char_in_found(self, tmp_path: Path) -> None:
+        """A control character is removed from found."""
+        lock = standin_lock()
+        measured = [
+            ["standin-converse", "CONVERSE", 0.5],
+        ]
+        plan = {
+            "families": {
+                "CONVERSE": {"model": "badmodel", "score": 0.6, "decode_tps": 100},
+            }
+        }
+        report = _make_report(measured=measured, plan=plan)
+        _write_report(tmp_path / "report.json", report)
+        finder = FileFinder(tmp_path / "report.json", lock)
+        result = finder.latest()
+
+        assert result.available is True
+        converse_row = next(r for r in result.rows if r.family == "CONVERSE")
+        # Control characters should be removed from found
+        assert "" not in converse_row.found
+        assert converse_row.found == "badmodel"
+
+    def test_missing_family_no_row(self, tmp_path: Path) -> None:
+        """A family missing from both the lock and the plan has no row."""
+        from aiplatform.inference.families import Family
+        from aiplatform.inference.lock import Assignment, CatalogEntry, ModelsLock, PlanInfo
+
+        # Create a minimal lock without VISION
+        catalog = {
+            "standin-converse": CatalogEntry(
+                repo="standin/standin-converse",
+                revision="0" * 40,
+                sha256="0" * 64,
+                quant="4bit",
+                family_of_origin=Family.CONVERSE,
+                license="apache-2.0",
+                size_gb=1.0,
+                path="/var/aiplatform/data/models/standin-converse",
+                kv_bytes_per_token=20 * 1024,
+            ),
+        }
+        minimal_lock = ModelsLock(
+            catalog=catalog,
+            assignments={Family.CONVERSE: Assignment("standin-converse")},
+            resident_set=["standin-converse"],
+            specialists=[],
+            fallback="standin-converse",
+            plan=PlanInfo(
+                cdr_id="test",
+                in_effect_at="2026-01-01T00:00:00",
+                expected_switches_per_day=1.0,
+            ),
+        )
+
+        measured = [
+            ["standin-converse", "CONVERSE", 0.5],
+        ]
+        plan = {
+            "families": {
+                "CONVERSE": {"model": "standin-converse", "score": 0.6, "decode_tps": 50},
+            }
+        }
+        report = _make_report(measured=measured, plan=plan)
+        _write_report(tmp_path / "report.json", report)
+        finder = FileFinder(tmp_path / "report.json", minimal_lock)
+        result = finder.latest()
+
+        assert result.available is True
+        families_in_rows = [r.family for r in result.rows]
+        # VISION is not in the lock nor in the plan, so it should not appear
+        assert "VISION" not in families_in_rows
+        # CONVERSE is in both, so it should appear
+        assert "CONVERSE" in families_in_rows
