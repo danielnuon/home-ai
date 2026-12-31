@@ -144,7 +144,7 @@ def run_triage(  # noqa: PLR0913, PLR0917
         A TriageReport with counts and requested review request keys.
     """
     rows = findings.register(repo, statuses=("open", "unconfirmed"))
-    selected_ids, _prior_dates = select_week(rows, triaged)
+    selected_ids, prior_dates = select_week(rows, triaged)
 
     real_count: int = 0
     doubted_count: int = 0
@@ -152,14 +152,15 @@ def run_triage(  # noqa: PLR0913, PLR0917
     unsent_count: int = 0
     checked: int = 0
     requested: list[str] = []
-    new_triaged: dict[str, str] = {}
+    new_triaged: dict[str, str] = dict(prior_dates)
+
+    rows_by_id = {r.id: r for r in rows}
 
     for eid in selected_ids:
         if stop():
             break
-        finding = findings.get(eid)
-        before = findings.get(eid)
-        messages = verdict_messages(finding)
+        before = rows_by_id[eid]
+        messages = verdict_messages(before)
         try:
             reply = ask(messages)
         except ValueError:

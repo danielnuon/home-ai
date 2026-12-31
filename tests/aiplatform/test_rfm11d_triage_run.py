@@ -490,3 +490,69 @@ def test_requested_holds_nonempty_writes_in_order() -> None:
     assert report.requested[0].startswith("RR-finding-")
     assert report.requested[1].startswith("RR-finding-")
     assert report.requested[0] != report.requested[1]
+
+
+def test_prior_dates_kept_and_stop_after_two() -> None:
+    """25 findings, 3 with prior dates, stop after 2 answers.
+
+    The report's triaged keeps every date select_week kept, has today for
+    the 2 answered, and the input mapping is unchanged.
+    """
+    findings = _make_findings()
+    # Create 25 findings
+    for i in range(25):
+        _make_finding(
+            findings,
+            f"ID{i:03d}",
+            "open",
+            location=f"src/app/main.py:{12 + i}",
+        )
+
+    # 3 findings have earlier dates in triaged
+    prior_dates_input = {
+        "ID000": "2025-12-01",
+        "ID001": "2025-12-02",
+        "ID002": "2025-12-03",
+    }
+    original_copy = dict(prior_dates_input)
+
+    call_count = 0
+
+    def ask(messages: list[dict[str, str]]) -> str:
+        nonlocal call_count
+        call_count += 1
+        return _make_reply(
+            real=True,
+            failing_test=f"src/app/main.py:{12 + call_count - 1}::test_foo",
+            recommendation="fix",
+        )
+
+    def stop() -> bool:
+        return call_count >= 2
+
+    report = run_triage(
+        findings=findings,
+        repo="demo",
+        ask=ask,
+        write_request=lambda k, v: "written",
+        stop=stop,
+        triaged=prior_dates_input,
+        today="2026-01-01",
+    )
+
+    # Input mapping is unchanged
+    assert prior_dates_input == original_copy
+
+    # 2 answers were made
+    assert report.checked == 2
+    assert report.real == 2
+
+    # select_week sorts by triaged.get(key, "") so empty-string entries come
+    # first (ID003, ID004), then date-sorted entries (ID000, ID001, ID002).
+    # The first 2 selected are ID003 and ID004, both get today.
+    # The 3 prior-date entries are kept in the report's triaged with their dates.
+    assert report.triaged["ID003"] == "2026-01-01"
+    assert report.triaged["ID004"] == "2026-01-01"
+    assert report.triaged["ID000"] == "2025-12-01"
+    assert report.triaged["ID001"] == "2025-12-02"
+    assert report.triaged["ID002"] == "2025-12-03"
