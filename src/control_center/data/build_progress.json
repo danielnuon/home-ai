@@ -693,19 +693,12 @@
         "detail": "Run at least 15 saved defects in isolation and report which ones the reviewer catches.",
         "evidence": "Factory F1 · se1–se6",
         "tasks": [
-          "se5-store-seed-result",
-          "se6a-isolate-review",
-          "se6b-index-call",
-          "se6c-queue-fixture",
-          "se6d-plan-night",
-          "se6e-ready-state",
-          "se6ft-ready-review",
-          "se6gt-rotation",
-          "se5et-write-boundary",
-          "se5gt-seed-identity",
-          "se7a-count-once",
-          "se7bt-brake-retries",
-          "se7ct-complete-window"
+          "se5ht-real-short-writes",
+          "se7d-malformed-records",
+          "se8a-wake-for-seeds",
+          "se8dt-night-only",
+          "se8et-all-known",
+          "se8ft-open-space"
         ]
       },
       {
@@ -735,16 +728,18 @@
         "detail": "The factory must merge ten low-risk items unaided, refuse a broken one and revert a forced failure.",
         "evidence": "Factory F1 · exit trial",
         "tasks": [
-          "df1e-recovery-evidence",
-          "df1f-recovery-request",
-          "df1h-recovery-step",
-          "df1it-pass-restart",
-          "df1st-watched-reply",
-          "df1tt-watch-success",
-          "df1ut-watch-entry",
-          "df1ot-probe-proof",
-          "df1pt-stale-approval",
-          "df1qt-snapshot-evidence"
+          "df1v-respect-identities",
+          "df1w-refuse-invalid-state",
+          "df1xt-recovery-matrix",
+          "df1y-recovery-baseline",
+          "df1z-mark-reverted",
+          "df1a2t-generic-refusal",
+          "df1b2t-zero-evidence",
+          "df1c2t-distinct-branches",
+          "df1d2t-paid-probes",
+          "df1e2t-failed-probe",
+          "df1h2t-plain-functions",
+          "df1i2t-pure-advice"
         ]
       },
       {
@@ -763,7 +758,10 @@
         "title": "Prove checks can stop a bad release",
         "state": "waiting",
         "detail": "Finish the test-first path and prove the quality brake trips and a broken page triggers a revert request.",
-        "evidence": "Factory F2 · validator trial"
+        "evidence": "Factory F2 · validator trial",
+        "tasks": [
+          "df2at-brake-journey"
+        ]
       },
       {
         "id": "comparison",
