@@ -118,27 +118,27 @@ spare jobs replace it, or a job that parked: run step 5 again with `--set spare`
 Clean up the drill's test and page afterwards. Record the ids, commits and times of all three in
 the private handoff before anyone calls stage F1 done.
 
-
 ## Independent checks for the ten factory merges
 
-Run this read-only command on a desktop in the repo checkout that includes this change,
-using the local-coder venv Python as elsewhere in this guide:
+This optional command counts the trial's merges. Run it as the owner, in a checkout that has it:
 
 ```bash
-~/home-ai/local-coder/.venv/bin/python3 scripts/local-coder/trial_evidence.py \
-  "$HOME/home-ai/queue/ledger.json"
+~/home-ai/local-coder/.venv/bin/python scripts/local-coder/trial_evidence.py ~/home-ai/queue/ledger.json
 ```
 
-Pass an optional second argument pointing to an existing private checks JSON file.
-The command prints a JSON object with fields `candidates` (eligible trial merges),
-`confirmed` (those independently verified), `remaining` (10 minus confirmed), and
-when run with only the ledger it shows zero confirmed. The checks file is a JSON
-array of objects with keys `pr` (positive integer), `sha` (the 40-char lowercase hex
-commit), `ci` (whether the PR CI passed on the merged head), and `unassisted` (no
-frontier build, review, or fix occurred). The reporter never contacts GitHub or uses
-credentials; its inputs must be checked separately, and the totals alone cannot prove
-the refusal or revert proofs. Missing or invalid files cause the command to fail.
-Never include a real SHA, path to private receipts, or token in the checks file.
+It prints `candidates` (low-risk trial merges in the ledger), `confirmed` (those somebody checked)
+and `remaining` (ten less the confirmed ones). The ledger alone confirms nothing. After checking a
+merge on GitHub, add it to a private JSON file and give that file as the second argument. It holds
+a list with one object per pull request:
+
+- `pr`: its number.
+- `sha`: the commit it became on `main`, all 40 characters. Not the branch's last commit.
+- `ci`: `true` when the pull request's CI passed on the commit that was merged.
+- `unassisted`: `true` when no frontier model built, reviewed, fixed or merged it.
+
+Keep that file out of the repository. The command reads the two files and nothing else: it uses no
+credentials and never asks GitHub. A missing or unclear file gives an error and no count. The count
+says nothing about the refusal and the undo, which need their own proof.
 
 ## Known limits of this trial
 
