@@ -197,6 +197,7 @@ def test_one_thread_continues_across_discord_and_web_chat_in_one_session() -> No
     sessions = e.store.sessions(thread_id)
     assert len(sessions) == 1
     assert sessions[0]["front_end"] == "both"
+    assert isinstance(e.words, StandInModel)
     last = prompt_text(e.words.prompts[-1])
     assert "garage clean-out" in last
     assert "recycling run" in last
@@ -262,6 +263,7 @@ def test_a_restricted_thread_continued_in_discord_holds_only_discord_level_conte
 
     levels = {s["detail_level"] for s in e.store.sessions(thread_id)}
     assert levels == {"full", "summary"}
+    assert isinstance(e.words, StandInModel)
     seen = "".join(prompt_text(p) for p in e.words.prompts[1:])
     assert "4417" not in seen
     assert "2,310" not in seen
@@ -281,6 +283,7 @@ def test_the_web_session_still_sees_everything_in_a_restricted_thread() -> None:
 
     e.loop.run(TurnRequest(thread_id, "What did I tell you?"))
 
+    assert isinstance(e.words, StandInModel)
     last = prompt_text(e.words.prompts[-1])
     assert "4417" in last
     assert "Any news?" in last
@@ -370,6 +373,7 @@ def test_a_session_hibernates_and_wakes_with_its_threads_summary() -> None:
 
     chat(e, "Fourth: what's left to do?", thread_id)
 
+    assert isinstance(e.words, StandInModel)
     woke = e.words.prompts[-1]
     assert "passport renewal" in woke.summary
     assert all("passport renewal" not in text for _, text in woke.recent_turns)
@@ -481,6 +485,7 @@ def test_atlas_speaks_from_its_persona_file() -> None:
     e = engine(settings=LoopSettings(persona_dir=REPO_DIR))
     chat(e, "Good morning")
 
+    assert isinstance(e.words, StandInModel)
     prompt = e.words.prompts[-1].role_prompt
     persona = load_persona(REPO_DIR / "po-1-atlas.md")
     assert prompt == f"{persona.prompt}\n\n{CHAT_RULES}"
@@ -492,6 +497,7 @@ def test_a_lead_without_a_persona_keeps_the_built_in_prompt() -> None:
     e = engine()
     chat(e, "Good morning", lead="spark")
 
+    assert isinstance(e.words, StandInModel)
     prompt = e.words.prompts[-1].role_prompt
     assert prompt == role_prompt("Spark", "Ideation Lead")
     assert prompt.endswith(QUALITY_RULES)
@@ -505,5 +511,6 @@ def test_a_broken_persona_file_does_not_stop_chat(tmp_path: Path, content: str |
     e = engine(settings=LoopSettings(persona_dir=tmp_path))
     chat(e, "Good morning")
 
+    assert isinstance(e.words, StandInModel)
     assert e.words.prompts[-1].role_prompt == role_prompt("Atlas", "Chief of Staff")
     assert {"event": "lead.persona_unreadable", "agent": "Atlas"} in e.audit.events
