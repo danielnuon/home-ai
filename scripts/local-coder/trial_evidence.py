@@ -1,89 +1,77 @@
-"""Distinct low-risk trial receipts for the run sheet."""
+"""Count the first factory trial's merges from the ledger and from checks made by hand.
+
+Offline accounting only: it reads two files and prints three numbers. It approves, merges and
+marks nothing, and its totals are only as good as the checks they were given.
+"""
 
 import json
 import math
 import re
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
 import integrator
+from work_items import read_file
 
-_TRIAL_RE = re.compile(r"^(trial-(?:0[1-9]|1[0-2]))(?:-(?:note|fix1|fix2))?$")
-_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+NEEDED = 10
+"""Merges the trial needs."""
+
+_FINAL_TASK = re.compile(r"(trial-(?:0[1-9]|1[0-2]))(?:-(?:note|fix1|fix2))?")
+"""The task that is merged for a trial item: its last one, or a fix after its review."""
+_SHA = re.compile(r"(?!0{40})[0-9a-f]{40}")
+_FLAGS = ("owner_tapped", "reverted", "escape")
 
 
-def _is_eligible(row: Mapping[str, object]) -> dict | None:
-    """Check one merge row and return a result dict or None."""
+def _is_sha(value: object) -> bool:
+    """Whether ``value`` is a full commit id that is not all zeros."""
+    return isinstance(value, str) and _SHA.fullmatch(value) is not None
+
+
+def _trial(row: Mapping[str, object]) -> str | None:
+    """The trial a merge counts for; None for other work, another risk or a set flag."""
     item = row.get("item")
-    if not isinstance(item, str):
+    match = _FINAL_TASK.fullmatch(item) if isinstance(item, str) else None
+    if match is None or row.get("risk") != "R0" or any(row.get(k) is not False for k in _FLAGS):
         return None
-    m = _TRIAL_RE.fullmatch(item)
-    if m is None:
-        return None
-    sha = row.get("sha")
-    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
-        return None
-    flags = row.get("owner_tapped"), row.get("reverted"), row.get("escape")
-    if flags != (False, False, False):
-        return None
-    if row.get("risk") != "R0":
-        return None
-    return {"item": item, "sha": sha, "trial_root": m.group(1)}
+    return match[1]
 
 
 def candidates(
     merges: Iterable[Mapping[str, object]],
     prs: Mapping[str, int],
 ) -> tuple[tuple[str, str, str, int], ...]:
-    """Return distinct eligible trial receipts from the merge ledger.
+    """The trial's low-risk merges that nobody tapped, reverted or found a fault in.
 
     Args:
-        merges: Iterable of merge-row mappings with keys ``sha``, ``item``,
-            ``risk``, ``owner_tapped``, ``reverted``, ``escape``.
-        prs: Mapping from task id to its PR number.
+        merges: The ledger's merges, oldest first.
+        prs: Task id to pull request number.
 
     Returns:
-        A tuple of ``(trial_id, task_id, sha, pr_number)`` in input order,
-        deduplicated by trial root, PR number and SHA.
+        ``(trial id, task id, commit, pull request)`` for each, in the given order.
 
     Raises:
-        ValueError: When a row is not a mapping, a duplicate identity is
-            found, or eligible proof is missing.
+        ValueError: A row is not a mapping, or such a merge has no valid commit or pull request,
+            or shares its trial, commit or pull request with another.
     """
-    seen_roots: set[str] = set()
-    seen_prs: set[int] = set()
-    seen_shas: set[str] = set()
-    results: list[tuple[str, str, str, int]] = []
-
+    seen: set[object] = set()
+    found: list[tuple[str, str, str, int]] = []
     for row in merges:
         if not isinstance(row, Mapping):
             raise ValueError("invalid trial receipts")
-
-        eligible = _is_eligible(row)
-        if eligible is None:
+        trial = _trial(row)
+        if trial is None:
             continue
-
-        item = eligible["item"]
-        sha = eligible["sha"]
-        trial_root = eligible["trial_root"]
-        pr_num = prs.get(item)
-
-        if pr_num is None or isinstance(pr_num, bool) or not isinstance(pr_num, int) or pr_num <= 0:
-            continue
-
-        if trial_root in seen_roots:
+        task, sha = str(row["item"]), row.get("sha")
+        number = prs.get(task)
+        if not _is_sha(sha) or type(number) is not int or number < 1:
             raise ValueError("invalid trial receipts")
-        if pr_num in seen_prs:
+        if seen & {trial, sha, number}:
             raise ValueError("invalid trial receipts")
-        if sha in seen_shas:
-            raise ValueError("invalid trial receipts")
-
-        seen_roots.add(trial_root)
-        seen_prs.add(pr_num)
-        seen_shas.add(sha)
-        results.append((trial_root, item, sha, pr_num))
-
-    return tuple(results)
+        seen |= {trial, sha, number}
+        found.append((trial, task, str(sha), number))
+    return tuple(found)
 
 
 def progress(
@@ -91,250 +79,134 @@ def progress(
     prs: Mapping[str, int],
     confirmations: Mapping[int, tuple[str, bool, bool]],
 ) -> dict[str, int]:
-    """Compute verified progress from trial merges and independent confirmations.
-
-    Calls candidates exactly once, then counts how many confirmed entries
-    match the candidate's SHA with both flags True.
+    """How many of the trial's merges somebody has checked.
 
     Args:
-        merges: Iterable of merge-row mappings.
-        prs: Mapping from task id to its PR number.
-        confirmations: Mapping from PR number to
-            ``(actual merged commit SHA, PR CI passed, no frontier intervention)``.
+        merges: The ledger's merges, oldest first.
+        prs: Task id to pull request number.
+        confirmations: Pull request number to ``(merged commit, its CI passed, no frontier model
+            helped)``.
 
     Returns:
-        A dict with keys ``"candidates"``, ``"confirmed"``, and ``"remaining"``.
+        ``candidates``, ``confirmed`` (same commit, both answers true) and ``remaining``.
 
     Raises:
-        ValueError: When a confirmation key is not a positive int (not bool) or
-            a confirmation value is not a tuple of a 40-char lowercase hex SHA
-            and two actual bools, with message "invalid trial confirmation".
+        ValueError: A confirmation has another shape, or :func:`candidates` refuses the merges.
     """
-    _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-
-    # Validate all confirmations first
-    for key, val in confirmations.items():
-        if isinstance(key, bool) or not isinstance(key, int) or key <= 0:
-            raise ValueError("invalid trial confirmation") from None
-        if not isinstance(val, tuple) or len(val) != 3:
-            raise ValueError("invalid trial confirmation") from None
-        sha, ci_passed, no_frontier = val
-        if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
-            raise ValueError("invalid trial confirmation") from None
-        if not isinstance(ci_passed, bool) or not isinstance(no_frontier, bool):
-            raise ValueError("invalid trial confirmation") from None
-
-    candidates_list = candidates(merges, prs)
-    total_candidates = len(candidates_list)
-
-    # Build lookup: pr_number -> sha from candidates
-    pr_to_sha: dict[int, str] = {}
-    for _trial_id, _task_id, sha, pr_num in candidates_list:
-        pr_to_sha[pr_num] = sha
-
-    # Count confirmed: exact SHA match and both flags True
-    confirmed = 0
-    for pr_num, (conf_sha, ci_passed, no_frontier) in confirmations.items():
-        if pr_num not in pr_to_sha:
-            continue
-        if pr_to_sha[pr_num] == conf_sha and ci_passed and no_frontier:
-            confirmed += 1
-
+    for number, check in confirmations.items():
+        if type(number) is not int or number < 1 or not isinstance(check, tuple) or len(check) != 3:
+            raise ValueError("invalid trial confirmation")
+        if not _is_sha(check[0]) or any(type(answer) is not bool for answer in check[1:]):
+            raise ValueError("invalid trial confirmation")
+    found = candidates(merges, prs)
+    confirmed = sum(confirmations.get(number) == (sha, True, True) for _, _, sha, number in found)
     return {
-        "candidates": total_candidates,
+        "candidates": len(found),
         "confirmed": confirmed,
-        "remaining": max(0, 10 - confirmed),
+        "remaining": max(0, NEEDED - confirmed),
     }
 
 
-def snapshot(ledger_text: str, checks_text: str | None = None) -> dict[str, int]:
-    """Parse a ledger and optional checks, then compute verified progress.
+def _finite(text: str) -> float:
+    """Refuse NaN, Infinity and a number too large for a float."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("not a finite number")
+    return value
 
-    Decodes bounded JSON strings to arguments of progress. Uses
-    ``json.loads(..., object_pairs_hook=integrator._unique_fields)`` for both,
-    rejects nonfinite constants. Ledger format as integrator.load_ledger with
-    exactly version, merges, prs and seeded. Validates version, fields and types
-    like that function and calls integrator._check_history(merges). checks_text
-    if present is a JSON list of EXACT dicts with pr, sha, ci, unassisted only.
-    Requires unique positive int pr excluding bool, does not coerce any field.
-    For omitted checks uses no confirmations. Passes {pr: (sha, ci, unassisted)}
-    to progress so its validation and eligibility rules decide. Returns its three
-    counts unchanged.
 
-    Args:
-        ledger_text: Bounded JSON string of the ledger.
-        checks_text: Optional bounded JSON string of checks list.
+def _decode(text: object) -> Any:
+    """Decode JSON that repeats no field and holds only finite numbers."""
+    if not isinstance(text, str):
+        raise ValueError("not text")
+    return json.loads(
+        text,
+        object_pairs_hook=integrator._unique_fields,
+        parse_float=_finite,
+        parse_constant=_finite,
+    )
 
-    Returns:
-        A dict with keys ``"candidates"``, ``"confirmed"``, and ``"remaining"``.
 
-    Raises:
-        ValueError: When input is invalid, with message "invalid trial snapshot".
-    """
-    try:
-        ledger = json.loads(ledger_text, object_pairs_hook=integrator._unique_fields)
-    except (json.JSONDecodeError, ValueError, OverflowError):
-        raise ValueError("invalid trial snapshot") from None
-
-    if not isinstance(ledger, dict):
-        raise ValueError("invalid trial snapshot") from None
-
-    # Validate ledger fields
-    if type(ledger.get("version")) is not int or ledger["version"] != integrator.LEDGER_VERSION:
-        raise ValueError("invalid trial snapshot") from None
+def _check_ledger(ledger: object) -> None:
+    """Hold the ledger to the rules of ``integrator.load_ledger``, and to exactly its fields."""
+    if not isinstance(ledger, dict) or set(ledger) != {"version", "merges", "prs", "seeded"}:
+        raise ValueError("invalid ledger")
+    merges, prs, seeded = ledger["merges"], ledger["prs"], ledger["seeded"]
+    if type(ledger["version"]) is not int or ledger["version"] != integrator.LEDGER_VERSION:
+        raise ValueError("unknown ledger version")
     if (
-        not isinstance(ledger.get("merges"), list)
-        or not isinstance(ledger.get("seeded"), list)
-        or not isinstance(ledger.get("prs"), dict)
-        or any(not isinstance(m, dict) for m in ledger["merges"])
-        or any(not isinstance(s, bool) for s in ledger["seeded"])
-        or any(type(n) is not int or n < 1 for n in ledger["prs"].values())
+        not isinstance(merges, list)
+        or not isinstance(prs, dict)
+        or not isinstance(seeded, list)
+        or any(not isinstance(row, dict) for row in merges)
+        or any(type(number) is not int or number < 1 for number in prs.values())
+        or any(type(result) is not bool for result in seeded)
     ):
-        raise ValueError("invalid trial snapshot") from None
-
-    # Check for nonfinite constants
-    _reject_nonfinite(ledger)
-
-    # Call _check_history on merges
-    try:
-        integrator._check_history(ledger["merges"])
-    except ValueError:
-        raise ValueError("invalid trial snapshot") from None
-
-    # Build confirmations from checks_text
-    confirmations: dict[int, tuple[str, bool, bool]] = {}
-    if checks_text is not None:
-        confirmations = _parse_checks(checks_text)
-    return progress(ledger["merges"], ledger["prs"], confirmations)
+        raise ValueError("invalid ledger fields")
+    integrator._check_history(merges)
 
 
-def _parse_checks(checks_text: str) -> dict[int, tuple[str, bool, bool]]:
-    """Parse and validate a checks JSON string.
-
-    Args:
-        checks_text: Bounded JSON string of a checks list.
-
-    Returns:
-        A dict mapping PR number to (sha, ci, unassisted).
-
-    Raises:
-        ValueError: When input is invalid, with message "invalid trial snapshot".
-    """
-    try:
-        checks = json.loads(checks_text, object_pairs_hook=integrator._unique_fields)
-    except (json.JSONDecodeError, ValueError, OverflowError):
-        raise ValueError("invalid trial snapshot") from None
+def _confirmations(checks: object) -> dict[int, tuple[str, bool, bool]]:
+    """The checks by pull request; :func:`progress` looks at the values."""
     if not isinstance(checks, list):
-        raise ValueError("invalid trial snapshot") from None
-
-    confirmations: dict[int, tuple[str, bool, bool]] = {}
-    seen_prs: set[int] = set()
+        raise ValueError("not a list")
+    found: dict[int, tuple[str, bool, bool]] = {}
     for check in checks:
-        _validate_check(check, seen_prs, confirmations)
-    return confirmations
+        if not isinstance(check, dict) or set(check) != {"pr", "sha", "ci", "unassisted"}:
+            raise ValueError("invalid check")
+        if type(check["pr"]) is not int or check["pr"] in found:
+            raise ValueError("invalid pull request")
+        found[check["pr"]] = (check["sha"], check["ci"], check["unassisted"])
+    return found
 
 
-def _validate_check(
-    check: object,
-    seen_prs: set[int],
-    confirmations: dict[int, tuple[str, bool, bool]],
-) -> None:
-    """Validate a single check dict.
-
-    Raises:
-        ValueError: When input is invalid, with message "invalid trial snapshot".
-    """
-    if not isinstance(check, dict):
-        raise ValueError("invalid trial snapshot") from None
-    if set(check.keys()) != {"pr", "sha", "ci", "unassisted"}:
-        raise ValueError("invalid trial snapshot") from None
-
-    pr = check["pr"]
-    if isinstance(pr, bool) or not isinstance(pr, int) or pr <= 0:
-        raise ValueError("invalid trial snapshot") from None
-    if pr in seen_prs:
-        raise ValueError("invalid trial snapshot") from None
-    seen_prs.add(pr)
-
-    sha = check["sha"]
-    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
-        raise ValueError("invalid trial snapshot") from None
-
-    ci = check["ci"]
-    if not isinstance(ci, bool):
-        raise ValueError("invalid trial snapshot") from None
-
-    unassisted = check["unassisted"]
-    if not isinstance(unassisted, bool):
-        raise ValueError("invalid trial snapshot") from None
-
-    _reject_nonfinite(check)
-    confirmations[pr] = (sha, ci, unassisted)
-
-
-def _reject_nonfinite(obj: object) -> None:
-    """Raise ValueError if obj contains any nonfinite numeric constants."""
-    if isinstance(obj, float):
-        if math.isinf(obj) or math.isnan(obj):
-            raise ValueError("invalid trial snapshot") from None
-    elif isinstance(obj, dict):
-        for val in obj.values():
-            _reject_nonfinite(val)
-    elif isinstance(obj, list):
-        for val in obj:
-            _reject_nonfinite(val)
-
-
-def _err() -> None:
-    """Print the error message to stderr."""
-    sys.stderr.write("Trial evidence unavailable.\n")
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Run the trial evidence counts command from the CLI.
+def snapshot(ledger_text: str, checks_text: str | None = None) -> dict[str, int]:
+    """The same counts from the text of the two files.
 
     Args:
-        argv: Command-line arguments; defaults to sys.argv[1:].
+        ledger_text: The factory's ledger, as JSON.
+        checks_text: A JSON list of ``{"pr", "sha", "ci", "unassisted"}``; None for no checks.
 
     Returns:
-        0 on success, 2 on any error.
+        The result of :func:`progress`.
+
+    Raises:
+        ValueError: Either text is not acceptable. The message never quotes it.
     """
-    import sys
-    from pathlib import Path
-
-    from work_items import read_file
-
-    if argv is None:
-        argv = sys.argv[1:]
-
-    if len(argv) < 1 or len(argv) > 2:
-        _err()
-        return 2
-
-    for arg in argv:
-        if arg.startswith("-") or not arg:
-            _err()
-            return 2
-
-    ledger_text = read_file(Path(argv[0]))
-    if ledger_text is None:
-        _err()
-        return 2
-
-    checks_text: str | None = None
-    if len(argv) == 2:
-        checks_text = read_file(Path(argv[1]))
-        if checks_text is None:
-            _err()
-            return 2
-
     try:
-        result = snapshot(ledger_text, checks_text)
-    except ValueError:
-        _err()
-        return 2
+        ledger = _decode(ledger_text)
+        _check_ledger(ledger)
+        checks = {} if checks_text is None else _confirmations(_decode(checks_text))
+        return progress(ledger["merges"], ledger["prs"], checks)
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError("invalid trial snapshot") from None
 
-    sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
+
+def _read(argv: Sequence[str]) -> list[str]:
+    """The text of the one or two files named."""
+    if not 1 <= len(argv) <= 2 or any(not name or name.startswith("-") for name in argv):
+        raise ValueError("expected LEDGER [CHECKS]")
+    texts = [read_file(Path(name)) for name in argv]
+    if None in texts:
+        raise ValueError("unreadable file")
+    return [text for text in texts if text is not None]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Print the counts as one line of JSON.
+
+    Args:
+        argv: ``LEDGER [CHECKS]``; the command line when None.
+
+    Returns:
+        0, or 2 when a file is missing or not acceptable.
+    """
+    try:
+        counts = snapshot(*_read(sys.argv[1:] if argv is None else argv))
+    except (ValueError, OSError):
+        sys.stderr.write("Trial evidence unavailable.\n")
+        return 2
+    sys.stdout.write(json.dumps(counts, sort_keys=True) + "\n")
     return 0
 
 

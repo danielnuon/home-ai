@@ -152,56 +152,66 @@ class TestSha:
     def test_uppercase_sha_rejected(self) -> None:
         """Uppercase hex SHA is rejected."""
         merges = [_row(sha="A" * 40)]
-        assert trial_evidence.candidates(merges, {"trial-01": 1}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": 1})
 
     def test_short_sha_rejected(self) -> None:
         """Short SHA is rejected."""
         merges = [_row(sha="a" * 39)]
-        assert trial_evidence.candidates(merges, {"trial-01": 1}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": 1})
 
     def test_long_sha_rejected(self) -> None:
         """Long SHA is rejected."""
         merges = [_row(sha="a" * 41)]
-        assert trial_evidence.candidates(merges, {"trial-01": 1}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": 1})
 
     def test_sha_with_trailing_newline_rejected(self) -> None:
         """SHA with trailing newline is rejected."""
         merges = [_row(sha="a" * 40 + "\n")]
-        assert trial_evidence.candidates(merges, {"trial-01": 1}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": 1})
 
     def test_non_string_sha_rejected(self) -> None:
         """Non-string SHA is rejected."""
         merges = [_row(sha=123)]
-        assert trial_evidence.candidates(merges, {"trial-01": 1}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": 1})
 
     def test_missing_sha_rejected(self) -> None:
         """Missing SHA is rejected."""
         merges = [_row(sha=None)]
-        assert trial_evidence.candidates(merges, {"trial-01": 1}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": 1})
 
 
 class TestPrs:
     """Bool or missing PR."""
 
-    def test_missing_pr_excluded(self) -> None:
-        """Missing PR excludes the row."""
+    def test_missing_pr_refused(self) -> None:
+        """Missing PR is refused."""
         merges = [_row()]
-        assert trial_evidence.candidates(merges, {}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {})
 
-    def test_bool_pr_excluded(self) -> None:
-        """Bool PR value is excluded."""
+    def test_bool_pr_refused(self) -> None:
+        """Bool PR value is refused."""
         merges = [_row()]
-        assert trial_evidence.candidates(merges, {"trial-01": True}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": True})
 
-    def test_zero_pr_excluded(self) -> None:
-        """Zero PR is excluded (must be positive)."""
+    def test_zero_pr_refused(self) -> None:
+        """Zero PR is refused (must be positive)."""
         merges = [_row()]
-        assert trial_evidence.candidates(merges, {"trial-01": 0}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": 0})
 
-    def test_negative_pr_excluded(self) -> None:
-        """Negative PR is excluded."""
+    def test_negative_pr_refused(self) -> None:
+        """Negative PR is refused."""
         merges = [_row()]
-        assert trial_evidence.candidates(merges, {"trial-01": -1}) == ()
+        with pytest.raises(ValueError, match=r"^invalid trial receipts$"):
+            trial_evidence.candidates(merges, {"trial-01": -1})
 
     def test_valid_pr_accepted(self) -> None:
         """Valid positive int PR is accepted."""
