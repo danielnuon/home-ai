@@ -260,8 +260,9 @@ def test_check_values_note_done_with_key() -> None:
 
 def test_check_values_kind_note_delete() -> None:
     """The kind note.delete is refused."""
-    with pytest.raises(KeyError):
+    with pytest.raises(EditError) as exc:
         check_values("note.delete", {}, ["home"])
+    assert str(exc.value) == "That isn't a change Atlas can suggest."
 
 
 # ── changed_text ──────────────────────────────────────────────────────
