@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
 import review_window
+import seeded_review
 import task_queue as tq
 
 
@@ -96,3 +97,24 @@ def test_merged_work_with_a_frontier_verdict_waits(tmp_path: Path) -> None:
 def test_the_time_is_the_macs_wall_clock(tmp_path: Path) -> None:
     """Local time without a zone, which the settings use."""
     assert _window(tmp_path)._now().tzinfo is None
+
+
+@pytest.fixture(autouse=True)
+def _monkeypatch_load_seeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Return no seeds so the seeded_review catalog is empty by default."""
+    monkeypatch.setattr(seeded_review, "load_seeds", lambda root: [])
+
+
+def test_seeds_fill_empty_queue(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A window on an empty queue returns True when seeded reviews are available."""
+    monkeypatch.setattr(
+        seeded_review,
+        "load_seeds",
+        lambda root: [
+            seeded_review.Seed(id="s1", path="a.py", hide=(), diff=""),
+            seeded_review.Seed(id="s2", path="b.py", hide=(), diff=""),
+            seeded_review.Seed(id="s3", path="c.py", hide=(), diff=""),
+        ],
+    )
+    window = _window(tmp_path)
+    assert window._waiting() is True
