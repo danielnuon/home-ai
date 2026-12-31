@@ -55,7 +55,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-        response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
+        # Only Brain's own page may ask for the microphone, for speaking in Chat.
+        response.headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=(self)"
         return response
 
 

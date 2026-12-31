@@ -78,7 +78,13 @@ test("a connection's sheet shows its scopes, expiry and last push, and disconnec
 });
 
 test("adding a stock voice takes one tap and needs no passkey", async () => {
-  const { sent } = mockBackend(["GET /voice", "GET /settings", "POST /voice/profiles"]);
+  const { sent } = mockBackend([
+    "GET /build",
+    "GET /speech",
+    "GET /voice",
+    "GET /settings",
+    "POST /voice/profiles",
+  ]);
   renderPage(<Voice />);
 
   await userEvent.click(await screen.findByRole("button", { name: "Add a voice" }));

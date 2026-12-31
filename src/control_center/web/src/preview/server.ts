@@ -14,11 +14,13 @@ import * as records from "./records";
 import * as chat from "./chat";
 import * as memory from "./memory";
 import * as ops from "./ops";
+import * as speech from "./speech";
 import * as shell from "./shell";
 import * as status from "./status";
 import { buildToday } from "./today";
 import * as personas from "./personas";
 import * as ideas from "./ideas";
+import * as media from "./media";
 import * as vault from "./vault";
 import * as work from "./work";
 import type { MockWorld } from "./world";
@@ -75,6 +77,9 @@ const GET: Record<string, Handler> = {
   "/idea-chats/:id": (_w, c) => ideas.ideaView(p(c, "id")),
   "/requests": () => ideas.requestList(),
   "/requests/:id": (_w, c) => ideas.requestView(p(c, "id")),
+  "/media": () => media.mediaPage(),
+  "/speech": () => speech.overview(),
+  "/model-finder": () => media.modelFinder(),
   "/personas": () => personas.personasOverview(),
   "/personas/:id": (_w, c) => personas.persona(p(c, "id")),
   "/build-progress": (w) => w.fixtures.build_progress,
@@ -295,6 +300,12 @@ const POST: Record<string, Handler> = {
   "/capture/file": (_w, c) =>
     vault.fileCapture(c.body as components["schemas"]["FileCaptureRequest"]),
   "/capture/jobs": () => vault.startJob(),
+  "/speech/transcribe": () => ({ text: "Remind me to water the plants." }),
+  "/speech/speak": (_w, c) => speech.speak(String(c.body.text ?? "")),
+  "/media/pictures": (_w, c) => media.makePicture(c.body as unknown as media.Ask),
+  "/media/pictures/:id/cancel": (_w, c) => media.cancelPicture(p(c, "id")),
+  "/media/pictures/:id/delete": (_w, c) => media.deletePicture(p(c, "id")),
+  "/media/pictures/:id/restore": (_w, c) => media.restorePicture(p(c, "id")),
   "/idea-chats": (_w, c) => ideas.startIdea(str(c.body.text)),
   "/idea-chats/:id/answer": (_w, c) => ideas.answerIdea(p(c, "id"), str(c.body.text)),
   "/idea-chats/:id/frame": (_w, c) => ideas.frameIdea(p(c, "id")),

@@ -16,6 +16,7 @@ def settings(now: datetime) -> list[Setting]:
         *_token_settings(),
         *_privacy_settings(),
         *_call_settings(now),
+        *_speech_settings(),
         *_operation_settings(now),
         *_resource_settings(),
     ]
@@ -282,6 +283,54 @@ def _call_settings(now: datetime) -> list[Setting]:
             value="off",
             default="off",
             owner_page="voice",
+        ),
+    ]
+
+
+def _speech_settings() -> list[Setting]:
+    """Speaking in Chat: free choices, because none of them sends anything off the Mac."""
+
+    def choice(key: str, label: str, note: str, choices: list[str], default: str) -> Setting:
+        return Setting(
+            key=f"speech.{key}",
+            label=label,
+            note=note,
+            category="Voice",
+            kind="choice",
+            value=default,
+            default=default,
+            choices=choices,
+            owner_page="voice",
+        )
+
+    return [
+        choice(
+            "voice",
+            "Reading voice",
+            "Who reads replies aloud",
+            ["heart", "bella", "michael", "george"],
+            "heart",
+        ),
+        choice(
+            "speed",
+            "Reading speed",
+            "How fast replies are read",
+            ["slower", "normal", "faster"],
+            "normal",
+        ),
+        choice(
+            "answer_aloud",
+            "Answer out loud when I speak",
+            "Typed messages still get a silent reply",
+            ["off", "on"],
+            "on",
+        ),
+        choice(
+            "send_unchecked",
+            "Send without checking",
+            "Off: you see the words before they go",
+            ["off", "on"],
+            "off",
         ),
     ]
 
