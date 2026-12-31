@@ -20,12 +20,24 @@ _FIRST = ("running", "blocked", "review", "pending")
 """The states Atlas is asked about most, in this order; the others follow."""
 _NEWEST = ("blocked", "review")
 """Long lists of which Atlas gets only the first rows, so those are what just happened."""
-HELD = "Put on hold by hand. It did not fail, and nobody wrote down why."
+HELD = "On hold by hand."
 
 
 def _iso(time: datetime | None) -> str:
     """The time as ISO text, or ``""``."""
     return time.isoformat() if time else ""
+
+
+def _age(time: datetime | None, report: datetime | None) -> str:
+    """How long before the report this was, in words; the model has no clock to work it out."""
+    if time is None or report is None:
+        return ""
+    minutes = max(int((report - time).total_seconds() // 60), 0)
+    for size, unit in ((1440, "day"), (60, "hour"), (1, "minute")):
+        if minutes >= size:
+            count = minutes // size
+            return f"{count} {unit}{'s' if count > 1 else ''} before this report"
+    return "just before this report"
 
 
 def _rank(task: QueueTask) -> int:
@@ -41,13 +53,13 @@ def _ordered(tasks: list[QueueTask]) -> list[QueueTask]:
     return sorted(recent + [task for task in tasks if task.state not in _NEWEST], key=_rank)
 
 
-def _task(task: QueueTask) -> BuildTask:
+def _task(task: QueueTask, report: datetime | None) -> BuildTask:
     """One task, with why it waits or the note of its last step."""
     why = task.waiting if task.state == "pending" else task.note
-    if task.held and not why:
-        why = HELD
+    if task.held:
+        why = f"{HELD} Its last note: {why}" if why else f"{HELD} The queue has no note on it."
     return BuildTask(
-        task.id, task.title, task.state, why or "", task.data_class, _iso(task.updated)
+        task.id, task.title, task.state, why or "", task.data_class, _age(task.updated, report)
     )
 
 
@@ -69,8 +81,8 @@ def build_report(jobs: LocalQueue, requests: Requests, plan: BuildProgress) -> B
         updated=_iso(queue.updated),
         stale=queue.stale,
         workers=queue.workers,
-        counts=dict(queue.counts),
-        tasks=tuple(_task(task) for task in _ordered(queue.tasks)),
+        counts=dict(queue.counts | (queue.build_counts or {})),
+        tasks=tuple(_task(task, queue.updated) for task in _ordered(queue.tasks)),
         requests=tuple(
             BuildRequest(row.id, row.title, row.state, row.note)
             for row in (asked.requests if asked.available else [])

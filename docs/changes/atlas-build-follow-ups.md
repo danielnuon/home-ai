@@ -5,6 +5,9 @@ saw what the build report had shown.
 
 - What `pipeline.status` showed for the last reply stays in view for the next question
   (`lead_loop.FOLLOW_UP_TOOLS`). No other tool's results do: outside text must not reach a turn that
-  didn't ask for it.
-- Lists say how many tasks there are and how many are listed, and stuck work comes newest first.
-- A task on hold says that it didn't fail, and an unknown id gets an answer in words.
+  didn't ask for it. It is gone after ten minutes, when the answer was stopped, or when the thread's
+  lead may not use the tool.
+- Lists open with a sentence on how many tasks there are in all and which are listed. The numbers are
+  the queue's own (`build_counts`), because the export has room for 600 tasks. Stuck work and work to
+  check come newest first, and ages are given in words.
+- A task on hold says so before its last note, and an unknown id gets an answer in words.

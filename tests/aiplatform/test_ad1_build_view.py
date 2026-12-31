@@ -245,7 +245,7 @@ class TestListViews:
         report = _report(tasks=tasks)
         result = answer(report, "waiting")
         assert len(result["tasks"]) == 12
-        assert (result["total"], result["listed"]) == (15, 12)
+        assert result["size"].startswith("15 in all, waiting to start. Only the 12 ")
 
 
 # ── item ────────────────────────────────────────────────────────────────────
