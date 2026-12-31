@@ -566,6 +566,13 @@ class TestAtlasVerdictBinding:
             ],
         )
         rows = [_make_row("my-task", sha=VALID_SHA, work_item="atlas-something")]
+        rows[0]["local_review"] = {
+            "sha": VALID_SHA,
+            "verdict": "approve",
+            "blocks": False,
+            "findings": [],
+            "probes": 0,
+        }
         status_path = tmp_path / "status.json"
         _write_status(status_path, rows)
         result = integrator._review_snapshot(status_path)
