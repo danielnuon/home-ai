@@ -4,7 +4,7 @@
     "phase": "2",
     "slice": "2.1",
     "title": "Make the local factory build and check its own work",
-    "note": "Mini drafts changes and runs checks; its reviewer is advisory and unattended merges still need approval and a recovery trial."
+    "note": "The mini drafts changes and runs checks. Its reviewer is advisory. Unattended merges still need approval and a recovery trial."
   },
   "next": [
     "Local review calibration",
@@ -13,7 +13,11 @@
     "Planner replay",
     "The 72-hour trial with five requests",
     "Phase 2 validation before cleanup",
-    "Scoped access, Owner enablement and a supervised trial remain"
+    "Phase 2 job pickup",
+    "Note search",
+    "Backup verification",
+    "Migration dry run",
+    "Check editing and restricted access on installed Brain"
   ],
   "phases": [
     {
@@ -502,8 +506,6 @@
           "ia1b-blank-idea",
           "ia2-session-recent",
           "rfi5a-local-answer",
-          "rfi5bt-frame-and-save",
-          "rfi5ct-outbox-errors",
           "rfi5dt-no-phantom"
         ],
         "finish": "done"
