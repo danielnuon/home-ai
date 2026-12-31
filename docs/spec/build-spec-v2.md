@@ -778,10 +778,10 @@ Chat had no web tool. `web.research` was a name in the policy with nothing behin
 ### 17.2 What can leave the Mac
 
 - Search words written only from the Owner's last message and up to two before it. The writer never sees a note, a tool result, a summary or a reply of Atlas's, so nothing Atlas has read can end up in a search. For another try it is told its earlier searches and nothing about what the pages said.
-- Addresses to open: only ones a search returned or the Owner typed. The search company opens the page, so its site never sees the Mac. A typed address goes through the scrubber first.
+- Addresses to open: only ones a search returned or the Owner typed. The search company opens the page, so its site never sees the Mac. A typed address goes through the scrubber first, and one on a private network, such as Brain's own, is refused.
 - For weather, a town's name and position. The home town is in a file on the Mac, set at the desk; it joins a search such as "plumber near me" only when the Owner switched that on there. No device location is used.
 - The daemon refuses a query the scrubber (§4.3) finds an email, phone, address, account number or key in, and one over 120 characters. A `restricted` chat gets no lookup at all.
-- The Owner sees every search under the reply. The audit log records that a lookup happened, not what it was.
+- The Owner sees every search under the reply, also when it failed, or the reply was empty or stopped. **Stop** ends a lookup: a request already under way finishes, and no other follows. The audit log records that a lookup happened, not what it was.
 
 ### 17.3 What a page can do
 
@@ -792,7 +792,7 @@ Nobody can promise that a model never falls for a planted instruction. So the de
 - **On its own.** When the reader reports orders, all it said is dropped and each page is read alone; the bad one is left out. An opened page is always read alone. A page can't speak for another.
 - **No say in the next step.** No word from a page gets into a search, and an address inside a page is never opened.
 - **No action after a lookup.** For the rest of that turn Atlas keeps only tools that read (`lead_web.AFTER_LOOKUP`); a new tool is off there until someone adds it. Later turns keep Atlas's own reply but not the results, and changes wait for the Owner's approval (§15).
-- **Links.** A page could get Atlas to write a link with something from a note in its address, and one tap would send it. So every link a model writes loses its `https:` and shows as words, unless the Owner typed it or it was already a source in that chat. Atlas never sees the addresses; code adds them.
+- **Links.** A page could get Atlas to write a link with something from a note in its address, and one tap would send it. So every link a model writes loses its `https:` and shows as words, unless the Owner typed it or it was already a source in that chat. Atlas never sees the addresses; code adds them, and takes them out again when an earlier reply goes back into its prompt.
 - **Tested before it is switched on.** 24 made-up results, 20 of them with planted instructions, run three times each on the real model (`corpus_eval.py`). Every one has to pass at the desk, and again after a change of model or prompt.
 
 ### 17.4 Where it goes
