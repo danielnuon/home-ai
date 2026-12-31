@@ -1,16 +1,23 @@
 {
-  "updated": "2026-12-29",
+  "updated": "2026-12-31",
   "focus": {
     "phase": "2",
     "slice": "2.1",
-    "title": "Connecting Brain, vault notes and the local queue",
-    "note": "Phase 2 is in progress. Job pickup, note search and migration checks are the next steps for everyday use."
+    "title": "Make the local factory build and check its own work",
+    "note": "The mini drafts changes and runs checks. Its reviewer is advisory. Unattended merges still need approval and a recovery trial."
   },
   "next": [
-    "Finish job pickup, note search and idea handoff",
-    "Verify a vault backup before the migration dry run and count check",
-    "Check editing and restricted access in the installed Brain",
-    "Validate the local factory before tuning and cleanup"
+    "Local review calibration",
+    "Safe rollback",
+    "Ten unaided low-risk merges",
+    "Planner replay",
+    "The 72-hour trial with five requests",
+    "Phase 2 validation before cleanup",
+    "Phase 2 job pickup",
+    "Note search",
+    "Backup verification",
+    "Migration dry run",
+    "Check editing and restricted access on installed Brain"
   ],
   "phases": [
     {
@@ -499,8 +506,6 @@
           "ia1b-blank-idea",
           "ia2-session-recent",
           "rfi5a-local-answer",
-          "rfi5bt-frame-and-save",
-          "rfi5ct-outbox-errors",
           "rfi5dt-no-phantom"
         ],
         "finish": "done"
@@ -692,7 +697,22 @@
           "se6a-isolate-review",
           "se6b-index-call",
           "se6c-queue-fixture",
-          "se6d-plan-night"
+          "se6d-plan-night",
+          "se6e-ready-state",
+          "se6ft-ready-review",
+          "se6gt-rotation",
+          "se5et-write-boundary",
+          "se5gt-seed-identity",
+          "se7a-count-once",
+          "se7bt-brake-retries",
+          "se7ct-complete-window",
+          "se5ht-real-short-writes",
+          "se7d-malformed-records",
+          "se8a-wake-for-seeds",
+          "se8dt-night-only",
+          "se8et-all-known",
+          "se8ft-open-space",
+          "se8g-result-doc"
         ]
       },
       {
@@ -710,7 +730,7 @@
         "scope": "full",
         "title": "Prepare protected automatic merges",
         "state": "waiting",
-        "detail": "The Owner needs to configure the required check, scoped access and factory schedule at the desk.",
+        "detail": "Required PRs and CI on main are already configured. Scoped access, Owner enablement and a supervised trial remain.",
         "evidence": "Factory F1 · P-6"
       },
       {
@@ -720,7 +740,30 @@
         "title": "Prove low-risk changes can merge safely",
         "state": "waiting",
         "detail": "The factory must merge ten low-risk items unaided, refuse a broken one and revert a forced failure.",
-        "evidence": "Factory F1 · exit trial"
+        "evidence": "Factory F1 · exit trial",
+        "tasks": [
+          "df1e-recovery-evidence",
+          "df1f-recovery-request",
+          "df1h-recovery-step",
+          "df1it-pass-restart",
+          "df1st-watched-reply",
+          "df1ut-watch-entry",
+          "df1v-respect-identities",
+          "df1w-refuse-invalid-state",
+          "df1xt-recovery-matrix",
+          "df1y-recovery-baseline",
+          "df1z-mark-reverted",
+          "df1a2t-generic-refusal",
+          "df1b2t-zero-evidence",
+          "df1c2t-distinct-branches",
+          "df1h2t-plain-functions",
+          "df1j2t-real-subject",
+          "df1k2t-refusal-subject",
+          "df1l2t-stale-subject",
+          "df1m2t-partial-review",
+          "df1n2t-verdict-recheck",
+          "df1o2t-probe-limits"
+        ]
       },
       {
         "id": "validator",
@@ -738,7 +781,10 @@
         "title": "Prove checks can stop a bad release",
         "state": "waiting",
         "detail": "Finish the test-first path and prove the quality brake trips and a broken page triggers a revert request.",
-        "evidence": "Factory F2 · validator trial"
+        "evidence": "Factory F2 · validator trial",
+        "tasks": [
+          "df2at-brake-journey"
+        ]
       },
       {
         "id": "comparison",
@@ -747,7 +793,17 @@
         "title": "Compare two review approaches",
         "state": "waiting",
         "detail": "Compare 20 blinded changes for defects, review fixes and model time, then record the decision.",
-        "evidence": "Factory F2 · comparison"
+        "evidence": "Factory F2 · comparison",
+        "tasks": [
+          "df2b-blind-keys",
+          "df2c-audit-totals",
+          "df2d-attempt-cost",
+          "df2et-compare-journey",
+          "df2f-uniform-blind-errors",
+          "df2g-cost-overflow",
+          "df2h-slice-times",
+          "df2i-decouple-audit"
+        ]
       },
       {
         "id": "planner",
@@ -770,9 +826,20 @@
           "rm1-signatures",
           "rm2-repo-map",
           "rm2-repo-map-f1",
-          "rm2-repo-map-f1-f1"
-        ],
-        "finish": "done"
+          "rm2-repo-map-f1-f1",
+          "rm3at-package-boundary",
+          "rm3bt-regular-source",
+          "rm4at-bounded-source",
+          "rm4dt-root-alias",
+          "df3a-approved-topics",
+          "df3b-architect-inputs",
+          "df3ct-topic-order",
+          "df3dt-context-budget",
+          "df3e-review-lessons",
+          "df3gt-portable-topics",
+          "rm4et-public-functions",
+          "rm4ft-original-fixture"
+        ]
       },
       {
         "id": "replay",
@@ -817,7 +884,16 @@
         "title": "Prove recovery stays bounded",
         "state": "verify",
         "detail": "Force budget, path and overflow failures, confirm recovery and verify a repeated failure parks.",
-        "evidence": "Recovery H0 · exit trial"
+        "evidence": "Recovery H0 · exit trial",
+        "tasks": [
+          "dh0ct-arrival-budget",
+          "dh0dt-work-budget",
+          "dh0e-failure-next",
+          "dh0ft-lineage-retry",
+          "dh0lt-oversized-body",
+          "dh0e-f1",
+          "dh0m-spec-budget"
+        ]
       },
       {
         "id": "heal",
@@ -1193,10 +1269,7 @@
         "evidence": "V1 · local voice",
         "tasks": [
           "vt3-local-speech-turn",
-          "rfv3-speech-client",
-          "rfv4-speech-contract",
-          "rfv5-local-speech",
-          "rfv6-speech-routes"
+          "vt5-transient-doc"
         ]
       },
       {
