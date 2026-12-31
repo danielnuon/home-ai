@@ -11,18 +11,25 @@ hidden by the marker. ``--apply`` refuses while it answers.
 
 Root reads the database (its folder belongs to the tool server's user), and a child process with
 the Owner's user and groups writes the vault. The marker is written last, by root, only when the
-child's counts equal the dry run's. Queue task mg4 writes the bodies.
+child's counts equal the dry run's.
 """
 
+import argparse
+import json
+import os
 import pwd
 import socket
+import sqlite3
 import subprocess
 import sys
+import urllib.parse
 from collections.abc import Callable
+from datetime import UTC as _UTC
+from datetime import datetime
 from pathlib import Path
-from typing import NoReturn
 
 from aiplatform.personal.store import DEFAULT_PATH
+from aiplatform.vault import cutover, migrate, migration_check, migration_source
 from aiplatform.vault.cutover import MARKER
 from aiplatform.vault.layout import VAULT_ROOT
 
@@ -34,18 +41,6 @@ CHILD_SECONDS = 300
 
 Child = Callable[[list[str], bytes], "subprocess.CompletedProcess[bytes]"]
 """``(argv, stdin bytes)`` -> the finished child; tests pass their own."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def as_owner(argv: list[str], data: bytes) -> "subprocess.CompletedProcess[bytes]":
@@ -101,6 +96,37 @@ def tools_running(path: Path = TOOLS_SOCKET) -> bool:
     return True
 
 
+def _snapshot(db: Path) -> list[tuple[str, str, str, str]]:
+    """The rows of ``db`` as notes, read without ever writing or creating the file."""
+    if not db.is_file():
+        raise migrate.MigrationError("There is no personal.db at that path.")
+    conn = sqlite3.connect(f"file:{urllib.parse.quote(str(db))}?mode=ro", uri=True)
+    try:
+        return migration_source.snapshot_notes(conn)
+    finally:
+        conn.close()
+
+
+def _check_answer(done: "subprocess.CompletedProcess[bytes]", counts: object) -> None:
+    """Refuse unless the child wrote and read back every note; its own words are never shown."""
+    try:
+        answer = json.loads(done.stdout)
+    except (RecursionError, ValueError):
+        answer = None
+    if done.returncode != 0 or not isinstance(answer, dict) or answer.get("ok") is not True:
+        raise migrate.MigrationError("The vault writer failed; nothing was switched over.")
+    if answer.get("counts") != counts:
+        raise migrate.MigrationError("The vault writer's counts differ; nothing was switched over.")
+
+
+def _refuse_while(writer_running: Callable[[], bool]) -> None:
+    """Refuse while the tool server could still write a record."""
+    if writer_running():
+        raise migrate.MigrationError(
+            "Stop the tool server first; it could change a record during the move."
+        )
+
+
 def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effects
     db: Path,
     root: Path,
@@ -138,9 +164,29 @@ def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effect
         MigrationError: Already moved, no database, bad rows, a writer still running, a child
             that failed or disagreed, or rows that changed during the move. The message
             never holds a title, an id or the child's own output.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = db, root, marker, apply, child, writer_running
-    _not_written("mg4-migration-run")
+    """  # noqa: DOC502, DOC503 migrate.MigrationError, also from the helpers
+    if cutover.moved(marker):
+        raise migrate.MigrationError("The records were already moved.")
+    notes = _snapshot(db)
+    counts = migration_check.manifest(notes)
+    summary = migration_check.dry_run_summary(notes) | {"applied": False}
+    if not apply:
+        return summary
+    _refuse_while(writer_running)
+    request = json.dumps({"root": str(root), "notes": notes}).encode("utf-8")
+    done = child([sys.executable, "-I", "-m", "aiplatform.vault.migration_write"], request)
+    _check_answer(done, counts)
+    _refuse_while(writer_running)
+    if _snapshot(db) != notes:
+        raise migrate.MigrationError("A record changed during the move; nothing was switched over.")
+    cutover.write_marker(counts, datetime.now(_UTC), marker)
+    return summary | {"applied": True}
+
+
+def _stopped(reason: str) -> int:
+    """Say why nothing was switched over; the exit status."""
+    print(f"Migration stopped: {reason}", file=sys.stderr)  # noqa: T201
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -158,8 +204,22 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The exit status.
     """
-    _ = argv, DEFAULT_PATH, VAULT_ROOT, MARKER
-    _not_written("mg4-migration-run")
+    parser = argparse.ArgumentParser(prog="python -m aiplatform.vault.migration_run")
+    parser.add_argument("--apply", action="store_true", help="write the notes and the marker")
+    parser.add_argument("--db", type=Path, default=DEFAULT_PATH)
+    parser.add_argument("--root", type=Path, default=VAULT_ROOT)
+    parser.add_argument("--marker", type=Path, default=MARKER)
+    args = parser.parse_args(argv)
+    if args.apply and os.geteuid() != 0:
+        return _stopped("--apply needs sudo")
+    try:
+        summary = run(args.db, args.root, args.marker, apply=args.apply)
+    except migrate.MigrationError as exc:
+        return _stopped(str(exc))
+    except (OSError, sqlite3.Error, subprocess.TimeoutExpired) as exc:  # may quote a path or row
+        return _stopped(type(exc).__name__)
+    print(json.dumps(summary, indent=2))  # noqa: T201
+    return 0
 
 
 if __name__ == "__main__":

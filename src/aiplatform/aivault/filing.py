@@ -7,41 +7,30 @@ section 4.2), as it is for saving a capture: only Brain's user may ask, and no j
 can. It can only move a note that sits directly in ``captures/``, never to another class, and it
 never replaces a note. The move itself goes through ``changes.commit``, so it can be undone.
 
-The vault service decides who may ask and for which classes. Queue tasks fc1a and fc1c write the
-bodies; the docstrings and constants are the contract (pinned in ``test_pivot_contracts.py``).
+The vault service decides who may ask and for which classes. The docstrings and constants are the
+contract (pinned in ``test_pivot_contracts.py``).
 """
 
 import re
 from datetime import date
 from pathlib import Path
-from typing import NoReturn
 
+from aiplatform.aivault import changes
 from aiplatform.aivault.changes import Edit
 from aiplatform.tool_server.identity import DataClass
-from aiplatform.vault import notes
+from aiplatform.vault import layout, notes
 
 FILE_FOLDERS = {"note": "notes", "task": "notes", "project": "projects"}
 """What a capture can become, and the folder it goes to."""
 FILE_KEYS = ("type", "area", "status", "due")
 """The front matter keys filing sets; every other line of the note stays as it is."""
 
+_NOT_A_CAPTURE = "Only a quick note can be filed."
 _UNREADABLE = "The note's front matter can't be read. Fix it in your editor first."
 
 
 class FilingError(ValueError):
     """The capture can't be filed; the message is a fixed sentence that is safe to show."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _check_request(kind: str, due: str) -> None:
@@ -157,6 +146,18 @@ def filing_edits(  # noqa: PLR0913, PLR0917 -- one move, all of it checked
             unsafe path; "That note can't be read." when ``changes.read_note`` refuses it.
         FileNotFoundError: No such capture.
         OSError: The capture can't be read.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, cls, rel, kind, area, due
-    _not_written("fc1c-filing-edits")
+    """  # noqa: DOC502, DOC503 reading the note raises the OSError
+    try:
+        folder, name = layout.parts(rel, cls)
+    except ValueError:  # an unsafe path, or more or fewer than two names
+        raise FilingError(_NOT_A_CAPTURE) from None
+    if folder != "captures" or not name.endswith(layout.NOTE_SUFFIX):
+        raise FilingError(_NOT_A_CAPTURE)
+    try:
+        text = changes.read_note(root, cls, rel)
+    except changes.ChangeError:
+        raise FilingError("That note can't be read.") from None
+    if text is None:
+        raise FileNotFoundError
+    filed = filed_text(text, kind, area, due)
+    return Edit(f"{FILE_FOLDERS[kind]}/{name}", None, filed), Edit(rel, text, None)

@@ -29,9 +29,10 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from aiplatform.aivault import extras, listings
+from aiplatform.aivault import changes, extras, listings
 from aiplatform.ipc import Json
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import layout
 from aiplatform.vault.index import Index
 from aiplatform.vault.layout import (
     SUBDIRS,
@@ -139,16 +140,31 @@ def _read(root: Path, cls: DataClass, rel: str) -> str:
         raise Refusal("refused", "The note is not UTF-8.") from exc
 
 
-def _create(root: Path, cls: DataClass, rel: str, text: str) -> None:
-    """Write a new note; ``FileExistsError`` when the name is taken."""
+def _create(root: Path, cls: DataClass, rel: str, text: str, actor: str = "owner") -> None:
+    """Write a new note as a recorded change that can be undone.
+
+    ``FileExistsError`` when the name is taken.
+    """
     try:
-        fd = open_note(root, cls, rel, create=True)
+        names = layout.parts(rel, cls)
     except VaultPathError as exc:
         raise Refusal("refused", str(exc)) from exc
-    except FileNotFoundError as exc:
-        raise Refusal("refused", "The folder does not exist yet.") from exc
-    with os.fdopen(fd, "wb") as out:
-        out.write(text.encode("utf-8"))
+    if len(names) != 2 or names[0] not in layout.WRITABLE:
+        raise Refusal("refused", "new notes go directly inside drafts/ or captures/")
+    if not names[1].endswith(layout.NOTE_SUFFIX):
+        raise Refusal("refused", "new notes must end in .md")
+    kind = {"captures": "capture", "drafts": "draft"}.get(names[0], "note")
+    edits = (changes.Edit(rel, None, text),)
+    try:
+        changes.commit(root, cls, edits, actor=actor, kind=kind, now=datetime.now(UTC))
+    except changes.ChangeConflictError:
+        raise FileExistsError from None
+    except changes.ChangeError as exc:
+        raise Refusal("refused", str(exc)) from exc
+    except FileNotFoundError:
+        raise Refusal("refused", "The folder does not exist yet.") from None
+    except OSError:
+        raise Refusal("refused", "The Mac couldn't write the note. Try again.") from None
 
 
 def _add(
@@ -759,7 +775,7 @@ class VaultService:
         text = _text(request, "text", DRAFT_MAX)
         rel = f"drafts/{name}"
         try:
-            _create(self.root, cls, rel, text)
+            _create(self.root, cls, rel, text, actor="job")
         except FileExistsError as exc:
             raise Refusal("refused", "A draft with that name exists.") from exc
         return {"rel": rel, "cls": cls.name.lower()}
