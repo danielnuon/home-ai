@@ -1,7 +1,11 @@
 """Distinct low-risk trial receipts for the run sheet."""
 
+import json
+import math
 import re
 from collections.abc import Iterable, Mapping
+
+import integrator
 
 _TRIAL_RE = re.compile(r"^(trial-(?:0[1-9]|1[0-2]))(?:-(?:note|fix1|fix2))?$")
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -140,3 +144,141 @@ def progress(
         "confirmed": confirmed,
         "remaining": max(0, 10 - confirmed),
     }
+
+
+def snapshot(ledger_text: str, checks_text: str | None = None) -> dict[str, int]:
+    """Parse a ledger and optional checks, then compute verified progress.
+
+    Decodes bounded JSON strings to arguments of progress. Uses
+    ``json.loads(..., object_pairs_hook=integrator._unique_fields)`` for both,
+    rejects nonfinite constants. Ledger format as integrator.load_ledger with
+    exactly version, merges, prs and seeded. Validates version, fields and types
+    like that function and calls integrator._check_history(merges). checks_text
+    if present is a JSON list of EXACT dicts with pr, sha, ci, unassisted only.
+    Requires unique positive int pr excluding bool, does not coerce any field.
+    For omitted checks uses no confirmations. Passes {pr: (sha, ci, unassisted)}
+    to progress so its validation and eligibility rules decide. Returns its three
+    counts unchanged.
+
+    Args:
+        ledger_text: Bounded JSON string of the ledger.
+        checks_text: Optional bounded JSON string of checks list.
+
+    Returns:
+        A dict with keys ``"candidates"``, ``"confirmed"``, and ``"remaining"``.
+
+    Raises:
+        ValueError: When input is invalid, with message "invalid trial snapshot".
+    """
+    try:
+        ledger = json.loads(ledger_text, object_pairs_hook=integrator._unique_fields)
+    except (json.JSONDecodeError, ValueError, OverflowError):
+        raise ValueError("invalid trial snapshot") from None
+
+    if not isinstance(ledger, dict):
+        raise ValueError("invalid trial snapshot") from None
+
+    # Validate ledger fields
+    if type(ledger.get("version")) is not int or ledger["version"] != integrator.LEDGER_VERSION:
+        raise ValueError("invalid trial snapshot") from None
+    if (
+        not isinstance(ledger.get("merges"), list)
+        or not isinstance(ledger.get("seeded"), list)
+        or not isinstance(ledger.get("prs"), dict)
+        or any(not isinstance(m, dict) for m in ledger["merges"])
+        or any(not isinstance(s, bool) for s in ledger["seeded"])
+        or any(type(n) is not int or n < 1 for n in ledger["prs"].values())
+    ):
+        raise ValueError("invalid trial snapshot") from None
+
+    # Check for nonfinite constants
+    _reject_nonfinite(ledger)
+
+    # Call _check_history on merges
+    try:
+        integrator._check_history(ledger["merges"])
+    except ValueError:
+        raise ValueError("invalid trial snapshot") from None
+
+    # Build confirmations from checks_text
+    confirmations: dict[int, tuple[str, bool, bool]] = {}
+    if checks_text is not None:
+        confirmations = _parse_checks(checks_text)
+    return progress(ledger["merges"], ledger["prs"], confirmations)
+
+
+def _parse_checks(checks_text: str) -> dict[int, tuple[str, bool, bool]]:
+    """Parse and validate a checks JSON string.
+
+    Args:
+        checks_text: Bounded JSON string of a checks list.
+
+    Returns:
+        A dict mapping PR number to (sha, ci, unassisted).
+
+    Raises:
+        ValueError: When input is invalid, with message "invalid trial snapshot".
+    """
+    try:
+        checks = json.loads(checks_text, object_pairs_hook=integrator._unique_fields)
+    except (json.JSONDecodeError, ValueError, OverflowError):
+        raise ValueError("invalid trial snapshot") from None
+    if not isinstance(checks, list):
+        raise ValueError("invalid trial snapshot") from None
+
+    confirmations: dict[int, tuple[str, bool, bool]] = {}
+    seen_prs: set[int] = set()
+    for check in checks:
+        _validate_check(check, seen_prs, confirmations)
+    return confirmations
+
+
+def _validate_check(
+    check: object,
+    seen_prs: set[int],
+    confirmations: dict[int, tuple[str, bool, bool]],
+) -> None:
+    """Validate a single check dict.
+
+    Raises:
+        ValueError: When input is invalid, with message "invalid trial snapshot".
+    """
+    if not isinstance(check, dict):
+        raise ValueError("invalid trial snapshot") from None
+    if set(check.keys()) != {"pr", "sha", "ci", "unassisted"}:
+        raise ValueError("invalid trial snapshot") from None
+
+    pr = check["pr"]
+    if isinstance(pr, bool) or not isinstance(pr, int) or pr <= 0:
+        raise ValueError("invalid trial snapshot") from None
+    if pr in seen_prs:
+        raise ValueError("invalid trial snapshot") from None
+    seen_prs.add(pr)
+
+    sha = check["sha"]
+    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+        raise ValueError("invalid trial snapshot") from None
+
+    ci = check["ci"]
+    if not isinstance(ci, bool):
+        raise ValueError("invalid trial snapshot") from None
+
+    unassisted = check["unassisted"]
+    if not isinstance(unassisted, bool):
+        raise ValueError("invalid trial snapshot") from None
+
+    _reject_nonfinite(check)
+    confirmations[pr] = (sha, ci, unassisted)
+
+
+def _reject_nonfinite(obj: object) -> None:
+    """Raise ValueError if obj contains any nonfinite numeric constants."""
+    if isinstance(obj, float):
+        if math.isinf(obj) or math.isnan(obj):
+            raise ValueError("invalid trial snapshot") from None
+    elif isinstance(obj, dict):
+        for val in obj.values():
+            _reject_nonfinite(val)
+    elif isinstance(obj, list):
+        for val in obj:
+            _reject_nonfinite(val)
