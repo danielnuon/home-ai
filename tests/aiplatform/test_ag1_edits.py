@@ -405,3 +405,62 @@ class TestValidNoteCreate:
         assert loaded.edits[0].rel == "notes/b.md"
         assert loaded.edits[0].before is None
         assert loaded.edits[0].after == "brand new text"
+
+
+class TestSingleEditRefused:
+    """A single Edit with after=None is refused for every note kind."""
+
+    def _refused_kind(self, tmp_path: Path, kind: str) -> None:
+        """Save, load and every refuse a single Edit with after=None."""
+        sug = _make_suggestion(
+            edits=(Edit("notes/a.md", "old", None),),
+            kind=kind,
+        )
+        with pytest.raises(SuggestionError, match=r"The suggestion couldn't be saved\."):
+            _save(tmp_path, sug)
+        data = _make_json(
+            edits=[{"rel": "notes/a.md", "before": "old", "after": None}],
+            kind=kind,
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+    def test_note_create(self, tmp_path: Path) -> None:
+        """note.create with after=None is refused."""
+        self._refused_kind(tmp_path, "note.create")
+
+    def test_note_edit(self, tmp_path: Path) -> None:
+        """note.edit with after=None is refused."""
+        self._refused_kind(tmp_path, "note.edit")
+
+    def test_note_done(self, tmp_path: Path) -> None:
+        """note.done with after=None is refused."""
+        self._refused_kind(tmp_path, "note.done")
+
+    def test_note_file(self, tmp_path: Path) -> None:
+        """note.file with after=None is refused."""
+        self._refused_kind(tmp_path, "note.file")
+
+
+class TestNoteFileMove:
+    """A valid note.file move round-trips through save and load."""
+
+    def test_round_trip_captures_to_notes(self, tmp_path: Path) -> None:
+        """Moving captures/a.md to notes/a.md saves and loads back."""
+        sug = _make_suggestion(
+            edits=(
+                Edit("notes/a.md", None, "new"),
+                Edit("captures/a.md", "old", None),
+            ),
+            kind="note.file",
+            rel="captures/a.md",
+        )
+        _save(tmp_path, sug)
+        loaded = _load(tmp_path)
+        assert loaded.kind == "note.file"
+        assert loaded.rel == "captures/a.md"
+        assert len(loaded.edits) == 2
+        assert not (tmp_path / "notes" / "a.md").exists()
+        assert not (tmp_path / "captures" / "a.md").exists()
