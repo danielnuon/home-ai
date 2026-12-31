@@ -105,6 +105,21 @@ class VaultToday(ContractModel):
     waiting: list[VaultItem]
 
 
+class NoteHit(ContractModel):
+    """One hit: public and internal notes only, best match first in each class."""
+
+    rel: str
+    cls: VaultClass
+    title: str
+    snippet: str
+
+
+class NoteHits(ContractModel):
+    """A search result: public and internal notes only, best match first in each class."""
+
+    hits: list[NoteHit]
+
+
 RecentFolder = Literal["captures", "drafts"]
 
 

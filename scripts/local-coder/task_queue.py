@@ -80,6 +80,7 @@ import build_evidence
 import diffcheck
 import export_privacy
 import host_stats
+import job_requests
 import local_review
 import occupancy
 import outbox
@@ -117,6 +118,7 @@ INFRA_BACKOFF_S = 900
 """Wait after a failure outside the task (model server, Docker, git), before it is tried again."""
 EXPORT_DIR = Path(os.environ.get("AIPLATFORM_QUEUE_EXPORT", "/var/aiplatform/localqueue"))
 OUTBOX_DIR = Path(os.environ.get("AIPLATFORM_OUTBOX", outbox.OUTBOX))
+JOB_OUTBOX_DIR = Path(os.environ.get("AIPLATFORM_JOB_OUTBOX", job_requests.JOB_OUTBOX))
 REVIEW_CHECK_S = 60
 """Seconds between checks for branches to review."""
 LEDGER = "ledger.json"
@@ -320,12 +322,15 @@ class Queue:
         root: Path,
         export_dir: Path | None = None,
         outbox_dir: Path | None = None,
+        job_outbox_dir: Path | None = None,
     ) -> None:
         """Use (and create) the queue folder at ``root``; export Brain's view to ``export_dir``."""
         self.root = root
         self.export_dir = export_dir
         self.outbox_dir = outbox_dir  # what Brain leaves here is collected; None: nothing is
+        self.job_outbox_dir = job_outbox_dir  # the same for the jobs the Owner starts in Brain
         self.outbox_said: set[str] = set()  # the lines of the last pass, not logged twice
+        self.job_outbox_said: set[str] = set()
         self.workers: int | None = None  # jobs at once; None until a supervisor starts
         self.worker_observation: tuple[int, str, str] | None = None  # (count, reason, timestamp)
         for sub in ("inbox", "control", "tasks", "logs", "gates"):
@@ -2500,6 +2505,29 @@ def _collect_decisions(q: Queue) -> None:
     q.outbox_said = set(lines)
 
 
+def _collect_jobs(q: Queue) -> None:
+    """Take the jobs the Owner started in Brain into the inbox and log each line.
+
+    Brain's jobs that are pending or running are counted, so a flood waits in the outbox. Errors
+    and repeated lines are handled as in :func:`_collect_decisions`.
+    """
+    if q.job_outbox_dir is None:
+        return
+    waiting = sum(
+        task["state"] in ("pending", "running")
+        and re.fullmatch(job_requests.JOB_ID, task["id"]) is not None
+        for task in q.tasks()
+    )
+    try:
+        lines = job_requests.collect_jobs(q.job_outbox_dir, q.root / "inbox", waiting)
+    except (OSError, ValueError):
+        lines = ["job outbox: failed"]
+    for line in lines:
+        if line not in q.job_outbox_said:
+            q.log(line)
+    q.job_outbox_said = set(lines)
+
+
 def supervise(  # noqa: PLR0913 (each hook is its own switch)
     q: Queue,
     workers: int,
@@ -2528,6 +2556,7 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
         last_check = time.monotonic()
         while True:
             _collect_decisions(q)
+            _collect_jobs(q)
             q.ingest()
             q.apply_controls()
             collect(q, running)
@@ -3021,6 +3050,7 @@ def main() -> None:
         args.root,
         None if args.command == "status" else EXPORT_DIR,
         None if args.command == "status" else OUTBOX_DIR,
+        None if args.command == "status" else JOB_OUTBOX_DIR,
     )
     if args.command == "status":
         q.write_status()

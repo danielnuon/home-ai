@@ -11,14 +11,18 @@ It prints one line per check and never prints a note's text. Queue tasks pa1 and
 bodies.
 """
 
+import argparse
 import os
 import re
+import secrets
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn, Protocol, cast
+from typing import Protocol, cast
 
+from aiplatform.aivault import client
 from aiplatform.aivault.client import VaultCallError
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.layout import VAULT_ROOT, class_dir
@@ -48,18 +52,6 @@ class Check:
     ok: bool
     detail: str = ""
     """A measured time or a fixed reason, never note text."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def _probe(path: Path, word: str) -> None:
@@ -329,8 +321,41 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The exit status.
     """
-    _ = argv, VAULT_ROOT
-    _not_written("pa2-acceptance-main")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=VAULT_ROOT)
+    parser.add_argument("--socket", type=Path, default=client.DEFAULT_SOCKET)
+    args = parser.parse_args(argv)
+
+    if os.geteuid() == 0:
+        print("Run this as the Owner, not with sudo.", file=sys.stderr)  # noqa: T201
+        return 1
+
+    token = secrets.token_hex(8)
+    vault = client.AivaultClient(args.socket)
+    try:
+        checks = run(
+            vault,
+            args.root,
+            token,
+            clock=time.monotonic,
+            sleep=time.sleep,
+        )
+    except (OSError, ValueError) as error:
+        print(f"Could not make the test notes: {type(error).__name__}", file=sys.stderr)  # noqa: T201
+        return 1
+
+    for check in checks:
+        if check.ok:
+            if check.detail:
+                print(f"PASS  {check.name} ({check.detail})")  # noqa: T201
+            else:
+                print(f"PASS  {check.name}")  # noqa: T201
+        elif check.detail:
+            print(f"FAIL  {check.name} ({check.detail})")  # noqa: T201
+        else:
+            print(f"FAIL  {check.name}")  # noqa: T201
+
+    return 1 if any(not c.ok for c in checks) else 0
 
 
 if __name__ == "__main__":

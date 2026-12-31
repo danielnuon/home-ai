@@ -14,6 +14,8 @@ the Owner's user and groups writes the vault. The marker is written last, by roo
 child's counts equal the dry run's. Queue task mg4 writes the bodies.
 """
 
+import pwd
+import socket
 import subprocess
 import sys
 from collections.abc import Callable
@@ -60,8 +62,18 @@ def as_owner(argv: list[str], data: bytes) -> "subprocess.CompletedProcess[bytes
     Returns:
         The finished child.
     """
-    _ = argv, data
-    _not_written("mg4-migration-run")
+    return subprocess.run(
+        argv,
+        input=data,
+        user=OWNER,
+        group=pwd.getpwnam(OWNER).pw_gid,
+        extra_groups=[VAULT_GROUP],
+        env={"PATH": "/usr/bin:/bin"},
+        cwd="/",
+        capture_output=True,
+        timeout=CHILD_SECONDS,
+        check=False,
+    )
 
 
 def tools_running(path: Path = TOOLS_SOCKET) -> bool:
@@ -76,8 +88,17 @@ def tools_running(path: Path = TOOLS_SOCKET) -> bool:
     Returns:
         False only when nothing listens there.
     """
-    _ = path
-    _not_written("mg4-migration-run")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(2)
+            s.connect(str(path))
+    except FileNotFoundError:
+        return False
+    except ConnectionRefusedError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effects

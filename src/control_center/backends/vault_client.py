@@ -25,6 +25,7 @@ from control_center.contract.vault import (
     CaptureResult,
     FileCaptureRequest,
     FileCaptureResult,
+    NoteHits,
     NoteView,
     RecentFolder,
     RecentNotes,
@@ -79,6 +80,10 @@ class AivaultVault:
     def today(self) -> VaultToday:
         """Overdue, due-soon and waiting items across Brain's areas."""
         return VaultToday.model_validate(self._ask("brain.today"))
+
+    def search(self, query: str) -> NoteHits:
+        """Search notes matching the query."""
+        return NoteHits.model_validate(self._ask("brain.search", query=query))
 
     def capture(self, request: CaptureRequest) -> CaptureResult:
         """A new note under ``<cls>/captures/``."""

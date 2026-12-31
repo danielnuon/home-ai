@@ -103,6 +103,7 @@ def test_only_the_supervisor_reads_the_outbox(
     outbox.mkdir()
     (outbox / "idea-a.request.md").write_text("Build a thing")
     monkeypatch.setattr(tq, "OUTBOX_DIR", outbox)
+    monkeypatch.setattr(tq, "JOB_OUTBOX_DIR", tmp_path / "jobs")
     monkeypatch.setattr(tq, "EXPORT_DIR", tmp_path / "export")
     monkeypatch.setattr(tq, "Window", lambda _q: None)
     plan_work_calls: list[bool] = []
@@ -132,4 +133,5 @@ def test_a_decision_wakes_the_queue() -> None:
         "OWNER_HOME/home-ai/queue/inbox",
         "OWNER_HOME/home-ai/queue/control",
         tq.outbox.OUTBOX,
+        tq.job_requests.JOB_OUTBOX,
     ]
