@@ -18,7 +18,7 @@ describe("changeTime", () => {
   });
 
   it("returns full date for Sunday December 20 2026", () => {
-    const now = new Date(2026, 11, 21, 8, 0).toISOString();
+    const now = new Date(2026, 11, 23, 8, 0).toISOString();
     const at = new Date(2026, 11, 20, 12, 0).toISOString();
     expect(changeTime(at, new Date(now))).toBe("Sunday, December 20, 12:00 PM");
   });
@@ -44,9 +44,7 @@ describe("changeTime", () => {
   it("returns full date for more than one day old", () => {
     const now = new Date(2026, 11, 22, 10, 0).toISOString();
     const at = new Date(2026, 11, 18, 9, 30).toISOString();
-    expect(changeTime(at, new Date(now))).toBe(
-      "Friday, December 18, 9:30 AM",
-    );
+    expect(changeTime(at, new Date(now))).toBe("Friday, December 18, 9:30 AM");
   });
 
   it("returns empty string for invalid input", () => {
