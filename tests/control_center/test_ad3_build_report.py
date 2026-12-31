@@ -89,10 +89,10 @@ def test_tasks_come_in_the_order_atlas_is_asked_about() -> None:
     assert queue.asked == 1
 
 
-def test_stuck_work_and_work_to_check_come_newest_first() -> None:
+@pytest.mark.parametrize("state", ["blocked", "review"])
+def test_stuck_work_and_work_to_check_come_newest_first(state: str) -> None:
     """Only the first rows are shown, so they should be the ones that just happened."""
-    base = Queue().overview().tasks[5]
-    assert base.state == "blocked"
+    base = Queue().overview().tasks[5].model_copy(update={"state": state})
     rows = [
         base.model_copy(update={"id": name, "updated": time})
         for name, time in (("none", None), ("old", NOW), ("new", NOW + timedelta(hours=1)))
@@ -107,9 +107,11 @@ def test_stuck_work_and_work_to_check_come_newest_first() -> None:
     [
         (timedelta(seconds=59), "just before this report"),
         (timedelta(minutes=1), "1 minute before this report"),
+        (timedelta(minutes=2), "2 minutes before this report"),
         (timedelta(minutes=59), "59 minutes before this report"),
         (timedelta(hours=1), "1 hour before this report"),
         (timedelta(hours=23), "23 hours before this report"),
+        (timedelta(days=1), "1 day before this report"),
         (timedelta(days=5, hours=3), "5 days before this report"),
         (timedelta(minutes=-9), "just before this report"),
     ],
