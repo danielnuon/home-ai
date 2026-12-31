@@ -158,3 +158,16 @@ class TestBrakeResultsConflictHandling:
             {"day": "2026-01-01", "seed": "s1", "model": "m1", "caught": False},
         ]
         assert seeded_review.brake_results(results) == []
+
+    def test_mixed_minimal_and_dated_rows(self) -> None:
+        """Mix of minimal and dated rows for same model returns []."""
+        results = [
+            {"model": "m", "caught": True},
+            {"day": "2026-01-01", "seed": "s1", "model": "m", "caught": True},
+        ]
+        assert seeded_review.brake_results(results) == []
+
+    def test_extra_key_in_row(self) -> None:
+        """Row with extra key alongside model and caught returns []."""
+        results = [{"model": "m", "caught": True, "x": 1}]
+        assert seeded_review.brake_results(results) == []
