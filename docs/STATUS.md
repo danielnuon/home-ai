@@ -85,8 +85,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Today shows queue alerts that need the Owner. The queue publishes the rows (`at1`, `at2`, `at2t`).
   Brain reads them through `queue_alerts.py` and keeps acknowledgements and four-hour snoozes
   across restarts (`at3`, `at4`). These actions leave the queue unchanged.
-- Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
-  (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
+- The queue adds up its numbers for the tuning stage once a week (`wn1` to `wn3`,
+  `weekly_numbers.py`): attempts, time, waiting work, personas and repairs of `main`. A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
 - Finance shows the filed months as monthly recaps, a full-screen story per month with the plain
   report behind its last card (`mr1` to `mr3`, `rc1` to `rc4`; `personal/recap.py`,
