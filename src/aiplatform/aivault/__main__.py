@@ -2,7 +2,8 @@
 
 One socket answers Brain (user aiportal) and the tool server (user aitools); a background thread
 re-indexes every class whose files changed. The service has no network: pf drops all of its
-outbound traffic, and it reads and writes nothing outside the vault root.
+outbound traffic, and it reads and writes nothing outside the vault root. A second thread keeps a
+local history of the notes.
 """
 
 import argparse
@@ -10,9 +11,11 @@ import logging
 import pwd
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from aiplatform.aivault import history
 from aiplatform.aivault.service import VIEW_PURPOSE, VaultService
 from aiplatform.approval_gate.client import (
     DEFAULT_SOCKET as GATE_SOCKET,
@@ -31,6 +34,8 @@ MAX_REQUEST = 256 * 1024
 """Longest request line: a draft is at most 200 kB of text plus JSON escaping."""
 LIMITS = ConnectionLimits(idle_timeout=30.0, max_connections=16)
 INDEX_EVERY_S = 5.0
+HISTORY_EVERY_S = 900.0
+"""How often changed notes are saved to the local history."""
 
 log = logging.getLogger("aiplatform.aivault")
 
@@ -42,6 +47,36 @@ def index_forever(service: VaultService, stop: threading.Event, every: float) ->
             service.refresh()
         except Exception:  # one bad pass must not end the indexer
             log.exception("index pass failed")
+        stop.wait(every)
+
+
+def history_forever(
+    root: Path,
+    stop: threading.Event,
+    every: float,
+    snap: Callable[[Path, datetime], bool] = history.snapshot,
+) -> None:
+    """Save the notes' history until ``stop`` is set; a failed pass is logged and retried.
+
+    The same failure in a row is logged once. Only a ``HistoryError`` is logged with its message:
+    another error's text can hold a note's path, so its type is all that is logged.
+
+    Args:
+        root: The vault root.
+        stop: Ends the loop.
+        every: Seconds between passes.
+        snap: Saves one version of the notes.
+    """
+    last = ""
+    while not stop.is_set():
+        try:
+            snap(root, datetime.now(UTC))
+            last = ""
+        except Exception as exc:  # noqa: BLE001 (one bad pass must not end the history)
+            text = str(exc) if isinstance(exc, history.HistoryError) else type(exc).__name__
+            if text != last:
+                log.error("note history failed: %s", text)
+            last = text
         stop.wait(every)
 
 
@@ -119,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     stop = threading.Event()
     threading.Thread(target=index_forever, args=(service, stop, INDEX_EVERY_S), daemon=True).start()
+    threading.Thread(
+        target=history_forever, args=(args.root, stop, HISTORY_EVERY_S), daemon=True
+    ).start()
     server = JsonLineServer(
         args.socket, service.handle, mode=0o660, max_line=MAX_REQUEST, limits=LIMITS
     )

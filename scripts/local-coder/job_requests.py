@@ -11,15 +11,16 @@ can only add a note to ``drafts/``; ``aiplatform.jobs`` and ``aivault`` check al
 So the worst a forged file can do is spend model time and leave a draft, and :data:`MAX_WAITING`
 bounds that. Standard library only.
 
-Queue tasks jb1 and jb2 write the bodies; the docstrings and constants are the contract (pinned
+The docstrings and constants are the contract (pinned
 in ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import contextlib
 import json
+import os
 import re
 import unicodedata
 from pathlib import Path
-from typing import NoReturn
 
 import outbox
 
@@ -41,18 +42,6 @@ MAX_FILES = 20
 """The most files handled in one pass; the rest wait for the next."""
 MAX_WAITING = 20
 """Brain's jobs waiting or running at once; more stay in the outbox until one ends."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 _KEYS = frozenset({"version", "kind", "title", "instructions", "inputs"})
@@ -186,6 +175,43 @@ def render_job(job_id: str, job: dict[str, object]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _write_spec(path: Path, text: str) -> None:
+    """Write ``text`` to the new file ``path`` and sync it; a file left by a crash is replaced."""
+    path.unlink(missing_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as file:
+        file.write(text.encode("utf-8"))
+        file.flush()
+        os.fsync(file.fileno())
+
+
+def _take(path: Path, inbox: Path, job_id: str, job: dict[str, object]) -> tuple[str, bool]:
+    """Move one checked job into the queue's inbox, in the order :func:`collect_jobs` gives.
+
+    Args:
+        path: The outbox file.
+        inbox: The queue's ``inbox`` folder.
+        job_id: The job's id.
+        job: What :func:`read_job` returned.
+
+    Returns:
+        What happened, and whether the queue has the job now.
+    """
+    temporary = inbox / f".{job_id}.tmp"
+    said = "failed, will try again"
+    try:
+        _write_spec(temporary, render_job(job_id, job))
+        if outbox._removed(path):
+            said = "failed, start it again"
+            os.replace(temporary, inbox / f"{job_id}.md")
+            return f"took a {job['kind']} job", True
+    except OSError:
+        pass  # The answer says which step failed; the error's text could name a file
+    with contextlib.suppress(OSError):
+        temporary.unlink()
+    return said, False
+
+
 def collect_jobs(folder: Path, inbox: Path, waiting: int) -> list[str]:
     """Turn the waiting files into queue specs and say what happened, one line each.
 
@@ -219,5 +245,30 @@ def collect_jobs(folder: Path, inbox: Path, waiting: int) -> list[str]:
     Returns:
         One line per file handled, for the queue's log.
     """
-    _ = folder, inbox, waiting
-    _not_written("jb2-collect-jobs")
+    try:
+        names = [name for name in os.listdir(folder) if not name.startswith(".")]
+    except FileNotFoundError:
+        return []
+    lines: list[str] = []
+    for name in sorted(names)[:MAX_FILES]:
+        if waiting >= MAX_WAITING:
+            break
+        path = folder / name
+        job_id = name.removesuffix(".json")
+        if job_id == name or not re.fullmatch(JOB_ID, job_id):
+            lines.append("refused a job: unknown file name")
+        else:
+            try:
+                job = read_job(path)
+            except ValueError as exc:
+                lines.append(f"{job_id}: refused ({exc})")
+            except OSError:
+                lines.append(f"{job_id}: refused (unreadable)")
+            else:
+                said, taken = _take(path, inbox, job_id, job)
+                lines.append(f"{job_id}: {said}")
+                waiting += taken
+                continue
+        if not outbox._removed(path):
+            lines.append("could not remove a file")
+    return lines

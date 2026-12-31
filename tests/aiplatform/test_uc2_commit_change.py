@@ -454,3 +454,22 @@ def test_a_failed_write_removes_only_its_own_file(
     with pytest.raises(OSError, match="disk"):
         _commit(root, NEW)
     assert (root / "internal" / NEW.rel).read_text() == "by hand"
+
+
+def test_a_name_that_turns_unsafe_puts_the_rest_back(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The layout's own refusal while a note is made undoes the edits before it, like a full disk."""
+    before = _files(root)
+    real = layout._open_leaf
+
+    def open_leaf(parent: int, name: str, *, create: bool) -> int:
+        if create and name == "second.md":
+            raise layout.VaultPathError("a second name")
+        return real(parent, name, create=create)
+
+    monkeypatch.setattr(layout, "_open_leaf", open_leaf)
+    with pytest.raises(OSError, match="place changed"):
+        _commit(root, Edit("notes/first.md", None, "1"), Edit("notes/second.md", None, "2"))
+    assert _files(root) == before
+    assert _records(root) == []

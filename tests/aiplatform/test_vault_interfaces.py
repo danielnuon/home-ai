@@ -81,7 +81,7 @@ INDEX_DOCSTRINGS = {
     "Index.upsert": "98c83d8e5b284e01",
     "Index.remove": "801d12ed632db3fd",
     "Index.problem": "319ea937bdf2d13f",
-    "Index.search": "4c24b10fb867af7a",
+    "Index.search": "21f9a2805586cf1a",
     "Hit": "971639a0c1531ec6",
 }
 INDEX_CONSTANTS = {

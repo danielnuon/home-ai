@@ -22,7 +22,7 @@ checks:
 ## Goal
 Brain can list the recent changes to notes. In src/aiplatform/aivault/service.py:
 1. A private function `_changed_notes(change: changes.Change) -> list[Json]`: for each edit `{"rel": ..., "change": "added" | "changed" | "removed"}` (no `before` is added, no `after` is removed). Never a note's text.
-2. `brain_changes(self, request: Json) -> Json`: `limit` is a whole number from 1 to `changes.RECENT_MAX`, which is also the default; anything else, `True` included, is `Refusal("bad_request", "limit must be a whole number from 1 to 50")`. Answer `{"changes": [...]}` from `changes.recent(self.root, BRAIN_CLASSES, limit)`: for each `id`, `at`, `actor`, `kind`, `cls` (lower case), `state`, `action`, `undoes` and `notes` from the helper. An `OSError` is `Refusal("refused", "The Mac couldn't read the changes. Try again.")`, `from None`.
+2. `brain_changes(self, request: Json) -> Json`: `limit` is a whole number from 1 to `changes.RECENT_MAX`, which is also the default; anything else, `True` included, is `Refusal("bad_request", "limit must be a whole number from 1 to 50")`. Answer `{"changes": [...]}` from `changes.recent(self.root, BRAIN_CLASSES, limit)`: for each `id`, `at`, `actor`, `kind`, `cls` (lower case), `state`, `action`, `undoes` and `notes` from the helper. (`recent` answers with an empty list when the folder can't be read.)
 3. Add `"brain.changes"` to the Brain part of the table in `handle`, and nowhere else.
 
 ## Tests
@@ -33,7 +33,7 @@ Create tests/aiplatform/test_uc5a_list_changes.py. Use `from tests.aiplatform.te
 - A restricted draft from `TOOLS` is not in the list.
 - `TOOLS`, `OTHER` and a `jobs_uid` get `forbidden`.
 - The limits 0, 51, `True` and `"5"`: `bad_request`.
-- `_system/changes` is a link to another folder: `refused`, and the answer holds no path.
+- `_system/changes` is a link to another folder: `ok` with an empty list, and the answer holds no path.
 - A list leaves no audit line.
 
 ## Read only these

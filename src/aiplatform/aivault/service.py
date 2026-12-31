@@ -4,8 +4,8 @@ One handler for the socket. The caller is the peer user ID the kernel reports, n
 the request. Brain (``aiportal``) gets public and internal rollups, notes and Capture; restricted
 data answers ``step_up_required`` until the step-up slice. The tool server (``aitools``) gets
 reads, lists, search and drafts in the one class its request names; the tool server has already
-checked the job's class and grant. Root gets one list, the open notes for the daily brief,
-and nothing else. Everyone else is ``forbidden``.
+checked the job's class and grant. Root gets two lists for the daily brief, the open notes and the
+reminders with warranty dates, and nothing else. Everyone else is ``forbidden``.
 
 Every path goes through :func:`aiplatform.vault.layout.open_note`; the only writes are new
 ``.md`` files in ``captures/`` (Brain) and ``drafts/`` (jobs). Rollups and indexes are per class
@@ -25,11 +25,11 @@ import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from aiplatform.aivault import listings
+from aiplatform.aivault import extras, listings
 from aiplatform.ipc import Json
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.index import Index
@@ -349,6 +349,7 @@ class VaultService:
                 "brain.area": self.brain_area,
                 "brain.note": self.brain_note,
                 "brain.today": self.brain_today,
+                "brain.search": self.brain_search,
                 "brain.recent": self.brain_recent,
                 "brain.capture": self.brain_capture,
                 "brain.idea": self.brain_idea,
@@ -363,7 +364,10 @@ class VaultService:
         if self.jobs_uid is not None and self.jobs_uid not in table:
             table[self.jobs_uid] = {op: self._jobs_op for op in JOB_OPS}
         if self.brief_uid is not None and self.brief_uid not in table:
-            table[self.brief_uid] = {"brief.notes": self.brief_notes}
+            table[self.brief_uid] = {
+                "brief.notes": self.brief_notes,
+                "brief.extras": self.brief_extras,
+            }
         ops = table.get(uid, {})
         if not isinstance(op, str) or op not in ops:
             return {"ok": False, "error": "forbidden", "message": "Not an operation for you."}
@@ -554,6 +558,20 @@ class VaultService:
             del out[name][TODAY_LIMIT:]
         return out
 
+    def brain_search(self, request: Json) -> Json:
+        """Notes that match, public first, without the restricted areas; at most 20 a class."""
+        query = _text(request, "query", QUERY_MAX)
+        found: list[dict[str, str]] = []
+        for cls in BRAIN_CLASSES:
+            index = self.index(cls)
+            with self._locks[cls]:
+                hits = index.search(query, 20, _HIDDEN_AREAS)
+            found.extend(
+                {"rel": h.rel, "cls": cls.name.lower(), "title": h.title, "snippet": h.snippet}
+                for h in hits
+            )
+        return {"hits": found}
+
     def brain_recent(self, request: Json) -> Json:
         """The newest captures or drafts across Brain's classes, without the restricted areas."""
         folder = _text(request, "folder", 32)
@@ -578,6 +596,27 @@ class VaultService:
                 rows = listings.brief_notes(index.conn, _HIDDEN_AREAS)
             found.extend(row | {"cls": cls.name.lower()} for row in rows)
         return {"notes": found}
+
+    def brief_extras(self, request: Json) -> Json:
+        """Reminders and warranty dates for the daily brief, with restricted areas hidden."""
+        day = _text(request, "today", 10)
+        try:
+            today = date.fromisoformat(day)
+            for days in (-extras.RENEWAL_DAYS, extras.RENEWAL_DAYS):
+                _ = today + timedelta(days=days)  # The warranty list needs both dates to exist
+        except (ValueError, OverflowError):
+            raise Refusal("bad_request", "today must be a date") from None
+        found: dict[str, list[dict[str, str]]] = {"nudges": [], "renewals": []}
+        for cls in BRAIN_CLASSES:
+            index = self.index(cls)
+            with self._locks[cls]:
+                rows = {
+                    "nudges": extras.nudges(index.conn, _HIDDEN_AREAS, today),
+                    "renewals": extras.renewals(index.conn, _HIDDEN_AREAS, today),
+                }
+            for name, entries in rows.items():
+                found[name].extend(entry | {"cls": cls.name.lower()} for entry in entries)
+        return dict(found)
 
     def brain_capture(self, request: Json) -> Json:
         """A new note in ``<class>/captures/``, for a known area of that class."""
