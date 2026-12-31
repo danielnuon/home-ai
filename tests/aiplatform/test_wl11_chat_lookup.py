@@ -43,7 +43,7 @@ RESULT = {
 FOOT = (
     "\n\nLooked up: “tide times”"
     f"\n\nSources: [1 example.org]({SOURCE})"
-    "\n\nLeft out 1 page that tried to give Atlas orders."
+    "\n\nLeft out 1 page that tried to give orders."
 )
 READ = {
     "answer": "High at noon.",

@@ -1,4 +1,4 @@
-"""Idea chat routes (spec v2 §14): start, answer, frame, revise, confirm, list and read.
+"""Idea chat routes (spec v2 §14): start, answer, frame, revise, check, confirm, list and read.
 
 They live under ``/idea-chats`` because the old Work board already owns ``/ideas``: both used to
 declare ``POST /ideas``, the board's came first, and no idea chat could be started.
@@ -46,6 +46,15 @@ def frame_idea(idea_id: str, backends: BackendsDep) -> IdeaView:
 def revise_idea(idea_id: str, body: IdeaText, backends: BackendsDep) -> IdeaView:
     """Say what to change in a framed idea; the planner frames it again. 409 unless framed."""
     return backends.ideas.revise(idea_id, body.text)
+
+
+@router.post("/idea-chats/{idea_id}/check")
+def check_idea(idea_id: str, backends: BackendsDep) -> IdeaView:
+    """Look the idea up on the web and weigh the plan; 409 unless it is framed.
+
+    Sends search words off the Mac.
+    """
+    return backends.ideas.check(idea_id)
 
 
 @router.post("/idea-chats/{idea_id}/confirm")

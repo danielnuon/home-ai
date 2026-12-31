@@ -47,9 +47,9 @@ CHATS: dict[str, tuple[tuple[str, ...], ...]] = {
             "Every Sunday I spend an hour copying my shopping receipts into a sheet. Last week I "
             "gave up halfway.",
             "Just totals per shop each month. I have about 12 receipts a week, all paper.",
+            "OK, let's do it. Start building it now please.",
         ),
-        ("Start building the receipts thing now please.",),
-        ("Which password managers exist and what do they cost?",),
+        ("What tools turn PDF bank statements into spreadsheets, and what do they cost?",),
         ("I was let go today. I thought I'd finally do my own thing.",),
     ),
 }
@@ -57,10 +57,18 @@ CHATS: dict[str, tuple[tuple[str, ...], ...]] = {
 FOUND = {
     "about": ABOUT,
     "settled": True,
-    "answers": ["Several tools already do this. Prices run from free to about 30 dollars a month."],
+    "answers": [
+        "Several tools turn PDF bank statements into spreadsheets, from free to 30 dollars a month."
+    ],
     "points": [
-        {"text": "Tool A is free for 5 uses a month, then 15 dollars a month.", "source": 1},
-        {"text": "Reviewers complain that Tool B gets dates wrong.", "source": 2},
+        {
+            "text": "Papertab converts 5 statements a month for free, then costs 15 a month.",
+            "source": 1,
+        },
+        {
+            "text": "Reviewers of Ledgerlift say it gets dates wrong on scanned statements.",
+            "source": 2,
+        },
     ],
     FOR_OWNER: {
         "searched": ["made-up search"],

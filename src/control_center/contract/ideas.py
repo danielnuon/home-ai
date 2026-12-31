@@ -35,6 +35,44 @@ class IdeaTurnView(ContractModel):
     text: str
 
 
+IdeaVerdict = Literal["build", "change", "use_existing", "unsure"]
+
+
+class IdeaPoint(ContractModel):
+    """One thing found on the web, with the number of its source."""
+
+    text: str
+    source: int = Field(ge=1)
+
+
+class IdeaSource(ContractModel):
+    """Where points came from. The page's title is left out: its author chose it."""
+
+    number: int = Field(ge=1)
+    site: str
+    url: str
+
+
+class IdeaCheckView(ContractModel):
+    """What the web says about an idea, and Spark's verdict.
+
+    For the Owner's eyes only: none of it goes into the plan or the request.
+    """
+
+    verdict: IdeaVerdict
+    why: str
+    answer: str
+    """The reader's last short answer."""
+    points: list[IdeaPoint]
+    sources: list[IdeaSource]
+    searched: list[str]
+    """What was sent to the search company."""
+    ignored: int = Field(ge=0)
+    """Pages left out because they tried to give orders."""
+    earlier_plan: bool = False
+    """Whether the plan has changed since the check."""
+
+
 class IdeaView(ContractModel):
     """One idea conversation as Brain shows it."""
 
@@ -46,6 +84,8 @@ class IdeaView(ContractModel):
     framed: str = ""
     note_rel: str = ""
     request_rel: str = ""
+    check: IdeaCheckView | None = None
+    """The last web check, when there is one."""
 
 
 class IdeaRow(ContractModel):

@@ -9,7 +9,7 @@ from aiplatform.inference.client import RemoteWorker
 from aiplatform.inference.image_client import ImageClient
 from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
-from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_label
+from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_label, web_rounds
 from aiplatform.pipeline_engine.standin import StandInOptions, build_standin
 from control_center.backends.build_report import build_report
 from control_center.backends.engine.chat import EngineLeadChat
@@ -138,7 +138,9 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         endpoints = local.endpoints
         status = EngineStatus(world, local)
         if live:
-            ideas = live_ideas(local.router, live_vault, data_dir, outbox.request)
+            ideas = live_ideas(
+                local.router, live_vault, data_dir, outbox.request, web_rounds(local.router)
+            )
             worker = cast(RemoteWorker, local.router.worker)
             media = LiveMedia(ImageClient(worker.token, worker.port))
     pipeline: PipelineEngine = MockPipelineEngine(world)

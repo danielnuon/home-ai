@@ -182,5 +182,5 @@ def footer(searched: Sequence[str], urls: Sequence[str], ignored: int = 0) -> st
         parts.append("Sources: " + " · ".join(links))
     if ignored >= 1:
         pages = "1 page" if ignored == 1 else f"{ignored} pages"
-        parts.append(f"Left out {pages} that tried to give Atlas orders.")
+        parts.append(f"Left out {pages} that tried to give orders.")
     return "".join("\n\n" + part for part in parts)

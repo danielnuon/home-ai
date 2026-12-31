@@ -6,7 +6,7 @@ the whole chat together.
 """
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -14,12 +14,16 @@ from aiplatform.inference.arbiter import SwitchRefused
 from aiplatform.inference.router import Deferred, Router
 from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable, NotLoaded
 from aiplatform.jobs.idea_ask import ModelStopped, router_ask
+from aiplatform.jobs.idea_check import IdeaChecks
 from aiplatform.jobs.idea_sessions import IdeaSessions
+from aiplatform.web_lookup.rounds import Rounds
 from control_center.backends.errors import ConflictError
 from control_center.backends.ideas import SessionIdeas
 
 IDEAS_FOLDER = "ideas"
 """Under the engine's data folder, one JSON file per conversation."""
+CHECKS_FOLDER = "idea-checks"
+"""Beside it, one JSON file per web check: strangers' words stay out of the conversations."""
 
 
 class IdeaVault(Protocol):
@@ -65,7 +69,11 @@ def planner_ask(router: Router) -> Callable[[list[dict[str, str]]], str]:
 
 
 def live_ideas(
-    router: Router, vault: IdeaVault, data_dir: Path, request: Callable[[str, str], str]
+    router: Router,
+    vault: IdeaVault,
+    data_dir: Path,
+    request: Callable[[str, str], str],
+    rounds: Rounds | None = None,
 ) -> SessionIdeas:
     """Brain's idea chat on the local model.
 
@@ -75,16 +83,19 @@ def live_ideas(
         data_dir: The engine's data folder; conversations are kept in ``ideas`` under it.
         request: Writes the confirmed request for the queue (``Outbox().request``). It raises
             Brain's own errors, so nothing here translates them.
+        rounds: The steps of a web lookup, for "Check it on the web"; None offers none.
 
     Returns:
         The chat, ready for the routes.
     """
+    ask = planner_ask(router)
     return SessionIdeas(
         IdeaSessions(
             data_dir / IDEAS_FOLDER,
-            planner_ask(router),
+            ask,
             vault.save_idea,
             request,
             lambda: datetime.now(UTC),
-        )
+        ),
+        IdeaChecks(data_dir / CHECKS_FOLDER, rounds, ask, date.today) if rounds else None,
     )
