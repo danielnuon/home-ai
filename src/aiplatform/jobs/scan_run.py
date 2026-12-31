@@ -126,9 +126,10 @@ def _wait_and_check(
 def _kill_process_group(pgid: int, proc: subprocess.Popen[bytes]) -> None:
     """Kill the whole process group of *proc* with SIGKILL.
 
-    Ignores ``ProcessLookupError`` and ``OSError``.
+    Ignores ``ProcessLookupError``, and the ``PermissionError`` macOS raises when only finished
+    processes are left in the group.
     """
-    with suppress(ProcessLookupError):
+    with suppress(ProcessLookupError, PermissionError):
         os.killpg(pgid, signal.SIGKILL)
     with suppress(OSError):
         proc.wait()
