@@ -51,7 +51,8 @@ def keep_originals(allowed: Iterable[str]) -> str:
         return ""
     return (
         f"cd /work && mkdir -p {ORIGINALS} && for f in {files}; do "
-        f'[ -f "$f" ] && cp --parents -- "$f" {ORIGINALS}/ && echo kept; done; true'
+        f'dst="{ORIGINALS}/$f"; [ -f "$f" ] && mkdir -p "${{dst%/*}}" && '
+        f'cp "./$f" "$dst" && echo kept; done; true'
     )
 
 
