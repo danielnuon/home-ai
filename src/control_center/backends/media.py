@@ -8,6 +8,7 @@ endpoints.
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from statistics import median
 from typing import Any
 
 from aiplatform.inference.image_client import ImageClient, ImagesRefused, ImagesUnavailable
@@ -16,52 +17,30 @@ from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.contract.media import SHAPES, MediaPage, Picture, PictureRequest
 
 
-def _make_picture(row: dict[str, Any]) -> Picture:
-    """Build a ``Picture`` from a library row.
+def _iso(seconds: float | None) -> str | None:
+    """A time from the worker as ISO text in UTC; None stays None."""
+    return None if seconds is None else datetime.fromtimestamp(seconds, UTC).isoformat()
 
-    The three timestamps become ISO text in UTC; ``None`` stays ``None``.
-    ``asked_by`` comes from ``requested_by``.  ``seconds`` is the rounded
-    difference of finished minus started for a done row with both, else
-    ``None``.  ``error`` is a plain sentence for a failed row, else empty.
-    """
-    raw_created = row.get("created")
-    created = (
-        datetime.fromtimestamp(raw_created, UTC).isoformat() if raw_created is not None else None
-    )
-    raw_started = row.get("started")
-    started = (
-        datetime.fromtimestamp(raw_started, UTC).isoformat() if raw_started is not None else None
-    )
-    raw_finished = row.get("finished")
-    finished = (
-        datetime.fromtimestamp(raw_finished, UTC).isoformat() if raw_finished is not None else None
-    )
-    status = row.get("status", "")
-    seconds: float | None = None
-    if status == "done" and raw_started is not None and raw_finished is not None:
-        try:
-            seconds = round(float(raw_finished) - float(raw_started), 1)
-        except (ValueError, TypeError):
-            seconds = None
-    error = ""
-    if status == "failed":
-        error = "The picture couldn't be made."
-    return Picture.model_validate(
-        {
-            "id": row.get("id", ""),
-            "status": row.get("status", ""),
-            "width": row.get("width", 0),
-            "height": row.get("height", 0),
-            "created": created,
-            "started": started,
-            "finished": finished,
-            "prompt": row.get("prompt", ""),
-            "seed": row.get("seed"),
-            "asked_by": row.get("requested_by", ""),
-            "seconds": seconds,
-            "error": error,
-            "deleted": row.get("deleted"),
-        }
+
+def _make_picture(row: dict[str, Any]) -> Picture:
+    """One row of the worker's library; a missing key raises, so the page says it can't be read."""
+    status, started, finished = row["status"], row["started"], row["finished"]
+    timed = status == "done" and started is not None and finished is not None
+    return Picture(
+        id=row["id"],
+        status=status,
+        width=row["width"],
+        height=row["height"],
+        created=datetime.fromtimestamp(row["created"], UTC).isoformat(),
+        started=_iso(started),
+        finished=_iso(finished),
+        prompt=row["prompt"],
+        seed=row["seed"],
+        asked_by=row["requested_by"],
+        seconds=round(finished - started, 1) if timed else None,
+        # The worker's own words can hold a path, so they stay out.
+        error="The picture couldn't be made." if status == "failed" else "",
+        deleted=_iso(row["deleted"]),
     )
 
 
@@ -89,39 +68,20 @@ def _seconds_left(
     pictures: list[Picture],
     now: Callable[[], datetime],
 ) -> float | None:
-    """Estimate seconds remaining for the queue.
+    """Estimate the seconds until the queue is empty.
 
-    Uses the median ``seconds`` of the first five pictures that have one,
-    multiplies by the queue length, and subtracts what the running picture
-    has already used (never less than 0 for that one).  Returns ``None``
-    when the queue is empty or no picture has a time.
+    Each job takes the median of the five newest pictures that have a time. A running one counts
+    only what is left of that, never less than 0.
     """
-    if not queue_rows:
+    times = [p.seconds for p in pictures if p.seconds is not None][:5]
+    if not queue_rows or not times:
         return None
-    times = [p.seconds for p in pictures[:5] if p.seconds is not None]
-    if not times:
-        return None
-    times_sorted = sorted(times)
-    n = len(times_sorted)
-    if n % 2 == 1:
-        median = times_sorted[n // 2]
-    else:
-        median = (times_sorted[n // 2 - 1] + times_sorted[n // 2]) / 2
-    queue_len = len(queue_rows)
-    # First item in queue is running; subtract what it has used
-    first_row = queue_rows[0]
-    raw_started = first_row.get("started")
-    raw_finished = first_row.get("finished")
-    used = 0.0
-    if raw_started is not None and raw_finished is None:
-        try:
-            used = now().timestamp() - float(raw_started)
-        except (ValueError, TypeError):
-            used = 0.0
-    if used < 0:
-        used = 0.0
-    result = median * queue_len - used
-    return max(result, 0.0)
+    usual = median(times)
+    left = usual * len(queue_rows)
+    for row in queue_rows:
+        if row["status"] == "running" and row["started"] is not None:
+            left -= min(max(now().timestamp() - row["started"], 0.0), usual)
+    return round(left, 1)
 
 
 class LiveMedia:
@@ -144,46 +104,28 @@ class LiveMedia:
     def page(self) -> MediaPage:
         """The whole page; an image service that doesn't answer is ``available=False``."""
         try:
-            library = self._client.library()
-        except ImagesUnavailable:
+            return self._read(self._client.library())
+        except (ImagesUnavailable, KeyError, TypeError, ValueError, OverflowError, OSError):
             return _unavailable_page()
-        try:
-            queue_rows = library["queue"]
-            pictures_rows = library["pictures"]
-            failed_rows = library["failed"]
-            total = library["total"]
-            this_week = library["this_week"]
-            used_bytes = library["used_bytes"]
-            free_bytes = library["free_gb"]
-            waiting_for = library["waiting_for"]
-        except (KeyError, TypeError, ValueError, OverflowError, OSError):
-            return _unavailable_page()
-        try:
-            queue = [_make_picture(r) for r in queue_rows]
-            pictures = [_make_picture(r) for r in pictures_rows]
-            failed = [_make_picture(r) for r in failed_rows]
-            used_gb = round(used_bytes / 1e9, 1)
-            if isinstance(free_bytes, (int, float)):
-                free_gb = round(free_bytes / 1e9, 1)
-            else:
-                free_gb = None
-        except (KeyError, TypeError, ValueError, OverflowError, OSError):
-            return _unavailable_page()
-        sl = _seconds_left(queue_rows, pictures, self._now)
+
+    def _read(self, library: dict[str, Any]) -> MediaPage:
+        """The page from the worker's answer; raises when a part is missing or of a wrong type."""
+        pictures = [_make_picture(row) for row in library["pictures"]]
+        free = library["free_bytes"]
         return MediaPage(
             available=True,
             problem="",
-            queue=queue,
+            queue=[_make_picture(row) for row in library["queue"]],
             max_waiting=MAX_QUEUED,
-            waiting_for=waiting_for,
-            seconds_left=sl,
-            failed=failed,
+            waiting_for="",  # the worker doesn't say why a picture waits
+            seconds_left=_seconds_left(library["queue"], pictures, self._now),
+            failed=[_make_picture(row) for row in library["failed"]],
             pictures=pictures,
-            total=total,
-            this_week=this_week,
-            deleted=[],
-            used_gb=used_gb,
-            free_gb=free_gb,
+            total=library["total"],
+            this_week=library["this_week"],
+            deleted=[_make_picture(row) for row in library["deleted"]],
+            used_gb=round(library["used_bytes"] / 1e9, 1),
+            free_gb=None if free is None else round(free / 1e9, 1),
         )
 
     def make(self, request: PictureRequest) -> None:
@@ -222,6 +164,8 @@ class LiveMedia:
             return self._client.picture(picture_id)
         except ImagesRefused:
             raise NotFoundError("That picture isn't here any more.") from None
+        except ImagesUnavailable:
+            raise ConflictError("The picture service isn't answering.") from None
 
     def delete(self, picture_id: str) -> None:
         """Move a finished or failed picture to Recently deleted."""

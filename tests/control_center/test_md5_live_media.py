@@ -95,6 +95,7 @@ def _row(
         "requested_by": "owner",
         "prompt": "test",
         "seed": 1,
+        "deleted": None,
         **extra,
     }
 
@@ -113,8 +114,8 @@ def _make_library(
         "total": 1,
         "this_week": 1,
         "used_bytes": 1_000_000_000,
-        "free_gb": 212.0,
-        "waiting_for": "",
+        "deleted": [],
+        "free_bytes": 212_000_000_000,
         **extra,
     }
 
@@ -161,7 +162,7 @@ def test_page_done_picture_fields(fake_client: FakeClient) -> None:
     assert p.started == datetime.fromtimestamp(started, UTC).isoformat()
     assert p.finished == datetime.fromtimestamp(finished, UTC).isoformat()
     assert page.used_gb == 1.0
-    assert page.free_gb == round(212.0 / 1e9, 1)
+    assert page.free_gb == 212.0
 
 
 def test_page_failed_picture_error_text(fake_client: FakeClient) -> None:
@@ -246,7 +247,7 @@ def test_seconds_left_two_queued_pictures_10_20_90() -> None:
             }
         ),
     ]
-    queue = [_row(status="queued"), _row(status="running")]
+    queue = [_row(status="queued"), _row(status="queued")]
     result = _seconds_left(queue, pics, lambda: datetime.now(UTC))
     assert result == 40.0
 
