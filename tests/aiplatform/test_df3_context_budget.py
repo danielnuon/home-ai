@@ -66,8 +66,13 @@ inputs_all = [
 COMPLETE_SPEC = work_plan.planner_spec(ITEM, "plan", inputs_all)
 COMPLETE_LEN = len(COMPLETE_SPEC)
 
-# cap must be divisible by 5 for the 60% boundary to be exact.
-CAP = (COMPLETE_LEN * 100 // 60 + 4) // 5 * 5
+
+def _cap_for(length: int) -> int:
+    """The largest cap whose 60 % is not above *length*, so a text that long just misses."""
+    return length * 5 // 3
+
+
+CAP = _cap_for(COMPLETE_LEN)
 
 
 def _make_fits(cap: int):
@@ -97,6 +102,14 @@ def test_approved_requirements_alone_fits() -> None:
 def test_complete_plan_exceeds_budget() -> None:
     """The full plan with all sections exceeds 60 % of cap."""
     assert not _fits_with_cap(COMPLETE_SPEC, CAP)
+
+
+@pytest.mark.parametrize("extra", range(5))
+def test_cap_is_the_edge_for_any_length(extra: int) -> None:
+    """A text of the chosen length misses the budget, and two letters fewer fit."""
+    length = COMPLETE_LEN + extra
+    assert not _fits_with_cap("x" * length, _cap_for(length))
+    assert _fits_with_cap("x" * (length - 2), _cap_for(length))
 
 
 def test_plan_spec_with_all_sections_fits() -> None:
@@ -183,7 +196,7 @@ def test_fake_section_names_and_yaml_delimiters_indented() -> None:
     # The FAKE_MAP content should appear indented by 4 spaces.
     for line in FAKE_MAP.splitlines():
         if line.strip():
-            assert f"    {line}" in result or line in result
+            assert f"\n    {line}\n" in result
 
 
 def test_plan_spec_raises_when_approved_exceeds_budget() -> None:
