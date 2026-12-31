@@ -37,13 +37,24 @@ class FakeWorker:
 class FakeWfile:
     """Capture writes for inspection."""
 
-    def __init__(self) -> None:
-        """Start empty."""
+    def __init__(
+        self,
+        running_dict: dict | None = None,
+        call_id: str | None = None,
+    ) -> None:
+        """Start empty; optionally track membership in a running dict."""
         self.written: list[bytes] = []
+        self.running_state: list[bool] = []
+        self._running_dict = running_dict
+        self._call_id = call_id
 
     def write(self, data: bytes) -> None:
-        """Record the data."""
+        """Record the data and whether call_id is in service.running."""
         self.written.append(data)
+        if self._running_dict is not None and self._call_id is not None:
+            self.running_state.append(self._call_id in self._running_dict)
+        else:
+            self.running_state.append(False)
 
     def flush(self) -> None:
         """No-op."""
@@ -62,7 +73,7 @@ def _make_handler(
     handler.path = "/v1/run"
     handler.rfile = BytesIO(body)
     handler.server = type("_FakeServer", (), {"service": service})()
-    handler.wfile = FakeWfile()
+    handler.wfile = FakeWfile(service.running, call_id)
     handler.send_response = lambda code: None
     handler.send_header = lambda name, value: None
     handler.end_headers = lambda: None
@@ -298,6 +309,38 @@ def test_handler_final_records_arrive_once() -> None:
     payload_lines = [line for line in handler.wfile.written if _is_valid_json(line)]
     assert len(payload_lines) == 1, "Exactly one payload should be sent"
     assert call_id not in service.running
+
+
+def test_handler_removes_call_before_sending_payload() -> None:
+    """The call is removed from service.running before the final payload is sent."""
+    call = Call(Family.CONVERSE, "Atlas", 10, messages=({"role": "user", "content": "hi"},))
+    call_id = "yza567"
+    worker = FakeWorker()
+    worker.return_records = [
+        CallRecord(
+            time="2025-01-01T00:00:00",
+            model="test",
+            family="CONVERSE",
+            role="Atlas",
+            prompt_tokens=10,
+            stop_reason="finished",
+        )
+    ]
+    service = WorkerService(worker, "x" * 40)
+
+    handler = _make_handler(call, call_id, service, worker)
+    handler._handle_run(service)
+
+    # The last write (payload with "records") must have running_state False
+    # This proves the call was removed from service.running before the payload was sent
+    payload_lines = [line for line in handler.wfile.written if _is_valid_json(line)]
+    assert len(payload_lines) == 1, "Exactly one payload should be sent"
+    # Find the index of the payload line in the written list
+    for i, data in enumerate(handler.wfile.written):
+        if data in payload_lines:
+            assert not handler.wfile.running_state[i], (
+                f"Call {call_id} was still in service.running when payload was written"
+            )
 
 
 def _is_valid_json(line: bytes) -> bool:
