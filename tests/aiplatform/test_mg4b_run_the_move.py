@@ -1,11 +1,13 @@
 """The dry run and the real run of the move to the vault, with a stand-in child (mg4b)."""
 
+import io
 import json
 import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -60,20 +62,25 @@ class Desk:
     def child(self, argv: list[str], data: bytes) -> Done:
         """Write the notes as the real child does, then let the test change the outcome."""
         self.calls.append(argv)
-        asked = migration_write._request(data)
-        assert asked is not None
-        moved = migration_write.set_aside(*asked)
-        counts = migration_write.write_notes(*asked)
-        line = json.dumps({"ok": True, "counts": counts, "set_aside": moved}) + "\n"
-        return self.after(subprocess.CompletedProcess(argv, 0, line.encode(), b""))
+        said = io.StringIO()
+        with patch.object(migration_write.os, "geteuid", lambda: 501):
+            code = migration_write.main(io.BytesIO(data), said)
+        return self.after(subprocess.CompletedProcess(argv, code, said.getvalue().encode(), b""))
 
-    def run(self, *, apply: bool, running: Callable[[], bool] = lambda: False) -> dict[str, object]:
+    def run(
+        self,
+        *,
+        apply: bool,
+        set_aside: bool = False,
+        running: Callable[[], bool] = lambda: False,
+    ) -> dict[str, object]:
         """The command's work, without a real child or socket."""
         return migration_run.run(
             self.db,
             self.root,
             self.marker,
             apply=apply,
+            set_aside=set_aside,
             child=self.child,
             writer_running=running,
         )
@@ -235,7 +242,20 @@ def test_a_record_changed_during_the_move_stops_the_switch(desk: Desk, change: s
     assert not desk.marker.exists()
 
 
-def test_a_second_run_leaves_no_old_copy_behind(desk: Desk) -> None:
+def _differ(count: int) -> str:
+    """The sentence that asks the Owner to choose."""
+    return (
+        f"Notes from an earlier move that differ from the records: {count}. Nothing was written. "
+        "If you haven't edited them, run again with --set-aside."
+    )
+
+
+def _tree(desk: Desk) -> dict[str, str]:
+    """Every note in the internal class with its text."""
+    return {rel: (desk.root / "internal" / rel).read_text() for rel in desk.names()}
+
+
+def test_old_copies_of_a_stopped_run_wait_for_the_owner(desk: Desk) -> None:
     """One record renamed, one deleted and one edited while the first run was busy."""
 
     def meanwhile(done: Done) -> Done:
@@ -248,15 +268,42 @@ def test_a_second_run_leaves_no_old_copy_behind(desk: Desk) -> None:
 
     desk.after = meanwhile
     assert desk.refusal().startswith("A record changed")
-    old = {rel.rpartition("/")[2] for rel in desk.names()}
+    old = _tree(desk)
     desk.after = lambda done: done
-    summary = desk.run(apply=True)
-    assert (summary["applied"], summary["total"], summary["set_aside"]) == (True, 2, 3)
+    assert desk.refusal() == _differ(3)
+    assert (_tree(desk), desk.marker.exists()) == (old, False)
 
-    aside = [rel for rel in desk.names() if rel.startswith("stopped-move-")]
-    kept = [rel for rel in desk.names() if rel not in aside]
-    assert {rel.rpartition("/")[2] for rel in aside} == old
+    summary = desk.run(apply=True, set_aside=True)
+    assert (summary["applied"], summary["total"], summary["set_aside"]) == (True, 2, 3)
+    now = _tree(desk)
+    aside = {rel: text for rel, text in now.items() if rel.startswith("stopped-move-")}
+    kept = {rel: text for rel, text in now.items() if rel not in aside}
+    assert sorted(aside.values()) == sorted(old.values())
     assert sorted(rel.split("/")[1] for rel in aside) == ["cases", "cases", "projects"]
-    assert [rel.rpartition("/")[2] for rel in kept] == [f"{SECRET}-c1-c1.md", "barn-p1.md"]
-    text = (desk.root / "internal" / kept[0]).read_text()
-    assert "Call the plumber" in text
+    assert list(kept) == [f"notes/cases/{SECRET}-c1-c1.md", "projects/barn-p1.md"]
+    assert "Call the plumber" in kept[f"notes/cases/{SECRET}-c1-c1.md"]
+
+
+def test_an_undone_move_never_overwrites_the_owners_edits(desk: Desk) -> None:
+    """The Owner took the marker away; the notes are newer than the rows."""
+    desk.run(apply=True)
+    note = desk.root / "internal" / "projects" / "shed-p1.md"
+    note.write_text(note.read_text().replace("# Shed", "# Shed\n\nPainted it green."))
+    desk.marker.unlink()
+    edited = _tree(desk)
+    assert desk.refusal() == _differ(1)
+    assert (_tree(desk), desk.marker.exists()) == (edited, False)
+
+    assert desk.run(apply=True, set_aside=True)["set_aside"] == 1
+    assert "Painted it green." not in note.read_text()
+    assert [rel for rel, text in _tree(desk).items() if "Painted it green." in text] == [
+        rel for rel in desk.names() if rel.startswith("stopped-move-")
+    ]
+
+
+def test_an_undone_move_without_edits_runs_again(desk: Desk) -> None:
+    """The same notes are there already, so there is nothing to choose."""
+    desk.run(apply=True)
+    desk.marker.unlink()
+    summary = desk.run(apply=True)
+    assert (summary["applied"], summary["set_aside"], desk.notes()) == (True, 0, 3)

@@ -34,7 +34,7 @@ def _umask_fixture() -> None:
 
 def _make_input(root: Path, notes: tuple[tuple[str, str, str, str], ...]) -> bytes:
     """Build the JSON input bytes for main."""
-    obj = {"root": str(root), "notes": [list(n) for n in notes]}
+    obj = {"root": str(root), "notes": [list(n) for n in notes], "set_aside": False}
     return json.dumps(obj).encode("utf-8")
 
 
@@ -78,26 +78,36 @@ def test_root_euid_returns_one_and_refuses(vault: Path, monkeypatch: pytest.Monk
         (b"not json", "not JSON"),
         (b"[]", "a list"),
         (b'{"root": "/x"}', "a missing key"),
-        (b'{"root": "/x", "notes": [], "extra": 1}', "an extra key"),
-        (b'{"root": "relative", "notes": []}', "a relative root"),
-        (b'{"root": "/x", "notes": [["cases", "id", "rel"]]}', "a note with three items"),
-        (b'{"root": "/x", "notes": [["cases", 1, "rel", "text"]]}', "a note with a number in it"),
-        (b"\xff\xfe", "bytes that are not UTF-8"),
-        (json.dumps({"root": "/x", "notes": []}).encode("utf-16"), "UTF-16 encoded"),
+        (b'{"root": "/x", "notes": []}', "no set_aside"),
+        (b'{"set_aside": false, "root": "/x", "notes": [], "extra": 1}', "an extra key"),
+        (b'{"set_aside": false, "root": "relative", "notes": []}', "a relative root"),
         (
-            json.dumps({"root": "/x\x00", "notes": []}).encode("utf-8"),
+            b'{"set_aside": false, "root": "/x", "notes": [["cases", "id", "rel"]]}',
+            "a note with three items",
+        ),
+        (
+            b'{"set_aside": false, "root": "/x", "notes": [["cases", 1, "rel", "text"]]}',
+            "a note with a number in it",
+        ),
+        (b"\xff\xfe", "bytes that are not UTF-8"),
+        (
+            json.dumps({"set_aside": False, "root": "/x", "notes": []}).encode("utf-16"),
+            "UTF-16 encoded",
+        ),
+        (
+            json.dumps({"set_aside": False, "root": "/x\x00", "notes": []}).encode("utf-8"),
             "root with null byte",
         ),
         (
-            json.dumps({"root": 42, "notes": []}).encode("utf-8"),
+            json.dumps({"set_aside": False, "root": 42, "notes": []}).encode("utf-8"),
             "root that is a number",
         ),
         (
-            json.dumps({"root": "/x", "notes": {}}).encode("utf-8"),
+            json.dumps({"set_aside": False, "root": "/x", "notes": {}}).encode("utf-8"),
             '"notes": {}',
         ),
         (
-            json.dumps({"root": "/x", "notes": ["abcd"]}).encode("utf-8"),
+            json.dumps({"set_aside": False, "root": "/x", "notes": ["abcd"]}).encode("utf-8"),
             '"notes": ["abcd"]',
         ),
         (b"[" * 200000, "RecursionError"),

@@ -45,7 +45,9 @@ def work(monkeypatch: pytest.MonkeyPatch) -> Run:
 def test_a_dry_run_is_the_default(work: Run, capsys: pytest.CaptureFixture[str]) -> None:
     """It needs no sudo and prints the counts."""
     assert migration_run.main([]) == 0
-    assert work.calls == [((DEFAULT_PATH, VAULT_ROOT, MARKER), {"apply": False})]
+    assert work.calls == [
+        ((DEFAULT_PATH, VAULT_ROOT, MARKER), {"apply": False, "set_aside": False})
+    ]
     out = capsys.readouterr()
     assert (json.loads(out.out), out.err) == (SUMMARY, "")
     assert '\n  "total": 2' in out.out
@@ -61,7 +63,19 @@ def test_apply_as_root(work: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     """Only with the option, and only then."""
     monkeypatch.setattr(migration_run.os, "geteuid", lambda: 0)
     assert migration_run.main(["--apply"]) == 0
-    assert work.calls[0][1] == {"apply": True}
+    assert work.calls[0][1] == {"apply": True, "set_aside": False}
+
+
+def test_old_notes_move_only_when_asked(
+    work: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The choice reaches the run, and means nothing for a dry run."""
+    monkeypatch.setattr(migration_run.os, "geteuid", lambda: 0)
+    assert migration_run.main(["--set-aside"]) == 1
+    assert work.calls == []
+    assert capsys.readouterr() == ("", "Migration stopped: --set-aside needs --apply\n")
+    assert migration_run.main(["--apply", "--set-aside"]) == 0
+    assert work.calls[0][1] == {"apply": True, "set_aside": True}
 
 
 def test_apply_without_sudo(work: Run, capsys: pytest.CaptureFixture[str]) -> None:

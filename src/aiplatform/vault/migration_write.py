@@ -4,10 +4,11 @@
 and groups, so a trick played with links inside the vault can never make root write a file. The
 notes come in on stdin as one JSON object; one JSON line with counts goes out on stdout.
 
-The marker isn't there yet when this runs, so any note that says it came from ``personal.db`` is a
-copy that a stopped run left, and the rows still hold the truth. Such a copy that is no longer in
-the batch (its row was renamed, changed or deleted since) is moved out of the way first, never
-deleted: see :func:`set_aside`.
+A note that says it came from ``personal.db`` is a copy an earlier run left, and may no longer be
+in the batch: its row was renamed, changed or deleted since, or the Owner edited the note after a
+move that was then undone by taking the marker away. This module can't tell which, so it writes
+nothing until the Owner says that the rows win. Then it moves such copies out of the way and never
+deletes them: see :func:`set_aside`.
 
 Otherwise nothing is ever replaced. A note already there with the same bytes counts as present,
 which makes a second run finish a first one that was cut off. A note that holds only the start of
@@ -33,6 +34,7 @@ from aiplatform.vault.migrate import MigrationError
 
 MAX_INPUT_BYTES = 64 * 1024 * 1024
 FOLDER_MODE = 0o2770
+OLD_COPIES = "Notes from an earlier move differ from the records."
 
 Entry = tuple[str, str, str, str]
 """``(table, row id, rel, text)`` as ``migration_source.snapshot_notes`` returns it."""
@@ -176,14 +178,14 @@ def _old_copies(root: Path, batch: list[tuple[str, str, bytes]]) -> list[tuple[s
 
 
 def set_aside(root: Path, notes: Sequence[Entry]) -> int:
-    """Move the copies that an earlier, stopped run left and this batch doesn't have.
+    """Move the copies that an earlier run left and this batch doesn't have.
 
     A copy is a ``.md`` file directly in one of the five folders of ``migrate.FOLDERS`` with the
     line ``Migrated from personal.db <table> <id>.`` for that folder's table. One whose path and
     bytes are in the batch stays. The others go to ``internal/stopped-move-<UTC time>/<table>/``
     under their own names. The indexer reads no such folder, so Brain doesn't show them, and the
-    Owner can look at them and delete them. Only call this while there is no marker: after the
-    move these notes are the Owner's records.
+    Owner can look at them and delete them. Only call this when the Owner asked for it and there is
+    no marker: a copy may hold an edit of the Owner's.
 
     Args:
         root: The vault root.
@@ -269,26 +271,26 @@ def write_notes(root: Path, notes: Sequence[Entry]) -> dict[str, int]:
         raise MigrationError("a note did not read back as it was written") from None
 
 
-def _request(data: bytes) -> tuple[Path, list[Entry]] | None:
-    """Parse and validate the JSON input, returning (root, notes) or None for bad input.
+def _request(data: bytes) -> tuple[Path, list[Entry], bool] | None:
+    """Parse and validate the JSON input, returning its three values or None for bad input.
 
     Args:
         data: The raw bytes to parse.
 
     Returns:
-        A tuple of (root path, list of entries) or None if the input is invalid.
+        (root path, list of entries, whether old copies may be moved), or None if invalid.
     """
     try:
         obj = json.loads(data.decode("utf-8"))
     except (RecursionError, ValueError):
         return None
-    if not (isinstance(obj, dict) and set(obj.keys()) == {"root", "notes"}):
+    if not (isinstance(obj, dict) and set(obj.keys()) == {"root", "notes", "set_aside"}):
         return None
     root_text = obj["root"]
     notes = obj["notes"]
     if not (isinstance(root_text, str) and root_text.startswith("/") and isinstance(notes, list)):
         return None
-    if "\x00" in root_text:
+    if "\x00" in root_text or not isinstance(obj["set_aside"], bool):
         return None
     result_list: list[Entry] = []
     for note in notes:
@@ -297,21 +299,24 @@ def _request(data: bytes) -> tuple[Path, list[Entry]] | None:
         ):
             return None
         result_list.append(tuple(note))
-    return (Path(root_text), result_list)
+    return (Path(root_text), result_list, obj["set_aside"])
 
 
 def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
-    """Read ``{"root": <text>, "notes": [[table, id, rel, text], ...]}`` and write the notes.
+    """Read the request and write the notes.
 
-    :func:`set_aside` runs first, then :func:`write_notes`.
+    The request is ``{"root": <text>, "notes": [[table, id, rel, text], ...], "set_aside":
+    <bool>}``. When the vault holds copies that :func:`set_aside` would move, they are moved first
+    if ``set_aside`` is true. If it is false nothing is written, and the refusal also has ``"old":
+    <how many>``. Then :func:`write_notes` runs.
 
     Refuses to run as root (``os.geteuid() == 0``). At most :data:`MAX_INPUT_BYTES` are read; more,
     or anything not in that exact shape, is refused. ``os.umask(0o007)`` is set first. Prints one
     line: ``{"ok": true, "counts": {...}, "set_aside": <n>}`` and returns 0, or ``{"ok": false,
     "error": "<one of the fixed sentences>"}`` and returns 1. The fixed sentences are "Refusing to
-    run as root.", "Bad input.", "The vault already has a different note, or a note could not be
-    checked." (``MigrationError``) and "The disk refused a write." (``OSError``). No other
-    exception is caught and no title, id or path is ever printed.
+    run as root.", "Bad input.", :data:`OLD_COPIES`, "The vault already has a different note, or a
+    note could not be checked." (``MigrationError``) and "The disk refused a write." (``OSError``).
+    No other exception is caught and no title, id or path is ever printed.
 
     Args:
         stdin: The request; None reads ``sys.stdin.buffer``.
@@ -332,18 +337,18 @@ def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
         stdout = sys.stdout
 
     data = stdin.read(MAX_INPUT_BYTES + 1)
-    if len(data) > MAX_INPUT_BYTES:
-        print(json.dumps({"ok": False, "error": "Bad input."}), file=stdout)
-        return 1
-
-    parsed = _request(data)
+    parsed = _request(data) if len(data) <= MAX_INPUT_BYTES else None
     if parsed is None:
         print(json.dumps({"ok": False, "error": "Bad input."}), file=stdout)
         return 1
 
-    root, notes = parsed
+    root, notes, may_move = parsed
 
     try:
+        old = len(_old_copies(root, _batch(notes)))
+        if old and not may_move:
+            print(json.dumps({"ok": False, "error": OLD_COPIES, "old": old}), file=stdout)
+            return 1
         moved = set_aside(root, notes)
         counts = write_notes(root, notes)
     except MigrationError:

@@ -9,9 +9,12 @@ Stop the tool server first (``launchctl bootout system/com.aiplatform.tool-serve
 again after: it is the only writer of these tables, and a record written during the move would be
 hidden by the marker. ``--apply`` refuses while it answers.
 
-A run that stops leaves notes in the vault, which nothing uses yet. Just run it again: copies that
-no longer match a row are moved to ``internal/stopped-move-<time>/`` first (``migration_write.
-set_aside``) and counted as ``set_aside`` in the summary.
+A run that stops leaves notes in the vault, which nothing uses yet, and ``--apply`` can be run
+again. When notes of an earlier run differ from the records by then, it writes nothing and says how
+many. They are old copies if a record changed in between, but they can also hold the Owner's own
+edits, if a finished move was undone by taking the marker away. Only ``--apply --set-aside`` goes
+on: it moves them to ``internal/stopped-move-<time>/`` first (``migration_write.set_aside``),
+deletes nothing, and counts them as ``set_aside`` in the summary.
 
 Root reads the database (its folder belongs to the tool server's user), and a child process with
 the Owner's user and groups writes the vault. The marker is written last, by root, only when the
@@ -112,7 +115,7 @@ def _snapshot(db: Path) -> list[tuple[str, str, str, str]]:
 
 
 def _check_answer(done: "subprocess.CompletedProcess[bytes]", counts: object) -> int:
-    """How many old copies the child set aside.
+    """How many old copies the child moved out of the way.
 
     Refuses unless it wrote and read back every note; its own words are never shown.
     """
@@ -120,6 +123,11 @@ def _check_answer(done: "subprocess.CompletedProcess[bytes]", counts: object) ->
         answer = json.loads(done.stdout)
     except (RecursionError, ValueError):
         answer = None
+    if isinstance(answer, dict) and type(old := answer.get("old")) is int:
+        raise migrate.MigrationError(
+            f"Notes from an earlier move that differ from the records: {old}. Nothing was written. "
+            "If you haven't edited them, run again with --set-aside."
+        )
     if done.returncode != 0 or not isinstance(answer, dict) or answer.get("ok") is not True:
         raise migrate.MigrationError("The vault writer failed; nothing was switched over.")
     moved = answer.get("set_aside")
@@ -144,6 +152,7 @@ def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effect
     marker: Path,
     *,
     apply: bool,
+    set_aside: bool = False,
     child: Child = as_owner,
     writer_running: Callable[[], bool] = tools_running,
 ) -> dict[str, object]:
@@ -166,17 +175,19 @@ def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effect
         root: The vault root.
         marker: The marker file.
         apply: Write the notes and the marker.
+        set_aside: Let the child move notes of an earlier run that differ out of the way.
         child: How the child process is started.
         writer_running: Whether anything could still write the tables.
 
     Returns:
         The summary: ``version``, ``counts``, ``total``, ``bytes`` and ``applied``, and after a real
-        run ``set_aside``, the copies of an earlier, stopped run that were moved out of the way.
+        run ``set_aside``, the notes of an earlier run that were moved out of the way.
 
     Raises:
-        MigrationError: Already moved, no database, bad rows, a writer still running, a child
-            that failed or disagreed, or rows that changed during the move. The message
-            never holds a title, an id or the child's own output.
+        MigrationError: Already moved, no database, bad rows, a writer still running, notes of an
+            earlier run that differ (with how many), a child that failed or disagreed, or rows that
+            changed during the move. The message never holds a title, an id or the child's own
+            output.
     """  # noqa: DOC502, DOC503 migrate.MigrationError, also from the helpers
     if cutover.moved(marker):
         raise migrate.MigrationError("The records were already moved.")
@@ -186,7 +197,9 @@ def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effect
     if not apply:
         return summary
     _refuse_while(writer_running)
-    request = json.dumps({"root": str(root), "notes": notes}).encode("utf-8")
+    request = json.dumps({"root": str(root), "notes": notes, "set_aside": set_aside}).encode(
+        "utf-8"
+    )
     done = child([sys.executable, "-I", "-m", "aiplatform.vault.migration_write"], request)
     moved = _check_answer(done, counts)
     _refuse_while(writer_running)
@@ -203,13 +216,14 @@ def _stopped(reason: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run from the command line: ``--apply``, ``--db``, ``--root`` and ``--marker``.
+    """Run from the command line, with ``--apply``, ``--set-aside`` and three paths.
 
-    The last three default to ``DEFAULT_PATH``, ``VAULT_ROOT`` and ``MARKER``. Prints the summary
-    as indented JSON and returns 0, or prints ``Migration stopped: <reason>`` to stderr and
-    returns 1 for a ``MigrationError``, ``sqlite3.Error``, ``OSError``,
+    ``--db``, ``--root`` and ``--marker`` default to ``DEFAULT_PATH``, ``VAULT_ROOT`` and
+    ``MARKER``. Prints the summary as indented JSON and returns 0, or prints ``Migration stopped:
+    <reason>`` to stderr and returns 1 for a ``MigrationError``, ``sqlite3.Error``, ``OSError``,
     ``subprocess.TimeoutExpired`` or ``KeyError`` (no such user or group); for the last four the
-    reason is the exception's class name only. ``--apply`` needs root (``os.geteuid() == 0``).
+    reason is the exception's class name only. ``--apply`` needs root (``os.geteuid() == 0``), and
+    ``--set-aside`` needs ``--apply``.
 
     Args:
         argv: Arguments without the program name; None reads ``sys.argv``.
@@ -219,14 +233,19 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(prog="python -m aiplatform.vault.migration_run")
     parser.add_argument("--apply", action="store_true", help="write the notes and the marker")
+    parser.add_argument(
+        "--set-aside", action="store_true", help="move differing notes of an earlier run away first"
+    )
     parser.add_argument("--db", type=Path, default=DEFAULT_PATH)
     parser.add_argument("--root", type=Path, default=VAULT_ROOT)
     parser.add_argument("--marker", type=Path, default=MARKER)
     args = parser.parse_args(argv)
+    if args.set_aside and not args.apply:
+        return _stopped("--set-aside needs --apply")
     if args.apply and os.geteuid() != 0:
         return _stopped("--apply needs sudo")
     try:
-        summary = run(args.db, args.root, args.marker, apply=args.apply)
+        summary = run(args.db, args.root, args.marker, apply=args.apply, set_aside=args.set_aside)
     except migrate.MigrationError as exc:
         return _stopped(str(exc))
     except (KeyError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as exc:

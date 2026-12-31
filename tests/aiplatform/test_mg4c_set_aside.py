@@ -3,6 +3,7 @@
 import io
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -92,10 +93,21 @@ def test_the_child_says_how_many_and_the_service_shows_none(
     """Through the child's own entry point, then the real indexer."""
     monkeypatch.setattr(migration_write.os, "geteuid", lambda: 501)
     migration_write.write_notes(root, [_entry("c1"), _entry("c2")])
-    asked = json.dumps({"root": str(root), "notes": [_entry("c1")]}).encode()
-    said = io.StringIO()
-    assert migration_write.main(io.BytesIO(asked), said) == 0
-    answer = json.loads(said.getvalue())
+
+    def child(**extra: object) -> tuple[int, dict[str, Any]]:
+        asked = json.dumps({"root": str(root), "notes": [_entry("c1")]} | extra).encode()
+        said = io.StringIO()
+        return migration_write.main(io.BytesIO(asked), said), json.loads(said.getvalue())
+
+    before = _names(root)
+    for extra in ({}, {"set_aside": 1}, {"set_aside": True, "more": 1}):
+        assert child(**extra) == (1, {"ok": False, "error": "Bad input."})
+    refused = {"ok": False, "error": migration_write.OLD_COPIES, "old": 1}
+    assert child(set_aside=False) == (1, refused)
+    assert _names(root) == before
+
+    code, answer = child(set_aside=True)
+    assert code == 0
     assert (answer["ok"], answer["counts"]["cases"], answer["set_aside"]) == (True, 1, 1)
 
     service = VaultService(root, 466, 462)
