@@ -66,49 +66,92 @@ class TestBrokenUTF8:
     """Tests for broken UTF-8 handling and fd cleanup."""
 
     def test_broken_utf8_closes_fd(self, tmp_path: Path) -> None:
-        """Broken UTF-8 closes the fd exactly once."""
+        """Every fd opened during broken-UTF-8 load is closed exactly once."""
         rel_path = "docs/spec/build-spec-v2.md"
         full = tmp_path / rel_path
         full.parent.mkdir(parents=True, exist_ok=True)
         full.write_bytes(b"\xff\xfe not utf-8")
 
-        close_count = 0
+        original_open = os.open
         original_close = os.close
+        opened: list[int] = []
+        closed: list[int] = []
+
+        def tracked_open(*args: object, **kwargs: object) -> int:
+            fd = original_open(*args, **kwargs)  # type: ignore[arg-type]
+            opened.append(fd)
+            return fd
 
         def tracked_close(fd: int) -> None:
-            nonlocal close_count
-            close_count += 1
+            closed.append(fd)
             original_close(fd)
 
         with (
+            patch.object(os, "open", tracked_open),
             patch.object(os, "close", tracked_close),
             patch.object(guide_docs, "MAX_DOC_BYTES", 100),
         ):
             guide_docs.load_passages(tmp_path)
-        assert close_count == 10
+        assert sorted(opened) == sorted(closed)
 
     def test_broken_utf8_fd_reuse(self, tmp_path: Path) -> None:
-        """Broken UTF-8 does not leak fds even if numbers are reused."""
+        """Broken UTF-8 does not leak fds across three load_passages calls."""
         rel_path = "docs/spec/build-spec-v2.md"
         full = tmp_path / rel_path
         full.parent.mkdir(parents=True, exist_ok=True)
         full.write_bytes(b"\xff\xfe bad")
 
-        close_count = 0
+        original_open = os.open
         original_close = os.close
+        opened: list[int] = []
+        closed: list[int] = []
+
+        def tracked_open(*args: object, **kwargs: object) -> int:
+            fd = original_open(*args, **kwargs)  # type: ignore[arg-type]
+            opened.append(fd)
+            return fd
 
         def tracked_close(fd: int) -> None:
-            nonlocal close_count
-            close_count += 1
+            closed.append(fd)
             original_close(fd)
 
         with (
+            patch.object(os, "open", tracked_open),
             patch.object(os, "close", tracked_close),
             patch.object(guide_docs, "MAX_DOC_BYTES", 100),
         ):
             for _ in range(3):
                 guide_docs.load_passages(tmp_path)
-        assert close_count == 30
+        assert sorted(opened) == sorted(closed)
+
+    def test_all_approved_docs_closes_fds(self, tmp_path: Path) -> None:
+        """Every fd opened when all APPROVED docs exist is closed exactly once."""
+        # Create all APPROVED documents with valid content
+        for label, rel_path in guide_docs.APPROVED:
+            full = tmp_path / rel_path
+            full.parent.mkdir(parents=True, exist_ok=True)
+            full.write_text(f"---\ntitle: {label}\n---\n{label} content here")
+
+        original_open = os.open
+        original_close = os.close
+        opened: list[int] = []
+        closed: list[int] = []
+
+        def tracked_open(*args: object, **kwargs: object) -> int:
+            fd = original_open(*args, **kwargs)  # type: ignore[arg-type]
+            opened.append(fd)
+            return fd
+
+        def tracked_close(fd: int) -> None:
+            closed.append(fd)
+            original_close(fd)
+
+        with (
+            patch.object(os, "open", tracked_open),
+            patch.object(os, "close", tracked_close),
+        ):
+            guide_docs.load_passages(tmp_path)
+        assert sorted(opened) == sorted(closed)
 
 
 class TestFrontMatterDelimiters:

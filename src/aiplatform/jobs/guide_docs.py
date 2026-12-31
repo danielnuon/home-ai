@@ -128,9 +128,10 @@ def _open_path_with_nofollow(root: Path, rel_path: str) -> int | None:
         )
         return fd
     except OSError:
-        for fd in reversed(fds):
-            os.close(fd)
         return None
+    finally:
+        for extra_fd in reversed(fds):
+            os.close(extra_fd)
 
 
 def load_passages(root: Path) -> list[dict[str, str]]:
