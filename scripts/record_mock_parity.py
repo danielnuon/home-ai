@@ -60,6 +60,9 @@ def reads() -> list[Step]:
         "/finance/owner/sources/budget-groceries", "/finance/mom/sources/net-worth",
         "/finance/owner/sources/cash-oct", "/finance/dad/sources/cash-aug",
         "/finance/owner/sources/nope",
+        "/finance/owner/closes", "/finance/mom/closes", "/finance/owner/closes/2026-09",
+        "/finance/owner/closes/2020-01", "/finance/owner/recaps", "/finance/mom/recaps",
+        "/finance/owner/recaps/2026-08", "/finance/mom/recaps/2026-08",
         "/work-items/WI-0031", "/work-items/WI-0029", "/work-items/nope",
     ]  # fmt: skip
     return [{"method": "GET", "path": path} for path in paths]

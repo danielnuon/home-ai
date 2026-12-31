@@ -85,9 +85,11 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Nothing adds up the queue's numbers for the tuning stage. `wn1` to `wn3` write them once a week
   (`weekly_numbers.py`). A rolled-back install now names the check that failed (`ap1`).
   `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
-- The monthly close files a report that Brain never shows. `mr1` to `mr3` read it behind the same
-  passkey rule as the Finance page (`finance_closes.py`). The scheduler daemon reads them (`mr1`,
-  `mr2`, `mr1f`); Brain's routes (`mr3`) come next, and the page itself waits for a picture.
+- Finance shows the filed months as monthly recaps, a full-screen story per month with the plain
+  report behind its last card (`mr1` to `mr3`, `rc1` to `rc4`; `personal/recap.py`,
+  `pages/finance/Recaps.tsx`). A card is left out when the statements can't back it. Finance's own
+  cash flow and budgets still count paying off an imported card as spending; the recap doesn't
+  (`transfers.own_moves`).
 - The maintenance scan format (rfm4) records the checked commit, incomplete tools, and findings.
   The reader (rfm14) validates the input. Running scans on a schedule and importing them in Brain
   are still pending. The scanner and repairs are not active.

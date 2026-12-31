@@ -21,6 +21,7 @@ from aiplatform.operations import (
     finance_closes,
     finance_import_child,
     finance_ops,
+    finance_recaps,
     monthly_job,
     prune,
 )
@@ -52,6 +53,8 @@ BRAIN_OPS = frozenset(
         "finance.import",
         "finance.closes",
         "finance.close",
+        "finance.recaps",
+        "finance.recap",
     }
 )
 
@@ -226,6 +229,23 @@ class OpsService:
             )
         if op == "finance.close":
             return finance_closes.read_close(
+                principal,
+                str(request.get("month", "")),
+                settings,
+                path=self.restricted_path,
+                folder=self.monthly_dir,
+                stepped_up=stepped_up,
+            )
+        if op == "finance.recaps":
+            return finance_recaps.list_recaps(
+                principal,
+                settings,
+                path=self.restricted_path,
+                folder=self.monthly_dir,
+                stepped_up=stepped_up,
+            )
+        if op == "finance.recap":
+            return finance_recaps.read_recap(
                 principal,
                 str(request.get("month", "")),
                 settings,

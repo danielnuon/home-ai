@@ -12,7 +12,11 @@ import calendar
 import datetime as dt
 from typing import Any
 
+from pydantic import ValidationError
+
 from aiplatform.personal.finance_view import budget_figure_id
+from control_center.backends.errors import ConflictError
+from control_center.contract.base import ContractModel
 from control_center.contract.common import Metric, Principal, StatusLabel
 from control_center.contract.personal import BudgetLine, FinanceOverview, StatementImport
 from control_center.contract.records import CashFlowMonth, FigureSources, SourceRow
@@ -35,6 +39,27 @@ def money(cents: int) -> str:
     """``$1,234`` or ``-$1,234`` from cents."""
     value = dollars(cents)
     return f"-${-value:,}" if value < 0 else f"${value:,}"
+
+
+def recap_answer[Answer: ContractModel](model: type[Answer], found: object) -> Answer:
+    """The daemon's recap figures in Brain's shape.
+
+    Args:
+        model: The contract model.
+        found: The daemon's answer.
+
+    Returns:
+        The model.
+
+    Raises:
+        ConflictError: The daemon is of another version than Brain. The message never repeats
+            what it sent, which is private.
+    """
+    try:
+        return model.model_validate(found)
+    except ValidationError:
+        msg = "The recap came back in a form this Brain doesn't know. Install the update."
+        raise ConflictError(msg) from None
 
 
 def _month_name(month: str, fmt: str) -> str:

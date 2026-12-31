@@ -62,6 +62,21 @@ export const useFigureSources = (principal: T.Principal, figureId: string | null
     `/finance/${principal}/sources/${figureId ?? ""}`,
     figureId !== null,
   );
+/** The months with a recap, as covers. */
+export const useFinanceRecaps = (principal: T.Principal) =>
+  useResource<T.FinanceRecaps>(["finance", principal, "recaps"], `/finance/${principal}/recaps`);
+/** One month's recap. */
+export const useFinanceRecap = (principal: T.Principal, month: string) =>
+  useResource<T.FinanceRecap>(
+    ["finance", principal, "recaps", month],
+    `/finance/${principal}/recaps/${month}`,
+  );
+/** One month's filed report. */
+export const useFinanceClose = (principal: T.Principal, month: string) =>
+  useResource<T.FinanceClose>(
+    ["finance", principal, "closes", month],
+    `/finance/${principal}/closes/${month}`,
+  );
 /** Contacts and household. */
 export const useContacts = () => useResource<T.ContactsOverview>(["contacts"], "/contacts");
 /** One contact's sheet: channels, history and what mentions it; off until one is chosen. */
