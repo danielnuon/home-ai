@@ -2796,7 +2796,25 @@ class Window:
         tasks = self.q.tasks()
         if any(t.get("job") == "review" and t["state"] == "pending" for t in tasks):
             return True
-        return bool(local_review.candidates(tasks, _frontier(self.q)))
+        if local_review.candidates(tasks, _frontier(self.q)):
+            return True
+        open_count = sum(
+            1
+            for t in tasks
+            if t.get("job") == "review" and t.get("state") in ("pending", "running")
+        )
+        room = local_review.MAX_OPEN - open_count
+        if room < 1:
+            return False
+        try:
+            seeds = seeded_review.load_seeds(HERE.parent.parent)
+        except (OSError, ValueError):
+            return False
+        seed_by_id = {s.id: s for s in seeds}
+        day = self._now().date()
+        all_ids = {t["id"] for t in tasks}
+        pairs = seeded_review.due(list(seed_by_id.keys()), day, all_ids, room)
+        return bool(pairs)
 
 
 def plan_seeds(q: "Queue", loaded: list[str]) -> None:
