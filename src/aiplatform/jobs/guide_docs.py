@@ -98,6 +98,41 @@ def _read_file_bytes(fd: int) -> bytes | None:
     return bytes(raw)
 
 
+def _open_path_with_nofollow(root: Path, rel_path: str) -> int | None:
+    """Open a file path with O_NOFOLLOW on every component.
+
+    Opens the root with O_DIRECTORY, then each directory component
+    with dir_fd, and finally the file with O_NOFOLLOW.  Returns the
+    file descriptor or None on any error.
+    """
+    fds: list[int] = []
+    try:
+        root_fd = os.open(
+            str(root),
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+        )
+        fds.append(root_fd)
+        dir_fd = root_fd
+        parts = Path(rel_path).parts
+        for part in parts[:-1]:
+            dir_fd = os.open(
+                part,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                dir_fd=dir_fd,
+            )
+            fds.append(dir_fd)
+        fd = os.open(
+            parts[-1],
+            os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY,
+            dir_fd=dir_fd,
+        )
+        return fd
+    except OSError:
+        for fd in reversed(fds):
+            os.close(fd)
+        return None
+
+
 def load_passages(root: Path) -> list[dict[str, str]]:
     """Load approved documents and return their indexed passages.
 
@@ -116,15 +151,14 @@ def load_passages(root: Path) -> list[dict[str, str]]:
     """
     passages: list[dict[str, str]] = []
     for label, rel_path in APPROVED:
-        full_path = root / rel_path
-        fd: int | None = None
-        try:
-            fd = os.open(str(full_path), os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY)
-        except OSError:
+        fd = _open_path_with_nofollow(root, rel_path)
+        if fd is None:
             continue
         try:
             st = os.fstat(fd)
             if not stat_is_regular(st):
+                continue
+            if st.st_nlink != 1:
                 continue
             if st.st_size > MAX_DOC_BYTES:
                 continue
@@ -135,8 +169,7 @@ def load_passages(root: Path) -> list[dict[str, str]]:
         except (OSError, UnicodeDecodeError):
             continue
         finally:
-            if fd is not None:
-                os.close(fd)
+            os.close(fd)
         text = _strip_front_matter(text)
         if not text:
             continue

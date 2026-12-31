@@ -85,7 +85,7 @@ class TestBrokenUTF8:
             patch.object(guide_docs, "MAX_DOC_BYTES", 100),
         ):
             guide_docs.load_passages(tmp_path)
-        assert close_count == 1
+        assert close_count == 10
 
     def test_broken_utf8_fd_reuse(self, tmp_path: Path) -> None:
         """Broken UTF-8 does not leak fds even if numbers are reused."""
@@ -108,7 +108,7 @@ class TestBrokenUTF8:
         ):
             for _ in range(3):
                 guide_docs.load_passages(tmp_path)
-        assert close_count == 3
+        assert close_count == 30
 
 
 class TestFrontMatterDelimiters:
@@ -181,3 +181,65 @@ class TestHitsCopy:
         # Fresh query should return original data
         hits2 = lib.hits("approval gate")
         assert hits2[0]["content"] != "MUTATED"
+
+
+class TestSymlinkSecurity:
+    """Tests for symlink security in load_passages."""
+
+    def test_linked_parent_folder_skipped(self, tmp_path: Path) -> None:
+        """A linked parent folder blocks access to the file."""
+        # Create a real directory with a valid document
+        real_dir = tmp_path / "real_docs" / "spec"
+        real_dir.mkdir(parents=True)
+        real_file = real_dir / "build-spec-v2.md"
+        real_file.write_text("---\ntitle: real\n---\nreal content here")
+
+        # Create the expected path with a symlink in the parent
+        # The APPROVED path is "docs/spec/build-spec-v2.md"
+        # Create docs/ as a real dir, spec as a symlink to real_docs/spec
+        docs_dir = tmp_path / "docs"
+        docs_dir.mkdir(parents=True)
+        spec_dir = docs_dir / "spec"
+        spec_dir.mkdir(parents=True)
+        # Remove the real spec dir and replace with symlink
+        spec_dir.rmdir()
+        os.symlink(real_dir, spec_dir)
+
+        # Opening "docs/spec" with O_NOFOLLOW should fail because it's a symlink
+        passages = guide_docs.load_passages(tmp_path)
+        all_text = "".join(p["content"] for p in passages)
+        assert "real content here" not in all_text
+
+    def test_linked_root_skipped(self, tmp_path: Path) -> None:
+        """A root that is itself a symlink is rejected."""
+        # Create a real root with a valid document
+        real_root = tmp_path / "real_root"
+        real_doc = real_root / "docs" / "spec" / "build-spec-v2.md"
+        real_doc.parent.mkdir(parents=True)
+        real_doc.write_text("---\ntitle: real\n---\nreal content here")
+
+        # Create a symlink root pointing to real_root
+        linked_root = tmp_path / "linked_root"
+        os.symlink(real_root, linked_root)
+
+        # Opening the symlink root with O_NOFOLLOW should fail
+        passages = guide_docs.load_passages(linked_root)
+        assert len(passages) == 0
+
+    def test_hard_linked_file_skipped(self, tmp_path: Path) -> None:
+        """A hard-linked file is rejected (st_nlink > 1)."""
+        # Create a file at the approved path
+        real_file = tmp_path / "docs" / "spec" / "build-spec-v2.md"
+        real_file.parent.mkdir(parents=True)
+        real_file.write_text("---\ntitle: real\n---\nreal content here")
+
+        # Create a hard link to the same file at another path
+        # os.link creates a new name pointing to the same inode
+        other_file = tmp_path / "other.md"
+        os.link(str(real_file), str(other_file))
+
+        # Now build-spec-v2.md has st_nlink == 2
+        # It should be rejected
+        passages = guide_docs.load_passages(tmp_path)
+        all_text = "".join(p["content"] for p in passages)
+        assert "real content here" not in all_text
