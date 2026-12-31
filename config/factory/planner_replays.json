@@ -1,0 +1,588 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "replay-bills",
+      "past": "fm1a-bill-candidates",
+      "base": "87f411c4db552c96ba766dee56836a4c2bf850bf",
+      "request": "When a bill could match more than one payment, show me all of them instead of picking one.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "List every payment that could settle a bill",
+        "problem": [
+          "A bill can fit several bank payments. Today a match is chosen, and the choice can be wrong without the Owner noticing.",
+          "The Owner needs the full list of plausible payments for one bill, in a steady order, and no default.",
+          "A bill has an owner (principal), an amount in cents and maybe a due date. A payment has an id, an owner, an amount in cents, a day, and whether it is already matched or linked."
+        ],
+        "criteria": [
+          {
+            "given": "a bill with an owner and a positive whole number of cents",
+            "when": "payments are compared with it",
+            "then": "every payment of the same owner with exactly the opposite amount is listed by id, unless it is already matched or linked"
+          },
+          {
+            "given": "a bill with a due date",
+            "when": "candidates are listed",
+            "then": "only payments within the date window the existing bill matching uses, both edges included, appear, nearest first and then by id"
+          },
+          {
+            "given": "a bill without a due date",
+            "when": "candidates are listed",
+            "then": "all days count, and the order is payment day and then id"
+          },
+          {
+            "given": "two payments that fit equally well",
+            "when": "candidates are listed",
+            "then": "both appear, and neither is marked as the choice"
+          },
+          {
+            "given": "a bill with no owner, or an amount that is zero, negative, a boolean or not a whole number",
+            "when": "candidates are asked for",
+            "then": "the list is empty"
+          },
+          {
+            "given": "a valid bill and payments in which one id appears twice",
+            "when": "candidates are asked for",
+            "then": "a value error is raised, because the input is ambiguous"
+          },
+          {
+            "given": "payments that can be read only once",
+            "when": "candidates are listed",
+            "then": "the answer is the same as for a list"
+          }
+        ],
+        "leaves_out": [
+          "Reading or writing any store, file, account or service. The caller supplies the records it may already see.",
+          "Choosing, approving or recording a match, and any change to the existing matching.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-brief",
+      "past": "ag22a-brief-titles",
+      "base": "87f411c4db552c96ba766dee56836a4c2bf850bf",
+      "request": "Mention open Atlas suggestions in my daily brief, but only once each and not when I'm away.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Name open Atlas suggestions in the daily brief",
+        "problem": [
+          "Atlas's open suggestions wait where the Owner may not look. The daily brief should name them.",
+          "A suggestion record has an id, a title that is already safe to show, and a state. Records come newest first, and one suggestion can appear more than once.",
+          "The result must be the same kind of item the daily brief already shows."
+        ],
+        "criteria": [
+          {
+            "given": "open suggestions with an id and a title",
+            "when": "the brief items are made",
+            "then": "each gives one item in the original order: title 'Atlas suggests: ' plus the trimmed title, no date, the suggestion's id as its reference, and the area 'atlas'"
+          },
+          {
+            "given": "a suggestion that appears more than once",
+            "when": "the brief items are made",
+            "then": "only its first, newest record counts, so an older open record behind a newer closed one shows nothing"
+          },
+          {
+            "given": "records that are not open",
+            "when": "the brief items are made",
+            "then": "they are left out"
+          },
+          {
+            "given": "a blank id, or a title that is blank after trimming",
+            "when": "the brief items are made",
+            "then": "that record is left out"
+          },
+          {
+            "given": "more than six eligible suggestions",
+            "when": "the brief items are made",
+            "then": "only the first six appear"
+          },
+          {
+            "given": "two different suggestions with the same title",
+            "when": "the brief items are made",
+            "then": "both appear"
+          },
+          {
+            "given": "away mode is on",
+            "when": "the brief items are asked for",
+            "then": "the result is empty and no record is read at all"
+          }
+        ],
+        "leaves_out": [
+          "Reading suggestions from storage, or changing, approving or dismissing one.",
+          "Links, Markdown or HTML in the text.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-feedback",
+      "past": "ag21a-feedback-window",
+      "base": "87f411c4db552c96ba766dee56836a4c2bf850bf",
+      "request": "Tell me over two full weeks whether I actually use what Atlas suggests, so it can slow down if not.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Judge two full weeks of Atlas suggestions",
+        "problem": [
+          "Atlas should suggest less when the Owner rarely approves. That needs exact counts over a fixed period.",
+          "For each calendar day there is a row with how many suggestions were first shown that day and how many of those were approved, dismissed and undone.",
+          "A missing day must never be read as a day with nothing in it."
+        ],
+        "criteria": [
+          {
+            "given": "one row for each of the 14 calendar days that end yesterday, in any order",
+            "when": "the period is judged",
+            "then": "the answer holds the exact sums of shown, approved, dismissed and undone"
+          },
+          {
+            "given": "rows for today, later days or older days as well",
+            "when": "the period is judged",
+            "then": "they are ignored"
+          },
+          {
+            "given": "at least one suggestion shown and fewer than one in five approved",
+            "when": "the period is judged",
+            "then": "it is marked slow; exactly one in five, or nothing shown at all, is not slow"
+          },
+          {
+            "given": "approvals that were undone later",
+            "when": "the period is judged",
+            "then": "undone is reported by itself and doesn't lower the approvals"
+          },
+          {
+            "given": "a day of the period that is missing or appears twice",
+            "when": "the period is judged",
+            "then": "there is no answer"
+          },
+          {
+            "given": "a count in the period that is negative, a boolean or not a whole number, approved plus dismissed above shown, or undone above approved",
+            "when": "the period is judged",
+            "then": "there is no answer"
+          },
+          {
+            "given": "a day given as a date with a time, or a today that is not a plain date or has no 14 days before it",
+            "when": "the period is judged",
+            "then": "there is no answer and no error"
+          },
+          {
+            "given": "rows that can be read only once",
+            "when": "the period is judged",
+            "then": "the answer is the same as for a list"
+          }
+        ],
+        "leaves_out": [
+          "Reading or writing any store, file, account or service. The caller supplies the records it may already see.",
+          "Changing how often Atlas suggests something.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-milestones",
+      "past": "map6-live-acceptance",
+      "base": "297d6d01d4115dff4dc34ba258b8e10791338ed9",
+      "request": "The build map should move by itself when the tasks behind a milestone move.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Work out a milestone's state from its tasks",
+        "problem": [
+          "A milestone on the build map lists the queue tasks behind it, but its state is typed by hand and goes stale.",
+          "Known are the milestone's task ids, the state of every queue task by id, the milestone's present state, and the state to take once all its work is merged.",
+          "The answer is two texts: the milestone's new state and a short line about activity."
+        ],
+        "criteria": [
+          {
+            "given": "tasks that are all known and in one of done, review, running, pending or blocked",
+            "when": "the state is worked out",
+            "then": "the line reads '<done> of <total> tasks done'"
+          },
+          {
+            "given": "tasks in the other four states",
+            "when": "the line is written",
+            "then": "it goes on with ' · <n> in review', ' · <n> running', ' · <n> pending' and ' · <n> blocked', in that order, leaving out any that are zero"
+          },
+          {
+            "given": "all tasks done",
+            "when": "the state is worked out",
+            "then": "it becomes done only if done was asked for as the last state, and otherwise verify"
+          },
+          {
+            "given": "not all tasks done, and at least one done, in review or running",
+            "when": "the state is worked out",
+            "then": "it becomes building"
+          },
+          {
+            "given": "only pending and blocked tasks",
+            "when": "the state is worked out",
+            "then": "unplanned becomes waiting and any other state stays"
+          },
+          {
+            "given": "a milestone that is done already, has no tasks, names a task twice, or has a task that is unknown or in any other state",
+            "when": "the state is worked out",
+            "then": "the present state stays and the line is empty"
+          },
+          {
+            "given": "other queue tasks, also ones whose id begins the same way",
+            "when": "the state is worked out",
+            "then": "they change nothing"
+          }
+        ],
+        "leaves_out": [
+          "Reading the queue or saving the map.",
+          "Task names or percentages in the line.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-totals",
+      "past": "sbd1-queue-totals",
+      "base": "6d35ef0bba35e5c1bec4460a105b145d5802ff41",
+      "request": "Brain should show the true number of finished tasks, not just the ones that fit in the list.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Check the queue's totals against the rows shown",
+        "problem": [
+          "The queue exports at most 600 rows, so counting rows understates the finished work. The export will also report totals per state.",
+          "The totals may be shown only if they fit the visible rows. Both are counts for the states running, blocked, review, pending, done, superseded and cancelled.",
+          "The export fills its rows with running, then blocked, then review, then pending. The other states share what is left."
+        ],
+        "criteria": [
+          {
+            "given": "totals and visible counts that agree",
+            "when": "they are checked",
+            "then": "the answer is a new mapping with the full totals of exactly done, review, running, pending and blocked, zeros included"
+          },
+          {
+            "given": "a state that is missing from either side",
+            "when": "they are checked",
+            "then": "it counts as zero"
+          },
+          {
+            "given": "a state with more visible rows than its total",
+            "when": "they are checked",
+            "then": "there is no answer"
+          },
+          {
+            "given": "a number of visible rows that is not the smaller of 600 and the sum of all totals",
+            "when": "they are checked",
+            "then": "there is no answer"
+          },
+          {
+            "given": "more work than fits in 600 rows",
+            "when": "they are checked",
+            "then": "running, blocked, review and pending must each show as many rows as the ones before them left room for, or there is no answer"
+          },
+          {
+            "given": "totals that are absent or not a mapping, an unknown state, or a count that is negative, a boolean, not a whole number or above 2147483647",
+            "when": "they are checked",
+            "then": "there is no answer and no error"
+          },
+          {
+            "given": "any input",
+            "when": "they are checked",
+            "then": "the input is unchanged"
+          }
+        ],
+        "leaves_out": [
+          "Reading or changing the queue's export.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-repeats",
+      "past": "vb3-recurrence-preview",
+      "base": "37a4b6d987fe154cbc99eed7e52c13f393303148",
+      "request": "Show me when a repeating obligation is next due, based on when it really started.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Preview when an obligation is next due",
+        "problem": [
+          "An obligation note can repeat. Its next date must come from the original start of the series, never from today or from the date it happens to show now.",
+          "Known are the typed vault note, the original start of the series if there is one, and the day it was last done if it was.",
+          "The project has a parser and a next-date calculation for repeat rules already; use those for every calculation."
+        ],
+        "criteria": [
+          {
+            "given": "a note that is not an obligation, or one that is done, dropped or someday",
+            "when": "its next date is asked for",
+            "then": "there is none"
+          },
+          {
+            "given": "an obligation that was never done and has a due date",
+            "when": "its next date is asked for",
+            "then": "it is that due date, even if it has passed"
+          },
+          {
+            "given": "a repeating obligation that was never done and has no due date",
+            "when": "its next date is asked for",
+            "then": "it is the first date of the series from the start, or none without a start"
+          },
+          {
+            "given": "an obligation that doesn't repeat and was done",
+            "when": "its next date is asked for",
+            "then": "there is none"
+          },
+          {
+            "given": "a repeating obligation that was done, with a start",
+            "when": "its next date is asked for",
+            "then": "it is the next date of the series after that day; a monthly series from the 31st keeps its day after a short month"
+          },
+          {
+            "given": "a repeating obligation that was done, without a start",
+            "when": "its next date is asked for",
+            "then": "a value error is raised that quotes nothing from the note"
+          },
+          {
+            "given": "a repeat rule that can't be read",
+            "when": "a date has to be calculated from it",
+            "then": "the existing rule error comes through"
+          }
+        ],
+        "leaves_out": [
+          "Changing the note or saving the date.",
+          "Reading or writing any store, file, account or service. The caller supplies the records it may already see.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-notes",
+      "past": "vb1-brief-lines",
+      "base": "37a4b6d987fe154cbc99eed7e52c13f393303148",
+      "request": "The daily brief should pick up cases and obligations from the vault notes.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Turn a case or obligation note into brief items",
+        "problem": [
+          "The daily brief has sections for cases that are due, reminders about a waiting Owner, and obligations. Cases and obligations now live as typed vault notes, a case as a task note.",
+          "For one note that may be read, the brief needs the section and the item for each line the note deserves.",
+          "The brief's own numbers for looking ahead and for reminding, and its own item type, stay the only ones."
+        ],
+        "criteria": [
+          {
+            "given": "a task note due today or earlier",
+            "when": "its lines are made",
+            "then": "there is one for the due cases section"
+          },
+          {
+            "given": "a task note and a separately given day since when it waits on the Owner",
+            "when": "that day is at least the brief's reminder age ago",
+            "then": "there is a line for the reminders section with that day, also beside a due line"
+          },
+          {
+            "given": "a task note whose status says it waits, without that separate day",
+            "when": "its lines are made",
+            "then": "there is no reminder"
+          },
+          {
+            "given": "an obligation note due within the brief's look-ahead, the last day included, or overdue",
+            "when": "its lines are made",
+            "then": "there is one for the obligations section"
+          },
+          {
+            "given": "any line",
+            "when": "it is made",
+            "then": "it holds the note's title, the date as ISO text, the note's own relative path and its area, or empty text without an area"
+          },
+          {
+            "given": "a note that is done, dropped or someday, or of another type",
+            "when": "its lines are made",
+            "then": "there are none"
+          },
+          {
+            "given": "a note without a due date",
+            "when": "its lines are made",
+            "then": "only the lines that need a due date are missing"
+          }
+        ],
+        "leaves_out": [
+          "Changing notes, or changing how the existing brief is built.",
+          "Reading or writing any store, file, account or service. The caller supplies the records it may already see.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-picture",
+      "past": "mi2-image-note",
+      "base": "e361dd52a9275fe2dd6934127031233212a6a2ca",
+      "request": "Keep a note with every generated image that says which model, seed and prompt made it.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Write the note that goes with a generated image",
+        "problem": [
+          "A generated image can't be made again unless the model, the seed and the exact prompt are kept with it.",
+          "Known are the image request, the name of the model, the time it was made and the seed that was really used, which may differ from the seed in the request.",
+          "The prompt is free text. It must never be able to change the note's metadata."
+        ],
+        "criteria": [
+          {
+            "given": "a finished image",
+            "when": "its note is written",
+            "then": "the metadata has the type note and the time of the last change in UTC, to the minute, in the vault's own front matter format"
+          },
+          {
+            "given": "a finished image",
+            "when": "its note is written",
+            "then": "the text has the heading '# Generated image', then lines with the model, the seed and the time with its offset, then an empty line and the exact prompt"
+          },
+          {
+            "given": "a time in another time zone",
+            "when": "the note is written",
+            "then": "the metadata holds the same moment in UTC"
+          },
+          {
+            "given": "a request without a seed",
+            "when": "the note is written",
+            "then": "the seed that was really used is shown"
+          },
+          {
+            "given": "a prompt that contains front matter marks or looks like metadata",
+            "when": "the note is written and read again with the vault's own reader",
+            "then": "the metadata is unchanged and the prompt is in the text"
+          },
+          {
+            "given": "a time without a zone, or a model name that is blank or has several lines",
+            "when": "the note is asked for",
+            "then": "a value error is raised"
+          },
+          {
+            "given": "a seed that is a boolean, not a whole number, or outside the range that image requests accept",
+            "when": "the note is asked for",
+            "then": "a value error is raised"
+          }
+        ],
+        "leaves_out": [
+          "Saving the note, naming files, or linking to the image.",
+          "Deciding who may see it.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-findings",
+      "past": "mt1-finding-queue",
+      "base": "37a4b6d987fe154cbc99eed7e52c13f393303148",
+      "request": "Once a week, give me the few maintenance findings most worth looking at.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Pick the findings for the weekly look",
+        "problem": [
+          "The register of maintenance findings grows. A weekly look needs the few that matter most, in the same order every time.",
+          "The findings are the register's own records, already limited to one repository.",
+          "The same problem can be recorded more than once with the same fingerprint."
+        ],
+        "criteria": [
+          {
+            "given": "findings in every state",
+            "when": "the weekly list is made",
+            "then": "only the open and the unconfirmed ones count"
+          },
+          {
+            "given": "several that count",
+            "when": "the weekly list is made",
+            "then": "the highest priority by the register's own score comes first, then the one first seen earliest, then the lower id"
+          },
+          {
+            "given": "several that count with the same fingerprint",
+            "when": "the weekly list is made",
+            "then": "only the first of them in that order appears"
+          },
+          {
+            "given": "a limit",
+            "when": "the weekly list is made",
+            "then": "at most that many ids are given, and none for a limit of zero"
+          },
+          {
+            "given": "a negative limit",
+            "when": "the weekly list is asked for",
+            "then": "a value error is raised"
+          },
+          {
+            "given": "findings that can be read only once",
+            "when": "the weekly list is made",
+            "then": "the answer is the same as for a list"
+          }
+        ],
+        "leaves_out": [
+          "Changing a finding, fixing anything or starting a scan.",
+          "Reading or writing any store, file, account or service. The caller supplies the records it may already see.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    },
+    {
+      "id": "replay-manifest",
+      "past": "vm3-count-manifest",
+      "base": "51c2e5877536204ebcb9a2b939d693bca850254d",
+      "request": "Before my old records move to the vault, check that nothing is listed twice or would overwrite something.",
+      "reference_first_pass": true,
+      "requirements": {
+        "version": 1,
+        "title": "Check the list of rows before the vault move",
+        "problem": [
+          "Rows from the old database become vault notes. A list says for each row its source table, its row id, the note's path and the expected digest of its text.",
+          "A row listed twice, or two rows that end in the same file, would lose data without a sign.",
+          "Some file systems treat paths as the same when only capitals or the way an accent is stored differ."
+        ],
+        "criteria": [
+          {
+            "given": "a valid list",
+            "when": "it is checked",
+            "then": "the answer is the number of rows for every table the migration knows, with zero for a table without rows"
+          },
+          {
+            "given": "an empty list",
+            "when": "it is checked",
+            "then": "every known table is there with zero"
+          },
+          {
+            "given": "the same row id in two different tables",
+            "when": "the list is checked",
+            "then": "both count"
+          },
+          {
+            "given": "the same table and row id twice, also with different paths",
+            "when": "the list is checked",
+            "then": "the migration's own error is raised"
+          },
+          {
+            "given": "two paths anywhere in the list that differ only in capitals or in how an accent is stored",
+            "when": "the list is checked",
+            "then": "the migration's own error is raised"
+          },
+          {
+            "given": "a table the migration doesn't know, an empty row id or an empty path",
+            "when": "the list is checked",
+            "then": "the migration's own error is raised"
+          },
+          {
+            "given": "any of these errors",
+            "when": "its message is read",
+            "then": "it is a fixed text without ids, paths or anything else from the list"
+          },
+          {
+            "given": "a list that can be read only once",
+            "when": "it is checked",
+            "then": "the answer is the same"
+          }
+        ],
+        "leaves_out": [
+          "Checking the digests, or reading the database or any file.",
+          "Wiring it into a page, job or existing feature. This is the calculation alone."
+        ]
+      }
+    }
+  ]
+}
