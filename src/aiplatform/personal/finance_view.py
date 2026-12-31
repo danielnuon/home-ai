@@ -30,7 +30,9 @@ from aiplatform.personal.figures import (
     counted_rows,
     net_worth,
 )
-from aiplatform.personal.monthly import budgets_for, month_end
+from aiplatform.personal.monthly import budgets_for
+from aiplatform.personal.months import month_end
+from aiplatform.personal.months import months_ending as months_ending
 
 TRANSFER = "transfer"
 """The category for money between the principal's own accounts; compared case-insensitively."""
@@ -156,30 +158,6 @@ class FigureRows:
 def budget_figure_id(category: str) -> str:
     """The figure id of a budget line: ``"budget-" + category.encode().hex()``."""
     return "budget-" + category.encode().hex()
-
-
-def months_ending(month: str, count: int) -> tuple[str, ...]:
-    """The ``count`` months ending with ``month`` (``YYYY-MM``), oldest first.
-
-    Args:
-        month: The last month.
-        count: How many, at least 1.
-
-    Returns:
-        ``YYYY-MM`` strings; ``months_ending("2026-02", 3)`` is 2025-12, 2026-01, 2026-02.
-    """
-    year_str, m_str = month.split("-")
-    year, m = int(year_str), int(m_str)
-    result: list[str] = []
-    for i in range(count):
-        m2 = m - i
-        y2 = year
-        while m2 <= 0:
-            m2 += 12
-            y2 -= 1
-        result.append(f"{y2:04d}-{m2:02d}")
-    result.reverse()
-    return tuple(result)
 
 
 def cash_flow(conn: sqlite3.Connection, principal: str, month: str) -> CashFlow:

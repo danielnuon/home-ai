@@ -14,6 +14,7 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from aiplatform.personal import coverage
 from aiplatform.personal.exposure import format_cents
 from aiplatform.personal.figures import (
     BudgetLine,
@@ -28,7 +29,7 @@ from aiplatform.personal.rent import RentStatement, rent_statement
 
 @dataclass(frozen=True)
 class MissingStatement:
-    """An account of the principal with no import batch for the month.
+    """An account of the principal whose statements may not cover the whole month.
 
     Attributes:
         account_id: The account.
@@ -50,10 +51,9 @@ class MonthlyClose:
     Attributes:
         principal: Whose close.
         month: ``YYYY-MM`` closed.
-        missing_statements: Accounts of the principal (any domain in this file) with no
-            transaction dated in the month and no ``balances`` row dated in the month, by
-            ``account_id``. A quiet account with a CSV export (no balance) is listed too; the
-            line reads "no statement yet", which is true.
+        missing_statements: Accounts of the principal (any domain in this file) with nothing
+            imported, or whose statements may leave out part of the month
+            (``coverage.open_accounts``), by ``account_id``.
         uncategorized: How many of the month's payments out (``figures.counted_rows``) have no
             category. Money in needs none.
         budget: ``figures.budget_vs_actual`` with the month's budgets.
@@ -128,19 +128,17 @@ def collect(
         "SELECT id, institution, last4 FROM accounts WHERE principal = ? ORDER BY id",
         (principal,),
     ).fetchall()
+    covered = coverage.spans(conn, principal)
+    known = {span.account_id for span in covered}
+    waiting = {span.account_id for span in coverage.open_accounts(conn, covered, month)}
     missing = []
     for acct in accounts:
-        moved = conn.execute(
-            "SELECT 1 FROM transactions WHERE account_id = ? AND date BETWEEN ? AND ? "
-            "UNION ALL SELECT 1 FROM balances WHERE account_id = ? AND as_of BETWEEN ? AND ? "
-            "LIMIT 1",
-            (acct["id"], first, last, acct["id"], first, last),
-        ).fetchone()
-        if moved is None:
-            newest = conn.execute(
-                "SELECT max(imported) FROM import_batches WHERE account_id = ?", (acct["id"],)
-            ).fetchone()[0]
-            missing.append(MissingStatement(acct["id"], acct["institution"], acct["last4"], newest))
+        if acct["id"] in known - waiting:
+            continue
+        newest = conn.execute(
+            "SELECT max(imported) FROM import_batches WHERE account_id = ?", (acct["id"],)
+        ).fetchone()[0]
+        missing.append(MissingStatement(acct["id"], acct["institution"], acct["last4"], newest))
     uncategorized = sum(
         row["category"] is None and row["amount_cents"] < 0
         for row in counted_rows(conn, principal, month)
@@ -175,7 +173,7 @@ def render(close: MonthlyClose, principal_name: str) -> str:
 
     - ``# Monthly close, <month>, <principal_name>``
     - ``## Statements``: one line per missing statement,
-      ``- <institution> ••<last4>: no statement yet (last import <date or never>)`` (without
+      ``- <institution> ••<last4>: no full month yet (last import <date or never>)`` (without
       `` ••<last4>`` when it is None), or ``All statements are in.``
     - ``## Categorize``: ``<n> transactions need a category.``, ``1 transaction needs a
       category.`` or ``Everything is categorized.``
@@ -206,7 +204,7 @@ def render(close: MonthlyClose, principal_name: str) -> str:
             last4_part = f" ••{ms.last4}" if ms.last4 else ""
             last_import = ms.last_imported if ms.last_imported else "never"
             lines.append(
-                f"- {_one_line(ms.institution)}{last4_part}: no statement yet "
+                f"- {_one_line(ms.institution)}{last4_part}: no full month yet "
                 f"(last import {last_import})"
             )
     else:

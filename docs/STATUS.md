@@ -92,7 +92,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   report behind its last card (`mr1` to `mr3`, `rc1` to `rc4`; `personal/recap.py`,
   `pages/finance/Recaps.tsx`). A card is left out when the statements can't back it. Neither
   the recap nor Finance's own cash flow and budgets counts paying off an imported card as
-  spending (`transfers.own_moves`, `om1`).
+  spending (`transfers.own_moves`, `om1`). The plain report names every account whose
+  statements may leave out part of the month (`coverage.py`, `om2`).
 - The maintenance scan format (rfm4) records the checked commit, incomplete tools, and findings.
   The reader (rfm14) validates the input. Running scans on a schedule and importing them in Brain
   are still pending. The scanner and repairs are not active.

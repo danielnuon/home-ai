@@ -47,7 +47,7 @@ class TestMissingStatement:
     """Test 2: missing statement lines."""
 
     def test_with_last4(self):
-        """- Bank ••1234: no statement yet (last import 2026-10-02)."""
+        """- Bank ••1234: no full month yet (last import 2026-10-02)."""
         ms = MissingStatement(
             account_id="acct-1",
             institution="Bank",
@@ -58,10 +58,10 @@ class TestMissingStatement:
         text = render(close, "Me")
         lines = text.splitlines()
         stmt_lines = [line for line in lines if line.startswith("- Bank")]
-        assert stmt_lines == ["- Bank ••1234: no statement yet (last import 2026-10-02)"]
+        assert stmt_lines == ["- Bank ••1234: no full month yet (last import 2026-10-02)"]
 
     def test_without_last4(self):
-        """- Bank: no statement yet (last import never) (no bullets glyphs)."""
+        """- Bank: no full month yet (last import never) (no bullets glyphs)."""
         ms = MissingStatement(
             account_id="acct-1",
             institution="Bank",
@@ -72,7 +72,7 @@ class TestMissingStatement:
         text = render(close, "Me")
         lines = text.splitlines()
         stmt_lines = [line for line in lines if line.startswith("- Bank")]
-        assert stmt_lines == ["- Bank: no statement yet (last import never)"]
+        assert stmt_lines == ["- Bank: no full month yet (last import never)"]
 
 
 class TestAllStatementsIn:
