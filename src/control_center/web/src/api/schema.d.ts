@@ -4489,6 +4489,8 @@ export interface components {
       version: string | null;
       /** Versions */
       versions: components["schemas"]["ReleaseVersion"][];
+      /** Factory Items */
+      factory_items: components["schemas"]["FactoryItem"][];
     };
     /**
      * BackupsOverview
@@ -5736,6 +5738,23 @@ export interface components {
     ExportStarted: {
       /** Message */
       message: string;
+    };
+    /**
+     * FactoryItem
+     * @description Each factory-merged item carries its risk and audit status.
+     */
+    FactoryItem: {
+      /** Item */
+      item: string;
+      /**
+       * Risk
+       * @enum {string}
+       */
+      risk: "R0" | "R1" | "R2";
+      /** Audited */
+      audited: boolean;
+      /** Commit */
+      commit: string;
     };
     /**
      * FamilyAssignment

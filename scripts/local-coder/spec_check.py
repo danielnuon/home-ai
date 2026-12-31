@@ -10,10 +10,14 @@ reads nothing itself.
 import re
 from collections.abc import Callable
 
+import prompt_budget
+
 YAML_ESCAPES = '0abtnvfre "/\\N_LPxuU\t'
 """Characters YAML allows after a backslash in a double-quoted string (run.py uses PyYAML)."""
 MAX_READ_LINES = 600
 """More lines than this in "Read only these" is likely to overflow the agent's context."""
+CONTEXT_TOKENS = 32_768
+"""Half the installed limit (65,536): a request above this waits for the worker's one long slot."""
 NEW_WORDS = ("create", "new ")
 """A path that does not exist yet must be named on a line with one of these words."""
 
@@ -73,11 +77,21 @@ def _bad_escapes(lines: list[str]) -> list[str]:
     return bad
 
 
+def _over_budget(text: str) -> list[str]:
+    """The problem to report when a coding spec's own text is too long for the model."""
+    if prompt_budget.within_budget(text, [], CONTEXT_TOKENS, lambda t: (len(t) + 3) // 4):
+        return []
+    return ["over the prompt budget: shorten the spec or split the task"]
+
+
 def problems(text: str, exists: Callable[[str], bool]) -> list[str]:
     """Hard problems that would make the task fail however well the agent works.
 
     Checked: front matter between ``---`` lines; an ``id``; double-quoted strings PyYAML would
     refuse; a code job (``job:`` absent or ``code``) must have ``data_class: public``;
+    a code job's text must fit the prompt budget (``prompt_budget.within_budget`` of
+    :data:`CONTEXT_TOKENS`, four characters a token, as the worker counts); the files it names
+    are not charged, because ``agent.yaml`` cuts what each command prints to 4,000 characters;
     and, for a code job (``job:`` absent or ``code``), every allowed path that does not
     exist (``exists(path)`` false) must be under ``tests/`` or named in the body on a line with
     a word from :data:`NEW_WORDS`.
@@ -97,6 +111,7 @@ def problems(text: str, exists: Callable[[str], bool]) -> list[str]:
     if not _keys(lines).get("id"):
         found.append("no id in the front matter")
     if _code_job(lines):
+        found += _over_budget(text)
         dc = _keys(lines).get("data_class")
         if dc is None:
             found.append(
