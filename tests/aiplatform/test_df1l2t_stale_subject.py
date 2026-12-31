@@ -14,12 +14,13 @@ from tests.aiplatform import test_lr6a_review_run as ex
 
 probe = {"name": "test_one", "code": "def test_one(): assert True"}
 OK = [
-    {"review_sha": ex.BASE},
+    {"sha": ex.BASE},
+    {"sha": None},
     {"state": "pending"},
     {"state": "done"},
+    {"data_class": "private"},
     {"work_item": "../bad"},
     {"work_item": None},
-    {},
 ]
 
 
@@ -29,9 +30,7 @@ def test_stale_subject_advisory(
 ) -> None:
     """The review is advisory when the item is ineligible or stale."""
     q = tq.Queue(tmp_path / "q")
-    review = ex._review(q) | delta
-    if delta == {}:
-        review["seed"] = "test-seed"
+    review = ex._review(q)
     q.save(
         ex.tq.new_task("a", {"data_class": "public"}, None)
         | {"state": "review", "sha": ex.SHA, "work_item": "request-a"}
@@ -39,8 +38,29 @@ def test_stale_subject_advisory(
         "review",
     )
     ex._agent(monkeypatch, tmp_path, ex.patch(ex._verdict_text("approve", [], [probe])))
-    monkeypatch.setattr(tq, "_run_review_probes", Mock(return_value=True), raising=False)
+    mock = Mock(return_value=True)
+    monkeypatch.setattr(tq, "_run_review_probes", mock, raising=False)
     result = tq.review_attempt(review, q, tmp_path / "log", {})
+    assert not mock.called
+    assert result["local_review"]["probes"] == 1
+    assert "probe_result" not in result["local_review"]
+
+
+def test_stale_subject_seed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """An unchanged subject with a seed is also advisory."""
+    q = tq.Queue(tmp_path / "q")
+    review = ex._review(q)
+    review["seed"] = "test-seed"
+    q.save(
+        ex.tq.new_task("a", {"data_class": "public"}, None)
+        | {"state": "review", "sha": ex.SHA, "work_item": "request-a"},
+        "review",
+    )
+    ex._agent(monkeypatch, tmp_path, ex.patch(ex._verdict_text("approve", [], [probe])))
+    mock = Mock(return_value=True)
+    monkeypatch.setattr(tq, "_run_review_probes", mock, raising=False)
+    result = tq.review_attempt(review, q, tmp_path / "log", {})
+    assert not mock.called
     assert result["local_review"]["probes"] == 1
     assert "probe_result" not in result["local_review"]
 
@@ -54,8 +74,7 @@ def test_stale_subject_raises(
     review = ex._review(q) | delta
     q.save(
         ex.tq.new_task("a", {"data_class": "public"}, None)
-        | {"state": "review", "sha": ex.SHA, "work_item": "request-a"}
-        | delta,
+        | {"state": "review", "sha": ex.SHA, "work_item": "request-a"},
         "review",
     )
     ex._agent(monkeypatch, tmp_path, ex.patch(ex._verdict_text("approve", [], [probe])))
