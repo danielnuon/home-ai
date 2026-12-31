@@ -41,7 +41,9 @@ MAX_REQUEST = 16_000
 """Characters; a longer request parks."""
 MAX_BYTES = 262_144
 MAX_OPEN = 3
-"""Items being planned or built at once, oldest id first; the rest wait."""
+"""Items being planned or built at once, oldest id first; the rest wait. An item that is built and
+waits for its review or its merge doesn't count: reviews run at night, so it could hold its place
+for a day."""
 STATES = {
     "none": "cancelled",
     "ask_requirements": "planning",
@@ -427,10 +429,11 @@ def advance(
     For each of :func:`items` in order: ``action, note = work_plan.decide(facts(...))``, then
     ``add(item, task id, spec)`` for each of :func:`next_specs`, then :func:`record_state`. A
     ``ValueError`` from :func:`next_specs` parks the item with its message. At most
-    :data:`MAX_OPEN` items may be open (their action is not ``none``, ``wait_owner``, ``park`` or
-    ``finish``); a later one that would be open gets no specs and the note "waits for its turn",
-    unless it already has a task in ``by_id``. For ``approve`` the last id of :func:`chain` goes
-    in the result. An item whose folder fails with ``OSError`` is skipped; the others go on.
+    :data:`MAX_OPEN` items may be open (their action is not ``none``, ``wait_owner``, ``park``,
+    ``approve`` or ``finish``, and they are not built and waiting for a review); a later one that
+    would be open gets no specs and the note "waits for its turn", unless its planner has begun.
+    For ``approve`` the last id of :func:`chain` goes in the result. An item whose folder fails
+    with ``OSError`` is skipped; the others go on.
 
     Args:
         root: The queue folder.
@@ -447,7 +450,7 @@ def advance(
     for folder in items(root):
         try:
             action, note = work_plan.decide(facts(folder, by_id, act))
-            opened = STATES[action] in ("planning", "building", "review")
+            opened = STATES[action] in ("planning", "building") and not note.startswith("built")
             if opened and room < 1 and f"{folder.name}-req" not in by_id:
                 record_state(folder, action, "waits for its turn", now)
                 continue

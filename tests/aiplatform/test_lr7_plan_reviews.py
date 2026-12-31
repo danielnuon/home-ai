@@ -22,6 +22,15 @@ def _queue(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, loaded: list[str]) -
     q.save(q.load("a") | {"state": "review", "branch": "local/a", "sha": SHA}, "review")
     monkeypatch.setattr(tq.shim, "loaded_models", lambda: loaded)
     monkeypatch.setattr(tq, "branch_commits", lambda _id, sha: (sha, BASE))
+    # These tests cover ordinary review planning, not seed scenarios.
+    # Patch load_seeds so the queue never tries to read the real catalog,
+    # and patch build so it fails if seed planning is accidentally triggered.
+    monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: [])
+    monkeypatch.setattr(
+        tq.seeded_review,
+        "build",
+        lambda seed, ref, git: pytest.fail("build must not be reached in review planning tests"),
+    )
     return q
 
 
