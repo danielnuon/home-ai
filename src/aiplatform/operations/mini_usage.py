@@ -35,6 +35,8 @@ def _validate_ticks(ticks: object, label: str) -> None:
 def cpu_percent(previous: Ticks | None, current: Ticks | None) -> float | None:
     """Return CPU busy percentage from two cumulative tick samples.
 
+    A wrong type raises TypeError.
+
     Args:
         previous: First sample (user, system, idle, nice).  Must be a 4-tuple
             of non-negative 32-bit integers.  Pass ``None`` to indicate a
@@ -48,8 +50,6 @@ def cpu_percent(previous: Ticks | None, current: Ticks | None) -> float | None:
         or ``None`` when a sample is missing or deltas are zero.
 
     Raises:
-        TypeError: If either sample is not a tuple of four ints (bools
-            excluded).
         ValueError: If any counter is negative or exceeds 2^32-1, or if
             any counter decreased (including wrap-around resets).
     """
@@ -95,8 +95,8 @@ def used_bytes(
             positive and at most 2^53-1.
 
     Returns:
-        The estimated used memory in bytes, or ``None`` if the estimate
-        exceeds ``total_bytes`` or any input is invalid.
+        The estimated used memory in bytes, or None if the estimate
+        or one page count is more than total_bytes.
 
     Raises:
         TypeError: If any argument is a bool or not an int.
