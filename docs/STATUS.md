@@ -347,14 +347,13 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   was cut says how many jobs there are.
 - **Known-bug check for the local reviewer**: `scripts/local-coder/seeded_review.py` can read the
   known bugs, build the change that hides one, decide which the local reviewer caught and print the
-  report (se1 to se4). The queue can prepare three known-bug reviews per day during the reviewer
-  window, conditional on the reviewer and free review slots, using a temporary Git index and
-  isolated changes. Results go to `seeded-reviews.jsonl` separately from real approvals. The
-  report counts each defect once per day for the latest reviewer and a conflict invalidates its
-  evidence (se5). The weekly summary withholds the rate on conflicting retries (se6). This is
-  capability only, no claim of an active brake, live run, measured strength, acceptance or
-  automatic merging.
-
+  report (se1 to se4). While the reviewer
+  model is loaded at night, the queue gives it up to three a day, in its free review slots and
+  under neutral names (se5, se6, se8), and the review window opens for them too. Each result goes
+  to `seeded-reviews.jsonl`, apart from the real reviews; a result that can't be saved whole, or
+  is about another commit or model, counts as none. The figures for the quality brake count each
+  bug once a day and only for the newest model (se7). All 15 bugs were built with real Git; no
+  night has run yet, and nothing feeds the figures to the brake.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the
