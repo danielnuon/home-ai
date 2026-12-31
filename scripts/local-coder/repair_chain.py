@@ -15,6 +15,53 @@ def _validate_id(value: str) -> str:
     return value
 
 
+def _materialize_links(links: Iterable[tuple[str, str]], error_msg: str) -> list[tuple[str, str]]:
+    """Materialize links and reject invalid containers.
+
+    Rejects None, int, str, bytes, and mapping types.  Accepts
+    general one-pass iterables of tuples, empty lists and tuples.
+
+    Raises:
+        ValueError: If *links* is not a valid iterable container.
+    """
+    if links is None:
+        raise ValueError(error_msg) from None
+    if isinstance(links, (str, bytes)):
+        raise ValueError(error_msg) from None
+    if isinstance(links, dict):
+        raise ValueError(error_msg) from None
+    if isinstance(links, int):
+        raise ValueError(error_msg) from None
+    try:
+        return list(links)
+    except TypeError:
+        raise ValueError(error_msg) from None
+
+
+def _validate_links(links: list[tuple[str, str]]) -> dict[str, str]:
+    """Validate links and build the parent map.
+
+    Raises:
+        ValueError: If any link has wrong shape or type, any id is invalid,
+            a parent conflict exists, or a self-loop exists.
+    """
+    parent_map: dict[str, str] = {}
+    for link in links:
+        if not isinstance(link, tuple) or len(link) != 2:
+            raise ValueError("invalid repair chain") from None
+        child, parent = link
+        if not isinstance(child, str) or not isinstance(parent, str):
+            raise ValueError("invalid repair chain") from None
+        _validate_id(child)
+        _validate_id(parent)
+        if child in parent_map and parent_map[child] != parent:
+            raise ValueError("invalid repair chain") from None
+        if child == parent:
+            raise ValueError("invalid repair chain") from None
+        parent_map[child] = parent
+    return parent_map
+
+
 def _detect_cycles(parent_map: dict[str, str]) -> None:
     """Detect cycles anywhere in the parent map.
 
@@ -33,6 +80,29 @@ def _detect_cycles(parent_map: dict[str, str]) -> None:
             chain.add(current)
             current = parent_map[current]
         resolved.update(chain)
+
+
+def _build_root_lookup(
+    parent_map: dict[str, str],
+) -> dict[str, str]:
+    """Resolve every id in parent_map to its root using iterative walk with memoization.
+
+    Returns:
+        A mapping from every id seen in *parent_map* to its root task id.
+    """
+    root_lookup: dict[str, str] = {}
+    for node in parent_map:
+        if node in root_lookup:
+            continue
+        path: list[str] = []
+        current = node
+        while current in parent_map and current not in root_lookup:
+            path.append(current)
+            current = parent_map[current]
+        root = root_lookup.get(current, current)
+        for p in path:
+            root_lookup[p] = root
+    return root_lookup
 
 
 def lineage_root(task: str, links: Iterable[tuple[str, str]]) -> str:
@@ -60,34 +130,22 @@ def lineage_root(task: str, links: Iterable[tuple[str, str]]) -> str:
         raise ValueError("invalid repair chain") from None
     _validate_id(task)
 
-    # Validate all links, build parent map
-    parent_map: dict[str, str] = {}
-    for link in links:
-        if not isinstance(link, tuple) or len(link) != 2:
-            raise ValueError("invalid repair chain") from None
-        child, parent = link
-        if not isinstance(child, str) or not isinstance(parent, str):
-            raise ValueError("invalid repair chain") from None
-        _validate_id(child)
-        _validate_id(parent)
-        if child in parent_map and parent_map[child] != parent:
-            raise ValueError("invalid repair chain") from None
-        if child == parent:
-            raise ValueError("invalid repair chain") from None
-        parent_map[child] = parent
+    # Materialize links and validate container type
+    links_list = _materialize_links(links, "invalid repair chain")
 
+    # Validate links and build parent map
+    parent_map = _validate_links(links_list)
+
+    # Detect cycles anywhere in the parent map
     _detect_cycles(parent_map)
 
-    # Iterative traversal to find the root for the starting task
-    visited: set[str] = set()
-    current = task
-    while current in parent_map:
-        if current in visited:
-            raise ValueError("invalid repair chain") from None
-        visited.add(current)
-        current = parent_map[current]
+    # Resolve every id to its root with iterative walk and memoization
+    root_lookup = _build_root_lookup(parent_map)
 
-    return current
+    # Identity fallback for valid ids that have no links
+    if task in root_lookup:
+        return root_lookup[task]
+    return task
 
 
 def family_action(
@@ -137,16 +195,27 @@ def _family_action_impl(
     actions: Iterable[tuple[str, str, str]],
 ) -> str:
     """Internal implementation of family_action."""
-    # Materialize links once to allow multiple passes
-    links_list = list(links)
+    # Validate the task id
+    if not isinstance(task, str):
+        raise ValueError("invalid repair chain") from None
+    _validate_id(task)
 
-    # Find the lineage root for the current task
-    root = lineage_root(task, links_list)
+    # Validate links once and resolve all roots in a single pass
+    links_list = _materialize_links(links, "invalid repair chain")
+    parent_map = _validate_links(links_list)
+    _detect_cycles(parent_map)
+    root_lookup = _build_root_lookup(parent_map)
+
+    # Find the lineage root for the current task (identity fallback)
+    root = root_lookup.get(task, task)
+
+    # Materialize actions and validate container type
+    actions_list = _materialize_links(actions, "invalid repair history")
 
     # Convert each action to its lineage root and deduplicate
     seen: set[tuple[str, str, str]] = set()
     root_events: list[tuple[str, str, str]] = []
-    for action in actions:
+    for action in actions_list:
         if not isinstance(action, tuple) or len(action) != 3:
             raise ValueError("invalid repair history") from None
         task_id, action_id, kind = action
@@ -154,7 +223,7 @@ def _family_action_impl(
             raise ValueError("invalid repair history") from None
         if not isinstance(kind, str):
             raise ValueError("invalid repair history") from None
-        event_root = lineage_root(task_id, links_list)
+        event_root = root_lookup.get(task_id, task_id)
         event_key = (event_root, action_id, kind)
         if event_key not in seen:
             seen.add(event_key)
