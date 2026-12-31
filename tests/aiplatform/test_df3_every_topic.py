@@ -247,7 +247,7 @@ def _package_dirs() -> list[tuple[str, Path]]:
             packages.add(pkg)
     results = []
     for pkg in sorted(packages):
-        dir_path = Path("/work") / pkg
+        dir_path = Path(__file__).resolve().parents[2] / pkg
         results.append((pkg, dir_path))
     return results
 
