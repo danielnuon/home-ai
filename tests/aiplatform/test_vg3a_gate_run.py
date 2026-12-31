@@ -342,7 +342,7 @@ def test_gate_run_success(tmp_path: Path, monkeypatch: Any) -> None:
     def fake_subprocess_run(cmd, **kw):
         if cmd[0] == "docker" and cmd[1] == "create":
             return SimpleNamespace(returncode=0, stdout="cid\n")
-        return SimpleNamespace(returncode=0)
+        return SimpleNamespace(returncode=0, stdout="2030-01-02T03:04:05Z\n")
 
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
 
@@ -352,6 +352,27 @@ def test_gate_run_success(tmp_path: Path, monkeypatch: Any) -> None:
     assert output == "new output\n"
     assert captured_cmds[0][0] == ["docker", "start", "-a", "cid"]
     assert captured_cmds[0][2] == 60
+
+
+@pytest.mark.parametrize(("known", "started"), [(0, "0001-01-01T00:00:00Z\n"), (1, "")])
+def test_gate_run_never_started(tmp_path: Path, monkeypatch: Any, known: int, started: str) -> None:
+    """A container that Docker made but never ran is trouble with the machine, not a result."""
+    asked: list[list[str]] = []
+
+    def fake_subprocess_run(cmd, **kw):
+        asked.append(cmd)
+        if cmd[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="cid\n")
+        return SimpleNamespace(returncode=known, stdout=started)
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+    monkeypatch.setattr(tq, "sh", lambda *a, **k: 1)
+    log = tmp_path / "log.txt"
+    log.write_text("")
+    with pytest.raises(tq.AttemptFailed) as failed:
+        tq._gate_run(_make_run_with_proxy(), tmp_path, "MyClass", "echo hi", 60, log)
+    assert failed.value.infra
+    assert asked[-1] == ["docker", "rm", "-f", "cid"]
 
 
 def test_gate_run_large_output(tmp_path: Path, monkeypatch: Any) -> None:

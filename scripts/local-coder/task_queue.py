@@ -1785,6 +1785,18 @@ def _read_report(path: Path) -> str:
     return data.decode(errors="replace")
 
 
+def _never_started(cid: str) -> bool:
+    """Whether Docker made the container but never ran it, so its exit code says nothing."""
+    found = subprocess.run(
+        ["docker", "inspect", "-f", "{{.State.StartedAt}}", cid],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    # Docker's zero time. When Docker can't answer at all, the exit code can't be trusted either.
+    return found.returncode != 0 or found.stdout.startswith("0001-01-01")
+
+
 def _gate_run(  # noqa: PLR0913, PLR0917 (gate_run needs all these params)
     run: Any,
     folder: Path,
@@ -1811,6 +1823,8 @@ def _gate_run(  # noqa: PLR0913, PLR0917 (gate_run needs all these params)
             code = sh(["docker", "start", "-a", cid_or_err], log, timeout=timeout_s)
         except subprocess.TimeoutExpired:
             return (124, "")
+        if code and _never_started(cid_or_err):
+            raise AttemptFailed("gate: the sandbox did not start", infra=True)
         # Read what the log gained after start, at most last 100_000 bytes
         with log.open("rb") as f:
             f.seek(max(start, log.stat().st_size - 100_000))
@@ -2375,8 +2389,18 @@ def _run_review_probes(sha: str, probes: tuple[verdict.Probe, ...]) -> bool:
         return code == 0 and output.splitlines()[1:] == [stamp]
 
 
+def _some(names: list[str]) -> str:
+    """The first five names and how many more there are, to stay a readable line."""
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    return ", ".join(names[:5]) + more
+
+
 def _check_review_probes(task: Task, q: Queue, patch: str, record: dict[str, Any]) -> None:
-    """A failing test blocks the item. Only the count and outcome enter the queue."""
+    """A failing test blocks the item. Only the count, outcome and failed names enter the queue.
+
+    Each test runs in a sandbox and a file of its own: joined in one file, the imports of one can
+    break another. A name is at most 65 letters, digits and underscores (``verdict.PROBE_NAME``).
+    """
     if record["verdict"] != "approve" or not record["probes"] or "seed" in task:
         return
     subject = q._maybe_load(task["reviews"])
@@ -2385,7 +2409,8 @@ def _check_review_probes(task: Task, q: Queue, patch: str, record: dict[str, Any
     sha = task["review_sha"]
     try:
         probes = verdict.parse_verdict(local_review.verdict_text(patch)).probes
-        passed = _run_review_probes(sha, probes) is True
+        probe_gate.module_text(probes)  # Refuses a double name or too many before anything runs.
+        failed = [p.name for p in probes if _run_review_probes(sha, (p,)) is not True]
     except (ValueError, RecursionError):
         raise AttemptFailed(
             "review tests could not be read",
@@ -2393,15 +2418,15 @@ def _check_review_probes(task: Task, q: Queue, patch: str, record: dict[str, Any
         ) from None
     except (OSError, subprocess.SubprocessError, AttemptFailed):
         raise AttemptFailed("review test sandbox unavailable", infra=True) from None
-    record["probe_result"] = {"sha": sha, "count": len(probes), "passed": passed}
-    if not passed:
+    record["probe_result"] = {"sha": sha, "count": len(probes), "passed": not failed}
+    if failed:
         record.update(verdict="changes", blocks=True)
         record["findings"].append(
             {
                 "file": review_job.VERDICT_PATH,
                 "line": 1,
                 "severity": "blocking",
-                "why": "The review tests did not all pass on this commit.",
+                "why": "Review tests that did not pass on this commit: " + _some(failed),
             }
         )
 

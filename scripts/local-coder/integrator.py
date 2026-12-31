@@ -461,7 +461,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             message = "I/O error" if args.watch_main and isinstance(exc, OSError) else str(exc)
             print(f"{task.id}: {message}")  # noqa
             raised = True
-            uncertain = task.id in ledger["prs"]
+            # 405 and 409 say for certain that nothing was merged, so the next task may try.
+            refused = isinstance(exc, github_client.GitHubError) and exc.status in {405, 409}
+            uncertain = task.id in ledger["prs"] and not refused
         save_ledger(args.ledger, ledger)
         if args.watch_main and (uncertain or len(ledger["merges"]) != previous):
             break
