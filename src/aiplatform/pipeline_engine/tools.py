@@ -29,9 +29,11 @@ LEAD_TOOLS = frozenset(
         "pipeline.status",
         "cost.status",
         "work.propose_resolution",
+        "web.lookup",
     }
 )
-"""Everything a lead may call in Phase 5. File, Git, exec, web and personal tools are absent."""
+"""Everything a lead may call in Phase 5. File, Git, exec and personal tools are absent.
+``web.lookup`` is the only web tool, for Atlas alone, and takes no arguments."""
 
 
 def _schema(description: str, **properties: str) -> dict[str, Any]:
@@ -69,6 +71,13 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "work.propose_resolution": _schema(
         "Propose closing this conversation thread once the Owner's question is answered.",
         outcome="answered, lapsed or promoted.",
+    ),
+    "web.lookup": _schema(
+        "Look up something public or current on the web for the Owner's last message: weather, "
+        "news, opening hours, prices, scores, facts. It can also read a page the Owner gives a "
+        "link to. Use it whenever the answer may have changed or you are not sure, and again for "
+        "each follow-up question. It takes no arguments: it reads the Owner's own words. Once per "
+        "message.",
     ),
 }
 """What the model is told about each lead tool (R-42); the tool server still decides each call."""
@@ -114,8 +123,20 @@ PLATFORM_FACTS = {
 """Fixed facts for ``platform.describe``; live values come from ``platform.status``."""
 
 
-def identity_for(lead: Lead, session: dict[str, Any], thread: dict[str, Any]) -> Identity:
-    """The tool server identity of a lead session: its profile, cut down to platform tools."""
+def identity_for(
+    lead: Lead, session: dict[str, Any], thread: dict[str, Any], turn: str = ""
+) -> Identity:
+    """The tool server identity of a lead session: its profile, cut down to platform tools.
+
+    Args:
+        lead: The lead.
+        session: Its session's row.
+        thread: The thread's row.
+        turn: The Owner's message being answered; a web lookup reads the chat up to it.
+
+    Returns:
+        The identity.
+    """
     restricted = thread["data_class"] == "restricted"
     return Identity(
         agent=lead.name,
@@ -128,7 +149,7 @@ def identity_for(lead: Lead, session: dict[str, Any], thread: dict[str, Any]) ->
         task=session["id"],
         lane="operations",
         seen_restricted=restricted,
-        extra={"thread": thread["id"], "detail_level": session["detail_level"]},
+        extra={"thread": thread["id"], "detail_level": session["detail_level"], "turn": turn},
     )
 
 

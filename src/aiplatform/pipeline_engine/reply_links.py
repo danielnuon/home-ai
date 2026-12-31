@@ -68,13 +68,18 @@ def links_in(text: str) -> frozenset[str]:
     Returns:
         The addresses, exactly as written.
     """
-    found = set()
+    return frozenset(link_list(text))
+
+
+def link_list(text: str) -> tuple[str, ...]:
+    """The same addresses as `links_in`, each once, in the order they first stand in ``text``."""
+    found: dict[str, None] = {}
     at = 0
     for start, _, stop, _ in _addresses(text):
         if start >= at:
-            found.add(text[start:stop])
+            found.setdefault(text[start:stop])
             at = stop
-    return frozenset(found)
+    return tuple(found)
 
 
 def without_links(text: str, allowed: Collection[str]) -> str:

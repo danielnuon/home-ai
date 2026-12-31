@@ -71,7 +71,7 @@ _LEAD = frozenset(
 )
 
 PROFILES: dict[str, Profile] = {
-    "P01": Profile("P01", _PERSONAL | _LEAD | _PLATFORM | {"calendar.invite"}),
+    "P01": Profile("P01", _PERSONAL | _LEAD | _PLATFORM | {"calendar.invite", "web.lookup"}),
     "P02": Profile(
         "P02",
         _READ | _WRITE | _LEAD | {"web.research", "docs.create"},

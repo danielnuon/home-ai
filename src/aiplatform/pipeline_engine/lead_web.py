@@ -5,18 +5,19 @@ lookup is written from the Owner's typed messages by a model call of its own. Wh
 Atlas is checked fields. Chat runs in Brain's process, which never touches the network itself; it
 asks the lookup daemon over its socket.
 
-Queue task wl9 writes the body of `LeadWeb.lookup`; the docstrings and constants are the contract
-(pinned in ``test_factory_contracts.py``).
+The docstrings and constants are the contract (pinned in ``test_factory_contracts.py``).
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, NoReturn
+from typing import Any
 
+from aiplatform.pipeline_engine.reply_links import link_list
 from aiplatform.pipeline_engine.store import WorkStore
 from aiplatform.tool_server.identity import Identity
-from aiplatform.web_lookup.rounds import Rounds
+from aiplatform.web_lookup import query, search, service
+from aiplatform.web_lookup.rounds import DaemonRefused, Found, NothingToLookUp, Rounds
 
 TOOL = "web.lookup"
 WRITER_ROLE = "web-query"
@@ -55,16 +56,38 @@ class WebToolError(ValueError):
     """The lookup didn't happen; the message is one of this module's or the daemon's fixed texts."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _links(texts: tuple[str, ...]) -> tuple[str, ...]:
+    """The safe links of the newest message that has a link.
 
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
+    An older message never stands in for a newer one whose links are all refused: Atlas would
+    answer about a page the Owner didn't mean.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    for text in reversed(texts[-query.MAX_TURNS :]):
+        if links := link_list(text):
+            return tuple(link for link in links if search.safe_url(link) is not None)
+    return ()
+
+
+def _result(found: Found) -> dict[str, Any]:
+    """What the chat loop gets; the addresses only in the part it takes out for the Owner."""
+    result: dict[str, Any] = {"about": ABOUT}
+    if found.forecast is not None:
+        result["weather"] = found.forecast
+    else:
+        result["settled"] = found.settled
+        if found.unread:
+            result["note"] = UNREAD
+        elif not found.answers and not found.points:
+            result["note"] = NO_RESULTS
+        else:
+            result["answers"] = list(found.answers)
+            result["points"] = [{"text": p.text, "source": p.source} for p in found.points]
+    result[FOR_OWNER] = {
+        "searched": list(found.searched),
+        "urls": list(found.urls),
+        "ignored": found.ignored,
+    }
+    return result
 
 
 @dataclass(frozen=True)
@@ -104,9 +127,22 @@ class LeadWeb:
 
         Raises:
             WebToolError: As above. The text never holds the query or a page's words.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = who
-        _not_written("wl9")
+        """
+        thread, turn = who.extra.get("thread"), who.extra.get("turn")
+        if not isinstance(thread, str) or not isinstance(turn, str):
+            raise WebToolError(NOTHING)
+        texts = tuple(t.text for t in self.store.path(thread, turn) if t.author == "owner")
+        if not texts:
+            raise WebToolError(NOTHING)
+        try:
+            found = self.rounds.run(texts, _links(texts), self.today())
+        except NothingToLookUp:
+            raise WebToolError(NOTHING) from None
+        except DaemonRefused as refused:
+            raise WebToolError(service.MESSAGES.get(refused.code, DOWN)) from None
+        except Exception:  # noqa: BLE001 a model's or a library's error may quote the page
+            raise WebToolError(DOWN) from None
+        return _result(found)
 
     def handlers(self) -> dict[str, Callable[[Identity, dict[str, Any]], dict[str, Any]]]:
         """The tool name to handler map for the tool server."""

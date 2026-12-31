@@ -4,18 +4,22 @@ Security-critical. The daemon runs as ``aiegress`` and answers one caller, Brain
 ``SOCKET``. It checks every query again itself, so a mistake in Brain can't send a number or an
 address out. It logs that a lookup happened and never what it was.
 
-Queue task wl7 writes the bodies; the docstrings and constants are the contract (pinned in
-``test_factory_contracts.py``).
+The docstrings and constants are the contract (pinned in ``test_factory_contracts.py``).
 """
 
+import json
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Any, NoReturn, Protocol
+from typing import Any, Protocol
+from urllib.parse import unquote_plus
 
 from aiplatform.audit_logger.client import AuditSink
+from aiplatform.inference import scrubber
+from aiplatform.web_lookup import query, search, weather
+from aiplatform.web_lookup.transport import FetchError
 
 SOCKET = Path("/var/aiplatform/web/lookup.sock")
 CONFIG = Path("/etc/aiplatform/web-lookup.json")
@@ -54,16 +58,57 @@ class Fetch(Protocol):
         ...
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+_LIMITS = {"search": DAILY_SEARCHES, "open": DAILY_PAGES, "weather": DAILY_FORECASTS}
+_KEYS = {
+    "search": {"op", "query", "when", "near_home"},
+    "open": {"op", "url", "query"},
+    "weather": {"op", "place", "days"},
+}
+_BUSY = (429, 432, 433)
+_MAX_UNQUOTED = 5
+"""How many layers of percent-encoding are taken off an address before it is called private."""
 
-    Args:
-        task: The queue task id.
 
-    Raises:
-        NotImplementedError: Always.
+class _Refused(Exception):
+    """A request that ends here. It carries the code only, never what was asked."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _checked(form: dict[str, Any]) -> query.Lookup:
+    """Put a request through the very check the model's answer passed in Brain.
+
+    That check also tidies blank space. Brain sends words that are tidy already, so a line break
+    or a tab here means the request did not come from it.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    try:
+        # Not escaped, so the length limit of the reply can't be reached by letters that JSON
+        # would write as six characters.
+        found = query.parse(json.dumps(form, ensure_ascii=False))
+    except (query.QueryError, TypeError, ValueError, RecursionError):
+        raise _Refused("bad_request") from None
+    words: str = form["query"] if "query" in form else form["place"]
+    if found is None or (found.query or found.place) != (words if words.strip() else ""):
+        raise _Refused("bad_request")
+    return found
+
+
+def _private(text: str) -> bool:
+    return not scrubber.scan(text).clear
+
+
+def _private_url(url: str) -> bool:
+    """Whether an address holds something private, also when it is written in percent codes."""
+    for _ in range(_MAX_UNQUOTED):
+        if _private(url):
+            return True
+        plain = unquote_plus(url)
+        if plain == url:
+            return False
+        url = plain
+    return True
 
 
 @dataclass
@@ -125,8 +170,119 @@ class LookupService:
         Returns:
             The answer.
         """
-        _ = (uid, request)
-        _not_written("wl7")
+        op = request.get("op") if isinstance(request, dict) else None
+        if not isinstance(op, str) or op not in _KEYS:
+            op = "other"
+        result = "unreachable"
+        try:
+            answer = self._answer(uid, op, request)
+            result = "ok"
+        except _Refused as refused:
+            result = refused.code
+            answer = {"ok": False, "error": result, "message": MESSAGES[result]}
+        finally:
+            self.audit.emit({"event": "web.lookup", "op": op, "result": result})
+        return answer
+
+    def _answer(self, uid: int, op: str, request: dict[str, Any]) -> dict[str, Any]:
+        """Check the caller and the keys, then let the op's own method check the rest and send."""
+        if uid not in self.callers:
+            raise _Refused("forbidden")
+        if op == "other" or set(request) != _KEYS[op]:
+            raise _Refused("bad_request")
+        try:
+            if op == "search":
+                return self._search(request)
+            if op == "open":
+                return self._open(request)
+            return self._weather(request)
+        except FetchError as error:
+            raise _Refused("busy" if error.status in _BUSY else "unreachable") from None
+        except (search.SearchError, weather.WeatherError):
+            raise _Refused("unreachable") from None
+
+    def _count(self, op: str) -> None:
+        """Count one request of ``op`` before it is sent, or refuse it."""
+        with self._lock:
+            today = self.today()
+            if self._counted is None or self._counted[0] != today:
+                self._counted = (today, {})
+            counts = self._counted[1]
+            if counts.get(op, 0) >= _LIMITS[op]:
+                raise _Refused("limit")
+            counts[op] = counts.get(op, 0) + 1
+
+    def _remember(self, urls: list[str]) -> None:
+        """Keep the newest addresses; one seen again counts as new."""
+        with self._lock:
+            for url in urls:
+                self._known.pop(url, None)
+                self._known[url] = None
+            while len(self._known) > MAX_KNOWN:
+                del self._known[next(iter(self._known))]
+
+    def _search(self, request: dict[str, Any]) -> dict[str, Any]:
+        item = _checked({**_without_op(request), "kind": "search"})
+        if not self.search_on:
+            raise _Refused("off")
+        sent = item.query
+        if item.near_home and self.town_in_searches and self.home_place:
+            sent = f"{sent} near {self.home_place}"
+        if _private(sent):
+            raise _Refused("private")
+        self._count("search")
+        body = search.request_body(sent, item.when)
+        data = self.fetch(search.HOST, search.PATH, body=body, headers=search.HEADERS)
+        pages = search.parse_results(data)
+        self._remember([page.url for page in pages])
+        found = [{"url": page.url, "title": page.title, "text": page.text} for page in pages]
+        return {"ok": True, "sent": sent, "pages": found}
+
+    def _open(self, request: dict[str, Any]) -> dict[str, Any]:
+        url, words = search.safe_url(request["url"]), request["query"]
+        if url is None:
+            raise _Refused("bad_request")
+        if words != "":
+            form = {"kind": "search", "query": words, "when": "any", "near_home": False}
+            words = _checked(form).query
+        if not self.search_on:
+            raise _Refused("off")
+        with self._lock:
+            known = url in self._known
+        if _private(words) or (not known and _private_url(url)):
+            raise _Refused("private")
+        self._count("open")
+        body = search.open_body(url, words)
+        data = self.fetch(search.HOST, search.OPEN_PATH, body=body, headers=search.HEADERS)
+        page = search.parse_open(data, url)
+        if page is None:
+            raise _Refused("unopened")
+        return {"ok": True, "page": {"url": page.url, "title": page.title, "text": page.text}}
+
+    def _weather(self, request: dict[str, Any]) -> dict[str, Any]:
+        item = _checked({**_without_op(request), "kind": "weather"})
+        name = item.place or self.home_place
+        if not name:
+            raise _Refused("no_place")
+        if _private(name):
+            raise _Refused("private")
+        self._count("weather")
+        place = weather.parse_place(self.fetch(weather.GEOCODING_HOST, weather.place_path(name)))
+        if place is None:
+            raise _Refused("unknown_place")
+        data = self.fetch(weather.FORECAST_HOST, weather.forecast_path(place, item.days))
+        return {"ok": True, "forecast": weather.parse_forecast(data, place, item.days)}
+
+
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An object of the config file; ValueError when a key is there twice, as neither is sure."""
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise ValueError
+    return dict(pairs)
+
+
+def _without_op(request: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in request.items() if key != "op"}
 
 
 def load_config(path: Path = CONFIG) -> tuple[str, bool, bool]:
@@ -143,5 +299,19 @@ def load_config(path: Path = CONFIG) -> tuple[str, bool, bool]:
     Returns:
         The home town (may be empty), whether search is on, and whether the town may go into one.
     """
-    _ = path
-    _not_written("wl7")
+    broken = ("", False, False)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_once)
+    except FileNotFoundError:
+        return "", True, False
+    except (OSError, ValueError, RecursionError):
+        return broken
+    # `type` and not ==: True equals 1 in Python.
+    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
+        return broken
+    home, on, town = data.get("home_place"), data.get("search"), data.get("town_in_searches", False)
+    if not isinstance(home, str) or len(home) > query.MAX_PLACE or not home.isprintable():
+        return broken
+    if not isinstance(on, bool) or not isinstance(town, bool):
+        return broken
+    return home.strip(), on, town

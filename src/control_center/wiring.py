@@ -125,7 +125,7 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         data_dir = engine_dir or Path("/var/lib/aiplatform/portal")
         local = build_local(LocalOptions(data_dir=data_dir, build=build))
         label = model_label(local.router.worker.arbiter.lock)
-        chat = EngineLeadChat(local.endpoints, bus, note=f"{label} · on this Mac · nothing sent")
+        chat = EngineLeadChat(local.endpoints, bus, note=f"{label} · on this Mac")
         endpoints = local.endpoints
         status = EngineStatus(world, local)
         if live:

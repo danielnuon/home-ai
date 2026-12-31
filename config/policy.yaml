@@ -5,7 +5,7 @@
   "ceiling": {
     "tools": ["fs.read", "fs.list", "fs.search", "fs.write", "fs.patch", "git.status", "git.diff", "git.log",
               "git.worktree_create", "git.commit", "git.merge_integration", "git.merge_main", "git.push",
-              "exec.run", "web.research", "browser.task", "docs.create", "docs.validate", "knowledge.search",
+              "exec.run", "web.research", "web.lookup", "browser.task", "docs.create", "docs.validate", "knowledge.search",
               "pipeline.start", "pipeline.status", "pipeline.submit_artifact", "pipeline.request_gate",
               "gate.request", "cost.status", "image.generate", "video.generate", "notify.owner",
               "repo.create", "repo.archive", "forge.sync",
@@ -25,6 +25,7 @@
     "none": [],
     "registries": ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "static.crates.io", "github.com", "objects.githubusercontent.com"],
     "docs": ["docs.python.org", "developer.mozilla.org"],
+    "lookup": ["api.open-meteo.com", "geocoding-api.open-meteo.com", "api.tavily.com"],
     "research": ["*"],
     "research_exclude": ["linkedin.com"],
     "market": [],

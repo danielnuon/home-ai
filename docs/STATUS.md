@@ -342,11 +342,14 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   If the reply looks suspicious, it discards it and rereads each page separately when more than one remains.
   The search adapter (wl5) filters result links.
   The lookup loop (wl16) limits searches and opened pages and keeps page text out of later search requests.
-  Queue tasks up to `wl17` write the rest; nothing runs yet, and chat still has no web tool. It
-  will search up to three times and open up to three pages per question, through Tavily without an
-  account (the Owner's choice). After `wl13` it needs a desk step: the policy's `lookup` hosts,
-  the home town and the planted-instruction check (`wl17`) on the real model. Live lookup and the
-  real model check remain outstanding.
+  What may leave the Mac is decided by the lookup service (wl7), and Atlas's tool reads only what the
+  Owner typed (wl9). The tool is connected to chat (`wl10` to `wl12`): one lookup a message, only
+  reading tools after it, sources under the reply and no link a page chose. Atlas isn't offered it on
+  the Mac until the desk step, because the installed policy doesn't name it yet.
+  The service that reaches the web (`wl13`) and the planted-instruction check (`wl17`) are still to
+  come. It will search up to three times and open up to three pages per question, through Tavily
+  without an account (the Owner's choice). The desk step after `wl13`: the policy's `lookup` hosts,
+  the home town and the check on the real model. No live lookup has been made.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
   Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
   installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through
