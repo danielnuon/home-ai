@@ -40,7 +40,9 @@ DATA_RULES = (
 QUESTION_PROMPT = (
     "You help the Owner sharpen a software idea before a plan is written. Ask up to "
     f"{MAX_QUESTIONS} short questions, numbered 1., 2., 3., one per line, and nothing else. Ask "
-    "only what would change what gets built and what only the Owner can know. Use plain everyday "
+    "only what would change what gets built and what only the Owner can know. Ask what happened "
+    'rather than what they would like: "When did this last happen, and what did you do?" tells '
+    'more than "How often would you use it?". Use plain everyday '
     "words and ask one thing per question. First read every owner turn: never ask again what is "
     "answered, even in part, and never repeat a question in other words. A question the Owner "
     "passed over is yours to decide, so drop it. When the idea is clear enough to build, ask "

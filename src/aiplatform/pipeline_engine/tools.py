@@ -38,7 +38,7 @@ LEAD_TOOLS = frozenset(
 )
 """Everything a lead may call. File, Git, exec and other personal tools are absent. The notes tools
 only read, and only Atlas's profile has them.
-``web.lookup`` is the only web tool, for Atlas alone, and takes no arguments."""
+``web.lookup`` is the only web tool, for Atlas and Spark, and takes no arguments."""
 
 
 def _schema(description: str, **properties: str) -> dict[str, Any]:
@@ -118,7 +118,7 @@ LEADS: dict[str, Lead] = {
     lead.id: lead
     for lead in (
         Lead("atlas", "Atlas", "Chief of Staff", "P01", "po-1-atlas"),
-        Lead("spark", "Spark", "Ideation Lead", "P02"),
+        Lead("spark", "Spark", "Ideation Lead", "P02", "idea-1-spark"),
         Lead("foreman", "Foreman", "Development Lead", "P03"),
         Lead("custodian", "Custodian", "Maintenance Lead", "P04"),
         Lead("wayfinder", "Wayfinder", "Platform Guide", "P05"),
