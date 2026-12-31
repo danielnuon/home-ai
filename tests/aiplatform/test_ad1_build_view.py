@@ -163,7 +163,7 @@ class TestOverview:
         assert result["counts"]["being built"] == 1
         assert result["counts"]["waiting to start"] == 1
         assert result["counts"]["built, waits for Claude or Codex to check it"] == 1
-        assert result["counts"]["stuck, needs Claude or Codex"] == 1
+        assert result["counts"]["stuck: it failed or is on hold"] == 1
         # done, cancelled, superseded should not be in counts
         assert "finished" not in result["counts"]
         assert "cancelled" not in result["counts"]
@@ -177,11 +177,11 @@ class TestOverview:
         assert len(result["running"]) == 1
 
     def test_stuck_count(self) -> None:
-        """Stuck is 1 when there is one blocked task."""
+        """One blocked task counts once, under the words for stuck work."""
         tasks = [_task(state="blocked")]
         report = _report(tasks=tasks, counts={"blocked": 1})
         result = answer(report, "overview")
-        assert result["stuck"] == 1
+        assert result["counts"] == {"stuck: it failed or is on hold": 1}
 
     def test_needs_owner_only_wait_owner(self) -> None:
         """Only the wait_owner request appears in needs_owner."""
@@ -239,13 +239,13 @@ class TestListViews:
         result = answer(report, "problems")
         assert len(result["tasks"]) == 1
 
-    def test_15_waiting_gives_12_rows_and_more_3(self) -> None:
-        """15 waiting tasks give 12 rows and more 3."""
+    def test_15_waiting_gives_12_rows_of_15(self) -> None:
+        """15 waiting tasks give 12 rows and say there are 15."""
         tasks = [_task(id=f"w{i}", state="pending") for i in range(15)]
         report = _report(tasks=tasks)
         result = answer(report, "waiting")
         assert len(result["tasks"]) == 12
-        assert result["more"] == 3
+        assert (result["total"], result["listed"]) == (15, 12)
 
 
 # ── item ────────────────────────────────────────────────────────────────────
@@ -293,10 +293,10 @@ class TestProblem:
     """Tests for the problem field behavior."""
 
     def test_overview_with_problem_has_limited_keys(self) -> None:
-        """With problem set, overview has only as_of, stale, notice and problem."""
+        """With problem set, overview has only its head and the problem."""
         report = _report(problem="Something broke")
         result = answer(report, "overview")
-        assert set(result.keys()) == {"as_of", "stale", "notice", "problem"}
+        assert set(result.keys()) == {"view", "as_of", "stale", "notice", "problem"}
 
     def test_plan_with_problem_still_has_phases(self) -> None:
         """With problem set, plan still has the phases."""

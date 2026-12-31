@@ -4,7 +4,7 @@ The engine can't import Brain, so Brain turns what it already shows, the queue's
 factory requests and the build plan, into one ``BuildReport`` each time Atlas asks. It only reads.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from aiplatform.pipeline_engine.build_view import (
     BuildPhase,
@@ -18,6 +18,9 @@ from control_center.contract.local_queue import QueueTask
 
 _FIRST = ("running", "blocked", "review", "pending")
 """The states Atlas is asked about most, in this order; the others follow."""
+_NEWEST = ("blocked", "review")
+"""Long lists of which Atlas gets only the first rows, so those are what just happened."""
+HELD = "Put on hold by hand. It did not fail, and nobody wrote down why."
 
 
 def _iso(time: datetime | None) -> str:
@@ -30,9 +33,19 @@ def _rank(task: QueueTask) -> int:
     return _FIRST.index(task.state) if task.state in _FIRST else len(_FIRST)
 
 
+def _ordered(tasks: list[QueueTask]) -> list[QueueTask]:
+    """By state; stuck work and work to check newest first, the rest in the queue's own order."""
+    old = datetime.min.replace(tzinfo=UTC)
+    newest = sorted(tasks, key=lambda task: task.updated or old, reverse=True)
+    recent = [task for task in newest if task.state in _NEWEST]
+    return sorted(recent + [task for task in tasks if task.state not in _NEWEST], key=_rank)
+
+
 def _task(task: QueueTask) -> BuildTask:
     """One task, with why it waits or the note of its last step."""
     why = task.waiting if task.state == "pending" else task.note
+    if task.held and not why:
+        why = HELD
     return BuildTask(
         task.id, task.title, task.state, why or "", task.data_class, _iso(task.updated)
     )
@@ -57,7 +70,7 @@ def build_report(jobs: LocalQueue, requests: Requests, plan: BuildProgress) -> B
         stale=queue.stale,
         workers=queue.workers,
         counts=dict(queue.counts),
-        tasks=tuple(_task(task) for task in sorted(queue.tasks, key=_rank)),
+        tasks=tuple(_task(task) for task in _ordered(queue.tasks)),
         requests=tuple(
             BuildRequest(row.id, row.title, row.state, row.note)
             for row in (asked.requests if asked.available else [])

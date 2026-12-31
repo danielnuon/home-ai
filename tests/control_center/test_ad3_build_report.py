@@ -1,6 +1,6 @@
 """Brain's queue, requests and plan as the one report Atlas reads (ad3)."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +9,7 @@ import pytest
 from aiplatform.pipeline_engine.build_view import BuildPhase, BuildReport, BuildRequest
 from aiplatform.pipeline_engine.tools import LEADS, identity_for
 from control_center import wiring
-from control_center.backends.build_report import build_report
+from control_center.backends.build_report import HELD, build_report
 from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.local_queue import MockLocalQueue
 from control_center.backends.mock.requests import MockRequests
@@ -85,6 +85,29 @@ def test_tasks_come_in_the_order_atlas_is_asked_about() -> None:
     assert (tasks[0].title, tasks[0].state, tasks[0].data_class) == ("T6", "running", "internal")
     assert (tasks[0].updated, tasks[5].updated) == (NOW.isoformat(), "")
     assert queue.asked == 1
+
+
+def test_stuck_work_and_work_to_check_come_newest_first() -> None:
+    """Only the first rows are shown, so they should be the ones that just happened."""
+    base = Queue().overview().tasks[5]
+    assert base.state == "blocked"
+    rows = [
+        base.model_copy(update={"id": name, "updated": time})
+        for name, time in (("none", None), ("old", NOW), ("new", NOW + timedelta(hours=1)))
+    ]
+    assert [t.id for t in report_of(Queue(tasks=rows)).tasks] == ["new", "old", "none"]
+    waiting = [row.model_copy(update={"state": "pending"}) for row in rows]
+    assert [t.id for t in report_of(Queue(tasks=waiting)).tasks] == ["none", "old", "new"]
+
+
+def test_a_held_task_says_that_it_did_not_fail() -> None:
+    """Without a note Atlas made up a failure; a note that was written wins."""
+    held = Queue().overview().tasks[5].model_copy(update={"held": True, "note": ""})
+    assert report_of(Queue(tasks=[held])).tasks[0].why == HELD
+    noted = held.model_copy(update={"note": "Waits for the desk."})
+    assert report_of(Queue(tasks=[noted])).tasks[0].why == "Waits for the desk."
+    failed = held.model_copy(update={"held": False})
+    assert report_of(Queue(tasks=[failed])).tasks[0].why == ""
 
 
 def test_a_pending_task_that_is_next_has_no_reason() -> None:

@@ -11,6 +11,7 @@ different threads run side by side and never share a context. Idle sessions hibe
 summary and recent turns (15.8.2).
 """
 
+import itertools
 import json
 import threading
 import time
@@ -72,6 +73,20 @@ CHAT_RULES = (
     "earlier. Don't bring up the platform unless the Owner does."
 )
 """What a persona needs to know about chat, added after its own prompt."""
+
+FOLLOW_UP_TOOLS = frozenset({"pipeline.status"})
+"""Tools whose results stay in view for the next reply, so "what went wrong with the first one?"
+is answered from them and not made up. Never a tool that shows outside text, such as web pages:
+that text must not reach a turn it wasn't asked for in."""
+
+
+def _asked(result: str) -> dict[str, Any]:
+    """The arguments behind a stored result: ``pipeline.status`` repeats them in its answer."""
+    try:
+        data = json.loads(result)
+    except ValueError:
+        return {}
+    return {k: data[k] for k in ("view", "item") if k in data} if isinstance(data, dict) else {}
 
 
 def lead_prompt(lead: Lead, folder: Path | None = None) -> str:
@@ -313,7 +328,28 @@ class LeadLoop:
             tools=self.tools.tools_for(identity_for(lead, session, thread)),
             summary=summary["text"] if summary else "",
             recent_turns=[(t.author, t.text) for t in branch],
+            last_shown=self._last_shown(thread["id"], branch, level),
         )
+
+    def _last_shown(
+        self, thread_id: str, branch: list[Turn], level: str
+    ) -> list[tuple[str, dict[str, Any], str]]:
+        """What :data:`FOLLOW_UP_TOOLS` showed for the branch's last reply.
+
+        Tool turns hang under the Owner's turn, next to the reply, which is stored first. A
+        regenerated reply is another sibling, so the ones after it are not this reply's.
+        """
+        reply = next((t for t in reversed(branch) if t.author not in ("owner", "tool")), None)
+        if reply is None:
+            return []
+        siblings = [t for t in self.store.turns(thread_id) if t.parent_id == reply.parent_id]
+        after = siblings[[t.id for t in siblings].index(reply.id) + 1 :]
+        own = itertools.takewhile(lambda t: t.author == "tool", after)
+        return [
+            (t.tool, _asked(t.text), t.text)
+            for t in own
+            if t.tool in FOLLOW_UP_TOOLS and visible(t.detail_level, level)
+        ]
 
     def _role_prompt(self, lead: Lead) -> str:
         """The lead's prompt; a broken persona file is audited and must not stop chat."""
