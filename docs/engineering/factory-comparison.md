@@ -1,59 +1,70 @@
-# Factory Comparison: Operator and Judge Guide
+---
+id: GUIDE-0004
+title: "Scoring the factory comparison"
+type: runbook
+status: in-review
+owner_role: KNW-1
+approver: owner
+created: 2026-12-31
+last_reviewed: 2026-12-31
+review_cadence_days: 90
+risk_class: R1
+work_item: null
+supersedes: []
+covers: [scripts/local-coder/comparison_report.py]
+data_class: internal
+---
 
-Explains how the operator scores a completed comparison and how the blinded
-judge (reviewer) evaluates it. See build-spec-v2.md §9.3.6.
+# Scoring the factory comparison
 
-## Operator and Reviewer Roles
+How to score the comparison of the lean path and the life cycle
+([build spec](../spec/build-spec-v2.md), §9.3.6). It has not run yet. The report only reads one
+file and prints totals: it starts nothing and changes no switch.
 
-Before results, the operator runs `assign_arms` to split twenty slice IDs
-into two arms of ten (lean and lifecycle) using a private seed, then calls
-`audit_keys` with the same seed to produce a separate shuffled mapping from
-neutral labels (`case-01` through `case-20`) to the original IDs. This
-mapping is never shared with the reviewer.
+## Who does what
 
-The operator collects every attempt for each slice — including failures — and
-supplies matching private working records. Completeness is checked
-independently: every task ID must appear in exactly its expected number of
-attempts with no duplicates or gaps. The reviewer sees only neutral case
-labels and review material. Names, timing, arm assignment, and the private
-seed are never visible.
+The **operator** picks a private seed before any result exists. `comparison.assign_arms` splits the
+twenty slices into ten and ten, and `comparison_input.audit_keys` gives each slice a neutral label
+from `case-01` to `case-20` with the same seed. The operator keeps both lists and the seed, and
+records every attempt, failed ones too.
 
-## Snapshot Fields
+The **judge** sees only the case labels and the code to review, never the seed, the names, the arms
+or the times. For each case the judge counts blocking findings, fixes and surviving mutants.
 
-- findings.case-01.blocking (int): blocking findings
-- findings.case-01.fixes (int): review fixes needed
-- findings.case-01.survived (int): mutants surviving
-- costs.<id>.model_s (float): model seconds
-- costs.<id>.wall_s (float): wall seconds
-- lean.blocking (int): lean blocking sum
-- lean.model_s (float): lean model seconds
-- lifecycle.blocking (int): lifecycle blocking sum
-- lifecycle.model_s (float): lifecycle model seconds
-- keep_lifecycle (bool): decision flag
+## The snapshot file
 
-Example synthetic row — not real data:
+One private JSON file (UTF-8, at most 262,144 bytes) with exactly these fields:
 
-    "case-05": {"blocking": 2, "fixes": 1, "survived": 0}
+| Field | Type | Holds |
+| --- | --- | --- |
+| `version` | whole number | always `1` |
+| `seed` | whole number | the private seed |
+| `groups` | object: slice to list of task ids | twenty slices, each task in one slice |
+| `attempts` | object: task id to whole number | how many attempts the task had, counted by hand |
+| `rows` | list of objects | one per attempt, as in `metrics.jsonl` |
+| `findings` | object: `case-01` to `case-20` | the judge's counts |
 
-## Running the Report
+A row needs `id` (text), `attempt` (whole number from 1), `prefill_ms`, `decode_ms` and `wall_s`
+(numbers from 0). Other fields and rows of other tasks are ignored. A finding holds exactly
+`blocking`, `fixes` and `survived` (whole numbers from 0). A made-up row:
 
-Activate the local-coder venv and invoke the report script on one private
-UTF-8 JSON file:
+```json
+{"id": "example-task", "attempt": 1, "prefill_ms": 1200.0, "decode_ms": 3400.0, "wall_s": 9.5}
+```
 
-    scripts/local-coder/comparison_report.py snapshot.json
+## Run it
 
-The JSON file must not exceed 262 144 bytes. The script refuses on ambiguity,
-duplicate IDs, or gaps in the attempt records.
+```bash
+~/home-ai/local-coder/.venv/bin/python scripts/local-coder/comparison_report.py SNAPSHOT.json
+```
 
-## Decision Rule
+It prints the totals of `lean` and `lifecycle` and `keep_lifecycle`. A missing or repeated attempt,
+a repeated field or any other unclear input gives only "Comparison unavailable." and exit code 2.
 
-`keep_lifecycle` is `False` only when both hold:
-1. `lifecycle.blocking >= lean.blocking` (equality included), and
-2. `lifecycle.model_s > 2 * lean.model_s`.
-Otherwise `keep_lifecycle` is `True`.
+`keep_lifecycle` is false only when the life cycle has **at least as many** blocking findings as the
+lean path **and** used **more than twice** its model time. At exactly twice, the life cycle stays.
 
-## Independent Live Evidence
+## What the report can't show
 
-The report validates data integrity and computes aggregate scores.
-Independent live evidence is still required to verify mutation engine,
-review tooling, and gate checks behaved as expected during the actual run.
+It trusts the file. Check separately that every attempt is in it, that the judge didn't know the
+arms, and that the times come from the real runs.
