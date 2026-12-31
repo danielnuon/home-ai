@@ -429,6 +429,32 @@ def parse_results(text: str) -> tuple[list[dict[str, Any]], list[str]]:
     return result, problems
 
 
+def _validate_row(row: Any) -> bool:
+    """Return True if *row* is a valid mapping with required keys and types.
+
+    A valid row is a Mapping with a present, non-blank string *model* and a
+    bool *caught*.  When the row also has *day* and *seed* they must both be
+    present and of the correct type (string for day and seed, bool for
+    caught).  Returns False for non-mappings, absent keys, blank models,
+    or wrong types.
+    """
+    if not isinstance(row, Mapping):
+        return False
+    model = row.get("model")
+    caught = row.get("caught")
+    if not isinstance(model, str) or not model.strip() or not isinstance(caught, bool):
+        return False
+    has_day = "day" in row
+    has_seed = "seed" in row
+    if has_day != has_seed:
+        return False
+    if has_day:
+        day = row.get("day")
+        seed = row.get("seed")
+        return isinstance(day, str) and isinstance(seed, str) and bool(seed.strip())
+    return True
+
+
 def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
     """What ``merge_policy.brake`` takes as ``seeded``: the newest model's results, oldest first.
 
@@ -441,11 +467,42 @@ def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
     Returns:
         True per bug caught; empty without results.
     """
-    if not results:
+    if not results or not all(_validate_row(r) for r in results):
         return []
+
+    # Check if all rows are minimal in-memory examples (exactly model and caught keys)
+    all_minimal = all(set(r.keys()) == {"model", "caught"} for r in results)
+
+    if all_minimal:
+        # Minimal in-memory examples: keep existing behaviour
+        newest_model = results[-1]["model"]
+        filtered = [r for r in results if r["model"] == newest_model]
+        return [r["caught"] for r in filtered]
+
+    # Ordinary rows: exclude other models first, then delegate to catch_history
     newest_model = results[-1]["model"]
     filtered = [r for r in results if r["model"] == newest_model]
-    return [r["caught"] for r in filtered]
+    if not filtered:
+        return []
+
+    # Every row must have day and seed when not all-minimal
+    for r in filtered:
+        if "day" not in r or "seed" not in r:
+            return []
+
+    rows: list[tuple[datetime.date, str, bool]] = []
+    try:
+        rows = [
+            (
+                datetime.date.fromisoformat(r["day"]),
+                r["seed"],
+                r["caught"],
+            )
+            for r in filtered
+        ]
+        return seed_schedule.catch_history(rows)
+    except (ValueError, TypeError):
+        return []
 
 
 def _model_section(
