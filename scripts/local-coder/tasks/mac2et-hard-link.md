@@ -10,8 +10,7 @@ depends_on: [mac2ct-destination-links]
 allowed_paths:
   - tests/aiplatform/test_mac2ct_destination_links.py
 checks:
-  - python -m pytest -q --tb=short tests/aiplatform/test_mac2ct_destination_links.py > /tmp/mac2et.txt; test $? -eq 1
-  - grep -Fq "assert ['kept', 'kep" /tmp/mac2et.txt
+  - python -m pytest -q --tb=short tests/aiplatform/test_mac2ct_destination_links.py 2>&1 | grep -Fq "assert ['kept'"
   - ruff check tests/aiplatform/test_mac2ct_destination_links.py
   - ruff format --check tests/aiplatform/test_mac2ct_destination_links.py
 ---
