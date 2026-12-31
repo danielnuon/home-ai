@@ -377,6 +377,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   rfs5).
 - **Lint on correction jobs**: a fix job no longer stops at the start because the file it was sent to
   correct fails lint; its own checks still have to pass at the end (pf3).
+- **Atlas suggestions from notes**: the job that asks the local model for suggestions, checks each
+  reply against the notes it was given and saves the good ones is built (ag13, ag14). Nothing starts
+  it yet.
 
 ## Next
 
