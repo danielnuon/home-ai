@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import math
 from collections.abc import Collection, Iterable, Mapping
 
 from comparison_cost import slice_times
@@ -149,3 +151,151 @@ def measured(
         return slice_times(groups, filtered)
     except (ValueError, TypeError, OverflowError):
         raise ValueError(_ERR) from None
+
+
+def _is_finite_value(value: object) -> bool:
+    """Return True if value is a finite number (not bool, not NaN/Inf)."""
+    if isinstance(value, bool):
+        return False
+    if not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _validate_findings(findings: dict) -> None:
+    """Validate findings structure: case-01..case-20 with blocking,fixes,survived."""
+    expected = {f"case-{i + 1:02d}" for i in range(20)}
+    if set(findings.keys()) != expected:
+        raise ValueError("invalid findings keys")
+    for _case_id, finding in findings.items():
+        if not isinstance(finding, dict):
+            raise ValueError("finding must be dict")
+        if set(finding.keys()) != {"blocking", "fixes", "survived"}:
+            raise ValueError("invalid finding keys")
+        for v in finding.values():
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise ValueError("finding values must be int")
+
+
+def _validate_aggregate(result: dict) -> None:
+    """Validate aggregate floats are finite and keep_lifecycle is bool."""
+    for arm in ("lean", "lifecycle"):
+        arm_data = result[arm]
+        if not isinstance(arm_data, dict):
+            raise ValueError("arm data must be dict")
+        for val in arm_data.values():
+            if not _is_finite_value(val):
+                raise ValueError("non-finite aggregate float")
+    if not isinstance(result.get("keep_lifecycle"), bool):
+        raise ValueError("keep_lifecycle must be bool")
+
+
+def _parse_json(text: str) -> dict:
+    """Parse JSON with duplicate-key detection via object_pairs_hook."""
+
+    def _hook(pairs):
+        seen: set[str] = set()
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in seen:
+                raise ValueError("duplicate key")
+            seen.add(key)
+            result[key] = value
+        return result
+
+    return json.loads(text, object_pairs_hook=_hook)
+
+
+def summarize(text: str) -> dict[str, object]:
+    """Decode a blinded JSON snapshot and return aggregate score_trial results.
+
+    Parses a JSON string containing version, seed, groups, attempts, rows
+    and findings. Uses measured() to compute costs and score_trial() to
+    produce the aggregate. Refuses repeated keys, NaN/Infinity, overflow
+    and any malformed shape.
+
+    Args:
+        text: A JSON string with exactly the keys version, seed, groups,
+            attempts, rows and findings.
+
+    Returns:
+        A dict with keys "lean", "lifecycle" and "keep_lifecycle" from
+        score_trial.
+
+    Raises:
+        ValueError: On any invalid input, with message
+            "invalid comparison report".
+    """
+    try:
+        from comparison_input import score_trial
+
+        data = _parse_json(text)
+
+        _check_top_level(data)
+        _check_version(data)
+        _check_seed(data)
+        _check_types(data)
+
+        costs = measured(data["groups"], data["attempts"], data["rows"])
+        _check_costs(costs)
+        _validate_findings(data["findings"])
+
+        result = score_trial(list(data["groups"]), data["seed"], data["findings"], costs)
+
+        _validate_aggregate(result)
+
+        return {
+            "lean": result["lean"],
+            "lifecycle": result["lifecycle"],
+            "keep_lifecycle": result["keep_lifecycle"],
+        }
+
+    except (ValueError, TypeError, OverflowError, json.JSONDecodeError, KeyError):
+        raise ValueError("invalid comparison report") from None
+
+
+def _check_top_level(data: dict) -> None:
+    """Validate top-level is a dict with exactly the required keys."""
+    if not isinstance(data, dict):
+        raise ValueError("top-level must be object")
+    required_keys = {"version", "seed", "groups", "attempts", "rows", "findings"}
+    if set(data.keys()) != required_keys:
+        raise ValueError("unexpected field")
+
+
+def _check_version(data: dict) -> None:
+    """Validate version is exactly int 1."""
+    version = data["version"]
+    if isinstance(version, bool) or version != 1:
+        raise ValueError("version must be int 1")
+
+
+def _check_seed(data: dict) -> None:
+    """Validate seed is a plain int (not bool)."""
+    seed = data["seed"]
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be int")
+
+
+def _check_types(data: dict) -> None:
+    """Validate groups/attempts/rows/findings container types."""
+    if not isinstance(data["groups"], dict):
+        raise ValueError("groups must be dict")
+    if not isinstance(data["attempts"], dict):
+        raise ValueError("attempts must be dict")
+    if not isinstance(data["rows"], list):
+        raise ValueError("rows must be list")
+    if not isinstance(data["findings"], dict):
+        raise ValueError("findings must be dict")
+
+
+def _check_costs(costs: dict) -> None:
+    """Validate each cost tuple is a pair of finite numbers."""
+    for cost in costs.values():
+        if not isinstance(cost, tuple) or len(cost) != 2:
+            raise ValueError("cost must be tuple of 2")
+        if not _is_finite_value(cost[0]) or not _is_finite_value(cost[1]):
+            raise ValueError("cost values must be finite")
