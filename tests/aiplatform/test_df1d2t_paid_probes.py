@@ -23,11 +23,12 @@ def test_approved_item_with_probes_calls_review_probes(
 ) -> None:
     """An approved review with two probes calls _run_review_probes once."""
     q = tq.Queue(tmp_path / "q")
+    q.save(
+        tq.new_task("a", {"data_class": "public"}, None)
+        | {"state": "review", "sha": SHA, "work_item": "request-a"},
+        "review",
+    )
     review = _review(q)
-    review["state"] = "review"
-    review["sha"] = SHA
-    review["work_item"] = "request-a"
-    q.save(review, "review")
     probes = [
         {"name": "test_one", "code": "def test_one():\n    assert 1 == 1\n"},
         {"name": "test_two", "code": "def test_two():\n    assert 1 == 1\n"},
@@ -43,6 +44,7 @@ def test_approved_item_with_probes_calls_review_probes(
     monkeypatch.setattr(tq, "_run_review_probes", fake_run_probes, raising=False)
     result = tq.review_attempt(review, q, tmp_path / "log", {})
     lr = result["local_review"]
+    assert q.load("a").get("review") != "approve"
     assert lr["verdict"] == "approve"
     assert lr["blocks"] is False
     assert lr["probes"] == 2
@@ -55,11 +57,12 @@ def test_empty_probes_list_does_not_call_review_probes(
 ) -> None:
     """A review with no probes does not call _run_review_probes."""
     q = tq.Queue(tmp_path / "q")
+    q.save(
+        tq.new_task("a", {"data_class": "public"}, None)
+        | {"state": "review", "sha": SHA, "work_item": "request-a"},
+        "review",
+    )
     review = _review(q)
-    review["state"] = "review"
-    review["sha"] = SHA
-    review["work_item"] = "request-a"
-    q.save(review, "review")
     verdict_text = _verdict_text("approve", [], [])
     _agent(monkeypatch, tmp_path, patch(verdict_text))
     calls: list[tuple[str, tuple[str, ...]]] = []
