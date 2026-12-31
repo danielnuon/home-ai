@@ -3,7 +3,6 @@
 import os
 import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -30,32 +29,13 @@ def test_short_write_preserves_result(monkeypatch: pytest.MonkeyPatch, tmp_path:
     def short_write(fd: int, data: bytes) -> int:
         nonlocal call_count
         call_count += 1
-        if call_count == 1:
-            # First call: write all data normally so we can identify the fd
-            call_sizes.append(len(data))
-            return original_write(fd, data)
-        # Subsequent calls: write at most 3 bytes
-        chunk = data[:3]
-        call_sizes.append(len(chunk))
-        remaining = len(data) - len(chunk)
-        written = original_write(fd, chunk)
-        if remaining > 0:
-            return written + original_write(fd, data[written:])
-        return written
+        if results_path.exists() and os.path.samestat(os.stat(results_path), os.fstat(fd)):
+            call_sizes.append(len(data[:3]))
+            return original_write(fd, data[:3])
+        # For unrelated descriptors delegate the full data
+        return original_write(fd, data)
 
-    def fake_store(self: Any, task: Any, record: Any) -> None:
-        line = seeded_review.result_line(
-            task["seed_day"], task["seed"], record, task["seed_path"], task["seed_lines"]
-        )
-        fd = os.open(str(results_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-        try:
-            os.write(fd, line.encode("utf-8"))
-        finally:
-            os.close(fd)
-
-    monkeypatch.setattr(tq.Queue, "_store_seed_result", fake_store)
     monkeypatch.setattr(os, "write", short_write)
-    monkeypatch.setattr(tq.shim, "window_open", lambda _names: True)
 
     _agent(monkeypatch, tmp_path, patch(_verdict_text("approve", [], [])))
     task = q.load("rv-daily-20260102-1")
@@ -69,6 +49,8 @@ def test_short_write_preserves_result(monkeypatch: pytest.MonkeyPatch, tmp_path:
     text = results_path.read_text()
     results, _problems = seeded_review.parse_results(text)
     assert len(results) >= 1
+    assert len(results) == 1
+    assert not _problems
 
 
 def test_stalled_write_causes_cancel(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -77,28 +59,21 @@ def test_stalled_write_causes_cancel(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     results_path = q.root / seeded_review.RESULTS_FILE
     results_path.parent.mkdir(exist_ok=True)
 
+    original_write = os.write
     call_count = 0
 
     def stall_write(fd: int, data: bytes) -> int:
         nonlocal call_count
         call_count += 1
-        if call_count == 1:
-            # First call: return 0 (no bytes written)
-            return 0
-        # Subsequent calls: raise OSError
-        raise OSError("write failed")
+        if results_path.exists() and os.path.samestat(os.stat(results_path), os.fstat(fd)):
+            if call_count == 1:
+                # First call: return 0 (no bytes written)
+                return 0
+            # Subsequent calls: raise OSError
+            raise OSError("write failed")
+        # For unrelated descriptors delegate the full data
+        return original_write(fd, data)
 
-    def fake_store(self: Any, task: Any, record: Any) -> None:
-        line = seeded_review.result_line(
-            task["seed_day"], task["seed"], record, task["seed_path"], task["seed_lines"]
-        )
-        fd = os.open(str(results_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-        try:
-            os.write(fd, line.encode("utf-8"))
-        finally:
-            os.close(fd)
-
-    monkeypatch.setattr(tq.Queue, "_store_seed_result", fake_store)
     monkeypatch.setattr(os, "write", stall_write)
     monkeypatch.setattr(tq.shim, "window_open", lambda _names: True)
 
