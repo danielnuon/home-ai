@@ -695,7 +695,15 @@
           "se6a-isolate-review",
           "se6b-index-call",
           "se6c-queue-fixture",
-          "se6d-plan-night"
+          "se6d-plan-night",
+          "se6e-ready-state",
+          "se6ft-ready-review",
+          "se6gt-rotation",
+          "se5et-write-boundary",
+          "se5gt-seed-identity",
+          "se7a-count-once",
+          "se7bt-brake-retries",
+          "se7ct-complete-window"
         ]
       },
       {
@@ -723,7 +731,19 @@
         "title": "Prove low-risk changes can merge safely",
         "state": "waiting",
         "detail": "The factory must merge ten low-risk items unaided, refuse a broken one and revert a forced failure.",
-        "evidence": "Factory F1 · exit trial"
+        "evidence": "Factory F1 · exit trial",
+        "tasks": [
+          "df1e-recovery-evidence",
+          "df1f-recovery-request",
+          "df1h-recovery-step",
+          "df1it-pass-restart",
+          "df1st-watched-reply",
+          "df1tt-watch-success",
+          "df1ut-watch-entry",
+          "df1ot-probe-proof",
+          "df1pt-stale-approval",
+          "df1qt-snapshot-evidence"
+        ]
       },
       {
         "id": "validator",
@@ -750,7 +770,13 @@
         "title": "Compare two review approaches",
         "state": "waiting",
         "detail": "Compare 20 blinded changes for defects, review fixes and model time, then record the decision.",
-        "evidence": "Factory F2 · comparison"
+        "evidence": "Factory F2 · comparison",
+        "tasks": [
+          "df2b-blind-keys",
+          "df2c-audit-totals",
+          "df2d-attempt-cost",
+          "df2et-compare-journey"
+        ]
       },
       {
         "id": "planner",
@@ -773,9 +799,17 @@
           "rm1-signatures",
           "rm2-repo-map",
           "rm2-repo-map-f1",
-          "rm2-repo-map-f1-f1"
-        ],
-        "finish": "done"
+          "rm2-repo-map-f1-f1",
+          "rm3at-package-boundary",
+          "rm3bt-regular-source",
+          "rm4at-bounded-source",
+          "rm4dt-root-alias",
+          "df3a-approved-topics",
+          "df3b-architect-inputs",
+          "df3ct-topic-order",
+          "df3dt-context-budget",
+          "df3e-review-lessons"
+        ]
       },
       {
         "id": "replay",
@@ -820,7 +854,15 @@
         "title": "Prove recovery stays bounded",
         "state": "verify",
         "detail": "Force budget, path and overflow failures, confirm recovery and verify a repeated failure parks.",
-        "evidence": "Recovery H0 · exit trial"
+        "evidence": "Recovery H0 · exit trial",
+        "tasks": [
+          "dh0a-reading-list",
+          "dh0b-budget-measure",
+          "dh0ct-arrival-budget",
+          "dh0dt-work-budget",
+          "dh0e-failure-next",
+          "dh0ft-lineage-retry"
+        ]
       },
       {
         "id": "heal",
