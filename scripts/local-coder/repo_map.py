@@ -272,7 +272,7 @@ def _make_block(rel: str, fpath: Path) -> str | None:
         return None
     try:
         lines = signatures(data.decode("utf-8"))
-    except (SyntaxError, UnicodeDecodeError):
+    except (SyntaxError, UnicodeDecodeError, RecursionError, MemoryError):
         lines = ["(does not parse)"]
     if not lines:
         return None
