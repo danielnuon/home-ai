@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Collection, Iterable, Mapping
+import sys
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from pathlib import Path
 
 from comparison_cost import slice_times
 
@@ -299,3 +301,35 @@ def _check_costs(costs: dict) -> None:
             raise ValueError("cost must be tuple of 2")
         if not _is_finite_value(cost[0]) or not _is_finite_value(cost[1]):
             raise ValueError("cost values must be finite")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point: read a snapshot file and print a summary.
+
+    Args:
+        argv: Command-line arguments; defaults to sys.argv[1:].
+
+    Returns:
+        0 on success, 2 on any error.
+    """
+    try:
+        if argv is None:
+            argv = sys.argv[1:]
+        if len(argv) != 1:
+            raise ValueError("bad arguments")
+        from work_items import read_file
+
+        path = Path(argv[0])
+        text = read_file(path)
+        if text is None:
+            raise ValueError("read failed")
+        result = summarize(text)
+        sys.stdout.write(json.dumps(result, sort_keys=True, allow_nan=False) + "\n")
+        return 0
+    except (ValueError, TypeError, OverflowError, json.JSONDecodeError, OSError):
+        sys.stderr.write("Comparison unavailable.\n")
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
