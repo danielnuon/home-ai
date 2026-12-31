@@ -79,3 +79,64 @@ def candidates(
         results.append((trial_root, item, sha, pr_num))
 
     return tuple(results)
+
+
+def progress(
+    merges: Iterable[Mapping[str, object]],
+    prs: Mapping[str, int],
+    confirmations: Mapping[int, tuple[str, bool, bool]],
+) -> dict[str, int]:
+    """Compute verified progress from trial merges and independent confirmations.
+
+    Calls candidates exactly once, then counts how many confirmed entries
+    match the candidate's SHA with both flags True.
+
+    Args:
+        merges: Iterable of merge-row mappings.
+        prs: Mapping from task id to its PR number.
+        confirmations: Mapping from PR number to
+            ``(actual merged commit SHA, PR CI passed, no frontier intervention)``.
+
+    Returns:
+        A dict with keys ``"candidates"``, ``"confirmed"``, and ``"remaining"``.
+
+    Raises:
+        ValueError: When a confirmation key is not a positive int (not bool) or
+            a confirmation value is not a tuple of a 40-char lowercase hex SHA
+            and two actual bools, with message "invalid trial confirmation".
+    """
+    _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+    # Validate all confirmations first
+    for key, val in confirmations.items():
+        if isinstance(key, bool) or not isinstance(key, int) or key <= 0:
+            raise ValueError("invalid trial confirmation") from None
+        if not isinstance(val, tuple) or len(val) != 3:
+            raise ValueError("invalid trial confirmation") from None
+        sha, ci_passed, no_frontier = val
+        if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+            raise ValueError("invalid trial confirmation") from None
+        if not isinstance(ci_passed, bool) or not isinstance(no_frontier, bool):
+            raise ValueError("invalid trial confirmation") from None
+
+    candidates_list = candidates(merges, prs)
+    total_candidates = len(candidates_list)
+
+    # Build lookup: pr_number -> sha from candidates
+    pr_to_sha: dict[int, str] = {}
+    for _trial_id, _task_id, sha, pr_num in candidates_list:
+        pr_to_sha[pr_num] = sha
+
+    # Count confirmed: exact SHA match and both flags True
+    confirmed = 0
+    for pr_num, (conf_sha, ci_passed, no_frontier) in confirmations.items():
+        if pr_num not in pr_to_sha:
+            continue
+        if pr_to_sha[pr_num] == conf_sha and ci_passed and no_frontier:
+            confirmed += 1
+
+    return {
+        "candidates": total_candidates,
+        "confirmed": confirmed,
+        "remaining": max(0, 10 - confirmed),
+    }
