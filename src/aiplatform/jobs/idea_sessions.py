@@ -9,9 +9,12 @@ vault or knows which model runs: Brain's wiring decides that. Session state is o
 JSON file per session under ``store``.
 """
 
+import contextlib
 import hashlib
 import json
+import os
 import re
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -400,6 +403,26 @@ class IdeaSessions:
         self._write_request = write_request
         self._now = now
 
+    def _write(self, session: IdeaSession) -> None:
+        """Replace the session's file in one step, readable by this account only.
+
+        A crash or a full disk half way leaves the old file as it was.
+
+        Args:
+            session: What to store.
+        """
+        self._store.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(dir=self._store, prefix=".idea-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(to_json(session))
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temp, self._store / f"{session.id}.json")
+        finally:
+            with contextlib.suppress(FileNotFoundError):  # gone once it took the file's place
+                os.unlink(temp)
+
     def recent(self, limit: int) -> list[IdeaSession]:
         """The newest stored sessions, newest first.
 
@@ -482,9 +505,7 @@ class IdeaSessions:
             turns=(IdeaTurn(role="planner", text=joined),),
             state="asking",
         )
-        self._store.mkdir(parents=True, exist_ok=True)
-        path = self._store / f"{session_id}.json"
-        path.write_text(to_json(session), encoding="utf-8")
+        self._write(session)
         return session
 
     def answer(self, session_id: str, text: str) -> IdeaSession:
@@ -534,9 +555,7 @@ class IdeaSessions:
             turns=new_turns,
             state="asking",
         )
-        self._store.mkdir(parents=True, exist_ok=True)
-        path = self._store / f"{session.id}.json"
-        path.write_text(to_json(session), encoding="utf-8")
+        self._write(session)
         return session
 
     def _frame_session(
@@ -575,9 +594,7 @@ class IdeaSessions:
             note_rel=note_rel,
             request_rel="",
         )
-        self._store.mkdir(parents=True, exist_ok=True)
-        path = self._store / f"{session_id}.json"
-        path.write_text(to_json(framed_session), encoding="utf-8")
+        self._write(framed_session)
         return framed_session
 
     def frame(self, session_id: str) -> IdeaSession:
@@ -672,7 +689,5 @@ class IdeaSessions:
             note_rel=session.note_rel,
             request_rel=request_rel,
         )
-        self._store.mkdir(parents=True, exist_ok=True)
-        path = self._store / f"{session_id}.json"
-        path.write_text(to_json(confirmed), encoding="utf-8")
+        self._write(confirmed)
         return confirmed
