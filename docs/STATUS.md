@@ -238,6 +238,8 @@ decode with eight streams. The fixed 12-task benchmark ran with two, three and f
 on this Mac. The four-worker reference stays in use during the pass-rate check after a
 five-worker trial underperformed. Automatic allocation is off. See the proposal in
 [ADR 0002](architecture/adr/0002-dynamic-agent-slots.md).
+
+`slot_metrics.py` and `agent_slots.py` can now compare measured trial windows and give advice offline (ac2 to ac4). The connection to the supervisor is still pending and the manual setting stays at four workers.
 `task_queue.py` passes its own type check (ty1). `make lint` does not type-check `scripts/`, so a
 spec that edits that file carries the `mypy` check itself.
 
