@@ -65,7 +65,7 @@ EXPECTED = {
     "/updates": "built",
     "/agents": "built",
     "/voice": "not_built",
-    "/speech": "not_built",
+    "/voice-calls": "not_built",
     "/search": "partial",
     "/trash": "not_built",
     "/offline": "not_built",
@@ -110,7 +110,7 @@ def test_gaps_no_phase_builds_stay_held_but_do_not_flag_the_page(installed: Back
     planned = states.refusal("POST", "/maintenance/fixes/f1/revert")
     assert planned is not None and "stage MT1" in planned
     assert states.refusal("GET", "/voice") == (
-        "Voice is not built yet. Arrives with stage V1, voice with Atlas (spec v2 14)."
+        "Approval by phone is not built yet. Arrives with stage V1, voice with Atlas (spec v2 14)."
     )
 
 

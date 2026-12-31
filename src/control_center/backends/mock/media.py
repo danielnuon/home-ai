@@ -9,9 +9,9 @@ from control_center.contract.media import SHAPES, MediaPage, Picture, PictureReq
 MAX_WAITING = 20
 """The same limit as the real queue (`image_jobs.MAX_QUEUED`)."""
 SAMPLE_PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg=="
+    "iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAFElEQVR4nGN8dHIVAwwwMSABFA4AVx0CW1838wgAAAAASUVORK5CYII="
 )
-"""One coloured pixel, served for every finished sample picture."""
+"""A small sand-coloured picture, served for every finished sample picture."""
 _AT = "2026-12-20T14:20:00+00:00"
 
 

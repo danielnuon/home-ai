@@ -16,4 +16,7 @@ import "./pages/personal/records.css";
 import "./pages/agents/agents.css";
 import "./pages/ideas/ideas.css";
 import "./pages/capture/capture.css";
+import "./pages/media/media.css";
+import "./pages/models/finder.css";
 import "./pages/today/build.css";
+import "./speech/speech.css";

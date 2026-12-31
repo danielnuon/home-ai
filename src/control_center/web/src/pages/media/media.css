@@ -1,0 +1,69 @@
+/* Media: the grid of pictures, one picture in its sheet, and the two columns on a desk. */
+.media-columns {
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.shell:not(.shell-phone) .media-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell:not(.shell-phone) .gallery {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.picture {
+  display: block;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background: var(--raised);
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.picture-large {
+  aspect-ratio: auto;
+  min-height: 160px;
+}
+
+.picture-large img {
+  height: auto;
+}
+
+.picture-none {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: inherit;
+  padding: var(--space-3);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.picture-facts dd {
+  margin: 0;
+}
+
+.picture-actions > .btn {
+  justify-content: center;
+}

@@ -1,7 +1,7 @@
 /**
  * @file One chat message with its reply controls (spec 15.9.8): edit one of the Owner's messages,
  * regenerate the lead's latest reply, branch into a new thread from any message, and ‹ 2 / 3 ›
- * to switch between the branches an edit or a regeneration made, and Remember on the Owner's
+ * to switch between the branches an edit or a regeneration made, Listen on a reply, and Remember on the Owner's
  * messages, which saves one to memory (15.9.3). Every control is a visible
  * button under the bubble (spec 7.15, rule 5); each answer replaces the conversation in place.
  */
@@ -13,7 +13,7 @@ import {
   Pencil,
   RotateCcw,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAction } from "../../api/actions";
@@ -23,6 +23,9 @@ import { ApprovalPeek } from "../../components/ApprovalPeek";
 import { Markdown } from "../../components/Markdown";
 import { ARRIVE, m } from "../../design/motion";
 import { clockTime } from "../../design/time";
+import { ListenButton } from "../../speech/ListenButton";
+import { useLit } from "../../speech/lit";
+import { useReading } from "../../speech/reader";
 import { UsingNow } from "./Later";
 import { MemoryNotes, UsedMemory } from "./MemoryNotes";
 import { Steps } from "./Steps";
@@ -142,6 +145,7 @@ function Tools({ message, control, latest, rememberable, onEdit }: ToolsProps) {
   return (
     <span className="chat-tools row wrap">
       <BranchSwitcher message={message} control={control} />
+      {!mine && <ListenButton id={message.id} text={message.text} />}
       {mine && tool("Edit", <Pencil size={14} aria-hidden="true" />, onEdit)}
       {mine &&
         rememberable &&
@@ -171,6 +175,8 @@ interface MessageProps {
 
 /** The bubble itself: the text as it streams, then its notes, approval and time. */
 function Bubble({ message }: { message: ChatMessage }) {
+  const words = useRef<HTMLDivElement>(null);
+  useLit(words, useReading(message.id));
   const cursor = message.streaming && (
     <span className="cursor" aria-hidden="true">
       ▍
@@ -184,7 +190,9 @@ function Bubble({ message }: { message: ChatMessage }) {
       {message.author === "owner" ? (
         <p className="plain-text">{message.text}</p>
       ) : (
-        <Markdown text={message.text} tail={cursor} />
+        <div ref={words}>
+          <Markdown text={message.text} tail={cursor} />
+        </div>
       )}
       {message.stopped && <p className="muted small">Stopped</p>}
       {message.note && <p className="muted small">{message.note}</p>}

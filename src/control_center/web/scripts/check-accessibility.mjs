@@ -19,7 +19,11 @@ const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const UNLISTED = [
   "/more",
   "/voice",
+  "/voice?try=microphone",
   "/idea-chats",
+  "/media?show=queue",
+  "/media?show=failed",
+  "/media?show=all&picture=img-mock-3",
   "/chat?lead=atlas&thread=TH-0216",
   "/chat?lead=atlas&thread=archived",
   "/chat?lead=atlas&thread=deleted",

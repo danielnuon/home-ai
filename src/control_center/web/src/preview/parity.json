@@ -808,6 +808,81 @@
       "value": "off"
      },
      {
+      "category": "Voice",
+      "ceiling": null,
+      "choices": [
+       "heart",
+       "bella",
+       "michael",
+       "george"
+      ],
+      "cost_note": "",
+      "default": "heart",
+      "history": [],
+      "key": "speech.voice",
+      "kind": "choice",
+      "label": "Reading voice",
+      "note": "Who reads replies aloud",
+      "on_is_loosening": true,
+      "owner_page": "voice",
+      "value": "heart"
+     },
+     {
+      "category": "Voice",
+      "ceiling": null,
+      "choices": [
+       "slower",
+       "normal",
+       "faster"
+      ],
+      "cost_note": "",
+      "default": "normal",
+      "history": [],
+      "key": "speech.speed",
+      "kind": "choice",
+      "label": "Reading speed",
+      "note": "How fast replies are read",
+      "on_is_loosening": true,
+      "owner_page": "voice",
+      "value": "normal"
+     },
+     {
+      "category": "Voice",
+      "ceiling": null,
+      "choices": [
+       "off",
+       "on"
+      ],
+      "cost_note": "",
+      "default": "on",
+      "history": [],
+      "key": "speech.answer_aloud",
+      "kind": "choice",
+      "label": "Answer out loud when I speak",
+      "note": "Typed messages still get a silent reply",
+      "on_is_loosening": true,
+      "owner_page": "voice",
+      "value": "on"
+     },
+     {
+      "category": "Voice",
+      "ceiling": null,
+      "choices": [
+       "off",
+       "on"
+      ],
+      "cost_note": "",
+      "default": "off",
+      "history": [],
+      "key": "speech.send_unchecked",
+      "kind": "choice",
+      "label": "Send without checking",
+      "note": "Off: you see the words before they go",
+      "on_is_loosening": true,
+      "owner_page": "voice",
+      "value": "off"
+     },
+     {
       "category": "Operations",
       "ceiling": null,
       "choices": [],
@@ -40407,6 +40482,81 @@
       "on_is_loosening": true,
       "owner_page": "voice",
       "value": "on"
+     },
+     {
+      "category": "Voice",
+      "ceiling": null,
+      "choices": [
+       "heart",
+       "bella",
+       "michael",
+       "george"
+      ],
+      "cost_note": "",
+      "default": "heart",
+      "history": [],
+      "key": "speech.voice",
+      "kind": "choice",
+      "label": "Reading voice",
+      "note": "Who reads replies aloud",
+      "on_is_loosening": true,
+      "owner_page": "voice",
+      "value": "heart"
+     },
+     {
+      "category": "Voice",
+      "ceiling": null,
+      "choices": [
+       "slower",
+       "normal",
+       "faster"
+      ],
+      "cost_note": "",
+      "default": "normal",
+      "history": [],
+      "key": "speech.speed",
+      "kind": "choice",
+      "label": "Reading speed",
+      "note": "How fast replies are read",
+      "on_is_loosening": true,
+      "owner_page": "voice",
+      "value": "normal"
+     },
+     {
+      "category": "Voice",
+      "ceiling": null,
+      "choices": [
+       "off",
+       "on"
+      ],
+      "cost_note": "",
+      "default": "on",
+      "history": [],
+      "key": "speech.answer_aloud",
+      "kind": "choice",
+      "label": "Answer out loud when I speak",
+      "note": "Typed messages still get a silent reply",
+      "on_is_loosening": true,
+      "owner_page": "voice",
+      "value": "on"
+     },
+     {
+      "category": "Voice",
+      "ceiling": null,
+      "choices": [
+       "off",
+       "on"
+      ],
+      "cost_note": "",
+      "default": "off",
+      "history": [],
+      "key": "speech.send_unchecked",
+      "kind": "choice",
+      "label": "Send without checking",
+      "note": "Off: you see the words before they go",
+      "on_is_loosening": true,
+      "owner_page": "voice",
+      "value": "off"
      },
      {
       "category": "Operations",

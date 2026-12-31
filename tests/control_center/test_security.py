@@ -42,6 +42,9 @@ def test_every_response_carries_the_strict_policy(client: TestClient) -> None:
 
     assert "script-src 'self'" in headers["Content-Security-Policy"]
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    # Brain's own page may record for Chat; an embedded page may not.
+    assert "microphone=(self)" in headers["Permissions-Policy"]
+    assert "camera=()" in headers["Permissions-Policy"]
     assert headers["X-Content-Type-Options"] == "nosniff"
 
 
