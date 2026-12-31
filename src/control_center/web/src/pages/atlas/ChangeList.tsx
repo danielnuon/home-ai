@@ -1,5 +1,5 @@
 /** @file ChangeList: renders each approved change as a row with time and state, opening detail in a Sheet. */
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import type { AtlasChange } from "../../api/types";
 import { Sheet } from "../../components/Sheet";
 import { ChangeDetail } from "./ChangeDetail";
@@ -11,54 +11,42 @@ interface ChangeListProps {
 }
 
 /** Change list: one row per change with time and state, opening detail in a Sheet. */
-export function ChangeList({ changes }: ChangeListProps): JSX.Element {
+export function ChangeList({ changes }: ChangeListProps) {
   const [selectedChange, setSelectedChange] = useState<string | null>(null);
 
   const current = changes.find((c) => c.change === selectedChange) ?? null;
 
-  const open = useCallback(
-    (changeId: string) => {
-      setSelectedChange(changeId);
-    },
-    [],
-  );
-
-  const close = useCallback(() => {
-    setSelectedChange(null);
-  }, []);
-
   return (
     <>
-      <ul className="list">
+      <div className="list">
         {changes.map((change) => {
           const label = changeTime(change.at);
           return (
-            <li key={change.id}>
-              <button
-                type="button"
-                className="list-row at-row"
-                onClick={() => open(change.change)}
-              >
-                <span>{change.title}</span>
-                <span className="muted small">
-                  {label}
-                  {change.state === "undone" ? " · undone" : ""}
-                  {change.edited && change.state !== "undone"
-                    ? " · you edited this note since"
-                    : ""}
-                </span>
-              </button>
-            </li>
+            <button
+              key={change.id}
+              type="button"
+              className="list-row at-row"
+              onClick={() => setSelectedChange(change.change)}
+            >
+              <span>{change.title}</span>
+              <span className="muted small">
+                {label}
+                {change.state === "undone" ? " · undone" : ""}
+                {change.edited && change.state !== "undone"
+                  ? " · you edited this note since"
+                  : ""}
+              </span>
+            </button>
           );
         })}
-      </ul>
+      </div>
       <Sheet
         open={current !== null}
         title={current ? current.title : ""}
-        onClose={close}
+        onClose={() => setSelectedChange(null)}
       >
         {current && (
-          <ChangeDetail key={current.change} entry={current} onClose={close} />
+          <ChangeDetail key={current.change} entry={current} onClose={() => setSelectedChange(null)} />
         )}
       </Sheet>
     </>
