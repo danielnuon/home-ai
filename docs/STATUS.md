@@ -94,7 +94,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   cash flow and budgets still count paying off an imported card as spending; the recap doesn't
   (`transfers.own_moves`).
 - The maintenance scan format (rfm4) records the checked commit, incomplete tools, and findings.
-  The reader (rfm14) validates the input. Running scans on a schedule and importing them in Brain
+  The reader (rfm14) validates the input. `scan_parse.py` turns ruff, mypy, vulture and pytest
+  output into findings (rfm1, rfm2) and `scan_run.py` runs one check with a time and output limit
+  (rfm3); the command that joins them is next (rfm5). Running scans on a schedule and importing them in Brain
   are still pending. The scanner and repairs are not active.
 - Nothing calls the transfer and bill matching. It goes by amount and date alone, which could hide
   real spending or close an unpaid bill, so it waits for a step where the Owner confirms a match.
