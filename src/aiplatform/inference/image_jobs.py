@@ -45,6 +45,12 @@ MAX_QUEUED = 20
 
 SEED_MAX = 2**32 - 1
 
+WEEK_S = 7 * 86_400
+"""Seconds in a week for the "recently failed" window."""
+
+KEEP_DELETED_S = 30 * 86_400
+"""Seconds in 30 days before a deleted row expires."""
+
 DATA_CLASSES = frozenset({"public", "internal"})
 """Classes a prompt may carry; ``restricted`` never reaches the media drive."""
 
@@ -350,6 +356,220 @@ class ImageQueue:
                 }
             )
         return result
+
+    def library(self, limit: int = 200) -> dict[str, Any]:
+        """The picture library with queue, failed, pictures, deleted, total and this_week.
+
+        Each list item has exactly: ``id``, ``status``, ``prompt``, ``width``, ``height``,
+        ``seed``, ``requested_by``, ``created``, ``started``, ``finished``, ``deleted``.
+        The prompt, sizes, seed and requested_by come from ``request_from_json``.
+
+        Args:
+            limit: Maximum rows per list; clamped to 1 to 200.
+
+        Returns:
+            A dict with keys ``queue``, ``failed``, ``pictures``, ``deleted``, ``total``,
+            ``this_week``.
+        """
+        limit = max(1, min(limit, 200))
+        now = self.clock()
+        week_ago = now - WEEK_S
+
+        # queue: running first, then queued by created, id ascending
+        rows = self.conn.execute(
+            "SELECT id, status, request_json, "
+            "created, started, finished, deleted "
+            "FROM image_jobs "
+            "WHERE status IN ('running', 'queued') "
+            "ORDER BY CASE WHEN status = 'running' THEN 0 ELSE 1 END, "
+            "created, id"
+        ).fetchall()
+        queue = []
+        for row in rows:
+            req = request_from_json(row["request_json"])
+            queue.append(
+                {
+                    "id": row["id"],
+                    "status": row["status"],
+                    "prompt": req.prompt,
+                    "width": req.width,
+                    "height": req.height,
+                    "seed": req.seed,
+                    "requested_by": req.requested_by,
+                    "created": row["created"],
+                    "started": row["started"],
+                    "finished": row["finished"],
+                    "deleted": row["deleted"],
+                }
+            )
+
+        # failed: status failed, not deleted, finished >= now - WEEK_S, newest finished first
+        rows = self.conn.execute(
+            "SELECT id, status, request_json, "
+            "created, started, finished, deleted "
+            "FROM image_jobs "
+            "WHERE status = 'failed' AND deleted IS NULL AND finished >= ? "
+            "ORDER BY finished DESC, id DESC LIMIT ?",
+            (week_ago, limit),
+        ).fetchall()
+        failed = []
+        for row in rows:
+            req = request_from_json(row["request_json"])
+            failed.append(
+                {
+                    "id": row["id"],
+                    "status": row["status"],
+                    "prompt": req.prompt,
+                    "width": req.width,
+                    "height": req.height,
+                    "seed": req.seed,
+                    "requested_by": req.requested_by,
+                    "created": row["created"],
+                    "started": row["started"],
+                    "finished": row["finished"],
+                    "deleted": row["deleted"],
+                }
+            )
+
+        # pictures: status done, not deleted, newest finished first
+        rows = self.conn.execute(
+            "SELECT id, status, request_json, "
+            "created, started, finished, deleted "
+            "FROM image_jobs "
+            "WHERE status = 'done' AND deleted IS NULL "
+            "ORDER BY finished DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        pictures = []
+        for row in rows:
+            req = request_from_json(row["request_json"])
+            pictures.append(
+                {
+                    "id": row["id"],
+                    "status": row["status"],
+                    "prompt": req.prompt,
+                    "width": req.width,
+                    "height": req.height,
+                    "seed": req.seed,
+                    "requested_by": req.requested_by,
+                    "created": row["created"],
+                    "started": row["started"],
+                    "finished": row["finished"],
+                    "deleted": row["deleted"],
+                }
+            )
+
+        # deleted: rows with deleted set, newest deleted first
+        rows = self.conn.execute(
+            "SELECT id, status, request_json, "
+            "created, started, finished, deleted "
+            "FROM image_jobs "
+            "WHERE deleted IS NOT NULL "
+            "ORDER BY deleted DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        deleted = []
+        for row in rows:
+            req = request_from_json(row["request_json"])
+            deleted.append(
+                {
+                    "id": row["id"],
+                    "status": row["status"],
+                    "prompt": req.prompt,
+                    "width": req.width,
+                    "height": req.height,
+                    "seed": req.seed,
+                    "requested_by": req.requested_by,
+                    "created": row["created"],
+                    "started": row["started"],
+                    "finished": row["finished"],
+                    "deleted": row["deleted"],
+                }
+            )
+
+        # total: all done rows that aren't deleted
+        total = self.conn.execute(
+            "SELECT COUNT(*) FROM image_jobs WHERE status = 'done' AND deleted IS NULL"
+        ).fetchone()[0]
+
+        # this_week: done, not deleted, finished >= now - WEEK_S
+        this_week = self.conn.execute(
+            "SELECT COUNT(*) FROM image_jobs "
+            "WHERE status = 'done' AND deleted IS NULL AND finished >= ?",
+            (week_ago,),
+        ).fetchone()[0]
+
+        return {
+            "queue": queue,
+            "failed": failed,
+            "pictures": pictures,
+            "deleted": deleted,
+            "total": total,
+            "this_week": this_week,
+        }
+
+    def delete(self, job_id: str) -> bool:
+        """Set deleted to now where id matches, status is done or failed, and deleted IS NULL.
+
+        Args:
+            job_id: The job to soft-delete.
+
+        Returns:
+            True when a row changed.
+        """
+        now = self.clock()
+        cursor = self.conn.execute(
+            "UPDATE image_jobs SET deleted = ? "
+            "WHERE id = ? AND status IN ('done', 'failed') AND deleted IS NULL",
+            (now, job_id),
+        )
+        return cursor.rowcount == 1
+
+    def restore(self, job_id: str) -> bool:
+        """Set ``deleted`` to NULL where the id matches and deleted IS NOT NULL.
+
+        Args:
+            job_id: The job to restore.
+
+        Returns:
+            True when a row changed.
+        """
+        cursor = self.conn.execute(
+            "UPDATE image_jobs SET deleted = NULL WHERE id = ? AND deleted IS NOT NULL",
+            (job_id,),
+        )
+        return cursor.rowcount == 1
+
+    def expired(self) -> list[str]:
+        """Ids with ``deleted <= now - KEEP_DELETED_S``, oldest first.
+
+        Returns:
+            The expired job ids.
+        """
+        now = self.clock()
+        rows = self.conn.execute(
+            "SELECT id FROM image_jobs "
+            "WHERE deleted IS NOT NULL AND deleted <= ? "
+            "ORDER BY deleted, id",
+            (now - KEEP_DELETED_S,),
+        ).fetchall()
+        return [row["id"] for row in rows]
+
+    def forget(self, job_id: str) -> bool:
+        """Delete the row where the id matches and ``deleted <= now - KEEP_DELETED_S``.
+
+        Args:
+            job_id: The job to permanently forget.
+
+        Returns:
+            True when a row went.
+        """
+        now = self.clock()
+        cursor = self.conn.execute(
+            "DELETE FROM image_jobs WHERE id = ? AND deleted IS NOT NULL AND deleted <= ?",
+            (job_id, now - KEEP_DELETED_S),
+        )
+        return cursor.rowcount == 1
 
 
 @dataclass
