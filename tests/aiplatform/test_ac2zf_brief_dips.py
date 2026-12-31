@@ -131,3 +131,14 @@ def test_dip_with_gap_of_91_seconds() -> None:
     end = BASE + timedelta(seconds=60 * 40)
     result = busy_window(samples, start, end, 4, min_share=0.95)
     assert result is False
+
+
+def test_40_samples_one_zero_dip_with_min_share() -> None:
+    """40 samples with one 0 inside: True with min_share=0.95, False without."""
+    runnings = [4] * 10 + [0] + [4] * 29
+    result_with = busy_window(
+        _samples(runnings), BASE, BASE + timedelta(seconds=60 * 40), 4, min_share=0.95
+    )
+    result_without = busy_window(_samples(runnings), BASE, BASE + timedelta(seconds=60 * 40), 4)
+    assert result_with is True
+    assert result_without is False

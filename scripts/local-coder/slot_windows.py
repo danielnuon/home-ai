@@ -20,9 +20,10 @@ def busy_window(
     """Check that samples prove *n* workers were busy over ``[start, end)``.
 
     The function validates all arguments, converts times to UTC, and verifies
-    that every sample has ``running == n`` (or allows a dip of one fewer
-    agent), times are strictly increasing, gaps between consecutive samples
-    (and between start/first and last/end) do not exceed 90 seconds, at least
+    that every sample has ``running == n`` (or allows a dip where the count is
+    below n, i.e. any value from 0 to n-1), times are strictly increasing,
+    gaps between consecutive samples (and between start/first and last/end)
+    do not exceed 90 seconds, at least
     two samples exist, the first and last sample have ``running == n``, no two
     consecutive dips occur, and the share of full samples meets ``min_share``.
 
