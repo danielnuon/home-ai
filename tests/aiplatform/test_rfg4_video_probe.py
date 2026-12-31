@@ -320,3 +320,90 @@ class TestReport:
         result = video_probe.report([sample_warning_then_critical])
         # First non-normal, non-warning reading
         assert '"worst_pressure": "warning"' in result
+
+
+class TestMeasureSamplingAndKeyboardInterrupt:
+    """Tests for sampling frequency and KeyboardInterrupt handling."""
+
+    def test_sampling_rate(self) -> None:
+        """every_s=0.05 with 0.22s render yields 4-7 readings, not dozens."""
+        import threading
+        import time
+
+        clock_time = [0.0]
+        readings_count = [0]
+
+        def clock() -> float:
+            return clock_time[0]
+
+        def render() -> bool:
+            # Simulate a 0.22s render using real time
+            time.sleep(0.22)
+            clock_time[0] = 0.22
+            return True
+
+        def pressure() -> str:
+            readings_count[0] += 1
+            return "normal"
+
+        def mode() -> str:
+            return "L"
+
+        before_count = threading.active_count()
+        _model, _seconds, _height, _wall_s, readings, final_mode, completed = video_probe.measure(
+            model="test-model",
+            seconds=5,
+            height=720,
+            render=render,
+            pressure=pressure,
+            mode=mode,
+            clock=clock,
+            every_s=0.05,
+        )
+
+        # Should have: 1 before + some during + 1 after
+        # With every_s=0.05 and 0.22s render, we expect roughly
+        # readings at ~0.05, 0.10, 0.15, 0.20 (4 readings during)
+        # Plus 1 before and 1 after = 6 total
+        # Allow 4-7 to be safe
+        assert 4 <= len(readings) <= 7, f"Expected 4-7 readings, got {len(readings)}"
+        assert completed is True
+        assert final_mode == "L"
+        # Thread should be gone
+        assert threading.active_count() == before_count
+
+    def test_keyboard_interrupt_propagates(self) -> None:
+        """KeyboardInterrupt from render propagates out of measure."""
+        import threading
+
+        def clock() -> float:
+            return 0.0
+
+        def render() -> bool:
+            raise KeyboardInterrupt()
+
+        def pressure() -> str:
+            return "normal"
+
+        def mode() -> str:
+            return "L"
+
+        before_count = threading.active_count()
+        try:
+            video_probe.measure(
+                model="test-model",
+                seconds=5,
+                height=720,
+                render=render,
+                pressure=pressure,
+                mode=mode,
+                clock=clock,
+                every_s=0.05,
+            )
+        except KeyboardInterrupt:
+            pass
+        else:
+            self.fail("KeyboardInterrupt should have propagated")
+
+        # Thread should be gone
+        assert threading.active_count() == before_count
