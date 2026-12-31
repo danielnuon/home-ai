@@ -6,7 +6,7 @@ Checks an offline video timing sample against the measured acceptance bar.
 # ruff: noqa: PLR0913,PLR0917
 from collections.abc import Callable, Iterable, Sequence
 from math import isfinite
-from threading import Thread
+from threading import Event, Thread
 
 SAMPLE_EVERY_S = 5.0
 
@@ -140,31 +140,27 @@ def measure(
 
     start_time = clock()
     completed = False
-    got_ki = False
+    done = Event()
 
-    def _run() -> None:
-        nonlocal completed, got_ki
-        try:
-            completed = render()
-        except KeyboardInterrupt:
-            got_ki = True
-        except Exception:  # noqa: BLE001
-            completed = False
-
-    t = Thread(target=_run)
-    t.start()
-
-    while t.is_alive():
-        elapsed = clock() - start_time
-        if elapsed >= every_s:
+    def _sampler() -> None:
+        while not done.wait(every_s):
             try:
                 readings.append(pressure())
             except Exception:  # noqa: BLE001
                 readings.append("unknown")
-        t.join(timeout=0.001)
 
-    # Wait for thread to finish (belt and suspenders)
-    t.join()
+    sampler_thread = Thread(target=_sampler)
+    sampler_thread.start()
+
+    try:
+        completed = render()
+    except KeyboardInterrupt:
+        raise
+    except Exception:  # noqa: BLE001
+        completed = False
+    finally:
+        done.set()
+        sampler_thread.join()
 
     # Pressure reading after render
     try:
@@ -175,17 +171,14 @@ def measure(
     wall_s = clock() - start_time
     final_mode = mode()
 
-    if got_ki:
-        raise KeyboardInterrupt
-
     return model, seconds, height, wall_s, readings, final_mode, completed
 
 
 def _worst_pressure(pressure: Sequence[str]) -> str:
     """Return the worst pressure reading from a sequence.
 
-    Ranks normal, then warning, then any other reading
-    (keeps the first non-normal reading).
+    Ranks normal, then warning, then any other reading (keep the first such
+    reading).
 
     Args:
         pressure: Sequence of pressure reading strings.
