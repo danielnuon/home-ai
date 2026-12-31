@@ -41,9 +41,11 @@ class TestRequestTextValid:
     def test_single_use_iterator(self) -> None:
         """A generator is consumed exactly once."""
         commits = [_HEAD, _COMMIT_2]
-        branch, title, _body = recovery_plan.request_text(_HEAD, iter(commits))
+        branch, title, body = recovery_plan.request_text(_HEAD, iter(commits))
         assert branch == f"local/recover-{_HEAD}"
         assert title == f"Factory recovery for {_HEAD[:12]}"
+        expected_body = f"Proposed rollback of factory commits\n- {_HEAD}\n- {_COMMIT_2}\n"
+        assert body == expected_body
 
 
 class TestRequestTextEmpty:
@@ -55,17 +57,8 @@ class TestRequestTextEmpty:
             recovery_plan.request_text(_HEAD, [])
 
 
-class TestRequestTextDuplicateSha:
-    """Test duplicate SHA edge case."""
-
-    def test_duplicate_raises(self) -> None:
-        """Duplicate SHAs raise ValueError."""
-        with pytest.raises(ValueError):
-            recovery_plan.request_text(_HEAD, [_HEAD, _HEAD])
-
-
-class TestRequestTextWrongOrder:
-    """Test wrong order edge case (first entry != head)."""
+class TestRequestTextNotFirst:
+    """Test first entry not equal to head."""
 
     def test_first_not_head_raises(self) -> None:
         """When first entry does not equal head, ValueError is raised."""
@@ -76,17 +69,43 @@ class TestRequestTextWrongOrder:
 class TestRequestTextBadCharacters:
     """Test bad characters edge case."""
 
-    def test_uppercase_raises(self) -> None:
-        """Uppercase hex digits raise ValueError."""
-        bad = _HEAD.upper()
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "z" * 40,
+            "A" * 40,
+            "0" * 40,
+            "",
+            "a" * 39,
+            "a" * 41,
+            "a" * 40 + "\n",
+            _HEAD,
+        ],
+    )
+    def test_bad_text_raises(self, bad: str) -> None:
+        """Bad text values raise ValueError."""
         with pytest.raises(ValueError):
-            recovery_plan.request_text(bad, [bad])
+            recovery_plan.request_text(_HEAD, [_HEAD, bad])
 
-    def test_bad_chars_raises(self) -> None:
-        """Non-hex characters raise ValueError."""
-        bad = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+
+class TestRequestTextNonString:
+    """Test non-string members in commits."""
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            True,
+            False,
+            None,
+            1,
+            ["a"],
+            b"a" * 40,
+        ],
+    )
+    def test_non_string_raises(self, bad) -> None:
+        """Non-string members raise ValueError."""
         with pytest.raises(ValueError):
-            recovery_plan.request_text(_HEAD, [bad])
+            recovery_plan.request_text(_HEAD, [_HEAD, bad])
 
 
 class TestRequestTextAllZero:
@@ -118,8 +137,37 @@ class TestRequestTextErrorFreeOfInput:
 
     def test_error_message_is_fixed(self) -> None:
         """The ValueError message must not contain any input data."""
-        err = recovery_plan._INVALID_COMMIT
-        assert err not in _HEAD
-        assert err not in _COMMIT_2
-        assert err not in _COMMIT_3
-        assert err not in "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+        # Test empty list
+        with pytest.raises(ValueError) as exc_info:
+            recovery_plan.request_text(_HEAD, [])
+        assert str(exc_info.value) == "invalid commit digest"
+
+        # Test wrong first entry
+        with pytest.raises(ValueError) as exc_info:
+            recovery_plan.request_text(_HEAD, [_COMMIT_2])
+        assert str(exc_info.value) == "invalid commit digest"
+
+        # Test non-string member
+        with pytest.raises(ValueError) as exc_info:
+            recovery_plan.request_text(_HEAD, [True])
+        assert str(exc_info.value) == "invalid commit digest"
+
+        # Test bad text (not 40 chars)
+        with pytest.raises(ValueError) as exc_info:
+            recovery_plan.request_text(_HEAD, [_HEAD, ""])
+        assert str(exc_info.value) == "invalid commit digest"
+
+        # Test uppercase
+        with pytest.raises(ValueError) as exc_info:
+            recovery_plan.request_text(_HEAD, [_HEAD, _HEAD.upper()])
+        assert str(exc_info.value) == "invalid commit digest"
+
+        # Test all-zero
+        with pytest.raises(ValueError) as exc_info:
+            recovery_plan.request_text("0" * 40, ["0" * 40])
+        assert str(exc_info.value) == "invalid commit digest"
+
+        # Test duplicate
+        with pytest.raises(ValueError) as exc_info:
+            recovery_plan.request_text(_HEAD, [_HEAD, _HEAD])
+        assert str(exc_info.value) == "invalid commit digest"
