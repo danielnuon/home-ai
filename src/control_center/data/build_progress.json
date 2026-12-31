@@ -775,7 +775,11 @@
           "df2b-blind-keys",
           "df2c-audit-totals",
           "df2d-attempt-cost",
-          "df2et-compare-journey"
+          "df2et-compare-journey",
+          "df2f-uniform-blind-errors",
+          "df2g-cost-overflow",
+          "df2h-slice-times",
+          "df2i-decouple-audit"
         ]
       },
       {
@@ -808,7 +812,10 @@
           "df3b-architect-inputs",
           "df3ct-topic-order",
           "df3dt-context-budget",
-          "df3e-review-lessons"
+          "df3e-review-lessons",
+          "df3gt-portable-topics",
+          "rm4et-public-functions",
+          "rm4ft-original-fixture"
         ]
       },
       {
@@ -861,7 +868,12 @@
           "dh0ct-arrival-budget",
           "dh0dt-work-budget",
           "dh0e-failure-next",
-          "dh0ft-lineage-retry"
+          "dh0ft-lineage-retry",
+          "dh0lt-oversized-body",
+          "dh0h-named-range",
+          "dh0i-inline-reads",
+          "dh0jt-file-budget",
+          "dh0kt-block-before-io"
         ]
       },
       {
@@ -1238,10 +1250,7 @@
         "evidence": "V1 · local voice",
         "tasks": [
           "vt3-local-speech-turn",
-          "rfv3-speech-client",
-          "rfv4-speech-contract",
-          "rfv5-local-speech",
-          "rfv6-speech-routes"
+          "vt5-transient-doc"
         ]
       },
       {
