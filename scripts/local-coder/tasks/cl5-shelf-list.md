@@ -6,7 +6,7 @@ priority: 14
 steps: 60
 minutes: 40
 data_class: public
-depends_on: [sa3-later-ops, cl4-shelf-ops]
+depends_on: [sa3-later-ops, cl4-f1]
 allowed_paths:
   - src/aiplatform/pipeline_engine/endpoints.py
   - tests/aiplatform/test_cl5_shelf_list.py
