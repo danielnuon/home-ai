@@ -167,6 +167,35 @@ def _create(root: Path, cls: DataClass, rel: str, text: str, actor: str = "owner
         raise Refusal("refused", "The Mac couldn't write the note. Try again.") from None
 
 
+def _shown_rel(cls: DataClass, edit: changes.Edit) -> str:
+    """The note's path, or "" when it may belong to an area Brain's lists leave out.
+
+    A path often holds the title's words. A note whose area can't be read counts as hidden.
+    """
+    for text in (edit.before, edit.after):
+        if text is None:
+            continue
+        try:
+            if parse_note(text, rel=edit.rel, cls=cls).area in _HIDDEN_AREAS:
+                return ""
+        except NoteError:
+            return ""
+    return edit.rel
+
+
+def _changed_notes(change: changes.Change) -> list[Json]:
+    """Which notes a change touched and how, never their text."""
+    return [
+        {
+            "rel": _shown_rel(change.cls, edit),
+            "change": (
+                "added" if edit.before is None else "removed" if edit.after is None else "changed"
+            ),
+        }
+        for edit in change.edits
+    ]
+
+
 def _add(
     into: dict[str, list[dict[str, Any]]], lists: dict[str, Any], cls: DataClass, area: str
 ) -> None:
@@ -369,6 +398,7 @@ class VaultService:
                 "brain.recent": self.brain_recent,
                 "brain.capture": self.brain_capture,
                 "brain.idea": self.brain_idea,
+                "brain.changes": self.brain_changes,
             },
             self.tools_uid: {
                 "job.read": self.job_read,
@@ -602,6 +632,30 @@ class VaultService:
         found.sort(key=lambda row: (row["cls"], row["rel"]))
         found.sort(key=lambda row: row["written"], reverse=True)
         return {"notes": found[: listings.RECENT_MAX]}
+
+    def brain_changes(self, request: Json) -> Json:
+        """The newest changes to public and internal notes: which notes and how, never the text."""
+        limit = request.get("limit", changes.RECENT_MAX)
+        if type(limit) is not int or not 1 <= limit <= changes.RECENT_MAX:
+            raise Refusal(
+                "bad_request", f"limit must be a whole number from 1 to {changes.RECENT_MAX}"
+            )
+        return {
+            "changes": [
+                {
+                    "id": change.id,
+                    "at": change.at,
+                    "actor": change.actor,
+                    "kind": change.kind,
+                    "cls": change.cls.name.lower(),
+                    "state": change.state,
+                    "action": change.action,
+                    "undoes": change.undoes,
+                    "notes": _changed_notes(change),
+                }
+                for change in changes.recent(self.root, BRAIN_CLASSES, limit)
+            ]
+        }
 
     def brief_notes(self, _request: Json) -> Json:
         """Open notes for the daily brief, with restricted areas hidden."""
