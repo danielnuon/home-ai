@@ -77,7 +77,7 @@ class FakeGitHub:
 
 
 @pytest.mark.usefixtures("tmp_path")
-def test_lost_merge_reply_stops_processing(tmp_path: Path) -> None:
+def test_lost_merge_reply_stops_processing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Simulate first merge() raising OSError and verify second task is skipped."""
     # Create status file with two tasks
     status_file = tmp_path / "status.json"
@@ -124,7 +124,6 @@ def test_lost_merge_reply_stops_processing(tmp_path: Path) -> None:
     fake_transport = MagicMock(return_value=(200, {"sha": "merged_sha", "merged": True}))
 
     # Patch the module
-    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(ig, "GitHub", lambda *a, **k: fake_gh)
     monkeypatch.setattr(sys.modules["github_client"], "token_from_keychain", fake_token)
     monkeypatch.setattr(sys.modules["github_client"], "urllib_transport", fake_transport)
@@ -145,6 +144,7 @@ def test_lost_merge_reply_stops_processing(tmp_path: Path) -> None:
                 str(ledger_file),
                 "--patterns",
                 str(patterns_file),
+                "--watch-main",
             ]
         )
 
