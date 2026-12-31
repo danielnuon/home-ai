@@ -464,3 +464,68 @@ class TestNoteFileMove:
         assert len(loaded.edits) == 2
         assert not (tmp_path / "notes" / "a.md").exists()
         assert not (tmp_path / "captures" / "a.md").exists()
+
+
+class TestNoteFileMoveRejected:
+    """Malformed note.file moves are rejected by save."""
+
+    @pytest.mark.parametrize(
+        ("edits", "kind", "rel"),
+        [
+            (
+                (Edit("notes/a.md", None, "new"), Edit("captures/a.md", "old", None)),
+                "note.file",
+                "wrong/a.md",
+            ),
+            (
+                (Edit("captures/a.md", "old", None), Edit("notes/a.md", None, "new")),
+                "note.file",
+                "captures/a.md",
+            ),
+            (
+                (Edit("notes/a.md", "old", "new"), Edit("captures/a.md", "old", None)),
+                "note.file",
+                "captures/a.md",
+            ),
+            (
+                (Edit("notes/b.md", None, "new"), Edit("captures/a.md", "old", None)),
+                "note.file",
+                "captures/a.md",
+            ),
+            (
+                (Edit("notes/a.md", None, "new"), Edit("captures/sub/a.md", "old", None)),
+                "note.file",
+                "captures/sub/a.md",
+            ),
+            (
+                (Edit("notes/a.md", None, "new"), Edit("drafts/a.md", "old", None)),
+                "note.file",
+                "drafts/a.md",
+            ),
+            (
+                (Edit("notes/a.md", None, "new"), Edit("notes/a.md", "old", None)),
+                "note.file",
+                "notes/a.md",
+            ),
+            (
+                (Edit("notes/a.md", None, "new"), Edit("projects/sub/a.md", "old", None)),
+                "note.file",
+                "projects/sub/a.md",
+            ),
+            (
+                (Edit("notes/a.md", None, "new"),),
+                "note.file",
+                "captures/a.md",
+            ),
+            (
+                (Edit("notes/a.md", None, "new"), Edit("captures/a.md", "old", None)),
+                "note.edit",
+                "captures/a.md",
+            ),
+        ],
+    )
+    def test_rejected(self, tmp_path: Path, edits: tuple[Edit, ...], kind: str, rel: str) -> None:
+        """Each malformed note.file move is rejected by save."""
+        sug = _make_suggestion(edits=edits, kind=kind, rel=rel)
+        with pytest.raises(SuggestionError, match=r"The suggestion couldn't be saved\."):
+            _save(tmp_path, sug)
