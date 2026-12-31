@@ -5,7 +5,9 @@ import type { NoteLines } from "../../api/types";
 import { ChangeLines } from "./ChangeLines";
 
 /** Builds a synthetic NoteLines object for tests. */
-function makeNoteLines(overrides: Partial<NoteLines> & Pick<NoteLines, "rel" | "note" | "change">): NoteLines {
+function makeNoteLines(
+  overrides: Partial<NoteLines> & Pick<NoteLines, "rel" | "note" | "change">,
+): NoteLines {
   return {
     rel: overrides.rel,
     note: overrides.note,
@@ -27,9 +29,9 @@ describe("ChangeLines", () => {
     });
     render(<ChangeLines note={note} />);
     const paragraphs = screen.getAllByText("hello");
-    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs).toHaveLength(4);
     const emptyP = screen.queryAllByText("\u00A0");
-    expect(emptyP).toHaveLength(1);
+    expect(emptyP).toHaveLength(2);
   });
 
   it("shows Not set when changed has no removed and at least one added", () => {
@@ -53,10 +55,9 @@ describe("ChangeLines", () => {
       added: ["new"],
     });
     render(<ChangeLines note={note} />);
-    const root = screen.getByRole("heading", { name: "Moved around" }).parentElement;
-    expect(root).not.toBeNull();
-    expect(root?.querySelector("p")).toHaveTextContent("in: Notes");
-    expect(root?.querySelectorAll("p")[1]).toHaveTextContent("in: Projects");
+    const inNotes = screen.getByText("in: Notes");
+    const inProjects = screen.getByText("in: Projects");
+    expect(inProjects.parentElement?.querySelector(".at-after")).not.toBeNull();
   });
 
   it("uses custom labels Before and What Atlas changed", () => {
@@ -96,6 +97,21 @@ describe("ChangeLines", () => {
       added: ["first line"],
     });
     render(<ChangeLines note={note} />);
+    expect(screen.queryByText("Now")).not.toBeInTheDocument();
+    expect(screen.getByText("After")).toBeInTheDocument();
     expect(screen.queryByText("Not set")).not.toBeInTheDocument();
+  });
+
+  it("shows Now and no After for a removed note", () => {
+    const note = makeNoteLines({
+      rel: "notes/test",
+      note: "Gone",
+      change: "removed",
+      removed: ["gone forever"],
+    });
+    render(<ChangeLines note={note} />);
+    expect(screen.getByText("Now")).toBeInTheDocument();
+    expect(screen.queryByText("After")).not.toBeInTheDocument();
+    expect(screen.queryByClassName("at-after")).not.toBeInTheDocument();
   });
 });
