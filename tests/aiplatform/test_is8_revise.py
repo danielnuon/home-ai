@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from aiplatform.jobs.idea_chat import IdeaTurn
+from aiplatform.jobs.idea_chat import QUESTION_PROMPT, IdeaTurn
 from aiplatform.jobs.idea_frame import frame_draft
 from aiplatform.jobs.idea_sessions import (
     FRAME_PROMPT,
@@ -17,6 +17,7 @@ from aiplatform.jobs.idea_sessions import (
     parse_frame,
     to_json,
 )
+from aiplatform.personas import QUALITY_RULES
 
 FIXED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
@@ -504,6 +505,13 @@ def test_revise_ask_raises(tmp_path: Path) -> None:
     # Stored file unchanged
     assert (tmp_path / "store" / f"{session.id}.json").read_bytes() == original_bytes
     assert len(save_note) == 0
+
+
+def test_every_planner_prompt_ends_with_the_shared_rules():
+    """Asking, framing and revising carry the rules every role shares, once and last."""
+    for prompt in (QUESTION_PROMPT, FRAME_PROMPT, REVISE_PROMPT):
+        assert prompt.endswith(f"\n\n{QUALITY_RULES}")
+        assert prompt.count(QUALITY_RULES) == 1
 
 
 # --- Test 11: frame still asks with FRAME_PROMPT ---

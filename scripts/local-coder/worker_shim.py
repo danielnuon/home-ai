@@ -62,6 +62,11 @@ task contexts (the first A1 run). 12,000 was too slow the other way: a call that
 leaves no answer anyway and costs about 3 minutes before the no-thinking retry (R-65 replay,
 2026-12-09). 6,000 halves that, and the retry still answers."""
 
+QUICK_BUDGET = 3000
+"""Thinking tokens per call in a quick run. In 833 runs (2026-12-25 to 30) about one call in 37
+passed 6,000 tokens, mostly to run a command of one line; those calls took a quarter of all the
+time, and every run that ran out of time had at least two of them."""
+
 
 SEED_LIMIT = 2**31
 """Seeds are 1 to one less than this; the engine reads seed 0 as "always the likeliest token"."""
@@ -234,8 +239,11 @@ _DIRECT_REQUESTS = 3
 class Shim:
     """The worker client and the key callers must present."""
 
-    def __init__(self, worker: RemoteWorker, key: str, review_model: str = "") -> None:
-        """Serve calls on ``worker`` for callers holding ``key``."""
+    def __init__(
+        self, worker: RemoteWorker, key: str, review_model: str = "", *, quick: bool = False
+    ) -> None:
+        """Serve calls on ``worker`` for callers holding ``key``; ``quick`` thinks shorter."""
+        self.quick = quick and not review_model
         self.worker = worker
         self.key = key
         self.review_model = review_model
@@ -252,6 +260,8 @@ class Shim:
             # back word for word). Qwen recommends sampling for coding. Reviews keep seed 0, so
             # the comparison with the frontier reviews stays like for like.
             call = dataclasses.replace(call, seed=1 + secrets.randbelow(SEED_LIMIT - 1))
+        if self.quick:
+            call = dataclasses.replace(call, reasoning_budget=QUICK_BUDGET)
         with self._state_lock:
             if self._direct_left:
                 self._direct_left -= 1
@@ -388,13 +398,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--review-model", default="")
+    parser.add_argument("--quick", action="store_true", help="half the thinking per call")
     args = parser.parse_args(argv)
     key = os.environ.get("LOCAL_CODER_SHIM_KEY", "")
     if len(key) < 32:
         sys.exit("LOCAL_CODER_SHIM_KEY must hold a random key of at least 32 characters")
     # The client reads the lock only for the pool report, which the shim never asks for.
     worker = RemoteWorker(cast(ModelsLock, None), args.token_file.read_text().strip())
-    _Server(args.port, Shim(worker, key, args.review_model)).serve_forever()
+    _Server(args.port, Shim(worker, key, args.review_model, quick=args.quick)).serve_forever()
 
 
 if __name__ == "__main__":

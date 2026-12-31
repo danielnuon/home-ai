@@ -67,14 +67,14 @@ def test_one_night(mac: Mac) -> None:
     assert mac.steps(1, 1) == ["closing", "closing"]
     assert mac.asked == []
     assert mac.steps(0) == ["review"]
-    assert mac.asked == [210]
+    assert mac.asked == [225]
     assert mac.window._last_night() == "2027-01-05"
     assert mac.steps(0, 1) == ["review", "review"]
     mac.waiting = False
     assert mac.steps(1, 0, 1) == ["review", "leaving", "leaving"]
-    assert mac.asked == [210]
+    assert mac.asked == [225]
     assert mac.steps(0, 0) == ["leaving", "code"]
-    assert mac.asked == [210, 0]
+    assert mac.asked == [225, 0]
     mac.waiting = True
     assert mac.steps(0) == ["code"]
     assert len(mac.logged) == 4
@@ -90,7 +90,7 @@ def test_a_refused_window_is_tried_once_a_night(mac: Mac) -> None:
     mac.now += datetime.timedelta(days=1)
     mac.agrees = True
     assert mac.steps(0, 0) == ["closing", "review"]
-    assert mac.asked == [210, 210]
+    assert mac.asked == [225, 225]
 
 
 def test_the_owner_takes_the_model_back(mac: Mac) -> None:
@@ -98,7 +98,7 @@ def test_the_owner_takes_the_model_back(mac: Mac) -> None:
     mac.steps(0, 0)
     mac.open = False
     assert mac.steps(1) == ["code"]
-    assert mac.asked == [210]
+    assert mac.asked == [225]
 
 
 def test_a_restart_during_a_window(mac: Mac) -> None:
@@ -112,7 +112,7 @@ def test_an_update_ends_the_window_first(mac: Mac) -> None:
     mac.steps(0, 0)
     phases = mac.steps(1, 0, 0, 0, update=True)
     assert phases == ["leaving", "leaving", "code", "restart"]
-    assert (mac.open, mac.asked) == (False, [210, 0])
+    assert (mac.open, mac.asked) == (False, [225, 0])
 
 
 def test_the_way_back_is_asked_for_until_it_works(mac: Mac) -> None:
@@ -123,7 +123,7 @@ def test_the_way_back_is_asked_for_until_it_works(mac: Mac) -> None:
     assert mac.steps(0, 0, 0) == ["leaving"] * 3
     mac.agrees = True
     assert mac.steps(0, 0) == ["leaving", "code"]
-    assert mac.asked == [210, 0, 0, 0]
+    assert mac.asked == [225, 0, 0, 0]
 
 
 def test_no_window_by_day_or_when_off(mac: Mac) -> None:
