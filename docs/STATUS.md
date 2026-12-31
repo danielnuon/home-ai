@@ -388,6 +388,13 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **Atlas suggestions from notes**: the job that asks the local model for suggestions, checks each
   reply against the notes it was given and saves the good ones is built (ag13, ag14). Nothing starts
   it yet.
+- **Weekly look at maintenance findings**: one run asks the model about at most 20 findings, oldest
+  first, keeps the dates of earlier runs and never overwrites a decision the Owner made meanwhile
+  (rfm11c, rfm11d). Nothing schedules it yet.
+- **Video timing check** (rfg4): the desk script takes a memory reading every few seconds while a
+  test clip renders, and Ctrl-C stops it.
+- **Notes in prompts** (fs1): a note can't end its own block in the draft and suggestion prompts,
+  however many `<` signs it holds.
 
 ## Next
 
