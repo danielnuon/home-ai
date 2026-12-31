@@ -62,7 +62,11 @@ class TestWhitespaceOnly:
     def test_whitespace_keeps_atlas(self, tmp_path: Path) -> None:
         """Only whitespace and empty lines keeps atlas-check."""
         ex._write_status(tmp_path / "status.json", ex._make_rows())
-        _write_verdicts(tmp_path, ["", "", "   ", "", ""])
+        _write_verdicts(tmp_path, [*ex._verdict_lines(), "", "", "   ", "", ""])
         result = ex.integrator._review_snapshot(tmp_path / "status.json")
         ids = {t.id for t in result}
         assert ids == {"plain-7", "atlas-check"}
+        _write_verdicts(tmp_path, ["", "", "   ", "", ""])
+        result = ex.integrator._review_snapshot(tmp_path / "status.json")
+        ids = {t.id for t in result}
+        assert ids == {"plain-7"}
