@@ -91,7 +91,7 @@ class PolicyEngine:
             refusal = self._fs_refusal(who, tool, args)
         if refusal is None and tool == "exec.run":
             refusal = self._exec_refusal(who, args)
-        if refusal is None and tool in ("web.research", "browser.task"):
+        if refusal is None and tool in ("web.research", "web.lookup", "browser.task"):
             refusal = self._web_refusal(who)
         if refusal is not None:
             return _deny(refusal)

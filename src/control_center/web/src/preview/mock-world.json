@@ -713,6 +713,81 @@
     "cost_note": "",
     "history": []
    },
+   "speech.voice": {
+    "key": "speech.voice",
+    "label": "Reading voice",
+    "note": "Who reads replies aloud",
+    "category": "Voice",
+    "kind": "choice",
+    "value": "heart",
+    "default": "heart",
+    "choices": [
+     "heart",
+     "bella",
+     "michael",
+     "george"
+    ],
+    "on_is_loosening": true,
+    "ceiling": null,
+    "owner_page": "voice",
+    "cost_note": "",
+    "history": []
+   },
+   "speech.speed": {
+    "key": "speech.speed",
+    "label": "Reading speed",
+    "note": "How fast replies are read",
+    "category": "Voice",
+    "kind": "choice",
+    "value": "normal",
+    "default": "normal",
+    "choices": [
+     "slower",
+     "normal",
+     "faster"
+    ],
+    "on_is_loosening": true,
+    "ceiling": null,
+    "owner_page": "voice",
+    "cost_note": "",
+    "history": []
+   },
+   "speech.answer_aloud": {
+    "key": "speech.answer_aloud",
+    "label": "Answer out loud when I speak",
+    "note": "Typed messages still get a silent reply",
+    "category": "Voice",
+    "kind": "choice",
+    "value": "on",
+    "default": "on",
+    "choices": [
+     "off",
+     "on"
+    ],
+    "on_is_loosening": true,
+    "ceiling": null,
+    "owner_page": "voice",
+    "cost_note": "",
+    "history": []
+   },
+   "speech.send_unchecked": {
+    "key": "speech.send_unchecked",
+    "label": "Send without checking",
+    "note": "Off: you see the words before they go",
+    "category": "Voice",
+    "kind": "choice",
+    "value": "off",
+    "default": "off",
+    "choices": [
+     "off",
+     "on"
+    ],
+    "on_is_loosening": true,
+    "ceiling": null,
+    "owner_page": "voice",
+    "cost_note": "",
+    "history": []
+   },
    "away_mode": {
     "key": "away_mode",
     "label": "Away mode",

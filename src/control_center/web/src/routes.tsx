@@ -22,6 +22,7 @@ import {
   Cpu,
   Download,
   HardDrive,
+  Image,
   Inbox,
   LayoutGrid,
   Layers,
@@ -101,6 +102,7 @@ export const ROUTES: PageRoute[] = [
   route("/agents", "Jobs", Bot, () => import("./pages/LocalAgents")),
   route("/idea-chats", "New work", Lightbulb, () => import("./pages/IdeaChat"), { inNav: false }),
   route("/idea-chats/:id", "Idea", Lightbulb, () => import("./pages/IdeaChat"), { inNav: false }),
+  route("/media", "Media", Image, () => import("./pages/Media")),
   route("/personas", "Personas", Contact, () => import("./pages/Personas")),
   route("/personas/:id", "Persona", Contact, () => import("./pages/PersonaDetail"), {
     inNav: false,

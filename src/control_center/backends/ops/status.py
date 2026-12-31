@@ -66,6 +66,7 @@ SERVICE_NAMES = {
     "brain": "Brain",
     "tool-server": "Tool server",
     "egress-proxy": "Egress proxy",
+    "web-lookup": "Web lookups",
     "scheduler": "Scheduler",
 }
 STATE_WORDS = {

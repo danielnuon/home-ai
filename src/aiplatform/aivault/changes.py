@@ -12,21 +12,22 @@ Records stay until the Owner removes one with :func:`forget`. They are in the ba
 rest of ``_system``, so undo survives a disk loss (queue task bk2).
 
 The callers decide who may change or undo what; nothing here checks a user, an approval or a
-passkey. Queue tasks uc1 to uc3 write the bodies; the docstrings and constants are the contract
-(pinned in ``test_pivot_contracts.py``).
+passkey. The docstrings and constants are the contract (pinned in ``test_pivot_contracts.py``).
 """
 
+import fcntl
 import json
 import os
 import re
+import secrets
 import stat
 import threading
 from collections.abc import Collection, Iterator
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC as _UTC
 from datetime import datetime
 from pathlib import Path
-from typing import NoReturn
 
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault import layout, notes
@@ -85,6 +86,18 @@ class Change:
 
 
 _lock = threading.RLock()
+"""Held by every change, undo and removal of a record; an undo makes its change inside it."""
+_CONFLICT = "The note changed or moved since then, so nothing was changed."
+
+
+def _sync(fd: int) -> None:
+    """Have a file or folder on the disk itself, not only on its way there."""
+    full = getattr(fcntl, "F_FULLFSYNC", None)  # On macOS fsync stops at the drive's own memory.
+    if full is not None:
+        with suppress(OSError):  # Not every disk knows it; fsync is what is left then.
+            fcntl.fcntl(fd, full)
+            return
+    os.fsync(fd)
 
 
 @contextmanager
@@ -99,7 +112,7 @@ def _records_dir(root: Path, *, create: bool = False) -> Iterator[int]:
         if create:
             with suppress(FileExistsError):
                 os.mkdir(FOLDER, mode=0o700, dir_fd=system)
-                os.fsync(system)
+                _sync(system)
         folder = os.open(FOLDER, flags, dir_fd=system)
         stack.callback(os.close, folder)
         info = os.fstat(folder)
@@ -116,7 +129,7 @@ def _write_all(fd: int, data: bytes) -> None:
         if written <= 0:
             raise OSError
         remaining = remaining[written:]
-    os.fsync(fd)
+    _sync(fd)
 
 
 def _write_record(folder: int, change_id: str, data: bytes) -> None:
@@ -145,7 +158,7 @@ def _write_record(folder: int, change_id: str, data: bytes) -> None:
         with suppress(OSError):
             os.unlink(tmp, dir_fd=folder)
         raise
-    os.fsync(folder)
+    _sync(folder)
 
 
 def _record(change: Change) -> dict[str, object]:
@@ -172,18 +185,6 @@ def _record(change: Change) -> dict[str, object]:
         "undoes": change.undoes,
         "state": change.state,
     }
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def read_note(root: Path, cls: DataClass, rel: str) -> str | None:
@@ -410,6 +411,212 @@ def recent(root: Path, classes: Collection[DataClass], limit: int = RECENT_MAX) 
     return selected
 
 
+def _stamp(now: datetime) -> str:
+    """The time as a record holds it."""
+    return now.astimezone(_UTC).isoformat(timespec="seconds")
+
+
+def _new_id(root: Path, now: datetime) -> str:
+    """A change id that no record has yet.
+
+    Args:
+        root: The vault root.
+        now: The time, with a time zone.
+
+    Returns:
+        The id.
+
+    Raises:
+        ChangeError: Every id tried is taken, which chance alone doesn't do.
+    """
+    for _ in range(8):
+        change_id = f"chg-{now.astimezone(_UTC):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+        if not os.path.lexists(root / layout.SYSTEM / FOLDER / f"{change_id}.json"):
+            return change_id
+    raise ChangeError("The change couldn't be recorded, so nothing was changed.")
+
+
+def _valid(change: Change) -> bool:
+    """Whether a new change may be made: its record must read back as the same change."""
+    try:
+        return _change(_record(change)) == change
+    except (TypeError, ValueError):
+        return False
+
+
+def _write_file(parent: int, name: str, text: str, mode: int = layout.NEW_MODE) -> None:
+    """Write a new file in an open folder, down to the disk; a failed one is removed again.
+
+    Args:
+        parent: The folder's descriptor.
+        name: The file's name; nothing may have it.
+        text: The whole text.
+        mode: The most the file's permissions may be.
+
+    Raises:
+        OSError: The name is taken or the disk refused.
+    """
+    fd = layout._open_leaf(parent, name, create=True)
+    try:
+        ours = os.fstat(fd)
+        try:
+            os.fchmod(fd, ours.st_mode & mode)
+            _write_all(fd, text.encode("utf-8"))
+        except OSError:
+            # Another program may have put its own file there while this one was written.
+            if os.path.samestat(ours, os.stat(name, dir_fd=parent, follow_symlinks=False)):
+                os.unlink(name, dir_fd=parent)
+            raise
+    finally:
+        os.close(fd)
+
+
+def _replace_file(root: Path, cls: DataClass, edit: Edit, parent: int, temp: str) -> None:
+    """Put a note's new text in place of the old one in a single step.
+
+    Writing takes a moment, so the note is compared again right before that step.
+
+    Args:
+        root: The vault root.
+        cls: The note's class.
+        edit: The edit, with both texts.
+        parent: The descriptor of the note's folder.
+        temp: The hidden file's name.
+
+    Raises:
+        ChangeConflictError: The note was changed meanwhile, so nothing was made.
+        ChangeError: The note can't be read any more.
+        OSError: The disk refused.
+    """
+    name = layout.parts(edit.rel, cls)[-1]
+    mode = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
+    _write_file(parent, temp, edit.after or "", mode)
+    try:
+        if read_note(root, cls, edit.rel) != edit.before:
+            raise ChangeConflictError(_CONFLICT)
+        os.replace(temp, name, src_dir_fd=parent, dst_dir_fd=parent)
+    except (ChangeError, OSError):
+        with suppress(FileNotFoundError):  # The step may have been made and still reported.
+            os.unlink(temp, dir_fd=parent)
+        raise
+
+
+def _make(root: Path, cls: DataClass, edit: Edit, temp: str) -> None:
+    """Make one edit, whose note the caller has just compared.
+
+    Args:
+        root: The vault root.
+        cls: The note's class.
+        edit: The edit.
+        temp: A hidden file name of this change's own, for a note that is replaced.
+
+    Raises:
+        ChangeConflictError: The note was changed meanwhile, so nothing was made.
+        FileExistsError: A new note's name was taken in the meantime, so nothing was made.
+        OSError: The disk refused; the note may still be changed when only a sync failed.
+    """  # noqa: DOC502, DOC503 raised by the calls
+    *folders, name = layout.parts(edit.rel, cls)
+    parent = layout._walk(root, cls, tuple(folders))
+    try:
+        if edit.after is None:
+            os.unlink(name, dir_fd=parent)
+        elif edit.before is None:
+            _write_file(parent, name, edit.after)
+        else:
+            _replace_file(root, cls, edit, parent, temp)
+        _sync(parent)
+    except layout.VaultPathError:  # Something else touched it in the same instant.
+        raise OSError("the note's place changed") from None
+    finally:
+        os.close(parent)
+
+
+def _make_all(root: Path, change: Change) -> None:
+    """Make a recorded change's edits, or put back what was made and raise.
+
+    Args:
+        root: The vault root.
+        change: The change, already recorded as ``started``.
+
+    Raises:
+        ChangeConflictError: A note isn't what the change expects.
+        ChangeError: A note can't be read any more.
+        OSError: The disk refused.
+    """
+    # New notes first, removed ones last: a crash can leave a note twice but never lose one.
+    order = sorted(
+        change.edits, key=lambda e: 0 if e.before is None else 2 if e.after is None else 1
+    )
+    temp = _temp(change)
+    made: list[Edit] = []
+    try:
+        for edit in order:
+            if read_note(root, change.cls, edit.rel) != edit.before:
+                raise ChangeConflictError(_CONFLICT)
+            made.append(edit)  # Before it is made: a failed sync can leave it made all the same.
+            try:
+                _make(root, change.cls, edit, temp)
+            except (FileExistsError, ChangeError):
+                made.pop()  # The file is somebody else's, even if it holds the same text.
+                raise ChangeConflictError(_CONFLICT) from None
+    except (ChangeError, OSError):
+        if _put_back(root, change.cls, made, temp):
+            with suppress(OSError):
+                _remove_record(root, change.id)
+        raise
+
+
+def _put_back(root: Path, cls: DataClass, made: list[Edit], temp: str) -> bool:
+    """Take back edits, the last one first, each only while its note still holds ``after``.
+
+    Args:
+        root: The vault root.
+        cls: The notes' class.
+        made: The edits that were made, or may have been.
+        temp: As in :func:`_make`.
+
+    Returns:
+        Whether every note is as it was before.
+    """
+    whole = True
+    for edit in reversed(made):
+        try:
+            text = read_note(root, cls, edit.rel)
+            if text == edit.after:
+                _make(root, cls, Edit(edit.rel, edit.after, edit.before), temp)
+            elif text != edit.before:
+                whole = False
+        except (ChangeError, OSError):
+            whole = False
+    return whole
+
+
+def _remove_record(root: Path, change_id: str) -> bool:
+    """Remove one record's file.
+
+    Args:
+        root: The vault root.
+        change_id: A full match of :data:`CHANGE_ID`.
+
+    Returns:
+        False when there is no regular file with that name.
+
+    Raises:
+        OSError: It can't be removed.
+    """  # noqa: DOC502 raised by the calls
+    name = f"{change_id}.json"
+    try:
+        with _records_dir(root) as folder:
+            info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return False
+            os.unlink(name, dir_fd=folder)
+            _sync(folder)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def commit(  # noqa: PLR0913 -- one change and whose it is
     root: Path,
     cls: DataClass,
@@ -463,9 +670,65 @@ def commit(  # noqa: PLR0913 -- one change and whose it is
             a note is not its ``before``, in step 2 or 4.
         ChangeError: "That change isn't valid." from step 1; :func:`read_note` and :func:`save`.
         OSError: The disk refused in step 4.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, cls, edits, actor, kind, now, action, undoes
-    _not_written("uc2-commit-change")
+    """  # noqa: DOC502, DOC503 the helpers raise the others
+    if not isinstance(now, datetime) or now.utcoffset() is None:
+        raise ChangeError("That change isn't valid.")
+    with _lock:
+        change = Change(_new_id(root, now), _stamp(now), actor, kind, cls, edits, action, undoes)
+        if not _valid(change):
+            raise ChangeError("That change isn't valid.")
+        if any(read_note(root, cls, edit.rel) != edit.before for edit in edits):
+            raise ChangeConflictError(_CONFLICT)
+        save(root, change)
+        _make_all(root, change)
+        done = replace(change, state="done")
+        try:
+            save(root, done)
+        except ChangeError:
+            return change
+        return done
+
+
+def _temp(change: Change) -> str:
+    """The hidden file beside a note that a change replaces."""
+    return f".{change.id}.tmp"
+
+
+def _drop_temps(root: Path, change: Change) -> None:
+    """Remove the hidden files a crash left beside the notes a change replaces.
+
+    Args:
+        root: The vault root.
+        change: The change that stopped halfway.
+
+    Raises:
+        OSError: One can't be removed.
+    """  # noqa: DOC502 raised by the calls
+    for edit in change.edits:
+        if edit.before is None or edit.after is None:
+            continue
+        with suppress(FileNotFoundError):
+            parent = layout._walk(root, change.cls, layout.parts(edit.rel, change.cls)[:-1])
+            try:
+                os.unlink(_temp(change), dir_fd=parent)
+            finally:
+                os.close(parent)
+
+
+def _found(root: Path, change: Change) -> tuple[Edit, ...]:
+    """The edits of a change that stopped halfway, as far as they were made.
+
+    A crash can leave a new note cut off. Its edit then has the text that is there, so that undo
+    takes it away; the record still holds the whole text.
+    """
+    found = []
+    for edit in change.edits:
+        text = read_note(root, change.cls, edit.rel)
+        if text == edit.before:
+            continue
+        cut = edit.before is None and text is not None and (edit.after or "").startswith(text)
+        found.append(replace(edit, after=text) if cut else edit)
+    return tuple(found)
 
 
 def undo(root: Path, change_id: str, *, actor: str, now: datetime) -> Change:
@@ -490,9 +753,32 @@ def undo(root: Path, change_id: str, *, actor: str, now: datetime) -> Change:
         ChangeError: "That change was already undone."; :func:`load` and :func:`commit`, whose
             conflict means a note was edited or moved after the change.
         OSError: The disk refused.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, change_id, actor, now
-    _not_written("uc3-undo-change")
+    """  # noqa: DOC502, DOC503 the helpers raise the OSError
+    with _lock:
+        change = load(root, change_id)
+        if change.state == "undone":
+            raise ChangeError("That change was already undone.")
+        if actor not in ACTORS:
+            raise ChangeError("That change isn't valid.")
+        edits = change.edits
+        if change.state == "started":
+            _drop_temps(root, change)
+            edits = _found(root, change)
+        undone = replace(change, state="undone")
+        if not edits:
+            save(root, undone)
+            return undone
+        back = tuple(Edit(edit.rel, edit.after, edit.before) for edit in edits)
+        made = commit(root, change.cls, back, actor=actor, kind="undo", now=now, undoes=change.id)
+        # The notes are back. A record that can't be written now must not say that they aren't.
+        with suppress(ChangeError):
+            save(root, undone)
+        if change.undoes:
+            with suppress(ChangeError):
+                first = load(root, change.undoes)
+                whole = {Edit(e.rel, e.after, e.before) for e in change.edits} == set(first.edits)
+                save(root, replace(first, state="done" if whole else "started"))
+        return made
 
 
 def forget(root: Path, change_id: str) -> None:
@@ -508,6 +794,13 @@ def forget(root: Path, change_id: str) -> None:
     Raises:
         ChangeError: "That change isn't recorded." for another id, no such file, or a link;
             "The record couldn't be removed." for any other ``OSError``, ``from None``.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, change_id
-    _not_written("uc3-undo-change")
+    """
+    if not isinstance(change_id, str) or re.fullmatch(CHANGE_ID, change_id) is None:
+        raise ChangeError("That change isn't recorded.")
+    try:
+        with _lock:
+            there = _remove_record(root, change_id)
+    except OSError:
+        raise ChangeError("The record couldn't be removed.") from None
+    if not there:
+        raise ChangeError("That change isn't recorded.")

@@ -17,6 +17,7 @@ from aiplatform.audit_logger.client import AuditSink
 from aiplatform.pipeline_engine.detail import thread_label
 from aiplatform.pipeline_engine.front_door import DiscordMessage, FrontDoor
 from aiplatform.pipeline_engine.lead_loop import LeadLoop, TurnRequest
+from aiplatform.pipeline_engine.steps import step_view
 from aiplatform.pipeline_engine.store import Turn, WorkStore
 from aiplatform.pipeline_engine.tools import LEADS
 
@@ -169,6 +170,9 @@ class ChatEndpoints:
             "stopped": turn.state == "stopped",
             "siblings": siblings if len(siblings) > 1 else [],
             "branch": siblings.index(turn.id) + 1 if turn.id in siblings else 1,
+            "steps": [step_view(t) for t in self.store.steps(turn.id)]
+            if turn.author == "lead"
+            else [],
         }
 
     def _branch_on_show(self, thread: dict[str, Any]) -> list[Json]:
@@ -178,7 +182,14 @@ class ChatEndpoints:
             if turn.author == "tool":
                 continue
             siblings = [
-                t.id for t in turns if t.parent_id == turn.parent_id and t.author == turn.author
+                t.id
+                for t in turns
+                if t.parent_id == turn.parent_id
+                and t.author == turn.author
+                and (
+                    t.id == turn.id
+                    or not (t.author == "lead" and t.state == "stopped" and t.text == "")
+                )
             ]
             out.append(self.turn_view(turn, siblings))
         return out
@@ -307,7 +318,10 @@ class ChatEndpoints:
         if not path:
             raise EndpointError("That message isn't in this conversation.")
         new_id = self.store.open_thread(
-            source["lead"], f"{source['title']} (branch)", parent_thread=source["id"]
+            source["lead"],
+            f"{source['title']} (branch)",
+            parent_thread=source["id"],
+            data_class=source["data_class"],
         )
         session = self.store.lead_session(new_id, "full", "web")
         parent = None

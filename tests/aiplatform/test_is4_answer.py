@@ -84,7 +84,7 @@ def test_answer_appends_owner_and_planner(tmp_path: Path) -> None:
     session = _start_session(sessions, idea)
 
     # First answer: normal flow
-    ask_replies.append("1. What is the main feature?")
+    ask_replies.append("1. How often?")
     answer = sessions.answer(session.id, "It tracks cat food")
 
     # Verify owner turn was appended
@@ -93,7 +93,7 @@ def test_answer_appends_owner_and_planner(tmp_path: Path) -> None:
     assert answer.turns[1].role == "owner"
     assert answer.turns[1].text == "It tracks cat food"
     assert answer.turns[2].role == "planner"
-    assert answer.turns[2].text == "1. What is the main feature?"
+    assert answer.turns[2].text == "1. How often?"
 
     # Verify ask was called with correct messages
     assert len(ask_calls) == 2

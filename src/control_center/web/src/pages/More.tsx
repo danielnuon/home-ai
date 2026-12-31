@@ -22,7 +22,7 @@ import { StopControl } from "../shell/StopControl";
 export const MORE_GROUPS: { title: string; paths: string[] }[] = [
   { title: "Needs you", paths: ["/approvals"] },
   { title: "Your household", paths: ["/areas", "/capture", "/personal", "/finance"] },
-  { title: "Work", paths: ["/agents", "/decisions", "/personas"] },
+  { title: "Work", paths: ["/agents", "/decisions", "/media", "/personas"] },
   {
     title: "System",
     paths: [

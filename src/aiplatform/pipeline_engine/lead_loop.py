@@ -11,12 +11,13 @@ different threads run side by side and never share a context. Idle sessions hibe
 summary and recent turns (15.8.2).
 """
 
+import itertools
 import json
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,14 @@ from aiplatform.audit_logger.client import AuditSink
 from aiplatform.inference.router import Deferred
 from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable
 from aiplatform.pipeline_engine.detail import DISCORD_DEFAULT, thread_label, visible
+from aiplatform.pipeline_engine.lead_web import AFTER_LOOKUP, FOR_OWNER, TOOL, owner_stopped
 from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt, Stream
+from aiplatform.pipeline_engine.reply_links import (
+    footer,
+    links_in,
+    without_addresses,
+    without_links,
+)
 from aiplatform.pipeline_engine.store import Turn, WorkStore
 from aiplatform.pipeline_engine.tools import LEADS, Lead, identity_for
 from aiplatform.tool_server.server import ToolServer
@@ -72,6 +80,24 @@ CHAT_RULES = (
     "earlier. Don't bring up the platform unless the Owner does."
 )
 """What a persona needs to know about chat, added after its own prompt."""
+
+FOLLOW_UP_TOOLS = frozenset({"pipeline.status"})
+"""Tools whose results stay in view for the next reply, so "what went wrong with the first one?"
+is answered from them and not made up. Never a tool that shows outside text, such as web pages:
+that text must not reach a turn it wasn't asked for in."""
+FOLLOW_UP_MINUTES = 10
+"""How long such a result stays in view; the build moves on, so after that Atlas looks again."""
+FOLLOW_UP_CHARS = 12_000
+"""How much of them stays in view at most, about 3,000 tokens: one long list and one task."""
+
+
+def _asked(result: str) -> dict[str, Any]:
+    """The arguments behind a stored result: ``pipeline.status`` repeats them in its answer."""
+    try:
+        data = json.loads(result)
+    except ValueError:
+        return {}
+    return {k: data[k] for k in ("view", "item") if k in data} if isinstance(data, dict) else {}
 
 
 def lead_prompt(lead: Lead, folder: Path | None = None) -> str:
@@ -144,6 +170,39 @@ def summarize(turns: list[Turn], label: str, level: str) -> str:
         return f"{label}: {len(said)} messages so far; the details stay in Brain."
     gist = ["“" + " ".join(t.text.split()[:SUMMARY_WORDS]) + "”" for t in said[-3:]]
     return f"{label}: {len(said)} messages so far. Lately you asked " + "; ".join(gist) + "."
+
+
+@dataclass
+class _Web:
+    """What one turn may link to, and what it looked up."""
+
+    allowed: frozenset[str]
+    found: dict[str, Any] | None = None
+
+    def words(self, text: str) -> str:
+        """The model's words, where only an allowed address can be a link."""
+        return without_links(text, self.allowed)
+
+    def keep(self, told: Any) -> Any:
+        """Take the Owner's part out of a lookup's result; the model gets the rest."""
+        if not isinstance(told, dict) or FOR_OWNER not in told:
+            return told
+        self.found = told[FOR_OWNER]
+        return {key: value for key, value in told.items() if key != FOR_OWNER}
+
+    def foot(self) -> str:
+        """What was looked up and the sources, written by code; empty when nothing was sent."""
+        if self.found is None or not self.found["searched"]:
+            return ""
+        return footer(self.found["searched"], self.found["urls"], self.found["ignored"])
+
+
+@dataclass(frozen=True)
+class _Ask:
+    """How one turn talks: where its words go, and what it knows of the web."""
+
+    stream: Stream
+    web: _Web
 
 
 class LeadLoop:
@@ -287,10 +346,20 @@ class LeadLoop:
         self.store.set_session(session_id, "running", cause=cause)
         self._make_room(session_id)
         prompt = self._prompt(thread, session, reply)
-        stream = Stream(lambda text: self._partial(reply.id, text), cancel)
-        answer, proposed = self._think(thread, session, reply, prompt, stream)
-        self._stream(reply, answer, cancel)
+        web = _Web(self._typed_links(reply))
+        stream = Stream(lambda text: self._partial(reply.id, web.words(text)), cancel)
+        answer, proposed = self._think(thread, session, reply, prompt, _Ask(stream, web))
+        answer = replace(answer, text=web.words(answer.text))
+        self._stream(reply, answer, cancel, web.foot())
         self._after(thread, session, proposed)
+
+    def _typed_links(self, reply: Turn) -> frozenset[str]:
+        """The addresses the Owner typed or an earlier reply showed on this branch.
+
+        A tool's result doesn't count: an address in one is a stranger's.
+        """
+        turns = self.store.path(reply.thread_id, reply.parent_id)
+        return frozenset().union(*(links_in(t.text) for t in turns if t.author != "tool"))
 
     def _prompt(self, thread: dict[str, Any], session: dict[str, Any], reply: Turn) -> Prompt:
         """The lead prompt from this thread's branch only, at the session's level (15.8.8)."""
@@ -306,14 +375,53 @@ class LeadLoop:
             ids = [t.id for t in branch]
             after = ids.index(summary["upto_turn"]) + 1 if summary["upto_turn"] in ids else 0
             branch = branch[min(after, max(0, len(branch) - self.settings.recent_turns)) :]
+        tools = self.tools.tools_for(identity_for(lead, session, thread))
         return Prompt(
             lead=lead.name,
             session_id=session["id"],
             role_prompt=self._role_prompt(lead),
-            tools=self.tools.tools_for(identity_for(lead, session, thread)),
+            tools=tools,
             summary=summary["text"] if summary else "",
-            recent_turns=[(t.author, t.text) for t in branch],
+            # A source's address is a stranger's text, and this turn's tools are all back.
+            recent_turns=[
+                (t.author, without_addresses(t.text) if t.author == "lead" else t.text)
+                for t in branch
+            ],
+            last_shown=self._last_shown(thread["id"], branch, level, tools),
         )
+
+    def _last_shown(
+        self, thread_id: str, branch: list[Turn], level: str, offered: list[str]
+    ) -> list[tuple[str, dict[str, Any], str]]:
+        """What :data:`FOLLOW_UP_TOOLS` showed for the branch's last reply, oldest first.
+
+        Tool turns hang under the Owner's turn, next to the reply, which is stored first. A
+        regenerated reply is another sibling, so the ones after it are not this reply's. Only a
+        tool that this turn may use counts (the thread may have moved to another lead), and only
+        for a few minutes: the model has no clock to see that a result is old. Of the same call
+        the newest result is kept, and older ones go first when there is too much.
+        """
+        reply = next((t for t in reversed(branch) if t.author not in ("owner", "tool")), None)
+        if reply is None:
+            return []
+        siblings = [t for t in self.store.turns(thread_id) if t.parent_id == reply.parent_id]
+        after = siblings[[t.id for t in siblings].index(reply.id) + 1 :]
+        own = list(itertools.takewhile(lambda t: t.author == "tool", after))
+        since = self.store.clock() - timedelta(minutes=FOLLOW_UP_MINUTES)
+        kept: list[tuple[str, dict[str, Any], str]] = []
+        room = FOLLOW_UP_CHARS
+        for turn in reversed(own):
+            tool = turn.tool or ""
+            if tool not in FOLLOW_UP_TOOLS or tool not in offered:
+                continue
+            if not visible(turn.detail_level, level) or datetime.fromisoformat(turn.time) < since:
+                continue
+            args = _asked(turn.text)
+            if len(turn.text) > room or (tool, args) in [(k[0], k[1]) for k in kept]:
+                continue
+            room -= len(turn.text)
+            kept.insert(0, (tool, args, turn.text))
+        return kept
 
     def _role_prompt(self, lead: Lead) -> str:
         """The lead's prompt; a broken persona file is audited and must not stop chat."""
@@ -324,10 +432,11 @@ class LeadLoop:
             return role_prompt(lead.name, lead.title)
 
     def _think(self, thread: dict[str, Any], session: dict[str, Any], reply: Turn,
-               prompt: Prompt, stream: Stream) -> tuple[ModelReply, str | None]:  # fmt: skip
+               prompt: Prompt, ask: _Ask) -> tuple[ModelReply, str | None]:  # fmt: skip
         """Ask the model, running its tool calls, until it answers. Returns (answer, outcome)."""
         lead = LEADS[thread["lead"]]
-        who = identity_for(lead, session, thread)
+        who = identity_for(lead, session, thread, reply.parent_id or "")
+        stream = ask.stream
         offered = set(prompt.tools)
         proposed = None
         for _ in range(self.settings.max_tool_steps + 1):
@@ -341,11 +450,22 @@ class LeadLoop:
                 return ModelReply(FAILED.format(reason=exc)), None
             if answer.tool is None or stream.cancel.is_set():
                 return answer, proposed
-            result = self._tool(who, answer, offered)
+            stop = owner_stopped.set(stream.cancel.is_set)
+            try:
+                result = self._tool(who, answer, offered)
+            finally:
+                owner_stopped.reset(stop)
             if answer.tool == "work.propose_resolution" and result.get("status") == "ok":
                 proposed = str(result["result"]["proposed"])
-            text = json.dumps(result.get("result", result.get("reason", "")))
-            self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
+            told = result.get("result", result.get("reason", ""))
+            text = json.dumps(told)
+            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
+                self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
+            if answer.tool == TOOL and TOOL in offered:
+                # Words from a page are in the prompt from here on: only tools that read are left.
+                offered &= set(AFTER_LOOKUP)
+                prompt.tools = [name for name in prompt.tools if name in offered]
+                text = json.dumps(ask.web.keep(told))
             prompt.tool_results.append((answer.tool, text))
             prompt.tool_args.append(dict(answer.args))
         return ModelReply("I stopped after too many tool calls in one turn."), None
@@ -365,11 +485,18 @@ class LeadLoop:
         self.store.update_turn(reply_id, text, "streaming")
         self._emit(reply_id)
 
-    def _stream(self, reply: Turn, answer: ModelReply, cancel: threading.Event) -> None:
-        """Finish the reply turn; a stand-in answer is written word by word first."""
+    def _stream(
+        self, reply: Turn, answer: ModelReply, cancel: threading.Event, foot: str = ""
+    ) -> None:
+        """Finish the reply turn; a stand-in answer is written word by word first.
+
+        ``foot`` stands under it also when the reply is empty or was stopped: the Owner always
+        sees what was sent.
+        """
         if answer.streamed:
             text = answer.text or ("" if answer.stopped or cancel.is_set() else NO_ANSWER)
             stopped = answer.stopped or cancel.is_set()
+            text = (text + foot).lstrip("\n") if foot else text
             self.store.update_turn(reply.id, text, "stopped" if stopped else "done")
             self._emit(reply.id)
             return
@@ -382,6 +509,7 @@ class LeadLoop:
             self._emit(reply.id)
             if self.settings.word_delay_s:
                 time.sleep(self.settings.word_delay_s)
+        text = (text + foot).lstrip("\n") if foot else text
         self.store.update_turn(reply.id, text, "stopped" if cancel.is_set() else "done")
         self._emit(reply.id)
 

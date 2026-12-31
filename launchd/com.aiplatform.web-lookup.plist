@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LaunchDaemon as aiegress (spec v2 17.4): answers Brain's web lookups on /var/aiplatform/web/lookup.sock and reaches the web only through the egress proxy. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiplatform.web-lookup</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aiplatform/venv/bin/python</string>
+    <string>-I</string>
+    <string>-m</string>
+    <string>aiplatform.web_lookup</string>
+  </array>
+  <key>UserName</key><string>aiegress</string>
+  <key>GroupName</key><string>aiegress</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>Umask</key><integer>7</integer>
+  <key>StandardOutPath</key><string>/var/log/aiplatform/web-lookup/stdout.log</string>
+  <key>StandardErrorPath</key><string>/var/log/aiplatform/web-lookup/stderr.log</string>
+</dict>
+</plist>

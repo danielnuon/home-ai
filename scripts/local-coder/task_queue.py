@@ -90,7 +90,9 @@ import run_export
 import sandbox_kills
 import shim
 import spec_check
+import spec_size
 import verify_gates
+import weekly_numbers
 import work_items
 import work_plan
 
@@ -163,6 +165,39 @@ def _file_args_ok(parts: list[str], exists: Callable[[str], bool]) -> bool:
         if ("/" in arg or arg.endswith(".py")) and not exists(arg):
             return False
     return True
+
+
+def _should_defer_fix_check(check: str, allowed_paths: list[str]) -> bool:
+    """Return True when the check targets only allowed .py files and should be deferred.
+
+    A check is deferred when:
+    - ``kind == 'fix'`` (caller must verify);
+    - the command uses a simple BASELINE_TOOLS tool (optionally with ``python -m`` prefix);
+    - every file argument is exactly one of the allowed .py paths;
+    - there is at least one file argument;
+    - no mixed targets, directories, globs, shell expressions, or ambiguous flags.
+    """
+    try:
+        parts = shlex.split(check)
+    except ValueError:
+        return False
+    if not parts:
+        return False
+    tool = _tool_from_parts(parts)
+    if tool not in BASELINE_TOOLS:
+        return False
+    # Collect file arguments (non-flag, containing / or ending with .py)
+    file_args: list[str] = []
+    for arg in parts[1:]:
+        if arg.startswith("-"):
+            continue
+        if "/" in arg or arg.endswith(".py"):
+            file_args.append(arg)
+    if not file_args:
+        return False
+    # Every file arg must be exactly one of the allowed paths
+    allowed_set = set(allowed_paths)
+    return all(f in allowed_set for f in file_args)
 
 
 def baseline_checks(checks: list[str], exists: Callable[[str], bool]) -> list[str]:
@@ -370,6 +405,7 @@ class Queue:
             spec.unlink()
             task = new_task(task_id, meta, old)
             task["title"] = spec_title(text, task_id)
+            give_room(task, text)
             # A task based on a dependency's branch may name files that branch creates.
             exists = self.path_exists if not task["depends_on"] else (lambda _path: True)
             found = spec_check.problems(text, exists)
@@ -394,6 +430,7 @@ class Queue:
         (self.root / "tasks" / f"{task_id}.md").write_text(spec)
         task = new_task(task_id, parse_front(spec), None)
         task.update(title=spec_title(spec, task_id), work_item=item)
+        give_room(task, spec)
         if task["job"] == "plan":
             task["work_step"] = "requirements" if task_id.endswith("-req") else "plan"
         found = spec_check.problems(spec, lambda _path: True)  # an earlier task may make the file
@@ -643,7 +680,7 @@ class Queue:
             "gate_minutes": outcome.get("gate_minutes"),
             **self._usage_fields(outcome),
             **sandbox_kills.metrics_fields(outcome),
-            **{k: v if isinstance(v := outcome.get(k), bool) else None for k in ("helped", "led")},
+            **{k: v if isinstance(v := outcome.get(k), bool) else None for k in RUN_FLAGS},
         }
         try:
             with self._mutex, (self.root / "metrics.jsonl").open("a") as out:
@@ -965,6 +1002,19 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
         and meta.get("data_class", "public") == "public"
         else None,
     }
+
+
+def give_room(task: Task, spec: str) -> None:
+    """Raise a new task's steps and minutes when it is coding work with a large spec.
+
+    Written into the task, so that everything that plans with its minutes sees the real number.
+    """
+    allowed = id_list(parse_front(spec).get("allowed_paths"))
+    if task["job"] != "code" or not spec_size.is_large(spec, allowed):
+        return
+    steps, minutes = spec_size.raised(task["steps"], task["minutes"])
+    task["steps"] = max(task["steps"], min(steps, MAX_RETRY_STEPS))
+    task["minutes"] = max(task["minutes"], min(minutes, MAX_RETRY_MINUTES))
 
 
 def render_status(
@@ -1431,6 +1481,10 @@ RUN_KEYS = ("exit_status", "steps", "minutes", "task_dir", "model", "usage", "sa
 """What the task's history and the metrics keep of a run's result."""
 
 
+RUN_FLAGS = ("led", "quick", "ruled")
+"""What a coin or the task's past gave a run, kept so that groups of runs can be compared."""
+
+
 def last_failure(task: Task) -> dict[str, Any]:
     """The attempt before this one, when this is a retry of the same spec; else empty.
 
@@ -1822,10 +1876,16 @@ def preflight(task: Task, base: str, q: Queue, log: Path) -> tuple[bool, str]:
         if sh(["git", "-C", str(clone), "checkout", "-q", "--detach", sha], log):
             return True, "baseline skipped: clone failed"
         spec_path = attempt_spec(task, q)
-        checks = parse_front(spec_path.read_text()).get("checks") or []
+        front = parse_front(spec_path.read_text())
+        checks = front.get("checks") or []
+        kind = front.get("kind")
+        allowed_paths: list[str] = front.get("allowed_paths") or []
         baseline = baseline_checks(checks, lambda p: (clone / p).exists())
         for check in baseline:
+            is_deferred = kind == "fix" and _should_defer_fix_check(check, allowed_paths)
             ok, why = run_contained(run, clone_dir, task["class"], str(check), log)
+            if is_deferred:
+                continue
             if not ok and not why.startswith("exit "):
                 return True, f"baseline skipped: {why}"
             if not ok:
@@ -2127,7 +2187,7 @@ def _run_code_path(task: Task, base: str, q: Queue, log: Path, brief: dict[str, 
         if "mapping values are not allowed" in output or "while scanning" in output:
             raise AttemptFailed("spec front matter is not valid YAML; fix the spec", final=True)
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
-    brief.update({k: result.get(k) for k in (*RUN_KEYS, "helped", "led")})
+    brief.update({k: result.get(k) for k in (*RUN_KEYS, *RUN_FLAGS)})
     ended = _require_patch(result)
     brief["gate_minutes"] = result["gate_minutes"] = {}  # verify fills it, also when it fails
     passed, note = verify(task, result, log)
@@ -2843,6 +2903,11 @@ def _poll_reviews(
 
 def _finish(q: "Queue", draining: str | None) -> None:
     """Write status and, if draining, signal supervisor to restart."""
+    # The queue stops many times a day, so this is often enough for a page a week.
+    try:
+        weekly_numbers.write(q.root, datetime.datetime.now(datetime.UTC))
+    except Exception as err:  # noqa: BLE001 (a page must never stop the queue)
+        q.log(f"weekly numbers failed: {type(err).__name__}")
     q.write_status()
     if draining is not None:
         q.log("exiting to pick up new queue code")

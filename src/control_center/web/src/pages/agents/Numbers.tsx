@@ -2,18 +2,12 @@
  * @file Jobs at a glance: eight numbers in one card, four for right now and four for the pace of the
  * last 24 hours. Each is a tile that opens the jobs behind it.
  */
-import { Link } from "react-router-dom";
 import type { LocalQueueOverview, QueueTask } from "../../api/types";
+import { NumberTiles, type NumberCell } from "../../components/NumberTiles";
 import { hasFailed, roughly, startsByItself, upNext } from "./words";
 import type { Show } from "./JobLists";
 
-interface Cell {
-  to: Show;
-  label: string;
-  value: string;
-  unit?: string;
-  tone?: string;
-}
+const list = (show: Show) => `/agents?show=${show}`;
 
 /**
  * Minutes until the queue runs dry: what the running jobs have left, then every waiting job that
@@ -49,36 +43,11 @@ export function pace(overview: LocalQueueOverview, now = Date.now()) {
 }
 
 /** A length of time as a tile's value and unit; a dash when it is not known. */
-function lasting(minutes: number | null, about = ""): Pick<Cell, "value" | "unit"> {
+function lasting(minutes: number | null, about = ""): Pick<NumberCell, "value" | "unit"> {
   if (minutes === null) return { value: "–" };
   if (minutes === 0) return { value: "0", unit: "min" };
   const [value, unit] = roughly(minutes).split(" ");
   return { value: `${about}${value}`, unit };
-}
-
-/** One row of tiles under its name. */
-function Tiles({ name, cells }: { name: string; cells: Cell[] }) {
-  return (
-    <div className="jobs-number-row">
-      <span className="muted small">{name}</span>
-      <div>
-        {cells.map((cell) => (
-          <Link key={cell.label} to={`/agents?show=${cell.to}`}>
-            <span className={`jobs-number ${cell.tone ?? ""}`}>
-              {cell.value}
-              {cell.unit && (
-                <>
-                  {" "}
-                  <small>{cell.unit}</small>
-                </>
-              )}
-            </span>{" "}
-            <span className="muted jobs-number-name">{cell.label}</span>
-          </Link>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 /** The card. */
@@ -88,36 +57,36 @@ export function Numbers({ overview }: { overview: LocalQueueOverview }) {
   const failed = overview.tasks.filter(hasFailed).length;
   return (
     <nav className="card jobs-numbers" aria-label="At a glance">
-      <Tiles
+      <NumberTiles
         name="Right now"
         cells={[
           {
-            to: "working",
+            to: list("working"),
             label: "Working",
             value: `${count("running")}`,
             tone: "status-in_progress",
           },
-          { to: "next", label: "Waiting", value: `${upNext(overview.tasks).length}` },
-          { to: "review", label: "In review", value: `${count("review")}` },
+          { to: list("next"), label: "Waiting", value: `${upNext(overview.tasks).length}` },
+          { to: list("review"), label: "In review", value: `${count("review")}` },
           {
-            to: "failed",
+            to: list("failed"),
             label: "Failed",
             value: `${failed}`,
             tone: failed ? "status-problem" : "",
           },
         ]}
       />
-      <Tiles
+      <NumberTiles
         name="Pace, last 24 hours"
         cells={[
-          { to: "day", label: "Passed", value: `${passed}`, tone: "status-healthy" },
+          { to: list("day"), label: "Passed", value: `${passed}`, tone: "status-healthy" },
           {
-            to: "day",
+            to: list("day"),
             label: "Pass rate",
             value: share === null ? "–" : `${Math.round(share * 100)}%`,
           },
-          { to: "day", label: "Per try", ...lasting(average) },
-          { to: "next", label: "Lined up", ...lasting(left, "~") },
+          { to: list("day"), label: "Per try", ...lasting(average) },
+          { to: list("next"), label: "Lined up", ...lasting(left, "~") },
         ]}
       />
     </nav>

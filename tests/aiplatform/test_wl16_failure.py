@@ -245,7 +245,7 @@ class TestLaterFailureKeepsResults:
         rounds = Rounds(write, reader, failing_call, clock)
         result = rounds.run(["owner question"], [], TODAY)
         assert isinstance(result, Found)
-        assert result.searched == ("oak",)
+        assert result.searched == ("oak", "elm"), "the second may have left the Mac"
         assert result.answers == (READER_ANSWER,)
         assert len(call.calls) == 1
         assert call_count[0] == 2
@@ -277,10 +277,10 @@ class TestLaterFailureKeepsResults:
 
 
 class TestReaderRuntimeError:
-    """RuntimeError from the first reader propagates identically."""
+    """A RuntimeError from the reader never hides what was searched."""
 
-    def test_first_reader_error_propagates(self) -> None:
-        """RuntimeError from the first reader passes through."""
+    def test_first_reader_error_still_shows_the_search(self) -> None:
+        """The results count as unread, and the words of the error are gone."""
         write = make_write([SEARCH_REPLY])
 
         def failing_reader(msgs: list[dict[str, str]]) -> str:
@@ -290,8 +290,9 @@ class TestReaderRuntimeError:
         call = make_call(SEARCH_RESULT)
         clock = make_clock(0.0)
         rounds = Rounds(write, failing_reader, call, clock)
-        with pytest.raises(RuntimeError, match=r"^reader broke$"):
-            rounds.run(["owner question"], [], TODAY)
+        result = rounds.run(["owner question"], [], TODAY)
+        assert (result.searched, result.unread, result.answers) == (("oak",), True, ())
+        assert result.urls
 
     def test_later_reader_error_preserves_results(self) -> None:
         """A second reader RuntimeError preserves earlier results."""

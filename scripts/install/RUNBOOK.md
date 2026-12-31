@@ -66,7 +66,7 @@ What it does, in order:
 | Release | Builds `/opt/aiplatform/releases/<commit>`: the code from `git archive HEAD`, a venv with the hashed dependencies from `uv.lock` (Homebrew Python 3.13), and Brain's web build (built as `owner`, never as root). Links `/opt/aiplatform/{venv,web,current}` to it and keeps the old target as `previous` | |
 | 1 (R-27, R-16) | Folders under `/etc`, `/var/aiplatform`, `/var/lib/aiplatform`, `/var/log/aiplatform`; `watchdog.json`; the starter backup with SQLite online copies; the audit logger, secrets broker and watchdog LaunchDaemons | Each service running, both sockets present, the Phase 1 tests as root (covers R-27's three [CHECK]s) |
 | 2 (R-28) | The MLX worker (decision 224): any model in `config/models.plan.json` missing from `/Users/owner/hf` is downloaded as the Owner (the embedding and fallback models, about 3GB, on first run); `/etc/aiplatform/models.lock` is written from that plan and the downloaded files (CDR-0002); a worker token goes to the Owner's `~/Library/Application Support/aiplatform/` and Brain's `/var/lib/aiplatform/portal/`; the `com.aiplatform.mlx-worker` LaunchAgent is loaded in the Owner's session (it needs the Owner logged in) | The Phase 2 tests, the agent running, and `python -m aiplatform.pipeline_engine.smoke`: one plain answer and one parsed tool call from the real model |
-| 3 (R-30, R-31) | `scripts/phase3/install-isolation.sh` (folders, `policy.yaml`, Colima config, four services) | Four services running, the Phase 3 tests, then the containment suite (`make containment`), evidence in `/var/log/aiplatform/phase3` |
+| 3 (R-30, R-31) | `scripts/phase3/install-isolation.sh` (folders, `policy.yaml`, Colima config, five services) | Five services running, the Phase 3 tests, then the containment suite (`make containment`), evidence in `/var/log/aiplatform/phase3` |
 | 4 (R-35) | Only if the release has the approval gate (PR 63). Gate folders, `settings.defaults.yaml`, `/usr/local/bin/aigate`, the signing key (`aigate keys-init`, once only), the gate and Brain LaunchDaemons (`RP_ID` and the Owner login from `tailscale status`), and `tailscale serve` to Brain over HTTPS unless serve already points elsewhere | Gate and Brain running, Brain's `/health`, the Phase 4 tests |
 | 5 | Runs `scripts/phase5/install.sh` and `check.sh` if they exist. Phase 5 (PR 64) runs inside Brain, on the real model through the MLX worker since R-28 (`BRAIN_ENGINE=local` in Brain's property list; chats are kept in `/var/lib/aiplatform/portal/tasks.db`), until R-40 makes it a service, so today there is nothing more to install | |
 
@@ -115,6 +115,77 @@ rolls back on a failure; `aiapply status` shows the last one. Two things stay at
   (every desk run of this script pins them too).
 - **Releases that change** `config/policy.yaml`, `config/colima.yaml`, `org/profiles/`, `launchd/`,
   `scripts/phase0/` or `scripts/phase3/`: Brain shows them with this script's command instead of Install.
+
+## Web lookups for Atlas (deskadmin, once)
+
+Atlas can look things up only after these steps: the installed policy names neither the tool nor
+its three hosts before step 3. Install the release first. Every command is one line, from
+**deskadmin**, with `owner` logged in.
+
+1. Try the planted instructions on the real model. It sends nothing to the web and takes some
+   minutes. Go on only when it ends with `81/81`. With fewer, stop here, change nothing, and send
+   Claude or Codex the printed lines: they name the failed items and hold no page text.
+
+   ```sh
+   sudo -H -u owner /opt/aiplatform/venv/bin/python -I -m aiplatform.web_lookup.corpus_eval --corpus /opt/aiplatform/current/src/tests/fixtures/injection/web.json --token-file "/Users/owner/Library/Application Support/aiplatform/worker.token"
+   ```
+
+2. Say which town the weather is for. It asks two questions, so the town never stands in the
+   command. Answer `y` to the second only if the search company may get the town for questions about
+   places near you. It must end with `Saved`.
+
+   ```sh
+   sudo /opt/aiplatform/venv/bin/python -I -c 'import json, pathlib; from aiplatform.web_lookup.service import load_config; town = input("Home town: ").strip() or input("Please type a town: ").strip(); send = input("Send your town to the search company for questions about places near you? (y/N) ").strip().lower() == "y"; p = pathlib.Path("/etc/aiplatform/web-lookup.json"); p.write_text(json.dumps({"version": 1, "home_place": town, "search": True, "town_in_searches": send}) + "\n"); p.chmod(0o644); print("Saved" if load_config()[0] else "Not accepted: run it again with a plain town name of at most 60 characters")'
+   ```
+
+3. Compare the installed policy with the release's. The install never replaces that file, so it can
+   be some versions behind. Lines that start with `>` are new. Expect only these three: `web.lookup`
+   in the list of tools, the `lookup` hosts, and perhaps
+   `"notes.draft", "notes.list", "notes.read", "notes.search"`, which lets a role that has been
+   granted them use the note tools. Stop if there is anything else, such as a line that starts with
+   `<` and doesn't come back below it with one of these added.
+
+   ```sh
+   diff /etc/aiplatform/policy.yaml /opt/aiplatform/current/src/config/policy.yaml
+   ```
+
+   ```sh
+   { sudo test -e /etc/aiplatform/policy.yaml.before-web || sudo cp -p /etc/aiplatform/policy.yaml /etc/aiplatform/policy.yaml.before-web; } && sudo install -o root -g wheel -m 644 /opt/aiplatform/current/src/config/policy.yaml /etc/aiplatform/policy.yaml
+   ```
+
+4. Let the watchdog see the new service. The first command should show the `web-lookup` line and
+   perhaps `aivault`, which was added after the first install. Stop if there is anything else.
+
+   ```sh
+   diff /etc/aiplatform/watchdog.json /opt/aiplatform/current/src/config/watchdog.json
+   ```
+
+   ```sh
+   sudo install -o root -g wheel -m 644 /opt/aiplatform/current/src/config/watchdog.json /etc/aiplatform/watchdog.json
+   ```
+
+5. Restart what reads these files.
+
+   ```sh
+   for s in egress-proxy web-lookup watchdog brain; do sudo launchctl kickstart -k system/com.aiplatform.$s; done
+   ```
+
+6. Ask Atlas for the weather, and for something in the news.
+
+To take it all back, restore the old policy. Atlas isn't offered the tool any more:
+
+```sh
+sudo cp -p /etc/aiplatform/policy.yaml.before-web /etc/aiplatform/policy.yaml && for s in egress-proxy brain; do sudo launchctl kickstart -k system/com.aiplatform.$s; done
+```
+
+After `install.sh --rollback` to a release from before web lookups, also stop the service, which
+would otherwise restart every 10 seconds: `sudo launchctl bootout system/com.aiplatform.web-lookup`.
+
+To switch search off and keep the weather, run this:
+
+```sh
+sudo /opt/aiplatform/venv/bin/python -I -c 'import json, pathlib; p = pathlib.Path("/etc/aiplatform/web-lookup.json"); d = json.loads(p.read_text()); d["search"] = False; p.write_text(json.dumps(d) + "\n")' && sudo launchctl kickstart -k system/com.aiplatform.web-lookup
+```
 
 ## Not part of this install
 

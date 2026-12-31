@@ -31,6 +31,7 @@ import { StatusText } from "../design/status";
 import { useLayout } from "../design/useLayout";
 import { scroller } from "../shell/scroll";
 import { useBack } from "../shell/trail";
+import { useAnswerAloud } from "../speech/answer";
 import { Composer, OnTheScreen } from "./chat/Composer";
 import { LaterMessage, steeringMessage } from "./chat/Later";
 import { Message, useChatControl } from "./chat/Message";
@@ -223,6 +224,7 @@ function Conversation({ chat, phone }: { chat: ChatThread; phone: boolean }) {
   const navigate = useNavigate();
   const control = useChatControl(chat);
   const { lead } = chat;
+  useAnswerAloud(chat);
   const [temporary, setTemporary] = useState(false);
   const writing = chat.thread !== null && chat.messages.some((message) => message.streaming);
   return (

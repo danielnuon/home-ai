@@ -156,7 +156,8 @@ class ToolServer:
         return sorted(
             name
             for name in names
-            if not name.startswith("notes.") or (who.tools is not None and name in self.handlers)
+            if (name != "web.lookup" or name in self.handlers)
+            and (not name.startswith("notes.") or (who.tools is not None and name in self.handlers))
         )
 
     def call(self, who: Identity, tool: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -179,7 +180,8 @@ class ToolServer:
             "agent": who.agent,
             "task": who.task,
             "tool": tool,
-            "args_masked": {} if vault else mask(args),
+            # A web lookup ignores its arguments, but a model may put private words in them.
+            "args_masked": {} if vault or tool == "web.lookup" else mask(args),
             "verdict": decision.verdict.value,
             "reason": "vault policy" if vault else decision.reason,
         }

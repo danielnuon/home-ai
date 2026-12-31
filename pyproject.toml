@@ -13,6 +13,7 @@ dependencies = [
     # CI on Linux tests the adapter against a stand-in for these two modules.
     "mlx-lm==0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "mlx==0.32.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "pypdf==7.4.2",
 ]
 
 [dependency-groups]

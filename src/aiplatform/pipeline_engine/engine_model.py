@@ -21,7 +21,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aiplatform.inference.engine import Token
-from aiplatform.inference.router import Payload, Request, Router
+from aiplatform.inference.owner_hint import owner_hint
+from aiplatform.inference.router import Payload, Request, Router, Signals
 from aiplatform.inference.worker import Priority
 from aiplatform.pipeline_engine.model import ModelReply, Prompt, Stream
 from aiplatform.pipeline_engine.tools import TOOL_SCHEMAS
@@ -53,16 +54,27 @@ def messages_for(prompt: Prompt) -> list[dict[str, Any]]:
     if prompt.summary:
         system += f"\n\nWhere this conversation stands: {prompt.summary}"
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
-    for author, text in prompt.recent_turns:
+    last = max((i for i, (a, _) in enumerate(prompt.recent_turns) if a != "owner"), default=-1)
+    for i, (author, text) in enumerate(prompt.recent_turns):
         role = "user" if author == "owner" else "assistant"
+        if i == last:
+            for tool, args, result in prompt.last_shown:
+                messages += _tool_messages(tool, args, result)
         if text or role == "user":
             messages.append({"role": role, "content": text})
     for i, (tool, result) in enumerate(prompt.tool_results):
         args = prompt.tool_args[i] if i < len(prompt.tool_args) else {}
-        call = {"type": "function", "function": {"name": tool, "arguments": args}}
-        messages.append({"role": "assistant", "content": "", "tool_calls": [call]})
-        messages.append({"role": "tool", "name": tool, "content": result})
+        messages += _tool_messages(tool, args, result)
     return messages
+
+
+def _tool_messages(tool: str, args: dict[str, Any], result: str) -> list[dict[str, Any]]:
+    """One tool call and what it returned, as the chat template wants them."""
+    call = {"type": "function", "function": {"name": tool, "arguments": args}}
+    return [
+        {"role": "assistant", "content": "", "tool_calls": [call]},
+        {"role": "tool", "name": tool, "content": result},
+    ]
 
 
 def parse_reply(text: str) -> ModelReply:
@@ -204,6 +216,7 @@ class EngineModel:
                 prompt_tokens=prompt.tokens(),
                 priority=Priority.INTERACTIVE,
                 task_id=prompt.session_id,
+                signals=Signals(owner_hint=owner_hint(prompt.last_owner_text())),
             ),
             payload,
         )

@@ -77,6 +77,21 @@ export const useFinanceClose = (principal: T.Principal, month: string) =>
     ["finance", principal, "closes", month],
     `/finance/${principal}/closes/${month}`,
   );
+/**
+ * Pictures. The model worker sends no events, so this is the one resource that asks again by itself:
+ * every ten seconds while a picture is waiting or being made.
+ */
+export const useMedia = () =>
+  useQuery({
+    queryKey: ["media"],
+    queryFn: () => getJson<T.MediaPage>("/media"),
+    refetchInterval: ({ state }) => (state.data?.queue.length ? 10_000 : false),
+  });
+/** What the last test run of other models found. */
+export const useModelFinder = () => useResource<T.ModelFinder>(["model-finder"], "/model-finder");
+/** Whether dictation and reading aloud answer; asked for only where speech is open. */
+export const useSpeechOverview = (enabled = true) =>
+  useResource<T.SpeechOverview>(["speech"], "/speech", enabled);
 /** Contacts and household. */
 export const useContacts = () => useResource<T.ContactsOverview>(["contacts"], "/contacts");
 /** One contact's sheet: channels, history and what mentions it; off until one is chosen. */

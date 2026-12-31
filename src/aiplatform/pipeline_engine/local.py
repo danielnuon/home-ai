@@ -9,17 +9,21 @@ own service, Brain builds it in-process, exactly as it built the stand-in.
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
+from aiplatform import ipc
 from aiplatform.inference import lock as lockfile
 from aiplatform.inference.client import RemoteWorker
 from aiplatform.inference.families import Family
 from aiplatform.inference.ledger import Ledger
 from aiplatform.inference.router import Router
 from aiplatform.inference.service import PORT
+from aiplatform.jobs.idea_ask import router_ask
 from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.engine_model import EngineModel
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
+from aiplatform.pipeline_engine.lead_web import READER_ROLE, TIMEOUT_S, WRITER_ROLE, LeadWeb
 from aiplatform.pipeline_engine.standin import (
     LEAD_ROLES,
     Core,
@@ -27,9 +31,13 @@ from aiplatform.pipeline_engine.standin import (
     StandInOptions,
     assemble,
 )
+from aiplatform.pipeline_engine.store import WorkStore
 from aiplatform.policy import DEFAULT_PATH as POLICY_PATH
+from aiplatform.web_lookup.rounds import Rounds
+from aiplatform.web_lookup.service import SOCKET
 
 LOCK_PATH = Path("/etc/aiplatform/models.lock")
+WEB_ROLES = {WRITER_ROLE: Family.EXTRACT, READER_ROLE: Family.EXTRACT}
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,7 @@ class LocalOptions:
         port: The MLX worker service's port.
         settings: The lead loop's settings.
         build: A callable returning a build report, or None.
+        web_socket: The web lookup daemon's socket.
     """
 
     data_dir: Path
@@ -52,6 +61,7 @@ class LocalOptions:
     port: int = PORT
     settings: LoopSettings = field(default_factory=LoopSettings)
     build: Callable[[], BuildReport] | None = None
+    web_socket: Path = SOCKET
 
 
 def model_label(lock: lockfile.ModelsLock) -> str:
@@ -61,6 +71,22 @@ def model_label(lock: lockfile.ModelsLock) -> str:
     for suffix in ("-OptiQ-4bit", "-4bit", "-Instruct"):
         name = name.removesuffix(suffix)
     return name
+
+
+def lead_web(store: WorkStore, router: Router, socket: Path) -> LeadWeb:
+    """The web lookup tool, on the local model and the lookup daemon.
+
+    Args:
+        store: The chats.
+        router: The engine's router; its role table must hold :data:`WEB_ROLES`.
+        socket: The daemon's socket.
+
+    Returns:
+        The tool. Nothing is asked of the daemon until Atlas calls it.
+    """
+    write, read = router_ask(router, WRITER_ROLE), router_ask(router, READER_ROLE)
+    rounds = Rounds(write, read, lambda request: ipc.call(socket, request, timeout=TIMEOUT_S))
+    return LeadWeb(store, rounds, date.today)
 
 
 def build_local(opts: LocalOptions) -> EngineParts:
@@ -76,7 +102,7 @@ def build_local(opts: LocalOptions) -> EngineParts:
     token = (opts.data_dir / "worker.token").read_text().strip()
     worker = RemoteWorker(lock, token, opts.port)
     ledger = Ledger(str(opts.data_dir / "ledger.db"))
-    router = Router(worker, ledger, LEAD_ROLES)
+    router = Router(worker, ledger, LEAD_ROLES | WEB_ROLES)
     model = EngineModel(router)
     store_opts = StandInOptions(
         db_path=str(opts.data_dir / "tasks.db"),
@@ -85,6 +111,7 @@ def build_local(opts: LocalOptions) -> EngineParts:
         memory_paused_flag=opts.data_dir / "memory-paused",
         settings=opts.settings,
         build=opts.build,
+        web=lambda store: lead_web(store, router, opts.web_socket),
     )
     core = Core(router, ledger, model, model, opts.policy_path, worker.name)
     parts = assemble(core, store_opts)

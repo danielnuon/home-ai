@@ -216,6 +216,45 @@
       "on_is_loosening": true
     },
     {
+      "key": "speech.voice",
+      "kind": "choice",
+      "default": "heart",
+      "choices": [
+        "heart",
+        "bella",
+        "michael",
+        "george"
+      ]
+    },
+    {
+      "key": "speech.speed",
+      "kind": "choice",
+      "default": "normal",
+      "choices": [
+        "slower",
+        "normal",
+        "faster"
+      ]
+    },
+    {
+      "key": "speech.answer_aloud",
+      "kind": "choice",
+      "default": "on",
+      "choices": [
+        "off",
+        "on"
+      ]
+    },
+    {
+      "key": "speech.send_unchecked",
+      "kind": "choice",
+      "default": "off",
+      "choices": [
+        "off",
+        "on"
+      ]
+    },
+    {
       "key": "away_mode",
       "kind": "switch",
       "default": "off",
