@@ -34,7 +34,7 @@ SETTINGS_FILE = "config/factory/review_window.json"
 STATE_FILE = "review-window.json"
 """In the queue folder: ``{"night": "<date>"}``, the last night a window was tried."""
 MAX_HOURS = 5
-GRACE_MINUTES = 30
+GRACE_MINUTES = 45
 """Added to the time asked of the worker, so a review that started in time can finish."""
 
 

@@ -141,8 +141,8 @@ def test_review_target_is_exact_and_valid() -> None:
         assert front["id"] == "rv-" + "x" * 61
         assert front["priority"] == "20"
         assert front["data_class"] == "public"
-        assert front["minutes"] == "30"
-        assert front["steps"] == "40"
+        assert front["minutes"] == "45"
+        assert front["steps"] == "60"
         assert spec.endswith("ok\n")
         assert "Write only review/verdict.md" in spec
         assert f"commit {sha}." in spec

@@ -28,6 +28,7 @@ import json
 import re
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
@@ -199,9 +200,11 @@ def candidates(
       this id, is not pending or running, and its ``review_sha`` differs from the task's own
       ``sha`` (the task has one). So one commit is reviewed once, even when the review failed.
 
-    Order: ids whose frontier verdict is ``fix`` or ``rejected`` first, then other ids in
-    ``frontier``, then the rest; within each group the newest ``updated`` first, then by id.
-    Known defects come first because they are rare and the catch rate depends on them.
+    Order: ids whose frontier verdict is ``fix`` or ``rejected`` and other ids in ``frontier``
+    take turns, then the rest; within each group the newest ``updated`` first, then by id. The
+    group with fewer pending or running reviews goes first, and on a tie the one with known
+    defects. A reviewer that calls every branch bad would catch every defect, so its false
+    alarms on good branches have to be counted in the same nights.
 
     Args:
         tasks: Every task record.
@@ -211,33 +214,35 @@ def candidates(
         The ids, best first.
     """
     # Calculate room: MAX_OPEN minus review tasks that are pending or running
-    open_count = sum(
-        1 for t in tasks if t.get("job") == "review" and t.get("state") in ("pending", "running")
-    )
-    room = max(0, MAX_OPEN - open_count)
+    under_review = [
+        t.get("reviews")
+        for t in tasks
+        if t.get("job") == "review" and t.get("state") in ("pending", "running")
+    ]
+    room = max(0, MAX_OPEN - len(under_review))
 
     # Build a lookup: task_id -> task
     id_to_task: dict[str, Mapping[str, Any]] = {t.get("id", ""): t for t in tasks}
 
     qualified = [t for t in tasks if _task_qualifies(t, frontier, id_to_task)]
 
-    # Sort with three stable sorts: by id, then by updated desc, then by group
-    # Group: fix/rejected=0, other frontier=1, rest=2
-    def _group(t: Mapping[str, Any]) -> int:
-        tid = t.get("id", "")
-        f = frontier.get(tid)
-        if f is not None:
-            verdict = f.get("verdict", "")
-            if verdict in ("fix", "rejected"):
-                return 0
-            return 1
-        return 2
-
+    # Two stable sorts: by id, then by updated, newest first
     qualified.sort(key=lambda t: t.get("id", ""))
     qualified.sort(key=lambda t: str(t.get("updated") or ""), reverse=True)
-    qualified.sort(key=_group)
 
-    return [t.get("id", "") for t in qualified[:room]]
+    def _group(tid: Any) -> str:
+        if tid not in frontier:
+            return "rest"
+        return "good" if frontier[tid].get("verdict") == "as_is" else "bad"
+
+    waiting: dict[str, list[str]] = {"bad": [], "good": [], "rest": []}
+    for t in qualified:
+        waiting[_group(t.get("id", ""))].append(t.get("id", ""))
+    busy = [_group(tid) for tid in under_review]
+    first, second = ("good", "bad") if busy.count("bad") > busy.count("good") else ("bad", "good")
+    turns = zip_longest(waiting[first], waiting[second])
+    mixed = [tid for pair in turns for tid in pair if tid is not None]
+    return [*mixed, *waiting["rest"]][:room]
 
 
 def verdict_text(patch: str) -> str:
