@@ -18407,6 +18407,67 @@
    "step_up": null
   },
   {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/guide/page?path=/approvals",
+   "response": {
+    "about": "Actions that wait for your yes. Nothing is approved by waiting.",
+    "can": [
+     "Press a card to see exactly what will happen.",
+     "“Approve” or “Deny” it."
+    ],
+    "can_ask": true,
+    "missing": "",
+    "name": "Approvals",
+    "page": "/approvals",
+    "status": "built",
+    "waits": "4 approvals wait for you."
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/guide/page?path=/areas/home",
+   "response": {
+    "about": "Your notes by part of life: projects, tasks, what is due and what is waiting.",
+    "can": [
+     "Open an area to see its notes, and a note to read it."
+    ],
+    "can_ask": true,
+    "missing": "",
+    "name": "Areas",
+    "page": "/areas/home",
+    "status": "built",
+    "waits": null
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
+   "body": null,
+   "events": [],
+   "method": "GET",
+   "path": "/guide/page?path=/finance",
+   "response": {
+    "about": "Accounts, statements and monthly figures. It only reads: it never pays or moves money.",
+    "can": [
+     "Choose whose finances you see at the top."
+    ],
+    "can_ask": true,
+    "missing": "",
+    "name": "Finance",
+    "page": "/finance",
+    "status": "built",
+    "waits": null
+   },
+   "status": 200,
+   "step_up": null
+  },
+  {
    "body": {
     "page": "/",
     "question": " "

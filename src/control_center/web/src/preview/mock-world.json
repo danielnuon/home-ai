@@ -9549,6 +9549,187 @@
    ],
    "label": "Requirements · D0 intake"
   },
+  "guide_about": {
+   "/": {
+    "name": "Today",
+    "about": "Everything that matters now, in one place: approvals, your day, the agents' work and how the Mac is doing.",
+    "can": [
+     "Press a widget to open the page behind it."
+    ]
+   },
+   "/approvals": {
+    "name": "Approvals",
+    "about": "Actions that wait for your yes. Nothing is approved by waiting.",
+    "can": [
+     "Press a card to see exactly what will happen.",
+     "“Approve” or “Deny” it."
+    ]
+   },
+   "/chat": {
+    "name": "Chat",
+    "about": "Talk with Atlas and the other leads. They run on this Mac.",
+    "can": [
+     "Start a “New chat”, or open an earlier one from the list.",
+     "Press “Remember” on a message of yours to save it as a note."
+    ]
+   },
+   "/areas": {
+    "name": "Areas",
+    "about": "Your notes by part of life: projects, tasks, what is due and what is waiting.",
+    "can": [
+     "Open an area to see its notes, and a note to read it."
+    ]
+   },
+   "/notes": {
+    "name": "Note",
+    "about": "One note from your vault.",
+    "can": []
+   },
+   "/capture": {
+    "name": "Quick notes",
+    "about": "Write something down now and sort it later.",
+    "can": [
+     "Type a note and save it."
+    ]
+   },
+   "/personal": {
+    "name": "Personal",
+    "about": "Your household's errands, appointments and paperwork, and the daily and weekly briefs.",
+    "can": [
+     "Open a brief to read it."
+    ]
+   },
+   "/finance": {
+    "name": "Finance",
+    "about": "Accounts, statements and monthly figures. It only reads: it never pays or moves money.",
+    "can": [
+     "Choose whose finances you see at the top."
+    ]
+   },
+   "/agents": {
+    "name": "Jobs",
+    "about": "What the coding agents are building, what they finished and what needs a look.",
+    "can": [
+     "Press a job to see its steps.",
+     "Press “New work” to describe something to build."
+    ]
+   },
+   "/idea-chats": {
+    "name": "New work",
+    "about": "Turns a loose idea into a request the agents can build.",
+    "can": [
+     "Describe the idea, answer a few questions, then confirm the framed version."
+    ]
+   },
+   "/build-progress": {
+    "name": "System build",
+    "about": "Where the build of this platform stands and what comes next.",
+    "can": [
+     "Press a part to see its tasks."
+    ]
+   },
+   "/decisions": {
+    "name": "Decisions",
+    "about": "Why the agents did what they did: the reason each job step gave.",
+    "can": [
+     "Search the reasons, or filter them by job."
+    ]
+   },
+   "/personas": {
+    "name": "Personas",
+    "about": "Who each AI role is, what it is told and what it may touch. It only reads.",
+    "can": [
+     "Press a persona to read its instructions and its tools."
+    ]
+   },
+   "/system": {
+    "name": "System",
+    "about": "How the Mac is doing: memory, heat, drives and the loaded models.",
+    "can": []
+   },
+   "/services": {
+    "name": "Services",
+    "about": "The background programs the platform runs on, and whether each is up.",
+    "can": [
+     "“Restart” one that is stuck."
+    ]
+   },
+   "/schedule": {
+    "name": "Schedule",
+    "about": "Jobs that run at set times, such as the daily brief and the backup.",
+    "can": [
+     "Press “Run now” to run a job early."
+    ]
+   },
+   "/backups": {
+    "name": "Backups",
+    "about": "Whether your data was copied last night, and whether a test restore worked.",
+    "can": []
+   },
+   "/models": {
+    "name": "Models",
+    "about": "The AI models on this Mac and what each is used for.",
+    "can": []
+   },
+   "/media": {
+    "name": "Media",
+    "about": "Pictures made on this Mac.",
+    "can": [
+     "“Make a picture” from words."
+    ]
+   },
+   "/connections": {
+    "name": "Connections",
+    "about": "The accounts and apps Brain may use.",
+    "can": []
+   },
+   "/maintenance": {
+    "name": "Maintenance",
+    "about": "Faults found in what is already built.",
+    "can": []
+   },
+   "/security": {
+    "name": "Security",
+    "about": "Who and what can act here: passkeys, signed-in devices, workspaces and refused calls.",
+    "can": [
+     "“Add passkey” for another device."
+    ]
+   },
+   "/updates": {
+    "name": "Updates",
+    "about": "New versions of the platform that passed their checks.",
+    "can": [
+     "Read what changed, then “Install” with your passkey."
+    ]
+   },
+   "/search": {
+    "name": "Search",
+    "about": "Finds words in your past chats and notes.",
+    "can": []
+   },
+   "/trash": {
+    "name": "Recently deleted",
+    "about": "Deleted things, kept for 30 days.",
+    "can": []
+   },
+   "/voice": {
+    "name": "Voice",
+    "about": "Speak to Brain and hear replies, on this Mac only.",
+    "can": []
+   },
+   "/settings": {
+    "name": "Settings",
+    "about": "How the platform behaves, and the hard limits that change only at the desk.",
+    "can": [
+     "Find a setting by name."
+    ]
+   },
+   "/more": {
+    "name": "More",
+    "about": "Every page that isn't in the bar at the bottom.",
+    "can": []
+   }
+  },
   "guide_pages": {
    "/": [
     "Today shows whether everything is all right and what needs you. Tiles are colored by status, and anything waiting on you is under Needs you.",

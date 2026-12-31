@@ -27,6 +27,9 @@ function useResource<Data>(key: readonly unknown[], path: string, enabled = true
 export const usePlatform = () => useResource<T.PlatformState>(["platform"], "/platform");
 /** Which pages are built on the installed Brain (decision 222); never changes while it runs. */
 export const useBuild = () => useResource<T.BuildStatus>(["build"], "/build");
+/** What Wayfinder knows about the page on screen; asked only while its panel is open. */
+export const useGuidePage = (path: string, open: boolean) =>
+  useResource<T.GuidePage>(["guide", path], `/guide/page?path=${encodeURIComponent(path)}`, open);
 /** Platform updates: what is waiting on main and how the last install went (decision 225). */
 export const useUpdates = () => useResource<T.UpdatesOverview>(["updates"], "/updates");
 /** Everything on Today. */

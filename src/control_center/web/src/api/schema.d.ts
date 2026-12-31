@@ -2511,6 +2511,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/guide/page": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Guide Page Facts
+     * @description What the page on screen is for, whether it is built, and what waits for the Owner there.
+     */
+    get: operations["guide_page_facts_api_v1_guide_page_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/guide/ask": {
     parameters: {
       query?: never;
@@ -6048,6 +6068,41 @@ export interface components {
       answer: string;
       /** Sources */
       sources: components["schemas"]["GuideSource"][];
+    };
+    /**
+     * GuidePage
+     * @description What is true about one page now, shown when Wayfinder opens over it (spec v2 §14).
+     *
+     *     `status` is the page's build state and `missing` names what a partly built one still lacks.
+     *     `waits` says how much waits for the Owner there; None when Brain keeps no count for the page.
+     *     `can_ask` is False while questions have no model behind them, so the panel shows only facts.
+     */
+    GuidePage: {
+      /** Page */
+      page: string;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "built" | "partial" | "not_built";
+      /** About */
+      about: string;
+      /**
+       * Missing
+       * @default
+       */
+      missing: string;
+      /** Can */
+      can: string[];
+      /** Waits */
+      waits: string | null;
+      /**
+       * Can Ask
+       * @default true
+       */
+      can_ask: boolean;
     };
     /**
      * GuideQuestion
@@ -14691,6 +14746,42 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DocsOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  guide_page_facts_api_v1_guide_page_get: {
+    parameters: {
+      query?: {
+        path?: string;
+      };
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GuidePage"];
         };
       };
       /** @description Validation Error */

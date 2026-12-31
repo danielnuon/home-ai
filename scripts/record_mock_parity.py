@@ -221,6 +221,9 @@ def shell_steps() -> list[Step]:
     """The Guide panel, Docs, alerts, the trash, the offline pack and the library."""
     ask = "/guide/ask"
     return [
+        {"method": "GET", "path": "/guide/page?path=/approvals"},
+        {"method": "GET", "path": "/guide/page?path=/areas/home"},
+        {"method": "GET", "path": "/guide/page?path=/finance"},
         {"method": "POST", "path": ask, "body": {"question": " ", "page": "/"}},
         {"method": "POST", "path": ask, "body": {"question": "What is this?", "page": "/"}},
         {
