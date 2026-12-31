@@ -61,7 +61,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS image_jobs (
   id TEXT PRIMARY KEY, request_json TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
-  output_path TEXT, error TEXT, created REAL NOT NULL, started REAL, finished REAL
+  output_path TEXT, error TEXT, created REAL NOT NULL, started REAL, finished REAL,
+  deleted REAL
 );
 CREATE INDEX IF NOT EXISTS image_jobs_status ON image_jobs (status, created);
 """

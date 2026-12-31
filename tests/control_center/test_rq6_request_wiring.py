@@ -106,17 +106,19 @@ def test_live_app_builds_nothing(tmp_path: Path) -> None:
         assert app.state.backends.requests is not None
 
 
-def test_live_api_requests_404(tmp_path: Path) -> None:
-    """GET /api/v1/requests on live data still answers 404 with error "not_built"."""
+def test_live_api_reads_the_queues_report(tmp_path: Path) -> None:
+    """GET /api/v1/requests on live data answers from the ``work.json`` beside the queue's file."""
     vault_dir = tmp_path / "vault"
     with empty_vault_service(vault_dir) as vault_socket:
         config = dataclasses.replace(
             make_config(dev_identity=False, owner_login="owner@example.com"),
             data="live",
             vault_socket=vault_socket,
+            queue_export=tmp_path / "queue.json",
         )
+        (tmp_path / "work.json").write_text('{"version": 1, "items": []}')
         with TestClient(create_app(config), headers=OWNER) as client:
             client.headers["X-CSRF-Token"] = client.get(f"{API}/session").json()["csrf_token"]
             resp = client.get(f"{API}/requests")
-            assert resp.status_code == 404
-            assert resp.json()["error"] == "not_built"
+            assert resp.status_code == 200
+            assert resp.json() == {"available": True, "problem": "", "requests": []}

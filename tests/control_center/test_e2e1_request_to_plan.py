@@ -5,18 +5,27 @@ only one side changed shows up here. The planner's answers are made up; nothing 
 """
 
 import sys
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
 import task_queue as tq
 
+from aiplatform.inference.router import Router
+from control_center import app
 from control_center.backends.errors import ConflictError
+from control_center.backends.live_ideas import live_ideas
 from control_center.backends.outbox import Outbox
 from control_center.backends.requests import EXPORT_NAME, FileRequests
+from control_center.backends.vault_client import AivaultVault
 from tests.aiplatform.test_work_plan import CODE, REQUIREMENTS, plan
+from tests.control_center.conftest import empty_vault_service, make_config
+from tests.control_center.test_live_ideas import ASK, FRAME, ScriptedRouter
 
 ITEM = "idea-1"
 
@@ -111,3 +120,43 @@ def test_a_cancel_stops_it(both: Both) -> None:
     assert both.queue.load(f"{ITEM}-plan")["state"] == "cancelled"
     with pytest.raises(ConflictError, match="already finished"):
         both.brain.cancel(ITEM)
+
+
+@pytest.fixture
+def owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Both]]:
+    """The Owner in the installed Brain, on live data with a scripted planner, and its queue."""
+    both = Both(tmp_path)
+    build_backends = app.build_mock_backends
+    with empty_vault_service(tmp_path / "vault") as socket:
+        router = cast(Router, ScriptedRouter(ASK, FRAME))
+        chat = live_ideas(router, AivaultVault(socket), tmp_path / "data", both.outbox.request)
+
+        def backends(*args: Any, **options: Any) -> Any:
+            made, world = build_backends(*args, **options)
+            return replace(made, ideas=chat, requests=both.brain), world
+
+        monkeypatch.setattr(app, "build_mock_backends", backends)
+        login = {"Tailscale-User-Login": "owner@example.com"}
+        config = make_config(dev_identity=False, owner_login="owner@example.com")
+        with TestClient(app.create_app(replace(config, data="live")), headers=login) as client:
+            yield client, both
+
+
+def test_the_installed_page_goes_from_an_idea_to_a_plan(owner: tuple[TestClient, Both]) -> None:
+    """The page is open on live data, and its own routes carry an idea to an approved request."""
+    client, both = owner
+    assert client.post("/api/v1/idea-chats", json={"text": "An idea"}).status_code == 403
+    client.headers["X-CSRF-Token"] = client.get("/api/v1/session").json()["csrf_token"]
+    idea = client.post("/api/v1/idea-chats", json={"text": "An idea"}).json()["id"]
+    assert client.post(f"/api/v1/idea-chats/{idea}/frame").json()["state"] == "framed"
+    assert client.post(f"/api/v1/idea-chats/{idea}/confirm").json()["state"] == "confirmed"
+    both.queue_pass()
+    task = both.queue.load(f"{idea}-req")
+    both.queue.finish(task, {"ok": True, "note": "written", "answer": REQUIREMENTS})
+    both.queue_pass()
+    shown = client.get(f"/api/v1/requests/{idea}").json()
+    assert shown["state"] == "wait_owner"
+    answer = client.post(f"/api/v1/requests/{idea}/approve", json={"digest": shown["digest"]})
+    assert answer.status_code == 204
+    both.queue_pass()
+    assert client.get(f"/api/v1/requests/{idea}").json()["state"] == "planning"

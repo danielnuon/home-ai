@@ -7,14 +7,17 @@ import textwrap
 from collections.abc import Iterator
 from dataclasses import fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
 
+from aiplatform.inference.router import Router
 from control_center import build
 from control_center.app import create_app
+from control_center.backends.live_ideas import live_ideas
 from control_center.backends.protocols import Backends
+from control_center.backends.vault_client import AivaultVault
 from control_center.page_sources import (
     MASKED_ON_LIVE,
     MOCK_PACKAGE,
@@ -36,7 +39,7 @@ EXPECTED = {
     "/decision-log": "not_built",
     "/live": "not_built",
     "/work": "partial",
-    "/idea-chats": "not_built",
+    "/idea-chats": "built",
     "/chat": "built",
     "/personal": "partial",
     "/areas": "built",
@@ -77,11 +80,16 @@ wires a page changes this table, so the flip shows in review; Brain flips the pa
 
 @pytest.fixture
 def installed() -> Backends:
-    """The backends the mini runs: real gate, ops daemon and engine (sockets not dialled)."""
+    """The backends the mini runs: real gate, ops daemon and engine (sockets not dialled).
+
+    The stand-in engine has no planner, so the idea chat of the "local" engine is put in here;
+    `test_live_ideas.py` checks that the wiring gives that engine the same class.
+    """
     backends, _ = build_mock_backends(
         NOWHERE / "gate.sock", "standin", live=True, ops_socket=NOWHERE / "ops.sock"
     )
-    return backends
+    chat = live_ideas(cast(Router, None), AivaultVault(NOWHERE), NOWHERE, lambda _id, _text: "")
+    return replace(backends, ideas=chat)
 
 
 def test_the_mini_shows_the_expected_page_states(installed: Backends) -> None:

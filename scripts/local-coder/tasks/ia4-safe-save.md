@@ -115,6 +115,7 @@ from control_center.backends.errors import ConflictError
 from control_center.backends.ideas import SessionIdeas
 
 QUESTION = "1. Who is it for?"
+NEXT = "1. How often?"
 FRAME = (
     "PROBLEM: Plants die.\nASSUMPTION: People forget. | TEST: Ask five.\nRECOMMENDATION: Try it."
 )
@@ -135,7 +136,7 @@ def _sessions(store: Path, *replies: str) -> IdeaSessions:
 def test_every_state_is_stored_privately_with_nothing_left_over(tmp_path: Path) -> None:
     """After each step the folder holds the one file, readable by this account only."""
     store = tmp_path / "ideas"
-    sessions = _sessions(store, QUESTION, QUESTION, FRAME)
+    sessions = _sessions(store, QUESTION, NEXT, FRAME)
     made = sessions.start("Water my plants")
     steps = [
         lambda: sessions.answer(made.id, "For me"),
@@ -152,7 +153,7 @@ def test_every_state_is_stored_privately_with_nothing_left_over(tmp_path: Path) 
 
 def test_a_failed_write_keeps_the_old_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """When the disk refuses, the conversation is as it was and no half file stays."""
-    sessions = _sessions(tmp_path, QUESTION, QUESTION)
+    sessions = _sessions(tmp_path, QUESTION, NEXT)
     made = sessions.start("Water my plants")
 
     def full(_fd: int) -> None:

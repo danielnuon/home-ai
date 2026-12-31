@@ -24,6 +24,7 @@ def live(tmp_path: Path) -> Iterator[TestClient]:
             make_config(dev_identity=False, owner_login="owner@example.com"),
             data="live",
             vault_socket=vault_socket,
+            queue_export=tmp_path / "queue.json",
         )
         with TestClient(create_app(config), headers=OWNER) as client:
             client.headers["X-CSRF-Token"] = client.get(f"{API}/session").json()["csrf_token"]
@@ -170,17 +171,17 @@ def test_cancel_unknown_id(client: TestClient) -> None:
     assert resp.status_code == 404
 
 
-def test_live_not_built(live: TestClient) -> None:
-    """On the installed Brain's live data the page is not built: every one of the four routes.
-
-    Answers 404 with error "not_built".
-    """
-    routes = [
-        ("GET", "/requests"),
-        ("GET", "/requests/idea-mock-a"),
-        ("POST", "/requests/idea-mock-a/approve"),
-        ("POST", "/requests/idea-mock-a/cancel"),
-    ]
-    for method, path in routes:
-        resp = live.request(method, f"{API}{path}")
-        assert (resp.status_code, resp.json()["error"]) == (404, "not_built"), path
+def test_live_shows_no_made_up_request(live: TestClient) -> None:
+    """The installed page is open, and without the queue's report it holds nothing and does nothing."""
+    assert live.get(f"{API}/requests").json() == {
+        "available": False,
+        "problem": "The queue has not reported any requests yet.",
+        "requests": [],
+    }
+    digest = hashlib.sha256(b"made up").hexdigest()
+    for method, path, body in (
+        ("GET", "/requests/idea-mock-a", None),
+        ("POST", "/requests/idea-mock-a/approve", {"digest": digest}),
+        ("POST", "/requests/idea-mock-a/cancel", None),
+    ):
+        assert live.request(method, f"{API}{path}", json=body).status_code == 409, path
