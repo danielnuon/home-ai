@@ -1,9 +1,9 @@
 # Review checklist for the local planner
 
-- Test the public path end-to-end with fixed synthetic inputs
-- Prove both wrong and right inputs produce the expected results
-- Use genuine `pending` state, not a `queued` event, for eligible tasks
-- Check one-shot iterables twice with different items to catch one-time consumption bugs
-- Never use real services or secrets in tests; use temporary files for test data
-- Preserve unrelated changes and existing assertions; do not weaken tests
-- Respect protected paths listed in the spec; the factory and its configs are off-limits
+- Test the public path end-to-end with fixed synthetic inputs.
+- Prove both wrong and right inputs produce the expected results.
+- Use the pending state for eligible tasks. The queued event records when they arrived.
+- Test one-shot iterable inputs with a single iterator across several paths so a second path is not silently missed.
+- Never use real services or secrets in tests. Use temporary files for test data.
+- Preserve unrelated changes and existing assertions. Do not weaken tests.
+- Changes to protected paths need a special independent review and must be left out of automatic plans.
