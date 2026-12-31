@@ -77,10 +77,16 @@ itself in a fresh sandbox clone built from the mini's repo, and pushes a passing
   failed attempt's files in `/tmp/previous` when it starts from the same commit (`lead.py`).
   A failure that would repeat on retry blocks at once: a prompt that outgrew the CODE context
   (split the spec with `replaces`) or front matter YAML can't read (fix the spec).
-- A coin gives half of the coding runs the helpers in `coach.py`: `sh /tmp/checks.sh` (tidy, then
-  every check), a note at the third same error, and a warning near the limit. Compare the halves
-  with `helped` in `metrics.jsonl`, over at least 100 runs each: with 40 runs, a difference under
-  about 20 points can be chance. Then keep the helpers for every run, or remove them.
+- Every coding run gets the helpers in `coach.py`: `sh /tmp/checks.sh` (tidy, then every check), a
+  note at the third same error, and a warning near the limit. Over 856 runs to 2026-12-30 they
+  took 14% fewer steps, and passed as often (86% against 82%, which can be chance). Every run also
+  finds the files it may change, as they were, in `/tmp/original` (`lead.py`), and a large spec
+  (`spec_size.py`) starts with 1.5 times its steps and minutes.
+- Two coins are thrown per coding run, and `metrics.jsonl` keeps both: `quick` (thinking stops at
+  3,000 tokens instead of 6,000; null when no shim set it) and `ruled` (the prompt holds the
+  quality rules). Compare the halves of each over at least 200 runs a side, with their steps and
+  minutes, then keep each for every run or remove it. Count only `job` `code` and first attempts:
+  a retry depends on how the first one went.
 - Tell the queue what review decided with an empty `~/home-ai/queue/control/<id>.<verb>` file:
   `done` (merged), `retry`, `block` or `cancel`. A new spec with the same id replaces an idle one.
 - To send a finished branch back, write the review's findings into `control/<id>.fix`, one per line
@@ -139,9 +145,9 @@ lr1 to lr7 write it and connect it to the queue.
 - `local_review.py --root ~/home-ai/queue` prints the report: defects caught, false alarms and one
   row per task. The last valid line for an id counts.
 
-**No reviewer model can run yet.** The candidate is the 27B, which does not fit in memory
-beside the 35B coder. The nightly review window below swaps them. Until it is installed, no
-review task is made.
+The reviewer is the 27B, which does not fit in memory beside the 35B coder. The nightly review
+window below swaps them. Branches with a known defect and branches the frontier review took as is
+take turns, so both missed defects and false alarms are counted.
 
 ### The nightly review window
 

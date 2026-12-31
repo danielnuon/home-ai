@@ -18,6 +18,7 @@ from control_center.backends.engine.work import EngineWork
 from control_center.backends.gate.bridge import GateBridge
 from control_center.backends.gate.releases import FileReleases
 from control_center.backends.job_outbox import JobOutbox
+from control_center.backends.live_ideas import live_ideas
 from control_center.backends.local_queue import EXPORT_PATH
 from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.chat import MockLeadChat
@@ -40,6 +41,7 @@ from control_center.backends.personas import FilePersonas
 from control_center.backends.protocols import (
     Backends,
     ChatMemory,
+    Ideas,
     LeadChat,
     LocalQueue,
     PipelineEngine,
@@ -48,7 +50,7 @@ from control_center.backends.protocols import (
     StatusAggregator,
 )
 from control_center.backends.requests import EXPORT_NAME, FileRequests
-from control_center.backends.vault_client import AivaultVault
+from control_center.backends.vault_client import DEFAULT_SOCKET, AivaultVault
 from control_center.events import EventBus
 from control_center.routes.build_progress import load_build_progress
 
@@ -69,6 +71,7 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
     engine_dir: Path | None = None,
     ops_socket: Path | None = None,
     queue_export: Path = EXPORT_PATH,
+    vault_socket: Path = DEFAULT_SOCKET,
 ) -> tuple[Backends, MockWorld]:
     """Build the backends over one fresh world. The world is returned for the activity loop.
 
@@ -83,6 +86,8 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
             Schedule, Services, System and Backups on the mocks.
         queue_export: The queue's report, read on live data by the pages and by Atlas alike; the
             requests' report is beside it.
+        vault_socket: The ``aivault`` service, for the vault pages and the idea chat's notes on
+            live data.
 
     Returns:
         The backends and their world.
@@ -102,9 +107,12 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
     chat: LeadChat = MockLeadChat(world)
     status: StatusAggregator = MockStatusAggregator(world)
     endpoints = None
+    live_vault = AivaultVault(vault_socket)
+    outbox = Outbox()  # one for ideas and requests: its lock covers every file Brain drops
+    ideas: Ideas = MockIdeas()
     jobs: LocalQueue = FileJobs(queue_export) if live else MockLocalQueue()
     requests: Requests = (
-        FileRequests(queue_export.with_name(EXPORT_NAME), Outbox()) if live else MockRequests()
+        FileRequests(queue_export.with_name(EXPORT_NAME), outbox) if live else MockRequests()
     )
     build = _build_state(jobs, requests)
     if engine == "standin":
@@ -120,6 +128,8 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         chat = EngineLeadChat(local.endpoints, bus, note=f"{label} · on this Mac · nothing sent")
         endpoints = local.endpoints
         status = EngineStatus(world, local)
+        if live:
+            ideas = live_ideas(local.router, live_vault, data_dir, outbox.request)
     pipeline: PipelineEngine = MockPipelineEngine(world)
     if ops_socket is not None:
         client = OpsClient(ops_socket)
@@ -146,8 +156,8 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         requests=requests,
         local_queue=jobs,
         personas=FilePersonas(),
-        vault=AivaultVault() if live else MockVault(),  # spec v2 7.1
+        vault=live_vault if live else MockVault(),  # spec v2 7.1
         vault_jobs=JobOutbox() if live else MockVaultJobs(),
-        ideas=MockIdeas(),  # live wiring after is6 (SessionIdeas over the local planner)
+        ideas=ideas,
     )
     return backends, world

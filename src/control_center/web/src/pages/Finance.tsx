@@ -1,6 +1,6 @@
 /**
- * @file Finance: one principal's month against budget, cash flow, bills, statement imports and
- * the accounts to map, every figure opening the rows it is computed from (spec 7.2, Finance).
+ * @file Finance: one principal's month against budget, cash flow, bills, monthly recaps,
+ * statement imports and the accounts to map, every figure opening the rows it is computed from (spec 7.2, Finance).
  * Read-only: Brain never moves money (spec 22.2, hard limits).
  */
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { Swap } from "../components/Reflow";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { Bills, Budget, CashFlow, Imports } from "./finance/Sections";
+import { Recaps } from "./finance/Recaps";
 import { SourcesSheet } from "./finance/Sources";
 import { PRINCIPALS } from "./personal/shared";
 
@@ -41,6 +42,7 @@ export default function Finance() {
             <Budget finance={finance} onOpen={setFigure} />
             <CashFlow finance={finance} onOpen={setFigure} />
             <Bills finance={finance} />
+            <Recaps principal={principal} />
             <Imports finance={finance} />
           </Swap>
         )}

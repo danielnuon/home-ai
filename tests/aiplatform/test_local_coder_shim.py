@@ -351,3 +351,48 @@ def test_reasoning_budget_defaults_to_6000() -> None:
     """The budget that halves a capped call's cost (R-65); the environment can still set it."""
     assert ws.REASONING_BUDGET == 6000
     assert ws.to_call({"messages": [{"role": "user", "content": "q"}]}).reasoning_budget == 6000
+
+
+def test_a_quick_run_differs_only_in_the_length_of_its_thinking() -> None:
+    """Same messages, retries and direct calls as a usual run; a review never runs quick."""
+    body = {"messages": [{"role": "user", "content": "Do it."}]}
+    quick, usual = CapThenAnswer([]), CapThenAnswer([])
+    for worker, switch in ((quick, True), (usual, False)):
+        shim = ws.Shim(worker, "k", quick=switch)
+        for _ in range(4):
+            shim.complete(body)
+    assert quick.calls[0].reasoning_budget == ws.QUICK_BUDGET
+    assert usual.calls[0].reasoning_budget == ws.REASONING_BUDGET
+    assert quick.calls[0].seed == quick.calls[1].seed != 0
+    # The retry sends the same words, so the engine's copy of the prompt still fits.
+    assert quick.calls[0].messages == quick.calls[1].messages
+    same = [(c.think, c.messages) for c in quick.calls]
+    assert same == [(c.think, c.messages) for c in usual.calls]
+    assert [c.think for c in quick.calls] == [True, False, True, False, False, False]
+    review = ws.Shim(CapThenAnswer([]), "k", "m", quick=True)
+    assert review._next_call(body).reasoning_budget == ws.REVIEW_REASONING
+
+
+@pytest.mark.parametrize("flags", [["--quick"], []])
+def test_the_command_line_sets_the_length_of_the_thinking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    """``run.py`` passes the switch as a flag."""
+    token = tmp_path / "token"
+    token.write_text("t")
+    made: list[Any] = []
+
+    class Server:
+        """Takes the shim and serves nothing."""
+
+        def __init__(self, _port: int, shim: Any) -> None:
+            made.append(shim)
+
+        def serve_forever(self) -> None:
+            """Return at once."""
+
+    monkeypatch.setenv("LOCAL_CODER_SHIM_KEY", "k" * 32)
+    monkeypatch.setattr(ws, "_Server", Server)
+    monkeypatch.setattr(ws, "RemoteWorker", lambda *_a: None)
+    ws.main(["--port", "1", "--token-file", str(token), *flags])
+    assert made[0].quick is bool(flags)

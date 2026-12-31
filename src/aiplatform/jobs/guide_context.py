@@ -49,6 +49,59 @@ def passages(label: str, text: str) -> list[dict[str, str]]:
     return chunks
 
 
+def selected_passages(
+    hits: Iterable[Mapping[str, str]], budget: int
+) -> list[tuple[Mapping[str, str], str]]:
+    """Select hits whose formatted passages fit within *budget*.
+
+    Deduplicates identical (title, content) pairs, preserving first
+    occurrence.  Each selected hit is paired with its formatted passage
+    ``[title]`` + newline + ``content``.  Passages are separated by a
+    blank line (two newlines).  Stops at the first passage that would
+    exceed the budget.
+
+    Args:
+        hits: An iterable of passage dicts with ``title`` and ``content`` keys.
+        budget: Maximum character budget for the output.
+
+    Returns:
+        A list of (hit, formatted_passage) pairs that fit within the budget.
+        Returns an empty list if no passage fits or hits is empty.
+
+    Raises:
+        ValueError: If *budget* is negative.
+    """
+    if budget < 0:
+        raise ValueError("budget must not be negative")
+
+    # Deduplicate identical title/content pairs, preserving first occurrence
+    seen: set[tuple[str, str]] = set()
+    unique: list[Mapping[str, str]] = []
+    for hit in hits:
+        pair = (hit["title"], hit["content"])
+        if pair not in seen:
+            seen.add(pair)
+            unique.append(hit)
+
+    # Build formatted passages and find longest prefix fitting budget
+    result: list[tuple[Mapping[str, str], str]] = []
+    total_len = 0
+    for i, hit in enumerate(unique):
+        passage = f"[{hit['title']}]\n{hit['content']}"
+        if i == 0:
+            if len(passage) > budget:
+                return []
+            total_len = len(passage)
+        else:
+            needed = 2 + len(passage)
+            if total_len + needed > budget:
+                break
+            total_len += needed
+        result.append((hit, passage))
+
+    return result
+
+
 def guide_context(hits: Iterable[Mapping[str, str]], budget: int) -> str:
     """Build a bounded read-only guide context from ranked sources.
 
@@ -72,40 +125,8 @@ def guide_context(hits: Iterable[Mapping[str, str]], budget: int) -> str:
     if budget < 0:
         raise ValueError("budget must not be negative")
 
-    # Deduplicate identical title/content pairs, preserving first occurrence
-    seen: set[tuple[str, str]] = set()
-    unique: list[Mapping[str, str]] = []
-    for hit in hits:
-        pair = (hit["title"], hit["content"])
-        if pair not in seen:
-            seen.add(pair)
-            unique.append(hit)
-
-    # Build formatted passages and find longest prefix fitting budget
-    formatted_passages: list[str] = []
-    for hit in unique:
-        passage = f"[{hit['title']}]\n{hit['content']}"
-        formatted_passages.append(passage)
-
-    if not formatted_passages:
+    selected = selected_passages(hits, budget)
+    if not selected:
         return ""
-
-    # Find the longest prefix that fits within budget
-    result_parts: list[str] = []
-    total_len = 0
-    for i, passage in enumerate(formatted_passages):
-        if i == 0:
-            # First passage has no separator before it
-            if len(passage) > budget:
-                return ""
-            total_len = len(passage)
-            result_parts.append(passage)
-        else:
-            # Subsequent passages need a blank line separator
-            needed = 2 + len(passage)  # 2 for blank line separator + passage length
-            if total_len + needed > budget:
-                break
-            total_len += needed
-            result_parts.append(passage)
-
-    return "\n\n".join(result_parts)
+    formatted_passages = [passage for _, passage in selected]
+    return "\n\n".join(formatted_passages)
