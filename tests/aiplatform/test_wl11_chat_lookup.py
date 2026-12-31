@@ -25,7 +25,7 @@ from aiplatform.pipeline_engine.standin import (
     build_standin,
 )
 from aiplatform.pipeline_engine.store import Turn
-from aiplatform.pipeline_engine.tools import LEADS, identity_for
+from aiplatform.pipeline_engine.tools import LEADS, TOOL_SCHEMAS, identity_for
 from aiplatform.policy import load_policy
 from aiplatform.tool_server.identity import PROFILES, DataClass, Identity
 from aiplatform.tool_server.policy_engine import PolicyEngine
@@ -199,6 +199,21 @@ def test_after_a_lookup_only_reading_is_left_until_the_next_message(web: Any) ->
     chat.say("and now?")
     assert len(chat.asked) == 2
     assert "work.propose_resolution" in chat.model.seen[5]["tools"]
+
+
+def test_another_tool_leaves_the_rest_on_offer() -> None:
+    """Only a lookup takes tools away."""
+    chat = Chat(ModelReply(tool="platform.status"), words("Fine."))
+    chat.say("how is it going?")
+    assert chat.model.seen[1]["tools"] == chat.model.seen[0]["tools"]
+    assert TOOL in chat.model.seen[1]["tools"]
+
+
+def test_the_model_is_told_what_the_tool_does_and_that_it_takes_nothing() -> None:
+    """Without a schema the local model would never call it."""
+    schema = TOOL_SCHEMAS[TOOL]
+    assert "weather" in schema["description"]
+    assert schema["parameters"]["properties"] == {}
 
 
 @pytest.mark.parametrize("streamed", [True, False])
