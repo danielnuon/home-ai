@@ -92,14 +92,19 @@ class FileBox:
         """Hold the lock; keep all that is written inside, or none of it on an error."""
         conn = self.store.conn
         with self.store.lock:
+            outermost = not conn.in_transaction
             conn.execute("SAVEPOINT files")
             try:
                 yield
-            except BaseException:
-                conn.execute("ROLLBACK TO files")
+                # For the outermost savepoint this is the commit, which another reader can refuse.
                 conn.execute("RELEASE files")
+            except BaseException:
+                if not outermost:
+                    conn.execute("ROLLBACK TO files")
+                    conn.execute("RELEASE files")
+                elif conn.in_transaction:
+                    conn.execute("ROLLBACK")
                 raise
-            conn.execute("RELEASE files")
 
     def add(self, file: Extracted, data: bytes) -> ChatFile:
         """Keep a file the Owner picked, before it is sent.

@@ -163,3 +163,39 @@ def test_parts_end_at_a_newline_or_at_the_limit() -> None:
     parts = [(part.page, len(part.text)) for part in parts_of([long])]
     assert parts == [(1, 2_000), (1, 2_000), (1, 1_000), (3, 2), (3, 1_999)]
     assert pick([Part(1, 1, "z"), Part(1, 2, "taxi"), Part(1, 3, "tax")], "tax", 2)[1].page == 3
+
+
+def test_letters_that_grow_lose_no_text() -> None:
+    """Each of several parts is cut at 2,000 characters after "…" has become three dots."""
+    asked: list[str] = []
+
+    def ask(messages) -> str:
+        asked.append(str(messages))
+        return Reader([[]])(messages)
+
+    page = "\u2026" * 1_000 + "a" * 890 + " zebra"
+    assert read_files(ask, "q", (Source("a.txt", (page, "b")),), 9).whole
+    assert "zebra" in str(asked)
+
+
+def test_points_that_sift_left_out_are_missed() -> None:
+    """Read one by one after a warning, five parts give 25 facts, and `sift` keeps ten."""
+    calls = 0
+
+    def ask(_messages) -> str:
+        nonlocal calls
+        calls += 1
+        points = [{"text": f"fact {'abcdefg'[calls]}{x}", "source": 1} for x in "abcde"]
+        return json.dumps(
+            {
+                "answer": "same",
+                "points": points,
+                "steering": calls == 1,
+                "settled": False,
+                "open": [],
+            }
+        )
+
+    got = read_files(ask, "q", pages(1), 9)
+    assert len(got.facts) == 10
+    assert not got.whole

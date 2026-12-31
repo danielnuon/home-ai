@@ -334,6 +334,24 @@ class TestAttachTransaction:
             box.add(_make_extracted(pages=("fine", None)), b"data")
         assert store.conn.execute("SELECT COUNT(*) FROM chat_files").fetchone()[0] == 0
 
+    def test_refused_commit_leaves_no_open_transaction(self, tmp_path) -> None:
+        """While another connection reads, the attach fails whole; the next one works."""
+        path = tmp_path / "tasks.db"
+        conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=0)
+        store = WorkStore(conn, lambda: datetime(2025, 1, 15, tzinfo=UTC))
+        box = FileBox(store)
+        thread_id, _session, turn = _setup_chat(store)
+        f = box.add(_make_extracted(), b"data")
+        other = sqlite3.connect(path, isolation_level=None)
+        other.execute("BEGIN")
+        other.execute("SELECT COUNT(*) FROM chat_files").fetchone()
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            box.attach([f.id], thread_id, turn.id)
+        assert not conn.in_transaction
+        other.execute("COMMIT")
+        box.attach([f.id], thread_id, turn.id)
+        assert other.execute("SELECT thread_id FROM chat_files").fetchone() == (thread_id,)
+
 
 class TestCarryMethod:
     """Test the carry method."""
@@ -372,15 +390,13 @@ class TestOfTurnsBatches:
         """of_turns with 1,200 ids works and leaves out messages without files."""
         store, _clock = _make_store()
         box = FileBox(store)
-        thread_id, session, turn = _setup_chat(store)
+        thread_id, _session, turn = _setup_chat(store)
 
         f = box.add(_make_extracted(), b"data")
         box.attach([f.id], thread_id, turn.id)
 
-        turn_ids = [turn.id]
-        for _ in range(1199):
-            t = store.add_turn(session, None, "owner", "text")
-            turn_ids.append(t.id)
+        # Made-up ids: 1,199 real ones can collide, as an id has 24 random bits.
+        turn_ids = [*(f"none-{n}" for n in range(1199)), turn.id]
 
         result = box.of_turns(turn_ids)
         assert turn.id in result

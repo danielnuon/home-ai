@@ -10,6 +10,7 @@ The docstrings and constants are the contract (pinned in
 
 import re
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -204,7 +205,13 @@ def read_files(  # noqa: PLR0913 the last two are for tests and Stop
         What was learned. No exception comes out.
     """
     start_time = clock()
-    parts = parts_of(files)
+    # The reader gets NFKC, which can be longer ("…" is "..."). Cut after it, or an end is lost.
+    parts = parts_of(
+        [
+            Source(file.name, tuple(unicodedata.normalize("NFKC", page) for page in file.pages))
+            for file in files
+        ]
+    )
     if not parts:
         return FileReading(unread=True, whole=False)
     picked = pick(parts, question, groups * GROUP)
@@ -223,6 +230,8 @@ def read_files(  # noqa: PLR0913 the last two are for tests and Stop
         whole
         and len(all_sifted) == len(groups_of_parts)
         and _check_groups_read(all_sifted)
+        # `sift` itself stops at this many when it had to read the parts one by one.
+        and all(len(sifted.points) < sift.MAX_POINTS for _gi, sifted in all_sifted)
         and max(len(answers) - MAX_ANSWERS, len(facts) - MAX_POINTS) <= 0
     )
     kept = sorted(facts[:MAX_POINTS], key=lambda item: item[0])
