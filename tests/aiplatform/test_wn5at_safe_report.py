@@ -27,10 +27,12 @@ def test_hardlink_tmp_does_not_overwrite_unrelated(tmp_path: Path) -> None:
     unrelated.write_text("UNRELATED CONTENT")
     weekly = tmp_path / "weekly.md"
     tmp = tmp_path / ".weekly.md.tmp"
-    tmp.link_to(unrelated)
+    tmp.hardlink_to(unrelated)
     wi.write_file(weekly, "new unicode text: é")
     assert unrelated.read_text() == "UNRELATED CONTENT"
     assert weekly.read_text() == "new unicode text: é"
+    assert tmp.samefile(unrelated)
+    assert not tmp.is_symlink()
 
 
 def test_unrelated_unchanged_and_weekly_is_regular(tmp_path: Path) -> None:
@@ -43,7 +45,7 @@ def test_unrelated_unchanged_and_weekly_is_regular(tmp_path: Path) -> None:
     wi.write_file(weekly, "new unicode text: é")
     assert unrelated.read_text() == "UNRELATED CONTENT"
     assert weekly.is_file() and not weekly.is_symlink()
-    assert not tmp.is_symlink()
+    assert tmp.is_symlink() and tmp.samefile(unrelated)
 
 
 def test_preexisting_weekly_symlink_is_replaced(tmp_path: Path) -> None:
