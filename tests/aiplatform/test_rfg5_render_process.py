@@ -432,3 +432,57 @@ class TestPromptEncoding:
 
         with open(tmp_path / "prompt.txt") as f:
             assert f.read() == "caf\u00e9 \u732b"
+
+
+class TestKeyboardInterrupt:
+    """Test that KeyboardInterrupt kills the process group and re-raises."""
+
+    def test_keyboard_interrupt_kills_process_group(self, tmp_path: Path) -> None:
+        """KeyboardInterrupt during wait kills the process group and re-raises."""
+        import signal
+        from unittest.mock import MagicMock
+
+        script = _make_fake_script(
+            tmp_path,
+            textwrap.dedent(
+                f"""                import sys, os, time
+
+                # Write the output body
+                out_idx = None
+                for i, arg in enumerate(sys.argv):
+                    if arg == "--output" and i + 1 < len(sys.argv):
+                        out_idx = i + 1
+                        break
+
+                if out_idx is not None:
+                    out_path = sys.argv[out_idx]
+                    with open(out_path, "wb") as f:
+                        f.write({BODY!r})
+
+                time.sleep(100)
+                sys.exit(0)
+                """,
+            ),
+        )
+        model_dir = tmp_path / "models"
+        model_dir.mkdir()
+        out_path = tmp_path / "out.png"
+
+        mock_proc = MagicMock()
+        mock_proc.pid = 12345
+        mock_proc.returncode = None
+        mock_proc.wait.side_effect = KeyboardInterrupt("user interrupt")
+
+        with (
+            patch("aiplatform.inference.mflux_render.subprocess.Popen", return_value=mock_proc),
+            patch("aiplatform.inference.mflux_render.os.getpgid", return_value=12345),
+            patch("aiplatform.inference.mflux_render.os.killpg") as mock_killpg,
+        ):
+            render_fn = mflux_render(script, model_dir, lambda: 99)
+            request = _make_request(seed=42)
+            with pytest.raises(KeyboardInterrupt):
+                render_fn(request, out_path)
+
+        mock_killpg.assert_called_once_with(12345, signal.SIGKILL)
+        assert mock_proc.wait.call_count == 2
+        assert not out_path.exists()

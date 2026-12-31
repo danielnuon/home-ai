@@ -117,7 +117,18 @@ def _validate_output(out_path: Path) -> None:
             raise RenderFailed(f"output exceeds MAX_PNG ({size} > {MAX_PNG})")
 
 
-def _run_mflux(
+def _kill_process_group(proc: subprocess.Popen[bytes]) -> None:
+    """Kill the process group of *proc* and wait for it to exit.
+
+    Args:
+        proc: The subprocess whose group should be killed.
+    """
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    proc.wait()
+
+
+def _run_mflux(  # noqa: DOC501,DOC503
     argv: list[str],
     prompt_file: Path,
     out_path: Path,
@@ -130,6 +141,7 @@ def _run_mflux(
         out_path: Path where the output PNG will be written.
 
     Raises:
+        BaseException: If an unexpected error occurs while waiting for the process.
         RenderFailed: If the subprocess fails or output is invalid.
     """
     env = {
@@ -153,10 +165,11 @@ def _run_mflux(
         try:
             proc.wait(timeout=TIMEOUT_S)
         except subprocess.TimeoutExpired as exc:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            proc.wait()
+            _kill_process_group(proc)
             raise RenderFailed("render timed out") from exc
+        except BaseException:
+            _kill_process_group(proc)
+            raise
 
     if proc.returncode != 0:
         raise RenderFailed(f"mflux exited with code {proc.returncode}")
