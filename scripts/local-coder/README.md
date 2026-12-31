@@ -83,9 +83,10 @@ itself in a fresh sandbox clone built from the mini's repo, and pushes a passing
   finds the files it may change, as they were, in `/tmp/original` (`lead.py`), and a large spec
   (`spec_size.py`) starts with 1.5 times its steps and minutes.
 - Two coins are thrown per coding run, and `metrics.jsonl` keeps both: `quick` (thinking stops at
-  3,000 tokens instead of 6,000, and the answer sees the end of the thought) and `ruled` (the
-  prompt holds the quality rules). Compare the halves of each over at least 200 runs a side, with
-  their steps and minutes, then keep each for every run or remove it.
+  3,000 tokens instead of 6,000; null when no shim set it) and `ruled` (the prompt holds the
+  quality rules). Compare the halves of each over at least 200 runs a side, with their steps and
+  minutes, then keep each for every run or remove it. Count only `job` `code` and first attempts:
+  a retry depends on how the first one went.
 - Tell the queue what review decided with an empty `~/home-ai/queue/control/<id>.<verb>` file:
   `done` (merged), `retry`, `block` or `cancel`. A new spec with the same id replaces an idle one.
 - To send a finished branch back, write the review's findings into `control/<id>.fix`, one per line

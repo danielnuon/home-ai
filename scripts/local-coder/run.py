@@ -408,6 +408,22 @@ def coin() -> bool:
     return secrets.randbelow(2) == 1
 
 
+def is_coding(args: argparse.Namespace, meta: dict) -> bool:
+    """Whether this run writes code: not a review, and not a work item's plan."""
+    return not args.review_model and meta.get("job", "code") == "code"
+
+
+def quick_coin(args: argparse.Namespace, meta: dict) -> bool | None:
+    """Whether this coding run thinks shorter; ``metrics.jsonl`` tells the halves apart.
+
+    None, so in neither half, for other runs and when no shim is there to set the length
+    (``start_server`` uses it only in front of the platform's worker).
+    """
+    if not is_coding(args, meta) or server_up() or not worker_up():
+        return None
+    return coin()
+
+
 def run_and_tidy(
     agent: TimelineAgent, spec_text: str, meta: dict, args: argparse.Namespace
 ) -> dict:
@@ -419,7 +435,7 @@ def run_and_tidy(
     """
     allowed = [] if args.review_model else meta.get("allowed_paths") or []
     script = "" if args.review_model else checks_script(meta.get("checks") or [], allowed)
-    agent.ruled = not args.review_model and coin()
+    agent.ruled = is_coding(args, meta) and coin()
     copied = agent.env.execute({"command": keep_originals(allowed)}) if allowed else {}
     if script:
         agent.env.execute({"command": install_command(script)})
@@ -440,7 +456,7 @@ def run_and_tidy(
 
 
 def parse_args() -> argparse.Namespace:
-    """The command line, and the coin for the length of the coder's thinking."""
+    """The command line."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", type=Path, required=True)
     ap.add_argument("--spec", type=Path, required=True)
@@ -459,10 +475,7 @@ def parse_args() -> argparse.Namespace:
     )
     ap.add_argument("--review-base", default="", help="the commit the reviewed change starts from")
     ap.add_argument("--lead", type=Path, help="the failed attempt's task folder, to look at")
-    args = ap.parse_args()
-    # Half of the coding runs think shorter; ``metrics.jsonl`` tells the halves apart.
-    args.quick = not args.review_model and coin()
-    return args
+    return ap.parse_args()
 
 
 def paths_outside(touched: list[str], allowed: list[str]) -> list[str]:
@@ -515,7 +528,9 @@ def main() -> None:
         write_change(repo, args.review_base, base_sha)
 
     server, api_key, port = start_server(
-        task_dir / "model-server.log", args.review_model, quick=args.quick
+        task_dir / "model-server.log",
+        args.review_model,
+        quick=bool(quick := quick_coin(args, meta)),
     )
     config = yaml.safe_load((HERE / "agent.yaml").read_text())
     model = TrimmedModel(
@@ -574,7 +589,7 @@ def main() -> None:
         "submission": (outcome.get("submission") or "")[-2000:],
         "usage": usage_for_run(task_dir / "model-server.log"),
         "led": agent.led,
-        "quick": args.quick,
+        "quick": quick,
         "ruled": agent.ruled,
         "sandbox": {"oom_kills": kills, "exit_137": agent.exit_137},
     }

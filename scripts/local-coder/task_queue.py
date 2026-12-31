@@ -371,6 +371,7 @@ class Queue:
             spec.unlink()
             task = new_task(task_id, meta, old)
             task["title"] = spec_title(text, task_id)
+            give_room(task, text)
             # A task based on a dependency's branch may name files that branch creates.
             exists = self.path_exists if not task["depends_on"] else (lambda _path: True)
             found = spec_check.problems(text, exists)
@@ -395,6 +396,7 @@ class Queue:
         (self.root / "tasks" / f"{task_id}.md").write_text(spec)
         task = new_task(task_id, parse_front(spec), None)
         task.update(title=spec_title(spec, task_id), work_item=item)
+        give_room(task, spec)
         if task["job"] == "plan":
             task["work_step"] = "requirements" if task_id.endswith("-req") else "plan"
         found = spec_check.problems(spec, lambda _path: True)  # an earlier task may make the file
@@ -968,6 +970,19 @@ def new_task(task_id: str, meta: dict[str, Any], old: Task | None) -> Task:
     }
 
 
+def give_room(task: Task, spec: str) -> None:
+    """Raise a new task's steps and minutes when it is coding work with a large spec.
+
+    Written into the task, so that everything that plans with its minutes sees the real number.
+    """
+    allowed = id_list(parse_front(spec).get("allowed_paths"))
+    if task["job"] != "code" or not spec_size.is_large(spec, allowed):
+        return
+    steps, minutes = spec_size.raised(task["steps"], task["minutes"])
+    task["steps"] = max(task["steps"], min(steps, MAX_RETRY_STEPS))
+    task["minutes"] = max(task["minutes"], min(minutes, MAX_RETRY_MINUTES))
+
+
 def render_status(
     tasks: list[Task], by_id: dict[str, Task], counts: dict[str, int], q: Queue
 ) -> str:
@@ -1407,18 +1422,13 @@ def sh(cmd: list[str], log: Path, timeout: int = 600, cwd: Path | None = None) -
     return proc.returncode
 
 
-def attempt_limits(task: Task, *, large: bool = False) -> tuple[int, int]:
+def attempt_limits(task: Task) -> tuple[int, int]:
     """Steps and minutes for this attempt: raised after a step-limit failure, else as specced.
 
     Most failures are the step limit (``LimitsExceeded``), not wrong code, so a retry after
-    one gets :data:`RETRY_STEP_FACTOR` times the limits, capped. A ``large`` task
-    (``spec_size.is_large``) starts with more than its spec says.
+    one gets :data:`RETRY_STEP_FACTOR` times the limits, capped.
     """
     steps, minutes = int(task["steps"]), int(task["minutes"])
-    if large:
-        more = spec_size.raised(steps, minutes)
-        steps = max(steps, min(more[0], MAX_RETRY_STEPS))
-        minutes = max(minutes, min(more[1], MAX_RETRY_MINUTES))
     runs = 0  # step-limit failures in a row, newest first: each one raises the limits again
     for entry in reversed(task.get("history") or []):
         if entry.get("exit_status") != "LimitsExceeded":
@@ -1453,17 +1463,6 @@ def last_failure(task: Task) -> dict[str, Any]:
     return tried[-1] if tried else {}
 
 
-def large_task(task: Task, q: Queue) -> bool:
-    """Whether this is a coding task whose spec is large; one that can't be read is not."""
-    if task.get("job", "code") != "code":
-        return False
-    try:
-        text = (q.root / "tasks" / f"{task['id']}.md").read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        return False
-    return spec_size.is_large(text, id_list(parse_front(text).get("allowed_paths")))
-
-
 def attempt_spec(task: Task, q: Queue) -> Path:
     """The spec this attempt runs: the task's own, plus what went wrong last time, if known.
 
@@ -1486,7 +1485,7 @@ def run_agent(task: Task, base: str, log: Path, q: Queue) -> tuple[dict[str, Any
     While it runs, its timeline is copied into Brain's export at most every 10 seconds.
     """
     spec = attempt_spec(task, q)
-    steps, minutes = attempt_limits(task, large=large_task(task, q))
+    steps, minutes = attempt_limits(task)
     trail = q.root / "runs" / task["id"] / str(task["attempts"]) / "timeline.jsonl"
     cmd = [str(PYTHON), str(HERE / "run.py"), "--repo", str(REPO), "--base", base,
            "--spec", str(spec), "--steps", str(steps),

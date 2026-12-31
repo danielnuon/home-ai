@@ -353,42 +353,24 @@ def test_reasoning_budget_defaults_to_6000() -> None:
     assert ws.to_call({"messages": [{"role": "user", "content": "q"}]}).reasoning_budget == 6000
 
 
-def test_a_quick_run_thinks_half_as_long_and_keeps_the_end_of_the_thought() -> None:
-    """The capped thought goes to the answer; a review never runs quick."""
-    worker = CapThenAnswer([])
-    shim = ws.Shim(worker, "k", quick=True)
+def test_a_quick_run_differs_only_in_the_length_of_its_thinking() -> None:
+    """Same messages, retries and direct calls as a usual run; a review never runs quick."""
     body = {"messages": [{"role": "user", "content": "Do it."}]}
-    for _ in range(4):
-        shim.complete(body)
-    assert [c.think for c in worker.calls] == [True, False] * 4
-    first, second = worker.calls[:2]
-    assert first.reasoning_budget == ws.QUICK_BUDGET
-    assert first.messages[-1]["content"] == "Do it."
-    asked = second.messages[-1]["content"]
-    assert asked.startswith("Do it.\n\n<your_notes>\nhmm\n</your_notes>\n")
-    assert first.seed == second.seed != 0
+    quick, usual = CapThenAnswer([]), CapThenAnswer([])
+    for worker, switch in ((quick, True), (usual, False)):
+        shim = ws.Shim(worker, "k", quick=switch)
+        for _ in range(4):
+            shim.complete(body)
+    assert quick.calls[0].reasoning_budget == ws.QUICK_BUDGET
+    assert usual.calls[0].reasoning_budget == ws.REASONING_BUDGET
+    assert quick.calls[0].seed == quick.calls[1].seed != 0
+    # The retry sends the same words, so the engine's copy of the prompt still fits.
+    assert quick.calls[0].messages == quick.calls[1].messages
+    same = [(c.think, c.messages) for c in quick.calls]
+    assert same == [(c.think, c.messages) for c in usual.calls]
+    assert [c.think for c in quick.calls] == [True, False, True, False, False, False]
     review = ws.Shim(CapThenAnswer([]), "k", "m", quick=True)
     assert review._next_call(body).reasoning_budget == ws.REVIEW_REASONING
-
-
-def test_a_usual_run_asks_again_with_the_same_messages() -> None:
-    """The two halves differ only where they should."""
-    worker = CapThenAnswer([])
-    ws.Shim(worker, "k").complete({"messages": [{"role": "user", "content": "Do it."}]})
-    assert worker.calls[0].messages == worker.calls[1].messages
-    assert worker.calls[0].reasoning_budget == ws.REASONING_BUDGET
-
-
-def test_only_the_end_of_a_long_thought_is_passed_on() -> None:
-    """Earlier messages stay as they were, so the model's cache still fits."""
-    sent = ({"role": "user", "content": "T"}, {"role": "tool", "content": "out"})
-    asked = ws.decide_now(sent, "START" + "@" * ws.THOUGHT_TAIL)
-    assert asked[0] is sent[0]
-    assert "START" not in asked[1]["content"]
-    assert asked[1]["content"].count("@") == ws.THOUGHT_TAIL
-    assert sent[1]["content"] == "out"
-    assert ws.decide_now(sent, "  ") == sent
-    assert ws.decide_now((), "t") == ()
 
 
 @pytest.mark.parametrize("flags", [["--quick"], []])

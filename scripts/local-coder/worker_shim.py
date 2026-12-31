@@ -67,8 +67,6 @@ QUICK_BUDGET = 3000
 passed 6,000 tokens, mostly to run a command of one line; those calls took a quarter of all the
 time, and every run that ran out of time had at least two of them."""
 
-THOUGHT_TAIL = 2000
-"""Characters of a capped thought that a quick run's answer gets to see."""
 
 SEED_LIMIT = 2**31
 """Seeds are 1 to one less than this; the engine reads seed 0 as "always the likeliest token"."""
@@ -119,28 +117,6 @@ def to_call(body: dict[str, Any], review_model: str = "") -> Call:
             call, family=Family.REVIEW, model=review_model, reasoning_budget=REVIEW_REASONING
         )
     return call
-
-
-def decide_now(messages: tuple[dict[str, Any], ...], thought: str) -> tuple[dict[str, Any], ...]:
-    """The conversation with the end of a capped thought, and a request to act on it.
-
-    It goes at the end of the last message, so the model's cache of everything before it holds.
-
-    Args:
-        messages: The conversation that was sent.
-        thought: The thinking that reached the cap.
-
-    Returns:
-        The messages to ask again with; the same ones when there is no thought or nothing to add to.
-    """
-    tail = thought.strip()[-THOUGHT_TAIL:]
-    if not tail or not messages or not isinstance(messages[-1].get("content"), str):
-        return messages
-    note = (
-        f"\n\n<your_notes>\n{tail}\n</your_notes>\n"
-        "You have thought about this step long enough. Take the most likely next step now."
-    )
-    return (*messages[:-1], messages[-1] | {"content": messages[-1]["content"] + note})
 
 
 def _decoded(call: dict[str, Any]) -> dict[str, Any]:
@@ -285,9 +261,7 @@ class Shim:
             # the comparison with the frontier reviews stays like for like.
             call = dataclasses.replace(call, seed=1 + secrets.randbelow(SEED_LIMIT - 1))
         if self.quick:
-            # No calls without thinking after two capped ones: the cap costs half as much here,
-            # and the answer already gets the end of the thought.
-            return dataclasses.replace(call, reasoning_budget=QUICK_BUDGET)
+            call = dataclasses.replace(call, reasoning_budget=QUICK_BUDGET)
         with self._state_lock:
             if self._direct_left:
                 self._direct_left -= 1
@@ -337,10 +311,6 @@ class Shim:
             words.clear()
             attempts.clear()  # the capped thinking stays: it is why the agent took this step
             retry = dataclasses.replace(call, think=False, reasoning_budget=None)
-            if self.quick:
-                retry = dataclasses.replace(
-                    retry, messages=decide_now(call.messages, "".join(thoughts))
-                )
             retry.on_token = sink
             records = [*records, *self.worker.run(retry)]
             text = recovered("".join(words), "")

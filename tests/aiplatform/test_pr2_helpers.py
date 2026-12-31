@@ -134,12 +134,13 @@ class FakeAgent:
 
 
 @pytest.mark.parametrize(
-    ("heads", "review", "checks", "helped", "ruled"),
+    ("heads", "review", "job", "checks", "helped", "ruled"),
     [
-        (1, "", ["true"], True, True),
-        (0, "", ["true"], True, False),
-        (1, "m", ["true"], False, False),
-        (0, "", [], False, False),
+        (1, "", "code", ["true"], True, True),
+        (0, "", "code", ["true"], True, False),
+        (1, "m", "code", ["true"], False, False),
+        (1, "", "plan", ["true"], True, False),
+        (0, "", "code", [], False, False),
     ],
 )
 def test_every_coding_run_gets_the_helpers_and_half_the_rules(
@@ -147,6 +148,7 @@ def test_every_coding_run_gets_the_helpers_and_half_the_rules(
     monkeypatch: pytest.MonkeyPatch,
     heads: int,
     review: str,
+    job: str,
     checks: list[str],
     helped: bool,
     ruled: bool,
@@ -155,7 +157,7 @@ def test_every_coding_run_gets_the_helpers_and_half_the_rules(
     monkeypatch.setattr(run_mod.secrets, "randbelow", lambda _n: heads)
     agent = FakeAgent()
     args = Namespace(review_model=review, lead=None, base_sha="b")
-    run_mod.run_and_tidy(agent, "spec", {"checks": checks}, args)
+    run_mod.run_and_tidy(agent, "spec", {"checks": checks, "job": job}, args)
     switches = {"helped": helped, "led": False, "originals": False, "ruled": ruled}
     script = run_mod.install_command(run_mod.checks_script(checks, []))
     assert agent.did == ([script] if helped else []) + [("spec", switches)]
@@ -226,39 +228,37 @@ def test_a_long_spec_for_code_and_tests_is_large(
     assert spec_size.is_large(front + body, allowed) is large
 
 
-def test_a_large_task_starts_with_more_room() -> None:
-    """A step-limit failure raises it again, up to the caps, and never under the spec's own."""
-    task = {"steps": 60, "minutes": 40}
-    assert tq.attempt_limits(task) == (60, 40)
-    assert tq.attempt_limits(task, large=True) == (90, 60)
-    failed_once = task | {"history": [{"exit_status": "LimitsExceeded"}]}
-    assert tq.attempt_limits(failed_once, large=True) == (135, tq.MAX_RETRY_MINUTES)
-    assert tq.attempt_limits({"steps": 190, "minutes": 100}, large=True) == (
-        tq.MAX_RETRY_STEPS,
-        100,
-    )
-
-
-@pytest.mark.parametrize(("job", "steps"), [("code", "90"), ("plan", "60")])
-def test_the_queue_measures_the_spec_it_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str, steps: str
+@pytest.mark.parametrize(
+    ("front", "size", "room"),
+    [
+        ("steps: 60\nminutes: 40", 2201, (90, 60)),
+        ("steps: 60\nminutes: 40", 100, (60, 40)),
+        ("steps: 60\nminutes: 40\njob: plan", 2201, (60, 40)),
+        ("steps: 190\nminutes: 80", 2201, (tq.MAX_RETRY_STEPS, tq.MAX_RETRY_MINUTES)),
+        ("steps: 210\nminutes: 100", 2201, (210, 100)),
+    ],
+)
+@pytest.mark.parametrize("way", ["inbox", "work item"])
+def test_a_large_task_is_queued_with_more_room(
+    tmp_path: Path, way: str, front: str, size: int, room: tuple[int, int]
 ) -> None:
-    """Only a coding task is measured."""
+    """In its record, so claiming and draining plan with the time it may really take."""
     listed = f"allowed_paths: [{', '.join(BOTH)}]"
-    q = queue_with(tmp_path, t1=f"---\nid: t1\n{listed}\n---\nCreate a.py.\n" + "x" * 2201)
+    spec = f"---\nid: t1\n{listed}\n{front}\n---\nCreate a.py.\n" + "x" * size
+    if way == "inbox":
+        q = queue_with(tmp_path, t1=spec)
+    else:
+        q = queue_with(tmp_path)
+        q.add_work("item", "t1", spec)
     task = q.load("t1")
-    task.update(job=job, attempts=1)
-    seen: list[list[str]] = []
+    assert (task["steps"], task["minutes"]) == room
+    assert tq.attempt_limits(task) == room
 
-    def start(cmd: list[str], **_k: Any) -> Any:
-        seen.append(cmd)
-        return SimpleNamespace(pid=1)
 
-    monkeypatch.setattr(tq.subprocess, "Popen", start)
-    monkeypatch.setattr(tq, "wait_exporting", lambda *_a: "{}")
-    monkeypatch.setattr(tq, "share_timeline", lambda *_a, **_k: None)
-    tq.run_agent(task, "origin/main", tmp_path / "log", q)
-    assert seen[0][seen[0].index("--steps") + 1] == steps
+def test_a_large_task_gets_still_more_after_a_step_limit() -> None:
+    """The retry's factor counts from the raised numbers, up to the caps."""
+    task = {"steps": 90, "minutes": 60, "history": [{"exit_status": "LimitsExceeded"}]}
+    assert tq.attempt_limits(task) == (135, tq.MAX_RETRY_MINUTES)
 
 
 @pytest.fixture
@@ -527,6 +527,36 @@ def test_a_restricted_retry_gets_no_output(
     assert ("a private line" in caught.value.feedback) is quoted
 
 
+@pytest.mark.parametrize(
+    ("review", "job", "server", "worker", "thrown"),
+    [
+        ("", "code", False, True, True),
+        ("", None, False, True, True),
+        ("m", "code", False, True, False),
+        ("", "plan", False, True, False),
+        ("", "code", True, True, False),
+        ("", "code", False, False, False),
+    ],
+)
+def test_the_length_coin_is_thrown_only_where_it_counts(
+    run_mod: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    review: str,
+    job: str | None,
+    server: bool,
+    worker: bool,
+    thrown: bool,
+) -> None:
+    """A run whose thinking nobody shortens belongs to neither half."""
+    monkeypatch.setattr(run_mod, "server_up", lambda: server)
+    monkeypatch.setattr(run_mod, "worker_up", lambda: worker)
+    meta = {"job": job} if job else {}
+    for side in (0, 1):
+        monkeypatch.setattr(run_mod.secrets, "randbelow", lambda _n, side=side: side)
+        got = run_mod.quick_coin(Namespace(review_model=review), meta)
+        assert got is (bool(side) if thrown else None)
+
+
 @pytest.mark.parametrize("quick", [True, False])
 def test_the_coin_reaches_the_shim(
     run_mod: Any,  # noqa: F811
@@ -535,12 +565,6 @@ def test_the_coin_reaches_the_shim(
     quick: bool,
 ) -> None:
     """A switch lost on the way would make both halves the same and the comparison worthless."""
-    monkeypatch.setattr(run_mod.secrets, "randbelow", lambda _n: int(quick))
-    monkeypatch.setattr(sys, "argv", ["run.py", "--repo", "r", "--spec", "s"])
-    assert run_mod.parse_args().quick is quick
-    monkeypatch.setattr(sys, "argv", [*sys.argv, "--review-model", "m"])
-    assert run_mod.parse_args().quick is False
-
     seen: list[list[str]] = []
 
     def start(cmd: list[str], **_k: Any) -> Any:
