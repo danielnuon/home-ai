@@ -48,6 +48,9 @@ def _make_backends(releases_fp, queue_fp, bus) -> None:
         ideas=_stub(),
         requests=_stub(),
         vault_jobs=_stub(),
+        media=_stub(),
+        finder=_stub(),
+        speech=_stub(),
     )
     return backends
 
