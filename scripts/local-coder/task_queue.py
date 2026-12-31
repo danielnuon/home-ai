@@ -57,6 +57,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import functools
 import json
 import math
 import os
@@ -67,6 +68,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection
@@ -849,6 +851,60 @@ class Queue:
         review.update(title=f"Review {task_id}", depends_on=[], reviews=task_id)
         review.update(review_sha=commit, review_base=base, review_model=model)
         self.save(review, "queued")
+
+    def add_seed_review(
+        self,
+        task_id: str,
+        seed: seeded_review.Seed,
+        model: str,
+        day: datetime.date,
+    ) -> None:
+        """Queue one blind fixture review and handle a bad build once.
+
+        Args:
+            task_id: The finished code task.
+            seed: The known bug to seed into the review.
+            model: The model name for the review.
+            day: The day the seed was created.
+        """
+        rid = review_job.review_id(task_id)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                change = seeded_review.build(
+                    seed,
+                    "origin/main",
+                    functools.partial(seed_git, REPO, Path(folder) / "index"),
+                )
+            spec = seeded_review.review_text(task_id, change.base, seed.path)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            record = new_task(rid, parse_front("---\nid: review\n---\n"), None)
+            record.update(
+                title=f"Review {task_id}",
+                depends_on=[],
+                reviews=task_id,
+                seed=seed.id,
+                seed_day=day.isoformat(),
+                state="cancelled",
+                event="cancelled",
+                note=f"the known bug {seed.id} could not be built: {type(error).__name__}",
+            )
+            self.save(record, "cancelled")
+            return
+        (self.root / "tasks" / f"{rid}.md").write_text(spec)
+        record = new_task(rid, parse_front(spec), None)
+        record.update(
+            title=f"Review {task_id}",
+            depends_on=[],
+            reviews=task_id,
+            review_sha=change.head,
+            review_base=change.base,
+            review_model=model,
+            seed=seed.id,
+            seed_day=day.isoformat(),
+            seed_path=seed.path,
+            seed_lines=list(change.lines),
+        )
+        self.save(record, "queued")
 
     def _review_subject(self, task: Task, commit: str, parent: str) -> tuple[str, str, str]:
         """The base, title and text to review a branch against: its spec, or its whole item."""
@@ -2842,7 +2898,61 @@ class Window:
         tasks = self.q.tasks()
         if any(t.get("job") == "review" and t["state"] == "pending" for t in tasks):
             return True
-        return bool(local_review.candidates(tasks, _frontier(self.q)))
+        if local_review.candidates(tasks, _frontier(self.q)):
+            return True
+        open_count = sum(
+            1
+            for t in tasks
+            if t.get("job") == "review" and t.get("state") in ("pending", "running")
+        )
+        room = local_review.MAX_OPEN - open_count
+        if room < 1:
+            return False
+        try:
+            seeds = seeded_review.load_seeds(HERE.parent.parent)
+        except (OSError, ValueError):
+            return False
+        seed_by_id = {s.id: s for s in seeds}
+        day = self._now().date()
+        all_ids = {t["id"] for t in tasks}
+        pairs = seeded_review.due(list(seed_by_id.keys()), day, all_ids, room)
+        return bool(pairs)
+
+
+def plan_seeds(q: "Queue", loaded: list[str]) -> None:
+    """Seed known-bug reviews using spare reviewer slots.
+
+    Pick a reviewer from *loaded*, count pending/running review rows, subtract
+    from local_review.MAX_OPEN and stop if room is below 1.  Load the seed
+    catalog, index by id, use today's date and call add_seed_review for each
+    pair from seeded_review.due.
+
+    Args:
+        q: The queue to add seeded reviews to.
+        loaded: Names of the models currently loaded.
+    """
+    model = local_review.pick_reviewer(loaded, local_review.DEFAULT_CODER)
+    if model is None:
+        return
+    tasks = q.tasks()
+    open_count = sum(
+        1 for t in tasks if t.get("job") == "review" and t.get("state") in ("pending", "running")
+    )
+    room = local_review.MAX_OPEN - open_count
+    if room < 1:
+        return
+    seeds = seeded_review.load_seeds(HERE.parent.parent)
+    seed_by_id = {s.id: s for s in seeds}
+    day = datetime.date.today()
+    all_ids = {t["id"] for t in tasks}
+    pairs = seeded_review.due(
+        list(seed_by_id.keys()),
+        day,
+        all_ids,
+        room,
+    )
+    for task_id, seed_id in pairs:
+        q.add_seed_review(task_id, seed_by_id[seed_id], model, day)
 
 
 def plan_reviews(q: "Queue") -> None:
@@ -2855,6 +2965,10 @@ def plan_reviews(q: "Queue") -> None:
         loaded = shim.loaded_models()
         if not any(name in loaded for name, _repo in local_review.REVIEWERS):
             return
+        try:
+            plan_seeds(q, loaded)
+        except Exception as err:  # noqa: BLE001
+            q.log(f"planning seeds failed: {type(err).__name__}")
         by_id = _by_id(q)
         inner = work_items.not_reviewed_alone(q.root, by_id)
         alone = [task for task_id, task in by_id.items() if task_id not in inner]
@@ -3004,6 +3118,49 @@ def worker_setting(root: Path, override: int | None = None) -> tuple[int, str]:
     if 1 <= value <= WORKERS_MAX:
         return (value, "pinned")
     return (WORKERS_DEFAULT, "default")
+
+
+def seed_git(repo: Path, index: Path, *args: str, stdin: str = "") -> str:
+    """Run a git command in ``repo`` with a disposable index and fixed identity.
+
+    ``env`` is a copy of ``os.environ`` with the following overrides:
+
+    - ``GIT_INDEX_FILE`` set to ``str(index)``
+    - ``GIT_AUTHOR_NAME`` and ``GIT_COMMITTER_NAME`` both set to ``"queue"``
+    - ``GIT_AUTHOR_EMAIL`` and ``GIT_COMMITTER_EMAIL`` both set to ``"queue@localhost"``
+    - ``GIT_AUTHOR_DATE`` and ``GIT_COMMITTER_DATE`` both set to ``"2026-01-01T00:00:00Z"``
+
+    The command is ``git -C <repo>`` followed by ``*args``. ``stdin`` is passed
+    as ``input`` (default ``""``). The call never uses ``shell=True``. On failure
+    it raises ``subprocess.CalledProcessError``. The call has a 60-second timeout.
+    The returned string is the unstripped stdout.
+
+    Args:
+        repo: The repository path.
+        index: The disposable index path.
+        *args: Git subcommand and arguments.
+        stdin: Standard input for the command (default ``""``).
+
+    Returns:
+        The command's stdout unchanged.
+    """
+    env = os.environ.copy()
+    env["GIT_INDEX_FILE"] = str(index)
+    env["GIT_AUTHOR_NAME"] = "queue"
+    env["GIT_COMMITTER_NAME"] = "queue"
+    env["GIT_AUTHOR_EMAIL"] = "queue@localhost"
+    env["GIT_COMMITTER_EMAIL"] = "queue@localhost"
+    env["GIT_AUTHOR_DATE"] = "2026-01-01T00:00:00Z"
+    env["GIT_COMMITTER_DATE"] = "2026-01-01T00:00:00Z"
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+        env=env,
+    ).stdout
 
 
 def worker_count(root: Path) -> int:
