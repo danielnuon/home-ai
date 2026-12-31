@@ -832,7 +832,11 @@ class Queue:
                 )
             spec = seeded_review.review_text(task_id, change.base, seed.path)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            record = new_task(rid, parse_front("---\nid: review\n---\n"), None)
+            record = new_task(
+                rid,
+                parse_front("---\nid: review\njob: review\ndata_class: public\n---\n"),
+                None,
+            )
             record.update(
                 title=f"Review {task_id}",
                 depends_on=[],
@@ -840,7 +844,6 @@ class Queue:
                 seed=seed.id,
                 seed_day=day.isoformat(),
                 state="cancelled",
-                event="cancelled",
                 note=f"the known bug {seed.id} could not be built: {type(error).__name__}",
             )
             self.save(record, "cancelled")

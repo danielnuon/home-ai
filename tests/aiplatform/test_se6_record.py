@@ -119,6 +119,8 @@ def test_add_seed_review_public_class(tmp_path: Path) -> None:
     rid = tq.review_job.review_id("a")
     record = q.load(rid)
     assert record["class"] == "test"
+    assert record["data_class"] == "public"
+    assert record["job"] == "review"
 
 
 # ── Error paths ─────────────────────────────────────────────────────────────
@@ -145,6 +147,9 @@ def test_add_seed_review_value_error(tmp_path: Path) -> None:
     assert "ValueError" in record["note"]
     # No exception message leaked
     assert "patch changes nothing" not in record["note"]
+    assert record["job"] == "review"
+    assert record["was_private"] is False
+    assert "event" not in record
 
 
 def test_add_seed_review_called_process_error(tmp_path: Path) -> None:
@@ -165,6 +170,9 @@ def test_add_seed_review_called_process_error(tmp_path: Path) -> None:
     assert record["seed"] == seed.id
     assert "CalledProcessError" in record["note"]
     assert "patch changes nothing" not in record["note"]
+    assert record["job"] == "review"
+    assert record["was_private"] is False
+    assert "event" not in record
 
 
 def test_add_seed_review_os_error(tmp_path: Path) -> None:
@@ -184,6 +192,9 @@ def test_add_seed_review_os_error(tmp_path: Path) -> None:
     assert record["state"] == "cancelled"
     assert record["seed"] == seed.id
     assert "OSError" in record["note"]
+    assert record["job"] == "review"
+    assert record["was_private"] is False
+    assert "event" not in record
 
 
 def test_add_seed_review_no_results_file(tmp_path: Path) -> None:
