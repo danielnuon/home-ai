@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import main_heal
+import replay_items
 import work_items
 
 LIMIT = 20
@@ -190,5 +191,6 @@ def rows(root: Path, now: datetime) -> list[dict[str, str]]:
     except Exception:  # noqa: BLE001
         pass
     with contextlib.suppress(Exception):
-        found.extend(item_rows(work_items.view(root)))
+        shown = [i for i in work_items.view(root) if not replay_items.is_replay(i["id"])]
+        found.extend(item_rows(shown))
     return found[:LIMIT]

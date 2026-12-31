@@ -1215,7 +1215,7 @@ def request_rows(root: Path, tasks: list[Task]) -> list[dict[str, Any]]:
     The requirements stay as they are, because the Owner's approval names their digest. When the
     queue's key can't be trusted the notes are left empty and the items are still shown.
     """
-    rows = work_items.view(root)
+    rows = [row for row in work_items.view(root) if not replay_items.is_replay(row["id"])]
     try:
         hide = hiding(root, tasks)
     except OSError:
