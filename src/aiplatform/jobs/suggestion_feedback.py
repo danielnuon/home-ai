@@ -81,9 +81,6 @@ def feedback(days: Iterable[FeedbackDay], today: date) -> Feedback | None:
         A Feedback instance with exact sums and the slow flag, or None when
         the input is invalid.
 
-    Raises:
-        ValueError: When *today* is not a valid date or the 14 prior dates
-            cannot be represented.
     """
     window = _build_window(today)
     if window is None:
