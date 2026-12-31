@@ -10,7 +10,7 @@ from pathlib import Path
 
 from comparison_cost import slice_times
 
-__all__ = ["measured"]
+__all__ = ["main", "measured", "summarize"]
 
 _ERR = "incomplete comparison evidence"
 
@@ -34,7 +34,7 @@ def _validate_groups(
     for key, vals in groups.items():
         if not isinstance(key, str) or not key.strip():
             raise ValueError(_ERR)
-        if isinstance(vals, str):
+        if not isinstance(vals, (list, tuple)):
             raise ValueError(_ERR)
         if not vals:
             raise ValueError(_ERR)
@@ -56,7 +56,7 @@ def _validate_attempts(
     Raises:
         ValueError: On any validation failure.
     """
-    if set(attempts.keys()) != all_ids:
+    if not isinstance(attempts, Mapping) or set(attempts) != all_ids:
         raise ValueError(_ERR)
     for count in attempts.values():
         if isinstance(count, bool) or not isinstance(count, int):
@@ -109,15 +109,16 @@ def _filter_and_validate_rows(
     seen: set[tuple[str, int]] = set()
     filtered: list[Mapping[str, object]] = []
     for row in rows:
-        rid = row.get("id")
-        if rid is None or not isinstance(rid, str) or rid not in all_ids:
+        if not isinstance(row, Mapping) or not isinstance(row.get("id"), str):
+            raise ValueError(_ERR)
+        if row["id"] not in all_ids:
             continue
         _check_row(row, all_ids, attempts, seen)
         filtered.append(row)
 
-    for tid, count in attempts.items():
-        if len({p for p in seen if p[0] == tid}) != count:
-            raise ValueError(_ERR)
+    # Every pair is distinct and within its task's count, so equal totals mean no gap.
+    if len(seen) != sum(attempts.values()):
+        raise ValueError(_ERR)
 
     return filtered
 
@@ -195,8 +196,16 @@ def _validate_aggregate(result: dict) -> None:
         raise ValueError("keep_lifecycle must be bool")
 
 
+def _finite(text: str) -> float:
+    """Refuse NaN, Infinity and a number too large for a float, in any field."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("not a finite number")
+    return value
+
+
 def _parse_json(text: str) -> dict:
-    """Parse JSON with duplicate-key detection via object_pairs_hook."""
+    """Parse JSON that repeats no key and holds only finite numbers."""
 
     def _hook(pairs):
         seen: set[str] = set()
@@ -208,7 +217,7 @@ def _parse_json(text: str) -> dict:
             result[key] = value
         return result
 
-    return json.loads(text, object_pairs_hook=_hook)
+    return json.loads(text, object_pairs_hook=_hook, parse_float=_finite, parse_constant=_finite)
 
 
 def summarize(text: str) -> dict[str, object]:
@@ -255,7 +264,7 @@ def summarize(text: str) -> dict[str, object]:
             "keep_lifecycle": result["keep_lifecycle"],
         }
 
-    except (ValueError, TypeError, OverflowError, json.JSONDecodeError, KeyError):
+    except (ValueError, TypeError, OverflowError, KeyError, RecursionError):
         raise ValueError("invalid comparison report") from None
 
 
@@ -271,7 +280,7 @@ def _check_top_level(data: dict) -> None:
 def _check_version(data: dict) -> None:
     """Validate version is exactly int 1."""
     version = data["version"]
-    if isinstance(version, bool) or version != 1:
+    if type(version) is not int or version != 1:
         raise ValueError("version must be int 1")
 
 
