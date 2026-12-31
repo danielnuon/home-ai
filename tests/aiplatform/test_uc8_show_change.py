@@ -1,67 +1,44 @@
 """Show one change with its note text (spec v2 7.1, uc8)."""
 
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
-
-import pytest
 
 from aiplatform.aivault import changes
 from aiplatform.aivault.service import VaultService
 from aiplatform.tool_server.identity import DataClass
-from aiplatform.vault.layout import SUBDIRS, class_dir
-
-BRAIN, TOOLS, OTHER = 466, 462, 0
-TODAY = date(2026, 12, 18)
+from aiplatform.vault.layout import class_dir
+from tests.aiplatform.test_aivault_service import BRAIN, OTHER, TOOLS, _note, vault  # noqa: F401
 
 
-def _note(note_type: str, area: str, title: str, **extra: str) -> str:
-    lines = [f"type: {note_type}", f"area: {area}", *(f"{k}: {v}" for k, v in extra.items())]
-    return "---\n" + "\n".join(lines) + f"\n---\n\n# {title}\n\nBody of {title}.\n"
+def _change(service: VaultService, change_id: str, proof: str | None = None) -> dict:
+    return service.handle(BRAIN, {"op": "brain.change", "change": change_id, "proof": proof})
 
 
-@pytest.fixture
-def vault(tmp_path: Path) -> VaultService:
-    """A vault with one public, one internal and one restricted project, indexed."""
-    for cls in DataClass:
-        for sub in SUBDIRS[cls]:
-            (class_dir(tmp_path, cls) / sub).mkdir(parents=True)
-    (tmp_path / "_system").mkdir()
-    pub = class_dir(tmp_path, DataClass.PUBLIC) / "projects" / "site.md"
-    pub.write_text(_note("project", "side-projects", "Site", status="active"))
-    home = class_dir(tmp_path, DataClass.INTERNAL) / "projects" / "roof.md"
-    home.write_text(_note("project", "home-yard", "Roof", status="active", due="2026-12-10"))
-    tax = class_dir(tmp_path, DataClass.RESTRICTED) / "projects" / "taxes.md"
-    tax.write_text(
-        _note("project", "finances", "Secret tax plan", status="active", due="2026-12-01")
-    )
-    service = VaultService(tmp_path, BRAIN, TOOLS, today=lambda: TODAY)
-    assert set(service.refresh()) == set(DataClass)
-    return service
+def _undo(service: VaultService, change_id: str, proof: str | None = None) -> dict:
+    return service.handle(BRAIN, {"op": "brain.undo", "change": change_id, "proof": proof})
 
 
-def _change(vault: VaultService, change_id: str, proof: str | None = None) -> dict:
-    return vault.handle(BRAIN, {"op": "brain.change", "change": change_id, "proof": proof})
+def _file(service: VaultService, cap: dict) -> str:
+    """The captured note's text on disk."""
+    return (class_dir(service.root, DataClass.INTERNAL) / cap["rel"]).read_text()
 
 
-def _undo(vault: VaultService, change_id: str, proof: str | None = None) -> dict:
-    return vault.handle(BRAIN, {"op": "brain.undo", "change": change_id, "proof": proof})
+def _changes(service: VaultService) -> list[dict]:
+    return service.handle(BRAIN, {"op": "brain.changes"})["changes"]
 
 
-def _changes(vault: VaultService) -> list[dict]:
-    return vault.handle(BRAIN, {"op": "brain.changes"})["changes"]
+def _capture(service: VaultService, cls: str, area: str, text: str) -> dict:
+    return service.handle(BRAIN, {"op": "brain.capture", "cls": cls, "area": area, "text": text})
 
 
-def _capture(vault: VaultService, cls: str, area: str, text: str) -> dict:
-    return vault.handle(BRAIN, {"op": "brain.capture", "cls": cls, "area": area, "text": text})
-
-
-def test_capture_note_text(vault: VaultService) -> None:
+def test_capture_note_text(vault: VaultService) -> None:  # noqa: F811
     """A captured note shows as added with before=None, after and current equal, edited=False."""
     text = "Hello note body.\n"
     cap = _capture(vault, "internal", "home-yard", text)
     assert cap["ok"]
-    after_text = cap["_content"]
+    after_text = _file(vault, cap)
 
     resp = _changes(vault)
     change_id = resp[0]["id"]
@@ -76,13 +53,13 @@ def test_capture_note_text(vault: VaultService) -> None:
     assert note["edited"] is False
 
 
-def test_edit_and_restore(vault: VaultService) -> None:
+def test_edit_and_restore(vault: VaultService) -> None:  # noqa: F811
     """Editing the note by hand makes edited=True; restoring it makes edited=False."""
     text = "Original body.\n"
     cap = _capture(vault, "internal", "home-yard", text)
     assert cap["ok"]
     rel = cap["rel"]
-    after_text = cap["_content"]
+    after_text = _file(vault, cap)
 
     resp = _changes(vault)
     change_id = resp[0]["id"]
@@ -111,7 +88,7 @@ def test_edit_and_restore(vault: VaultService) -> None:
     assert note["edited"] is False
 
 
-def test_remove_file(vault: VaultService) -> None:
+def test_remove_file(vault: VaultService) -> None:  # noqa: F811
     """Removing the note file makes current=None and edited=True."""
     text = "Body to remove.\n"
     cap = _capture(vault, "internal", "home-yard", text)
@@ -133,13 +110,14 @@ def test_remove_file(vault: VaultService) -> None:
     assert note["edited"] is True
 
 
-def test_undo_capture(vault: VaultService) -> None:
+def test_undo_capture(vault: VaultService) -> None:  # noqa: F811
     """Undoing a capture makes it undone with current=None, edited=False.
     The undo itself is removed with before=text, after=None.
     """
     text = "Body to undo.\n"
     cap = _capture(vault, "internal", "home-yard", text)
     assert cap["ok"]
+    whole = _file(vault, cap)
 
     resp = _changes(vault)
     change_id = resp[0]["id"]
@@ -169,11 +147,11 @@ def test_undo_capture(vault: VaultService) -> None:
     note = result["notes"][0]
     assert note["change"] == "removed"
     # before is the full note content (with front matter), not just the body text
-    assert note["before"] == cap["_content"]
+    assert note["before"] == whole
     assert note["after"] is None
 
 
-def test_symlink_outside_vault(vault: VaultService) -> None:
+def test_symlink_outside_vault(vault: VaultService, tmp_path: Path) -> None:  # noqa: F811
     """A note replaced by a symlink to outside the vault: current=None, edited=True."""
     text = "Body for symlink test.\n"
     cap = _capture(vault, "internal", "home-yard", text)
@@ -185,13 +163,17 @@ def test_symlink_outside_vault(vault: VaultService) -> None:
 
     # Replace the note with a symlink to a file outside the vault
     note_path = class_dir(vault.root, DataClass.INTERNAL) / rel
-    outside_file = vault.root / "outside.txt"
+    outside_file = tmp_path / "outside.txt"
     outside_file.write_text("outside text\n")
     note_path.unlink()
     note_path.symlink_to(outside_file)
 
+    # A note that can't be read has no path in the list, so its change needs the passkey
+    assert _change(vault, change_id)["error"] == "step_up_required"
+    vault.redeem_view_proof = lambda proof: proof == "good"
+
     # Show: current is None (read_note raises ChangeError for links), edited=True
-    result = _change(vault, change_id)
+    result = _change(vault, change_id, "good")
     assert result["ok"]
     note = result["notes"][0]
     assert note["current"] is None
@@ -201,7 +183,7 @@ def test_symlink_outside_vault(vault: VaultService) -> None:
     assert "outside text" not in answer_text
 
 
-def test_restricted_step_up(vault: VaultService) -> None:
+def test_restricted_step_up(vault: VaultService) -> None:  # noqa: F811
     """Restricted changes require proof: no proof or refused proof -> step_up_required."""
     # Capture an internal note first
     cap = _capture(vault, "internal", "home-yard", "Internal note text.\n")
@@ -235,7 +217,7 @@ def test_restricted_step_up(vault: VaultService) -> None:
     assert result["error"] == "step_up_required"
 
 
-def test_restricted_read_note_not_called_without_proof(vault: VaultService) -> None:
+def test_restricted_read_note_not_called_without_proof(vault: VaultService) -> None:  # noqa: F811
     """Without a proof for a restricted change, read_note should not be called."""
     # Create a restricted note file, then commit a removal change
     restricted_note = class_dir(vault.root, DataClass.RESTRICTED) / "projects" / "secret2.md"
@@ -255,7 +237,7 @@ def test_restricted_read_note_not_called_without_proof(vault: VaultService) -> N
         assert result["error"] == "step_up_required"
 
 
-def test_restricted_good_proof(vault: VaultService) -> None:
+def test_restricted_good_proof(vault: VaultService) -> None:  # noqa: F811
     """A restricted change with a good proof shows the text."""
     # Capture an internal note first
     cap = _capture(vault, "internal", "home-yard", "Internal note text.\n")
@@ -285,38 +267,85 @@ def test_restricted_good_proof(vault: VaultService) -> None:
     assert note["edited"] is True
 
 
-def test_tools_other_jobs_uid_forbidden(vault: VaultService) -> None:
+def test_tools_other_jobs_uid_forbidden(vault: VaultService) -> None:  # noqa: F811
     """TOOLS, OTHER and a jobs_uid get forbidden for brain.change."""
     # TOOLS
-    result = vault.handle(
-        TOOLS, {"op": "brain.change", "change": "chg-00000000-000000-000000000000"}
-    )
+    result = vault.handle(TOOLS, {"op": "brain.change", "change": "chg-20260101-000000-000000"})
     assert not result["ok"]
     assert result["error"] == "forbidden"
 
     # OTHER
-    result = vault.handle(
-        OTHER, {"op": "brain.change", "change": "chg-00000000-000000-000000000000"}
-    )
+    result = vault.handle(OTHER, {"op": "brain.change", "change": "chg-20260101-000000-000000"})
     assert not result["ok"]
     assert result["error"] == "forbidden"
 
 
-def test_unknown_id_refused(vault: VaultService) -> None:
+def test_jobs_forbidden(vault: VaultService) -> None:  # noqa: F811
+    """The queue's jobs may not see a change either."""
+    vault.jobs_uid = 999
+    assert vault.handle(999, {"op": "brain.change", "change": "x"})["error"] == "forbidden"
+
+
+def test_hidden_area_needs_the_passkey(vault: VaultService) -> None:  # noqa: F811
+    """A change listed without its path shows neither path nor text without a proof.
+
+    That holds for the older change too, from before the note was put in a restricted area.
+    """
+    seen, hidden = _note("note", "home-yard", "Plan"), _note("note", "health", "Plan")
+    rel = "notes/plan.md"
+    steps = ((None, seen), (seen, hidden), (hidden, None))
+    for second, (before, after) in enumerate(steps):
+        changes.commit(
+            vault.root,
+            DataClass.INTERNAL,
+            (changes.Edit(rel, before, after),),
+            actor="owner",
+            kind="edit",
+            now=datetime(2030, 1, 1, 0, 0, second, tzinfo=UTC),
+        )
+        if second == 0:
+            assert _change(vault, _changes(vault)[0]["id"])["notes"][0]["after"] == seen
+    vault.redeem_view_proof = lambda proof: proof == "good"
+    listed = _changes(vault)
+    assert len(listed) == 3
+    for change in listed:
+        for proof in (None, "wrong"):
+            refused = _change(vault, change["id"], proof)
+            assert refused["error"] == "step_up_required"
+            assert "lan" not in str(refused)
+    shown = _change(vault, listed[-1]["id"], "good")
+    assert shown["notes"][0]["rel"] == rel
+    assert shown["notes"][0]["after"] == seen
+
+
+def test_started_change(vault: VaultService) -> None:  # noqa: F811
+    """A change a crash cut off may have been made or not; both count as untouched."""
+    cap = _capture(vault, "internal", "home-yard", "Words.\n")
+    [change] = changes.recent(vault.root, [DataClass.INTERNAL])
+    changes.save(vault.root, replace(change, state="started"))
+    assert _change(vault, change.id)["notes"][0]["edited"] is False
+    path = class_dir(vault.root, DataClass.INTERNAL) / cap["rel"]
+    path.write_text("Other.\n")
+    assert _change(vault, change.id)["notes"][0]["edited"] is True
+    path.unlink()
+    assert _change(vault, change.id)["notes"][0]["edited"] is False
+
+
+def test_unknown_id_refused(vault: VaultService) -> None:  # noqa: F811
     """An unknown change id returns refused."""
-    result = _change(vault, "chg-00000000-000000-000000000000")
+    result = _change(vault, "chg-20260101-000000-000000")
     assert not result["ok"]
     assert result["error"] == "refused"
 
 
-def test_number_as_change_bad_request(vault: VaultService) -> None:
+def test_number_as_change_bad_request(vault: VaultService) -> None:  # noqa: F811
     """A number as change returns bad_request."""
     result = vault.handle(BRAIN, {"op": "brain.change", "change": 123})
     assert not result["ok"]
     assert result["error"] == "bad_request"
 
 
-def test_no_audit_line(vault: VaultService) -> None:
+def test_no_audit_line(vault: VaultService) -> None:  # noqa: F811
     """brain.change leaves no audit line."""
     # Capture a note
     cap = _capture(vault, "internal", "home-yard", "Audit test\n")

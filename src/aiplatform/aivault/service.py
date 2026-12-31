@@ -186,6 +186,11 @@ def _hidden_edit(root: Path, cls: DataClass, edit: changes.Edit) -> bool:
     return any(_hidden_text(cls, edit.rel, text) for text in (edit.before, edit.after, today))
 
 
+def _how(edit: changes.Edit) -> str:
+    """What an edit did to its note."""
+    return "added" if edit.before is None else "removed" if edit.after is None else "changed"
+
+
 def _changed_notes(root: Path, found: list[changes.Change]) -> list[list[Json]]:
     """For each change, newest first, which notes it touched and how, never their text.
 
@@ -202,11 +207,9 @@ def _changed_notes(root: Path, found: list[changes.Change]) -> list[list[Json]]:
         )
         if hide:
             hidden |= paths
-        rows: list[Json] = []
-        for edit in change.edits:
-            how = "added" if edit.before is None else "removed" if edit.after is None else "changed"
-            rows.append({"rel": "" if hide else edit.rel, "change": how})
-        answer.append(rows)
+        answer.append(
+            [{"rel": "" if hide else edit.rel, "change": _how(edit)} for edit in change.edits]
+        )
     return answer
 
 
@@ -680,13 +683,35 @@ class VaultService:
             ]
         }
 
-    def brain_change(self, request: Json) -> Json:
-        """Show one change with its note text."""
+    def _load_change(self, request: Json) -> changes.Change:
+        """The change a request names, after the passkey check for a restricted one."""
+        change_id = _text(request, "change", 64)
         try:
-            change = self._load_change(request)
+            change = changes.load(self.root, change_id)
         except changes.ChangeError as exc:
             raise Refusal("refused", str(exc)) from None
-        notes = self._change_notes(change)
+        if change.cls not in BRAIN_CLASSES and not self.stepped_up(request.get("proof")):
+            raise Refusal("step_up_required", "restricted notes need a passkey step-up")
+        return change
+
+    def _nameless(self, change: changes.Change) -> bool:
+        """Whether ``brain.changes`` keeps this change's paths back."""
+        newer = [c for c in changes.recent(self.root, BRAIN_CLASSES) if c.id > change.id]
+        rows = _changed_notes(self.root, [*newer, change])[-1]
+        return any(not row["rel"] for row in rows)
+
+    def brain_change(self, request: Json) -> Json:
+        """One change with its notes' text before, after and today.
+
+        A change that ``brain.changes`` lists without paths needs the passkey like a restricted one.
+        """
+        change = self._load_change(request)
+        if (
+            change.cls in BRAIN_CLASSES
+            and self._nameless(change)
+            and not self.stepped_up(request.get("proof"))
+        ):
+            raise Refusal("step_up_required", "restricted notes need a passkey step-up")
         return {
             "id": change.id,
             "at": change.at,
@@ -696,82 +721,31 @@ class VaultService:
             "state": change.state,
             "action": change.action,
             "undoes": change.undoes,
-            "notes": notes,
+            "notes": [self._edit_with_text(change, edit) for edit in change.edits],
         }
 
-    def _change_notes(self, change: changes.Change) -> list[Json]:
-        """Build note dicts with current text for each edit of a change.
-
-        Args:
-            change: The change to describe.
-
-        Returns:
-            One dict per edit with rel, change, before, after, current, edited.
-        """
-        notes: list[Json] = []
-        for edit in change.edits:
-            how = "added" if edit.before is None else "removed" if edit.after is None else "changed"
-            current: str | None = None
-            edited: bool = False
-            try:
-                current = changes.read_note(self.root, change.cls, edit.rel)
-            except (changes.ChangeError, OSError):
-                current = None
-                edited = True
-            if not edited:
-                if change.state == "done":
-                    edited = current != edit.after
-                elif change.state in ("started", "undone"):
-                    edited = current not in (edit.before, edit.after)
-            notes.append(
-                {
-                    "rel": edit.rel,
-                    "change": how,
-                    "before": edit.before,
-                    "after": edit.after,
-                    "current": current,
-                    "edited": edited,
-                }
-            )
-        return notes
-
-    def _load_change(self, request: Json) -> changes.Change:
-        """Load a change record and check the passkey for restricted changes.
-
-        Args:
-            request: The request dict with a ``change`` key holding the change id.
-
-        Returns:
-            The loaded change.
-
-        Raises:
-            Refusal: If the change is restricted and the step-up failed.
-        """
-        change_id = request.get("change")
-        if not isinstance(change_id, str):
-            raise Refusal("bad_request", "change must be a string.")
-        change = changes.load(self.root, change_id)
-        if change.cls == DataClass.RESTRICTED and not self.stepped_up(request.get("proof")):
-            raise Refusal("step_up_required", "restricted notes need a passkey step-up")
-        return change
+    def _edit_with_text(self, change: changes.Change, edit: changes.Edit) -> Json:
+        """One edit with its texts, and whether the note is not what the change left."""
+        current: str | None = None
+        try:
+            current = changes.read_note(self.root, change.cls, edit.rel)
+        except (changes.ChangeError, OSError):
+            edited = True
+        else:
+            left = (edit.after,) if change.state == "done" else (edit.before, edit.after)
+            edited = current not in left
+        return {
+            "rel": edit.rel,
+            "change": _how(edit),
+            "before": edit.before,
+            "after": edit.after,
+            "current": current,
+            "edited": edited,
+        }
 
     def brain_undo(self, request: Json) -> Json:
-        """Take back one change to notes.
-
-        Args:
-            request: The request dict with a ``change`` key holding the change id.
-
-        Returns:
-            A dict with ``change``, ``cls``, and ``notes``.
-
-        Raises:
-            Refusal: If the change is restricted and the step-up failed, or the undo
-                is refused because the note was edited.
-        """
-        try:
-            change = self._load_change(request)
-        except changes.ChangeError as exc:
-            raise Refusal("refused", str(exc)) from None
+        """Take back one change to notes, which is itself a change that can be undone."""
+        change = self._load_change(request)
         try:
             new = changes.undo(self.root, change.id, actor="owner", now=datetime.now(UTC))
         except changes.ChangeError as exc:
@@ -785,22 +759,8 @@ class VaultService:
         }
 
     def brain_forget(self, request: Json) -> Json:
-        """Remove one change record and its text.
-
-        Args:
-            request: The request dict with a ``change`` key holding the change id.
-
-        Returns:
-            A dict with ``change``.
-
-        Raises:
-            Refusal: If the change is restricted and the step-up failed, or the
-                record can't be found.
-        """
-        try:
-            change = self._load_change(request)
-        except changes.ChangeError as exc:
-            raise Refusal("refused", str(exc)) from None
+        """Remove one change's record and the text in it; the notes stay as they are."""
+        change = self._load_change(request)
         try:
             changes.forget(self.root, change.id)
         except changes.ChangeError as exc:
@@ -867,7 +827,7 @@ class VaultService:
                 rel = f"captures/{day}-{stem[:60].rstrip('-')}-{secrets.token_hex(3)}.md"
                 try:
                     _create(self.root, cls, rel, content)
-                    return {"rel": rel, "cls": cls.name.lower(), "_content": content}
+                    return {"rel": rel, "cls": cls.name.lower()}
                 except FileExistsError:
                     continue
         raise Refusal("refused", "Could not pick a free name; try again.")

@@ -1,57 +1,25 @@
 """Undo and forget changes (spec v2 7.1, uc5)."""
 
-from datetime import date
-from pathlib import Path
-
-import pytest
-
 from aiplatform.aivault import changes
 from aiplatform.aivault.service import VaultService
 from aiplatform.tool_server.identity import DataClass
-from aiplatform.vault.layout import SUBDIRS, class_dir
-
-BRAIN, TOOLS, OTHER = 466, 462, 0
-TODAY = date(2026, 12, 18)
+from aiplatform.vault.layout import class_dir
+from tests.aiplatform.test_aivault_service import BRAIN, OTHER, TOOLS, vault  # noqa: F401
 
 
-def _note(note_type: str, area: str, title: str, **extra: str) -> str:
-    lines = [f"type: {note_type}", f"area: {area}", *(f"{k}: {v}" for k, v in extra.items())]
-    return "---\n" + "\n".join(lines) + f"\n---\n\n# {title}\n\nBody of {title}.\n"
+def _undo(service: VaultService, change_id: str, proof: str | None = None) -> dict:
+    return service.handle(BRAIN, {"op": "brain.undo", "change": change_id, "proof": proof})
 
 
-@pytest.fixture
-def vault(tmp_path: Path) -> VaultService:
-    """A vault with one public, one internal and one restricted project, indexed."""
-    for cls in DataClass:
-        for sub in SUBDIRS[cls]:
-            (class_dir(tmp_path, cls) / sub).mkdir(parents=True)
-    (tmp_path / "_system").mkdir()
-    pub = class_dir(tmp_path, DataClass.PUBLIC) / "projects" / "site.md"
-    pub.write_text(_note("project", "side-projects", "Site", status="active"))
-    home = class_dir(tmp_path, DataClass.INTERNAL) / "projects" / "roof.md"
-    home.write_text(_note("project", "home-yard", "Roof", status="active", due="2026-12-10"))
-    tax = class_dir(tmp_path, DataClass.RESTRICTED) / "projects" / "taxes.md"
-    tax.write_text(
-        _note("project", "finances", "Secret tax plan", status="active", due="2026-12-01")
-    )
-    service = VaultService(tmp_path, BRAIN, TOOLS, today=lambda: TODAY)
-    assert set(service.refresh()) == set(DataClass)
-    return service
+def _forget(service: VaultService, change_id: str, proof: str | None = None) -> dict:
+    return service.handle(BRAIN, {"op": "brain.forget", "change": change_id, "proof": proof})
 
 
-def _undo(vault: VaultService, change_id: str, proof: str | None = None) -> dict:
-    return vault.handle(BRAIN, {"op": "brain.undo", "change": change_id, "proof": proof})
+def _changes(service: VaultService) -> list[dict]:
+    return service.handle(BRAIN, {"op": "brain.changes"})["changes"]
 
 
-def _forget(vault: VaultService, change_id: str, proof: str | None = None) -> dict:
-    return vault.handle(BRAIN, {"op": "brain.forget", "change": change_id, "proof": proof})
-
-
-def _changes(vault: VaultService) -> list[dict]:
-    return vault.handle(BRAIN, {"op": "brain.changes"})["changes"]
-
-
-def test_undo_a_capture_and_list(vault: VaultService) -> None:
+def test_undo_a_capture_and_list(vault: VaultService) -> None:  # noqa: F811
     """Capture a note, list it, undo it by its id: the note is gone, and the list shows an
     undo and an undone capture.
     """
@@ -88,7 +56,7 @@ def test_undo_a_capture_and_list(vault: VaultService) -> None:
     assert "undone" in states
 
 
-def test_undo_restricted_without_proof(vault: VaultService) -> None:
+def test_undo_restricted_without_proof(vault: VaultService) -> None:  # noqa: F811
     """A restricted draft from TOOLS is not in the list. Undoing it without a proof, and with a
     proof the gate refuses, gives step_up_required and the draft stays; with a good proof
     (redeem_view_proof returning True) it is gone.
@@ -149,7 +117,7 @@ def test_undo_restricted_without_proof(vault: VaultService) -> None:
     assert not draft_path.exists()
 
 
-def test_forget_change(vault: VaultService) -> None:
+def test_forget_change(vault: VaultService) -> None:  # noqa: F811
     """brain.forget: the change leaves the list, the note stays, and undoing it is refused.
     A restricted one needs the proof.
     """
@@ -183,23 +151,41 @@ def test_forget_change(vault: VaultService) -> None:
     assert not undo_resp["ok"]
     assert undo_resp["error"] == "refused"
 
-    # Restricted forget needs proof
-    vault.redeem_view_proof = lambda p: False
 
-    # Get a restricted change
-    all_changes = changes.recent(vault.root, list(DataClass), limit=50)
-    restricted_change = None
-    for c in all_changes:
-        if c.cls == DataClass.RESTRICTED:
-            restricted_change = c
-            break
-    if restricted_change:
-        result = _forget(vault, restricted_change.id)
-        assert not result["ok"]
-        assert result["error"] == "step_up_required"
+def test_forget_restricted_needs_proof(vault: VaultService) -> None:  # noqa: F811
+    """A restricted record stays until a good proof; the draft itself stays after that too."""
+    asked = {"op": "job.draft", "cls": "restricted", "name": "secret.md", "text": "Secret text"}
+    draft = vault.handle(TOOLS, asked)
+    [change] = changes.recent(vault.root, [DataClass.RESTRICTED])
+    vault.redeem_view_proof = lambda proof: proof == "good"
+    for proof in (None, "wrong"):
+        assert _forget(vault, change.id, proof)["error"] == "step_up_required"
+    assert changes.recent(vault.root, [DataClass.RESTRICTED]) == [change]
+    assert _forget(vault, change.id, "good") == {"ok": True, "change": change.id}
+    assert changes.recent(vault.root, [DataClass.RESTRICTED]) == []
+    assert (class_dir(vault.root, DataClass.RESTRICTED) / draft["rel"]).exists()
 
 
-def test_forbidden_for_non_brain(vault: VaultService) -> None:
+def test_a_disk_error_and_a_long_id(vault: VaultService, monkeypatch) -> None:  # noqa: F811, ANN001
+    """A disk error is a fixed sentence without its path, and an id has a length limit."""
+    vault.handle(
+        BRAIN, {"op": "brain.capture", "cls": "internal", "area": "home-yard", "text": "Gutter"}
+    )
+    change_id = _changes(vault)[0]["id"]
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise OSError("/secret/path")
+
+    monkeypatch.setattr(changes, "undo", broken)
+    assert _undo(vault, change_id) == {
+        "ok": False,
+        "error": "refused",
+        "message": "The Mac couldn't write the note. Try again.",
+    }
+    assert _undo(vault, "x" * 65)["error"] == "too_large"
+
+
+def test_forbidden_for_non_brain(vault: VaultService) -> None:  # noqa: F811
     """TOOLS, OTHER and a jobs_uid get forbidden for both."""
     # TOOLS
     assert vault.handle(TOOLS, {"op": "brain.undo", "change": "x"})["error"] == "forbidden"
@@ -215,7 +201,7 @@ def test_forbidden_for_non_brain(vault: VaultService) -> None:
     assert vault.handle(999, {"op": "brain.forget", "change": "x"})["error"] == "forbidden"
 
 
-def test_refused_and_bad_request(vault: VaultService) -> None:
+def test_refused_and_bad_request(vault: VaultService) -> None:  # noqa: F811
     """A note edited by hand after the change: refused, and the edit stays. An unknown id:
     refused. A number as change: bad_request.
     """
@@ -243,7 +229,7 @@ def test_refused_and_bad_request(vault: VaultService) -> None:
     assert note_path.read_text().startswith("# Edited")
 
     # Unknown id
-    result = _undo(vault, "chg-00000000-000000-000000000000")
+    result = _undo(vault, "chg-20260101-000000-000000")
     assert not result["ok"]
     assert result["error"] == "refused"
 
@@ -253,7 +239,7 @@ def test_refused_and_bad_request(vault: VaultService) -> None:
     assert result["error"] == "bad_request"
 
 
-def test_audit_lines_for_undo_and_refused(vault: VaultService) -> None:
+def test_audit_lines_for_undo_and_refused(vault: VaultService) -> None:  # noqa: F811
     """An undo leaves one audit line with the change id and no path or text; a refused one too."""
     # Capture a note
     cap = vault.handle(
