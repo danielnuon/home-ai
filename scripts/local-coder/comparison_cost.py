@@ -215,3 +215,113 @@ def attempt_cost(
         return _compute_cost(ids, rows)
     except (ValueError, TypeError, OverflowError) as _exc:
         raise ValueError("invalid attempt cost") from None
+
+
+def _validate_slice_id(slice_id: object) -> str:
+    """Return *slice_id* if it is a nonblank string, else raise.
+
+    Args:
+        slice_id: The value to validate.
+
+    Returns:
+        The validated string.
+
+    Raises:
+        ValueError: If *slice_id* is not a nonblank string.
+    """
+    if not isinstance(slice_id, str) or not slice_id.strip():
+        raise ValueError("invalid slice costs")
+    return slice_id
+
+
+def _validate_row_id(row: Mapping[str, object]) -> str:
+    """Return the row's id if valid, else raise.
+
+    Args:
+        row: A row mapping.
+
+    Returns:
+        The validated row id string.
+
+    Raises:
+        ValueError: If row is not a mapping or id is missing/blank.
+    """
+    if not isinstance(row, Mapping):
+        raise ValueError("invalid slice costs")
+    row_id = row.get("id")
+    if row_id is None or not isinstance(row_id, str) or not row_id.strip():
+        raise ValueError("invalid slice costs")
+    return row_id
+
+
+def slice_times(
+    groups: Mapping[str, Collection[str]],
+    rows: Iterable[Mapping[str, object]],
+) -> dict[str, tuple[float, float]]:
+    """Compute per-slice model and wall seconds from all attempts.
+
+    Aggregates attempt rows across multiple slices defined by *groups*,
+    calling ``attempt_cost`` per slice.  Returns one (model_seconds,
+    wall_seconds) tuple per slice, including every retry.
+
+    Args:
+        groups: A nonempty mapping from slice id to a collection of
+            distinct task ids belonging to that slice.  Each task id
+            must appear in exactly one slice.  Slice ids must be
+            nonblank strings.
+        rows: An iterable of row mappings.  Only rows whose ``id``
+            matches a task id in *groups* are retained; others are
+            skipped.
+
+    Returns:
+        A mapping from slice id to ``(model_seconds, wall_seconds)``.
+
+    Raises:
+        ValueError: If *groups* is not a mapping, is empty, contains
+            blank or non-string keys, has duplicate task ids across
+            slices, has invalid task-id collections, a row is missing
+            or malformed, or a computed value is non-finite.
+    """
+    try:
+        return _slice_times_impl(groups, rows)
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError("invalid slice costs") from None
+
+
+def _slice_times_impl(
+    groups: Mapping[str, Collection[str]],
+    rows: Iterable[Mapping[str, object]],
+) -> dict[str, tuple[float, float]]:
+    """Internal implementation of slice_times without error wrapping."""
+    if not isinstance(groups, Mapping):
+        raise ValueError("invalid slice costs")
+    if not groups:
+        raise ValueError("invalid slice costs")
+
+    # Validate slice ids and task ids, collect all valid task ids
+    all_task_ids: set[str] = set()
+    task_to_slice: dict[str, str] = {}
+    validated_groups: dict[str, set[str]] = {}
+    for slice_id, task_ids in groups.items():
+        sid = _validate_slice_id(slice_id)
+        validated_ids = _validate_ids(task_ids)
+        for tid in validated_ids:
+            if tid in all_task_ids:
+                raise ValueError("invalid slice costs")
+            all_task_ids.add(tid)
+            task_to_slice[tid] = sid
+        validated_groups[sid] = validated_ids
+
+    # Partition rows by slice
+    slice_rows: dict[str, list[Mapping[str, object]]] = {sid: [] for sid in validated_groups}
+    for row in rows:
+        row_id = _validate_row_id(row)
+        if row_id in all_task_ids:
+            slice_rows[task_to_slice[row_id]].append(row)
+
+    # Compute cost per slice
+    result: dict[str, tuple[float, float]] = {}
+    for slice_id, task_ids in validated_groups.items():
+        result[slice_id] = attempt_cost(task_ids, slice_rows[slice_id])
+
+    return result
