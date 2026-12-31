@@ -23,7 +23,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from aiplatform.personal.figures import BudgetLine, Figure, budget_vs_actual, net_worth
+from aiplatform.personal.figures import (
+    BudgetLine,
+    Figure,
+    budget_vs_actual,
+    counted_rows,
+    net_worth,
+)
 from aiplatform.personal.monthly import budgets_for, month_end
 
 TRANSFER = "transfer"
@@ -179,9 +185,7 @@ def months_ending(month: str, count: int) -> tuple[str, ...]:
 def cash_flow(conn: sqlite3.Connection, principal: str, month: str) -> CashFlow:
     """Money in and out of the principal's accounts in ``month``, as `CashFlow` documents.
 
-    Rows: ``transactions`` joined to ``accounts`` where ``accounts.principal = principal``,
-    ``date`` starts with ``month + "-"``, ``inter_principal_link IS NULL`` and the category is
-    NULL or not ``TRANSFER`` case-insensitively. Select with SQL; add in Python.
+    Rows: ``figures.counted_rows``, so moves between the principal's own accounts are neither.
 
     Args:
         conn: The restricted store (row factory ``sqlite3.Row``).
@@ -191,18 +195,7 @@ def cash_flow(conn: sqlite3.Connection, principal: str, month: str) -> CashFlow:
     Returns:
         The month's flow; zero figures with no sources when nothing moved.
     """
-    rows = conn.execute(
-        """
-        SELECT t.id, t.amount_cents
-        FROM transactions t
-        JOIN accounts a ON a.id = t.account_id
-        WHERE a.principal = ?
-          AND t.date LIKE ? || '-%'
-          AND t.inter_principal_link IS NULL
-          AND (t.category IS NULL OR UPPER(t.category) != 'TRANSFER')
-        """,
-        (principal, month),
-    ).fetchall()
+    rows = counted_rows(conn, principal, month)
 
     in_cents = 0
     out_cents = 0

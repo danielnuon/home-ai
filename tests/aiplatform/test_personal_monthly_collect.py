@@ -47,18 +47,19 @@ class TestUncategorized:
     """Test 2: uncategorized count."""
 
     def test_uncategorized(self, r):
-        """Two NULL-category in Nov, one categorized, one in Oct, one linked pair: 2."""
+        """Two unsorted payments in Nov; sorted, October, linked and money in don't count: 2."""
         acct = account(r, "me", "acct-x")
 
         # Two NULL-category transactions in November
-        txn(r, acct, "2026-11-01", 100, category=None)
-        txn(r, acct, "2026-11-15", 200, category=None)
+        txn(r, acct, "2026-11-01", -100, category=None)
+        txn(r, acct, "2026-11-15", -200, category=None)
+        txn(r, acct, "2026-11-16", 250, category=None)
 
         # One categorized transaction in November
-        txn(r, acct, "2026-11-10", 300, category="Food")
+        txn(r, acct, "2026-11-10", -300, category="Food")
 
         # One NULL-category on 2026-10-31 (outside November)
-        txn(r, acct, "2026-10-31", 400, category=None)
+        txn(r, acct, "2026-10-31", -400, category=None)
 
         # A pair linked inter-principal: me -500 and mom +500, both NULL category
         acct_mom = account(r, "mom", "acct-mom")
