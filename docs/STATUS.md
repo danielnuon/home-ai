@@ -134,6 +134,7 @@ worker renews its offline copy of the app on every online visit.
 - Core services: secrets broker, tamper-evident audit log, watchdog, task store (v1 Phase 1).
 - Inference: MLX worker LaunchAgent with Qwen3.6-35B-A3B 4-bit resident; model router; Brain chat
   runs on the local model (v1 Phase 2, decisions 220 and 224).
+  A finished or cancelled call leaves the active list before the final response is sent (iwc1).
 - Isolation: Colima, no-network containers, tool server and policy engine, egress and Docker API
   proxies (v1 Phase 3).
 - Approval gate with passkey step-up, settings with history, passkey-approved updates from Brain
@@ -313,9 +314,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   the first-version work: the suggestion store and exact edits (ag1 to ag4), candidate rules (ag5,
   ag6), the gate's `vault.apply` (ag7), approve and apply (ag8 to ag12), the job and its times (ag13
   to ag16; ag15b gives a look ids starting with `suggest-`, since `atlas-` marks work the Owner sent
-  through Atlas), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Not specified yet: the daily
-  brief naming open suggestions, **Look now**, suggestions from chat, reminders and events, sending
-  with the passkey, and the two-week approval rate.
+  through Atlas), Brain's routes (ag17, ag18) and the two pages (ag19, ag20). Offline helpers
+  (ag21, ag22) evaluate a two-week approval rate and select open suggestion titles for the brief.
+  First display capture, daily reporting, scheduling and the live brief connection still require
+  integration. Not specified yet: **Look now**, suggestions from chat, reminders and events,
+  sending with a passkey.
 - **The chat list** (decision 272): grouped by time, found by name, with pin, rename, archive and
   delete. The pages, the API and the engine's shelf (`chat_shelf.py`: what is pinned, archived and
   deleted, leaving the search, and deleting for good; cl1 to cl3) are in. Nothing calls it yet: that
@@ -388,6 +391,13 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **Atlas suggestions from notes**: the job that asks the local model for suggestions, checks each
   reply against the notes it was given and saves the good ones is built (ag13, ag14). Nothing starts
   it yet.
+- **Weekly look at maintenance findings**: one run asks the model about at most 20 findings, oldest
+  first, keeps the dates of earlier runs and never overwrites a decision the Owner made meanwhile
+  (rfm11c, rfm11d). Nothing schedules it yet.
+- **Video timing check** (rfg4): the desk script takes a memory reading every few seconds while a
+  test clip renders, and Ctrl-C stops it.
+- **Notes in prompts** (fs1): a note can't end its own block in the draft and suggestion prompts,
+  however many `<` signs it holds.
 
 ## Next
 
