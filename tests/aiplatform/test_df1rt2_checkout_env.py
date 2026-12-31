@@ -33,8 +33,8 @@ def test_git_gets_only_safe_settings(tmp_path: Path, monkeypatch: pytest.MonkeyP
     def fake_run(cmd: list[str], **kw: object) -> None:
         envs.append(dict(kw["env"]))
 
-    probe_gate.subprocess.run = fake_run
-    probe_gate.shutil.rmtree = lambda *_args, **_kwargs: None
+    monkeypatch.setattr(probe_gate.subprocess, "run", fake_run)
+    monkeypatch.setattr(probe_gate.shutil, "rmtree", lambda *_args, **_kwargs: None)
 
     _checkout(tmp_path / "trusted", tmp_path / "fresh", "1" * 40)
 
@@ -55,9 +55,9 @@ def test_review_folder_is_made_under_tasks(tmp_path: Path, monkeypatch: pytest.M
         appended.append(folder.parent)
         (folder / "repo").mkdir(parents=True)
 
-    tq.probe_gate._checkout = fake_checkout
-    tq.probe_gate._invocation = lambda probes: ("fixed", "token")
-    tq._gate_run = lambda *args: (0, "$ docker start -a id\ntoken\n")
+    monkeypatch.setattr(tq.probe_gate, "_checkout", fake_checkout)
+    monkeypatch.setattr(tq.probe_gate, "_invocation", lambda probes: ("fixed", "token"))
+    monkeypatch.setattr(tq, "_gate_run", lambda *args: (0, "$ docker start -a id\ntoken\n"))
 
     probes = (verdict.Probe("test_one", "def test_one(): assert True"),)
     assert tq._run_review_probes("a" * 40, probes) is True
