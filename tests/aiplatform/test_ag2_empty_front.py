@@ -128,7 +128,7 @@ class TestUnknownKeysOutsideFieldsRejected:
             "body",
         )
         with pytest.raises(EditError, match=r"That note can't be changed here\."):
-            changed_text(text, {"status": "active"}, "")
+            changed_text(text, {"unknown_field": "new"}, "")
 
     def test_unknown_key_with_value_raises(self) -> None:
         """An unknown key among known keys raises EditError."""
@@ -137,7 +137,7 @@ class TestUnknownKeysOutsideFieldsRejected:
             "body",
         )
         with pytest.raises(EditError, match=r"That note can't be changed here\."):
-            changed_text(text, {"due": "2028-02-29"}, "")
+            changed_text(text, {"due": "2028-02-29", "unknown_field": "new"}, "")
 
 
 class TestWhitespacePreservingBody:
@@ -208,8 +208,9 @@ class TestNewFrontMatterBlock:
         result = changed_text(text, {"status": "active"}, "")
         lines = result.split("\n")
         # Find the closing ---
-        close_idx = next(i for i, line in enumerate(lines) if line == "---")
+        close_idx = lines.index("---", 1)
         assert lines[close_idx + 1] == ""
+        assert lines[close_idx + 2] == "body text"
 
 
 class TestReplaceExistingKeyInPlace:
