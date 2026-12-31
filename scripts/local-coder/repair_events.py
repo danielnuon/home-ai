@@ -92,6 +92,54 @@ def _check_child(child: object, task: str, child_to_action: dict) -> None:
         raise ValueError("invalid repair events") from None
 
 
+def _process_row(
+    row: object,
+    seen_action_ids: dict[str, tuple[str, str, tuple[str, ...]]],
+    child_to_action: dict[str, str],
+    edges: list[tuple[str, str]],
+    actions: list[tuple[str, str, str]],
+) -> None:
+    """Process a single row and append to edges/actions lists."""
+    if not isinstance(row, Mapping):
+        raise ValueError("invalid repair events") from None
+    if set(row.keys()) != {"task", "action_id", "kind", "children"}:
+        raise ValueError("invalid repair events") from None
+
+    task = _validate_id(row["task"])
+    action_id = _validate_action_id(row["action_id"])
+    kind = _validate_kind(row["kind"])
+
+    if action_id in seen_action_ids:
+        stored = seen_action_ids[action_id]
+        children = _validate_list(row["children"])
+        if (task, kind, tuple(children)) != stored:
+            raise ValueError("invalid repair events") from None
+        return
+    seen_action_ids[action_id] = (task, kind, tuple(row["children"]))
+
+    children = _validate_list(row["children"])
+    if kind in ("retry", "backoff"):
+        children = _validate_no_children(children)
+    elif kind == "repair_spec":
+        children = _validate_one_child(
+            children,
+            task,
+            child_to_action,
+            action_id,
+        )
+    elif kind == "split":
+        children = _validate_two_children(
+            children,
+            task,
+            child_to_action,
+            action_id,
+        )
+
+    for child in children:
+        edges.append((child, task))
+    actions.append((task, action_id, kind))
+
+
 def repair_history(
     rows: Iterable[Mapping[str, object]],
 ) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str, str], ...]]:
@@ -115,43 +163,19 @@ def repair_history(
     """
     edges: list[tuple[str, str]] = []
     actions: list[tuple[str, str, str]] = []
-    seen_action_ids: set[str] = set()
+    seen_action_ids: dict[str, tuple[str, str, tuple[str, ...]]] = {}
     child_to_action: dict[str, str] = {}
 
-    for row in rows:
-        if not isinstance(row, Mapping):
-            raise ValueError("invalid repair events") from None
-        if set(row.keys()) != {"task", "action_id", "kind", "children"}:
-            raise ValueError("invalid repair events") from None
+    try:
+        iterator = iter(rows)
+    except TypeError:
+        raise ValueError("invalid repair events") from None
 
-        task = _validate_id(row["task"])
-        action_id = _validate_action_id(row["action_id"])
-        kind = _validate_kind(row["kind"])
-
-        if action_id in seen_action_ids:
-            continue
-        seen_action_ids.add(action_id)
-
-        children = _validate_list(row["children"])
-        if kind in ("retry", "backoff"):
-            children = _validate_no_children(children)
-        elif kind == "repair_spec":
-            children = _validate_one_child(
-                children,
-                task,
-                child_to_action,
-                action_id,
-            )
-        elif kind == "split":
-            children = _validate_two_children(
-                children,
-                task,
-                child_to_action,
-                action_id,
-            )
-
-        for child in children:
-            edges.append((child, task))
-        actions.append((task, action_id, kind))
+    while True:
+        try:
+            row = next(iterator)
+        except StopIteration:
+            break
+        _process_row(row, seen_action_ids, child_to_action, edges, actions)
 
     return tuple(edges), tuple(actions)

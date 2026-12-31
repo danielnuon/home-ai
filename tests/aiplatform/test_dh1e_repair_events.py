@@ -254,3 +254,57 @@ class TestInvalidEvents:
         row = _row("a-b_c", _hex(1), "retry", [])
         with pytest.raises(ValueError, match=_INVALID_MSG):
             repair_events.repair_history([row])
+
+
+# ── repeated action_id tests ─────────────────────────────────────────
+
+
+class TestRepeatedActionId:
+    """Repeated action_id with different content must raise ValueError."""
+
+    def _good_repair_spec(self) -> dict:
+        """Return a valid repair_spec row."""
+        return _row("task-a", _hex(1), "repair_spec", ["child-x"])
+
+    def test_repeated_action_id_retry_no_children(self) -> None:
+        """Repeated action_id with kind retry and no children raises."""
+        rows = [
+            self._good_repair_spec(),
+            _row("task-a", _hex(1), "retry", []),
+        ]
+        with pytest.raises(ValueError, match=_INVALID_MSG):
+            repair_events.repair_history(rows)
+
+    def test_repeated_action_id_another_child(self) -> None:
+        """Repeated action_id with another child raises."""
+        rows = [
+            self._good_repair_spec(),
+            _row("task-a", _hex(1), "repair_spec", ["child-y"]),
+        ]
+        with pytest.raises(ValueError, match=_INVALID_MSG):
+            repair_events.repair_history(rows)
+
+    def test_repeated_action_id_another_task(self) -> None:
+        """Repeated action_id with another task raises."""
+        rows = [
+            self._good_repair_spec(),
+            _row("task-b", _hex(1), "repair_spec", ["child-x"]),
+        ]
+        with pytest.raises(ValueError, match=_INVALID_MSG):
+            repair_events.repair_history(rows)
+
+    def test_repeated_action_id_children_zz(self) -> None:
+        """Repeated action_id with children 'zz' raises."""
+        rows = [
+            self._good_repair_spec(),
+            _row("task-a", _hex(1), "repair_spec", ["zz"]),
+        ]
+        with pytest.raises(ValueError, match=_INVALID_MSG):
+            repair_events.repair_history(rows)
+
+    def test_identical_row_twice_idempotent(self) -> None:
+        """Identical row twice still gives one edge and one action."""
+        row = self._good_repair_spec()
+        edges, actions = repair_events.repair_history([row, row])
+        assert edges == (("child-x", "task-a"),)
+        assert actions == (("task-a", _hex(1), "repair_spec"),)
