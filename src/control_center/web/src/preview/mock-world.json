@@ -4446,18 +4446,25 @@
  },
  "fixtures": {
   "build_progress": {
-   "updated": "2026-12-29",
+   "updated": "2026-12-31",
    "focus": {
     "phase": "2",
     "slice": "2.1",
-    "title": "Connecting Brain, vault notes and the local queue",
-    "note": "Phase 2 is in progress. Job pickup, note search and migration checks are the next steps for everyday use."
+    "title": "Make the local factory build and check its own work",
+    "note": "The mini drafts changes and runs checks. Its reviewer is advisory. Unattended merges still need approval and a recovery trial."
    },
    "next": [
-    "Finish job pickup, note search and idea handoff",
-    "Verify a vault backup before the migration dry run and count check",
-    "Check editing and restricted access in the installed Brain",
-    "Validate the local factory before tuning and cleanup"
+    "Local review calibration",
+    "Safe rollback",
+    "Ten unaided low-risk merges",
+    "Planner replay",
+    "The 72-hour trial with five requests",
+    "Phase 2 validation before cleanup",
+    "Phase 2 job pickup",
+    "Note search",
+    "Backup verification",
+    "Migration dry run",
+    "Check editing and restricted access on installed Brain"
    ],
    "phases": [
     {
@@ -5095,7 +5102,7 @@
       "scope": "full",
       "title": "Prepare protected automatic merges",
       "state": "waiting",
-      "detail": "The Owner needs to configure the required check, scoped access and factory schedule at the desk.",
+      "detail": "Required PRs and CI on main are already configured. Scoped access, Owner enablement and a supervised trial remain.",
       "evidence": "Factory F1 · P-6",
       "activity": ""
      },
