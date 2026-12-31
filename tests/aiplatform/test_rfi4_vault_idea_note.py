@@ -30,6 +30,7 @@ class Vault:
         for cls in DataClass:
             for sub in SUBDIRS[cls]:
                 (class_dir(root, cls) / sub).mkdir(parents=True)
+        (root / "_system").mkdir()
         self.root = root
         self.audit: list[dict[str, Any]] = []
         self.service = VaultService(root, BRAIN, TOOLS, JOBS, audit=self.audit.append)
@@ -40,8 +41,9 @@ class Vault:
         return self.service.handle(BRAIN, SAVE | changed)
 
     def files(self) -> list[str]:
-        """Every file in the vault."""
-        return sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+        """Every file in the vault but the records of the changes."""
+        names = (str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+        return sorted(name for name in names if not name.startswith("_system/changes/"))
 
 
 @pytest.fixture

@@ -4,18 +4,27 @@
 and groups, so a trick played with links inside the vault can never make root write a file. The
 notes come in on stdin as one JSON object; one JSON line with counts goes out on stdout.
 
-Nothing is ever replaced. A note already there with the same bytes counts as present, which makes
-a second run finish a first one that was cut off. A note that holds only the start of the wanted
-bytes is what a killed run leaves; it is written again. Any other file at a wanted path refuses
-the whole batch before the first write. Queue tasks mg3a and mg3b write the bodies.
+A note that says it came from ``personal.db`` is a copy an earlier run left, and may no longer be
+in the batch: its row was renamed, changed or deleted since, or the Owner edited the note after a
+move that was then undone by taking the marker away. This module can't tell which, so it writes
+nothing until the Owner says that the rows win. Then it moves such copies out of the way and never
+deletes them: see :func:`set_aside`.
+
+Otherwise nothing is ever replaced. A note already there with the same bytes counts as present,
+which makes a second run finish a first one that was cut off. A note that holds only the start of
+the wanted bytes is what a killed run leaves; it is written again. Any other file at a wanted path
+refuses the whole batch before the first write.
 """
 
 import errno
 import json
 import os
+import re
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from datetime import UTC as _UTC
+from datetime import datetime
 from pathlib import Path
 from typing import IO
 
@@ -25,6 +34,7 @@ from aiplatform.vault.migrate import MigrationError
 
 MAX_INPUT_BYTES = 64 * 1024 * 1024
 FOLDER_MODE = 0o2770
+OLD_COPIES = "Notes from an earlier move differ from the records."
 
 Entry = tuple[str, str, str, str]
 """``(table, row id, rel, text)`` as ``migration_source.snapshot_notes`` returns it."""
@@ -139,6 +149,81 @@ def _read_back(root: Path, rel: str) -> str:
     return _read_all(layout.open_note(root, DataClass.INTERNAL, rel)).decode("utf-8")
 
 
+def _old_copies(root: Path, batch: list[tuple[str, str, bytes]]) -> list[tuple[str, str]]:
+    """``(table, file name)`` of every copy in the vault that the batch wouldn't write as it is."""
+    wanted = {rel: text for _, rel, text in batch}
+    old = []
+    for table, folder in migrate.FOLDERS.items():
+        mark = re.compile(
+            rb"^Migrated from personal\.db %s .+\.\r?$" % table.encode(), re.MULTILINE
+        )
+        with _refusals(table):
+            try:
+                parent = layout._walk(root, DataClass.INTERNAL, tuple(folder.split("/")))
+            except FileNotFoundError:
+                continue
+        try:
+            names = sorted(name for name in os.listdir(parent) if name.endswith(layout.NOTE_SUFFIX))
+        finally:
+            os.close(parent)
+        for name in names:
+            rel = f"{folder}/{name}"
+            try:
+                found = _read_all(layout.open_note(root, DataClass.INTERNAL, rel))
+            except (layout.VaultPathError, FileNotFoundError):
+                continue  # a link or a hidden name: not something a run of this module made
+            if mark.search(found) and found != wanted.get(rel):
+                old.append((table, name))
+    return old
+
+
+def set_aside(root: Path, notes: Sequence[Entry]) -> int:
+    """Move the copies that an earlier run left and this batch doesn't have.
+
+    A copy is a ``.md`` file directly in one of the five folders of ``migrate.FOLDERS`` with the
+    line ``Migrated from personal.db <table> <id>.`` for that folder's table. One whose path and
+    bytes are in the batch stays. The others go to ``internal/stopped-move-<UTC time>/<table>/``
+    under their own names. The indexer reads no such folder, so Brain doesn't show them, and the
+    Owner can look at them and delete them. Only call this when the Owner asked for it and there is
+    no marker: a copy may hold an edit of the Owner's.
+
+    Args:
+        root: The vault root.
+        notes: The rendered batch, checked as in :func:`write_notes` before anything is moved.
+
+    Returns:
+        How many were moved.
+
+    Raises:
+        MigrationError: A bad batch or an unsafe folder.
+        OSError: A copy can't be read or moved.
+    """  # noqa: DOC502, DOC503 the helpers and the os calls raise them
+    old = _old_copies(root, _batch(notes))
+    if not old:
+        return 0
+    aside = f"stopped-move-{datetime.now(_UTC):%Y%m%d-%H%M%S-%f}"
+    top = layout._walk(root, DataClass.INTERNAL, ())
+    try:
+        os.mkdir(aside, dir_fd=top)
+    finally:
+        os.close(top)
+    for table in sorted({table for table, _ in old}):
+        above = layout._walk(root, DataClass.INTERNAL, (aside,))
+        try:
+            os.mkdir(table, dir_fd=above)
+        finally:
+            os.close(above)
+        source = layout._walk(root, DataClass.INTERNAL, tuple(migrate.FOLDERS[table].split("/")))
+        target = layout._walk(root, DataClass.INTERNAL, (aside, table))
+        try:
+            for name in (name for of, name in old if of == table):
+                os.rename(name, name, src_dir_fd=source, dst_dir_fd=target)
+        finally:
+            os.close(source)
+            os.close(target)
+    return len(old)
+
+
 def write_notes(root: Path, notes: Sequence[Entry]) -> dict[str, int]:
     """Write every note under ``<root>/internal`` and check each one by reading it back.
 
@@ -186,26 +271,26 @@ def write_notes(root: Path, notes: Sequence[Entry]) -> dict[str, int]:
         raise MigrationError("a note did not read back as it was written") from None
 
 
-def _request(data: bytes) -> tuple[Path, list[Entry]] | None:
-    """Parse and validate the JSON input, returning (root, notes) or None for bad input.
+def _request(data: bytes) -> tuple[Path, list[Entry], bool] | None:
+    """Parse and validate the JSON input, returning its three values or None for bad input.
 
     Args:
         data: The raw bytes to parse.
 
     Returns:
-        A tuple of (root path, list of entries) or None if the input is invalid.
+        (root path, list of entries, whether old copies may be moved), or None if invalid.
     """
     try:
         obj = json.loads(data.decode("utf-8"))
     except (RecursionError, ValueError):
         return None
-    if not (isinstance(obj, dict) and set(obj.keys()) == {"root", "notes"}):
+    if not (isinstance(obj, dict) and set(obj.keys()) == {"root", "notes", "set_aside"}):
         return None
     root_text = obj["root"]
     notes = obj["notes"]
     if not (isinstance(root_text, str) and root_text.startswith("/") and isinstance(notes, list)):
         return None
-    if "\x00" in root_text:
+    if "\x00" in root_text or not isinstance(obj["set_aside"], bool):
         return None
     result_list: list[Entry] = []
     for note in notes:
@@ -214,19 +299,24 @@ def _request(data: bytes) -> tuple[Path, list[Entry]] | None:
         ):
             return None
         result_list.append(tuple(note))
-    return (Path(root_text), result_list)
+    return (Path(root_text), result_list, obj["set_aside"])
 
 
 def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
-    """Read ``{"root": <text>, "notes": [[table, id, rel, text], ...]}`` and write the notes.
+    """Read the request and write the notes.
 
-    Refuses to run as root (``os.geteuid() == 0``). At most :data:`MAX_INPUT_BYTES` are read;
-    more, or anything not in that exact shape, is refused. ``os.umask(0o007)`` is set first.
-    Prints one line: ``{"ok": true, "counts": {...}}`` and returns 0, or ``{"ok": false,
-    "error": "<one of the fixed sentences>"}`` and returns 1. The fixed sentences are "Refusing
-    to run as root.", "Bad input.", "The vault already has a different note, or a note could not
-    be checked." (``MigrationError``) and "The disk refused a write." (``OSError``). No other
-    exception is caught and no title, id or path is ever printed.
+    The request is ``{"root": <text>, "notes": [[table, id, rel, text], ...], "set_aside":
+    <bool>}``. When the vault holds copies that :func:`set_aside` would move, they are moved first
+    if ``set_aside`` is true. If it is false nothing is written, and the refusal also has ``"old":
+    <how many>``. Then :func:`write_notes` runs.
+
+    Refuses to run as root (``os.geteuid() == 0``). At most :data:`MAX_INPUT_BYTES` are read; more,
+    or anything not in that exact shape, is refused. ``os.umask(0o007)`` is set first. Prints one
+    line: ``{"ok": true, "counts": {...}, "set_aside": <n>}`` and returns 0, or ``{"ok": false,
+    "error": "<one of the fixed sentences>"}`` and returns 1. The fixed sentences are "Refusing to
+    run as root.", "Bad input.", :data:`OLD_COPIES`, "The vault already has a different note, or a
+    note could not be checked." (``MigrationError``) and "The disk refused a write." (``OSError``).
+    No other exception is caught and no title, id or path is ever printed.
 
     Args:
         stdin: The request; None reads ``sys.stdin.buffer``.
@@ -247,18 +337,19 @@ def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
         stdout = sys.stdout
 
     data = stdin.read(MAX_INPUT_BYTES + 1)
-    if len(data) > MAX_INPUT_BYTES:
-        print(json.dumps({"ok": False, "error": "Bad input."}), file=stdout)
-        return 1
-
-    parsed = _request(data)
+    parsed = _request(data) if len(data) <= MAX_INPUT_BYTES else None
     if parsed is None:
         print(json.dumps({"ok": False, "error": "Bad input."}), file=stdout)
         return 1
 
-    root, notes = parsed
+    root, notes, may_move = parsed
 
     try:
+        old = len(_old_copies(root, _batch(notes)))
+        if old and not may_move:
+            print(json.dumps({"ok": False, "error": OLD_COPIES, "old": old}), file=stdout)
+            return 1
+        moved = set_aside(root, notes)
         counts = write_notes(root, notes)
     except MigrationError:
         print(
@@ -277,7 +368,7 @@ def main(stdin: IO[bytes] | None = None, stdout: IO[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": "The disk refused a write."}), file=stdout)
         return 1
 
-    print(json.dumps({"ok": True, "counts": counts}), file=stdout)
+    print(json.dumps({"ok": True, "counts": counts, "set_aside": moved}), file=stdout)
     return 0
 
 
