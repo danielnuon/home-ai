@@ -117,9 +117,11 @@ def test_generator_input_unchanged():
     rows = [(_HEAD, _GREEN, "red"), (_GREEN, "", "green")]
     list(rows)
     gen = iter(rows)
-    action, _, pairs = recovery_plan.proposal_span(gen, _HEAD, [])
-    assert action == "pause"
-    assert pairs == ()
+    merges = [_rec(_HEAD, "item-a")]
+    action, green_sha, pairs = recovery_plan.proposal_span(gen, _HEAD, merges)
+    assert action == "propose"
+    assert green_sha == _GREEN
+    assert pairs == ((_HEAD, "item-a"),)
 
 
 # --- edge: pending in window ---
@@ -153,11 +155,62 @@ def test_foreign_commit_mismatch():
 # --- edge: red prefix longer than history ---
 
 
-def test_red_prefix_longer_than_history_refused():
-    """If propose returns more SHAs than history, refuse."""
-    rows = [(_HEAD, _GREEN, "red"), (_GREEN, "", "green")]
-    action, _pairs = recovery_plan.recovery_items(rows, _HEAD, [])
-    assert action == "pause"
+@pytest.mark.parametrize(
+    "rows,red_shas",
+    [
+        # more red shas than rows
+        (
+            [(_HEAD, _GREEN, "red")],
+            (_HEAD, _C3),
+        ),
+        # no row after the reds
+        (
+            [(_HEAD, _GREEN, "red")],
+            (_HEAD,),
+        ),
+        # the next row is "red"
+        (
+            [(_HEAD, _GREEN, "red"), (_GREEN, "", "red")],
+            (_HEAD,),
+        ),
+        # the next row is _ZERO
+        (
+            [(_HEAD, _ZERO, "red"), (_ZERO, "", "green")],
+            (_HEAD,),
+        ),
+        # a red sha that is _ZERO
+        (
+            [(_ZERO, _GREEN, "red"), (_GREEN, "", "green")],
+            (_ZERO,),
+        ),
+        # red shas in another order than the rows
+        (
+            [(_HEAD, _GREEN, "red"), (_GREEN, "", "green")],
+            (_C4,),
+        ),
+        # the last red row's parent is not the green row's sha
+        (
+            [(_HEAD, _C4, "red"), (_GREEN, "", "green")],
+            (_HEAD,),
+        ),
+    ],
+)
+def test_validate_green_anchor_bad_cases(rows, red_shas):
+    """_validate_green_anchor raises ValueError for invalid spans."""
+    with pytest.raises(ValueError, match=r"^invalid recovery span$"):
+        recovery_plan._validate_green_anchor(rows, red_shas)
+
+
+def test_validate_green_anchor_good_two_reds():
+    """Two reds followed by green returns the green sha."""
+    rows = [
+        (_HEAD, _C3, "red"),
+        (_C3, _GREEN, "red"),
+        (_GREEN, "", "green"),
+    ]
+    red_shas = (_HEAD, _C3)
+    result = recovery_plan._validate_green_anchor(rows, red_shas)
+    assert result == _GREEN
 
 
 # --- edge: exact ordering check ---
