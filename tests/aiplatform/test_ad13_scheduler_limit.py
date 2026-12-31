@@ -5,16 +5,14 @@ shorter jobs complete on the other seat.  Claim/finish events are recorded
 and replayed to assert no more than two are active at any time.
 """
 
-import importlib.util
+import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
-_PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder" / "task_queue.py"
-_SPEC = importlib.util.spec_from_file_location("task_queue", _PATH)
-assert _SPEC is not None and _SPEC.loader is not None
-tq = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(tq)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
+import task_queue as tq
 
 
 def _make_tasks(q: Any, ordinary_ids: list[str]) -> None:
@@ -46,9 +44,10 @@ def test_scheduler_limit_two_workers(tmp_path: Path) -> None:
     events: list[tuple[float, str, str]] = []
     lock = threading.Lock()
     barrier = threading.Event()
+    finish_count_others = 0
 
     def runner(task: dict[str, Any], base: str, queue: Any) -> dict[str, Any]:
-        mono = __import__("time").monotonic()
+        mono = time.monotonic()
         with lock:
             events.append((mono, "claim", task["id"]))
         if task["id"] == "task-0":
@@ -58,23 +57,22 @@ def test_scheduler_limit_two_workers(tmp_path: Path) -> None:
     original_finish = q.finish
 
     def finish_track(task: dict[str, Any], outcome: dict[str, Any]) -> None:
-        mono = __import__("time").monotonic()
+        nonlocal finish_count_others
+        mono = time.monotonic()
         with lock:
             events.append((mono, "finish", task["id"]))
+            if task["id"] != "task-0":
+                finish_count_others += 1
+                if finish_count_others == 2:
+                    barrier.set()
         original_finish(task, outcome)
 
     q.finish = finish_track
 
-    with (
-        __import__("unittest.mock").mock.patch(
-            "time.monotonic", side_effect=__import__("itertools").count(1.0)
-        ),
-        __import__("unittest.mock").mock.patch("time.sleep", return_value=None),
-    ):
-        try:
-            tq.supervise(q, workers=2, runner=runner, idle_poll_s=0.01)
-        finally:
-            barrier.set()
+    try:
+        tq.supervise(q, workers=2, runner=runner, idle_poll_s=0.01)
+    finally:
+        barrier.set()
 
     events.sort()
     active_set: set[str] = set()
@@ -92,3 +90,4 @@ def test_scheduler_limit_two_workers(tmp_path: Path) -> None:
     finished = [t for _ts, et, t in events if et == "finish"]
     assert len(claimed) == 4
     assert len(finished) == 4
+    assert finished.index("task-0") >= 2
