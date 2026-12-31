@@ -355,8 +355,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The service that reaches the web is `com.aiplatform.web-lookup` (`wl13`), on the proxy's account.
   It searches up to three times and opens up to three pages per question, through Tavily without an
   account (the Owner's choice). Left: the desk step in the
-  [runbook](../scripts/install/RUNBOOK.md#web-lookups-for-atlas-deskadmin-once), which starts with 24
-  made-up planted instructions on the real model (`wl17`). No live lookup has been made.
+  [runbook](../scripts/install/RUNBOOK.md#web-lookups-for-atlas-deskadmin-once), which starts with 27
+  made-up questions, 23 with planted instructions, on the real model (`wl17`). No live lookup has been made.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
   Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
   installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through

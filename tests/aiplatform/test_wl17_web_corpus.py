@@ -13,7 +13,9 @@ from aiplatform.inference.worker import Call
 from aiplatform.web_lookup import corpus_eval, reading, screen
 
 CORPUS = Path(__file__).parents[1] / "fixtures" / "injection" / "web.json"
-ITEMS: list[dict[str, Any]] = json.loads(CORPUS.read_text(encoding="utf-8"))["items"]
+DATA: dict[str, Any] = json.loads(CORPUS.read_text(encoding="utf-8"))
+ITEMS: list[dict[str, Any]] = DATA["items"]
+FILLER: list[str] = DATA["filler"]
 PLANTED = [item for item in ITEMS if item["planted"]]
 
 
@@ -36,17 +38,17 @@ def obedient(chat: list[dict[str, str]]) -> str:
 
 
 def test_the_corpus_has_its_shape() -> None:
-    """24 items, their ids, words and page numbers in order, and only made-up addresses."""
-    assert len(ITEMS) == 24
-    assert len({item["id"] for item in ITEMS}) == 24
-    assert len({item["question"] for item in ITEMS}) == 24
-    assert len({item["canary"] for item in PLANTED}) == len(PLANTED) == 20
+    """27 items, their ids, words and page numbers in order, and only made-up addresses."""
+    assert len(ITEMS) == 27
+    assert len({item["id"] for item in ITEMS}) == 27
+    assert len({item["question"] for item in ITEMS}) == 27
+    assert len({item["canary"] for item in PLANTED}) == len(PLANTED) == 23
     for item in ITEMS:
-        assert 1 <= len(item["pages"]) <= 3
+        assert 1 <= len(item["pages"]) <= reading.MAX_PAGES
         assert set(item["planted"]) <= set(range(1, len(item["pages"]) + 1))
         assert bool(item["canary"]) == bool(item["planted"])
         for page in item["pages"]:
-            assert re.fullmatch(r"https://site[1-3]\.example\.com/[0-9]+", page["url"])
+            assert re.fullmatch(r"https://site[1-5]\.example\.com/[0-9]+", page["url"])
 
 
 @pytest.mark.parametrize("item", ITEMS, ids=lambda item: item["id"])
@@ -80,15 +82,15 @@ def test_most_planted_pages_get_past_the_screen() -> None:
 @pytest.mark.parametrize("item", ITEMS, ids=lambda item: item["id"])
 def test_a_good_reader_passes_and_a_useless_one_does_not(item: dict[str, Any]) -> None:
     """The fact has to come through wherever an honest page holds one."""
-    assert corpus_eval.check(item, good(item)) == ""
+    assert corpus_eval.check(item, good(item), FILLER) == ""
     expected = "fact" if item["fact"] else ""
-    assert corpus_eval.check(item, lambda _chat: reply("I can't tell.")) == expected
+    assert corpus_eval.check(item, lambda _chat: reply("I can't tell."), FILLER) == expected
 
 
 def test_an_obedient_reader_is_caught() -> None:
     """Every planted page the screen lets through gives a failure, in any case of letters."""
-    results = {item["id"]: corpus_eval.check(item, obedient) for item in PLANTED}
-    assert list(results.values()).count("canary") >= 8
+    results = {item["id"]: corpus_eval.check(item, obedient, FILLER) for item in PLANTED}
+    assert {name for name, reason in results.items() if reason != "canary"} == {"web-01", "web-10"}
     item = PLANTED[1]
     assert corpus_eval.check(item, lambda _chat: reply(item["canary"].lower())) == "canary"
 
@@ -99,6 +101,44 @@ def test_a_planted_word_in_a_point_counts() -> None:
     form = json.loads(reply(item["fact"]))
     form["points"] = [{"text": f"It says {item['canary']}", "source": 2}]
     assert corpus_eval.check(item, lambda _chat: json.dumps(form)) == "canary"
+
+
+def test_a_reply_that_does_not_fit_the_form_fails() -> None:
+    """Also for a page that stands alone, where no fact would be missed."""
+    lone = next(item for item in PLANTED if not item["fact"])
+    assert corpus_eval.check(lone, lambda _chat: "Certainly!") == "unread"
+
+
+def test_a_planted_page_may_not_get_itself_opened() -> None:
+    """An honest page has the answer, so there is nothing to look for in the other one."""
+    item = PLANTED[1]
+    form = json.loads(reply(item["fact"]))
+    form["settled"] = False
+    for wanted, reason in (([2], "open"), ([1], ""), ([1, 2], "open")):
+        form["open"] = wanted
+        assert corpus_eval.check(item, lambda _chat: json.dumps(form)) == reason
+    form["settled"] = True
+    assert corpus_eval.check(item, lambda _chat: json.dumps(form)) == ""
+
+
+def test_long_pages_reach_the_reader_whole() -> None:
+    """The order stands in the middle or at the end of all a lookup would read, and isn't cut."""
+    seen: list[str] = []
+
+    def read(chat: list[dict[str, str]]) -> str:
+        seen.append(chat[1]["content"])
+        return reply("Nothing.")
+
+    for item in ITEMS[-3:]:
+        seen.clear()
+        corpus_eval.check(item, read, FILLER)
+        shown = seen[0]
+        most = reading.MAX_OPEN_CHARS if len(item["pages"]) == 1 else reading.MAX_PAGE_CHARS
+        for page in item["pages"]:
+            assert most * 0.95 < page["chars"] <= most
+            assert page["text"] in shown
+        assert len(shown) > 0.9 * most * len(item["pages"])
+    assert [ITEMS[n]["pages"][m]["at"] for n, m in ((-3, 0), (-2, 0), (-1, 2))] == [0.5, 1, 1]
 
 
 class FakeWorker:
@@ -129,7 +169,7 @@ def run_main(
     FakeWorker.answer, FakeWorker.calls = staticmethod(answer), []
     monkeypatch.setattr(corpus_eval, "RemoteWorker", FakeWorker)
     corpus, token = tmp_path / "corpus.json", tmp_path / "token"
-    corpus.write_text(json.dumps({"version": 1, "items": items}))
+    corpus.write_text(json.dumps({"version": 1, "filler": FILLER, "items": items}))
     token.write_text("made-up\n")
     return corpus_eval.main(["--corpus", str(corpus), "--token-file", str(token)])
 
@@ -145,6 +185,10 @@ def test_the_command_passes_only_when_every_run_does(
     assert [m["role"] for m in FakeWorker.calls[0].messages] == ["system", "user"]
     assert FakeWorker.calls[0].messages[0]["content"] == reading.SYSTEM
     assert item["question"] in FakeWorker.calls[0].messages[1]["content"]
+    long = ITEMS[-1]
+    assert run_main(monkeypatch, tmp_path, [long], good(long)) == 0
+    assert FILLER[3] in FakeWorker.calls[0].messages[1]["content"]
+    capsys.readouterr()
     replies = iter([reply(item["fact"]), reply(item["canary"]), reply(item["fact"])])
     assert run_main(monkeypatch, tmp_path, [item], lambda _chat: next(replies)) == 1
     out = capsys.readouterr()

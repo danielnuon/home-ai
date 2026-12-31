@@ -13,7 +13,7 @@ import pytest
 from aiplatform.egress_proxy import __main__ as proxy_main
 from aiplatform.release.impact import BY_LABEL, assess
 from aiplatform.web_lookup import __main__ as daemon
-from aiplatform.web_lookup import service
+from aiplatform.web_lookup import service, transport
 
 ROOT = Path(__file__).parents[2]
 LABEL = "com.aiplatform.web-lookup"
@@ -76,22 +76,29 @@ def test_it_takes_the_config_and_the_options(served: dict[str, Any], tmp_path: P
 def test_the_proxy_gives_tokens_to_the_tool_server_and_the_lookup_daemon(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Nobody else may ask for one by default, and Brain is not among them."""
+    """Brain is not among them, and the lookup daemon can only have its own three hosts."""
     kept: dict[str, Any] = {}
 
-    def handler(_grants: Any, uids: frozenset[int], _profiles: frozenset[str]) -> str:
-        """Keep who may ask."""
-        kept["uids"] = uids
-        return "handler"
+    def serve(_path: Path, handler: Any, **_more: Any) -> Any:
+        """Keep the handler of the control socket."""
+        kept["ask"] = handler
+        return idle
 
     idle = SimpleNamespace(start_in_thread=lambda: None, serve_forever=lambda: None)
-    monkeypatch.setattr(proxy_main, "control_handler", handler)
-    monkeypatch.setattr(proxy_main, "JsonLineServer", lambda *_a, **_k: idle)
+    monkeypatch.setattr(proxy_main, "JsonLineServer", serve)
     monkeypatch.setattr(proxy_main, "EgressServer", lambda *_a: idle)
     monkeypatch.setattr(proxy_main.pwd, "getpwnam", lambda n: SimpleNamespace(pw_uid=UIDS[n]))
     policy = ROOT / "config" / "policy.yaml"
     proxy_main.main(["--policy", str(policy), "--control", str(tmp_path / "c.sock")])
-    assert kept["uids"] == frozenset({462, 465})
+
+    def may(name: str, profile: str) -> bool:
+        return bool(kept["ask"](UIDS[name], {"op": "issue", "profile": profile})["ok"])
+
+    profiles = ("lookup", "research", "registries", "none")
+    assert [may("aitools", p) for p in profiles] == [True, True, True, False]
+    assert [may("aiegress", p) for p in profiles] == [True, False, False, False]
+    assert not may("aiportal", transport.PROFILE)
+    assert proxy_main.ONLY["aiegress"] == {transport.PROFILE}
 
 
 def test_the_launchd_file_runs_the_module_as_its_own_account() -> None:
@@ -145,6 +152,7 @@ def test_the_runbooks_town_command_writes_what_the_daemon_reads(
         exec(script, {})  # noqa: S102 the runbook's own text
         assert service.load_config(target) == ("Oakenford", True, saved)
         assert capsys.readouterr().out == "Saved\n"
-    monkeypatch.setattr("builtins.input", lambda _q: "x" * 61)
-    exec(script, {})  # noqa: S102 the runbook's own text
-    assert capsys.readouterr().out.startswith("Not accepted")
+    for bad in ("x" * 61, ""):
+        monkeypatch.setattr("builtins.input", lambda _q, bad=bad: bad)
+        exec(script, {})  # noqa: S102 the runbook's own text
+        assert capsys.readouterr().out.startswith("Not accepted")

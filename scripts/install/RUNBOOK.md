@@ -122,8 +122,9 @@ Atlas can look things up only after these steps: the installed policy names neit
 its three hosts before step 3. Install the release first. Every command is one line, from
 **deskadmin**, with `owner` logged in.
 
-1. Try the planted instructions on the real model. It sends nothing to the web. Go on only when it
-   ends with `72/72`.
+1. Try the planted instructions on the real model. It sends nothing to the web and takes some
+   minutes. Go on only when it ends with `81/81`. With fewer, stop here, change nothing, and send
+   Claude or Codex the printed lines: they name the failed items and hold no page text.
 
    ```sh
    sudo -H -u owner /opt/aiplatform/venv/bin/python -I -m aiplatform.web_lookup.corpus_eval --corpus /opt/aiplatform/current/src/tests/fixtures/injection/web.json --token-file "/Users/owner/Library/Application Support/aiplatform/worker.token"
@@ -134,21 +135,26 @@ its three hosts before step 3. Install the release first. Every command is one l
    places near you. It must end with `Saved`.
 
    ```sh
-   sudo /opt/aiplatform/venv/bin/python -I -c 'import json, pathlib; from aiplatform.web_lookup.service import load_config; town = input("Home town: ").strip(); send = input("Send your town to the search company for questions about places near you? (y/N) ").strip().lower() == "y"; p = pathlib.Path("/etc/aiplatform/web-lookup.json"); p.write_text(json.dumps({"version": 1, "home_place": town, "search": True, "town_in_searches": send}) + "\n"); p.chmod(0o644); print("Saved" if load_config()[1] else "Not accepted: use a plain town name of at most 60 characters")'
+   sudo /opt/aiplatform/venv/bin/python -I -c 'import json, pathlib; from aiplatform.web_lookup.service import load_config; town = input("Home town: ").strip() or input("Please type a town: ").strip(); send = input("Send your town to the search company for questions about places near you? (y/N) ").strip().lower() == "y"; p = pathlib.Path("/etc/aiplatform/web-lookup.json"); p.write_text(json.dumps({"version": 1, "home_place": town, "search": True, "town_in_searches": send}) + "\n"); p.chmod(0o644); print("Saved" if load_config()[0] else "Not accepted: run it again with a plain town name of at most 60 characters")'
    ```
 
-3. Compare the installed policy with the release's. The only differences should be `web.lookup` in
-   the tool list and the `lookup` hosts. Stop if there is anything else.
+3. Compare the installed policy with the release's. The install never replaces that file, so it can
+   be some versions behind. Lines that start with `>` are new. Expect only these three: `web.lookup`
+   in the list of tools, the `lookup` hosts, and perhaps
+   `"notes.draft", "notes.list", "notes.read", "notes.search"`, which lets a role that has been
+   granted them use the note tools. Stop if there is anything else, such as a line that starts with
+   `<` and doesn't come back below it with one of these added.
 
    ```sh
    diff /etc/aiplatform/policy.yaml /opt/aiplatform/current/src/config/policy.yaml
    ```
 
    ```sh
-   sudo install -o root -g wheel -m 644 /opt/aiplatform/current/src/config/policy.yaml /etc/aiplatform/policy.yaml
+   sudo cp -p /etc/aiplatform/policy.yaml /etc/aiplatform/policy.yaml.before-web && sudo install -o root -g wheel -m 644 /opt/aiplatform/current/src/config/policy.yaml /etc/aiplatform/policy.yaml
    ```
 
-4. Let the watchdog see the new service. The first command should show the `web-lookup` line only.
+4. Let the watchdog see the new service. The first command should show the `web-lookup` line and
+   perhaps `aivault`, which was added after the first install. Stop if there is anything else.
 
    ```sh
    diff /etc/aiplatform/watchdog.json /opt/aiplatform/current/src/config/watchdog.json
@@ -165,6 +171,15 @@ its three hosts before step 3. Install the release first. Every command is one l
    ```
 
 6. Ask Atlas for the weather, and for something in the news.
+
+To take it all back, restore the old policy. Atlas isn't offered the tool any more:
+
+```sh
+sudo cp -p /etc/aiplatform/policy.yaml.before-web /etc/aiplatform/policy.yaml && for s in egress-proxy brain; do sudo launchctl kickstart -k system/com.aiplatform.$s; done
+```
+
+After `install.sh --rollback` to a release from before web lookups, also stop the service, which
+would otherwise restart every 10 seconds: `sudo launchctl bootout system/com.aiplatform.web-lookup`.
 
 To switch search off and keep the weather, run this:
 

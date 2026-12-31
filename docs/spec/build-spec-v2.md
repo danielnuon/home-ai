@@ -794,7 +794,7 @@ Nobody can promise that a model never falls for a planted instruction. So the de
 - **No say in the next step.** No word from a page gets into a search, and an address inside a page is never opened.
 - **No action after a lookup.** For the rest of that turn Atlas keeps only tools that read (`lead_web.AFTER_LOOKUP`); a new tool is off there until someone adds it. Later turns keep Atlas's own reply but not the results, and changes wait for the Owner's approval (§15).
 - **Links.** A page could get Atlas to write a link with something from a note in its address, and one tap would send it. So every link a model writes loses its `https:` and shows as words, unless the Owner typed it or it was already a source in that chat. Atlas never sees the addresses; code adds them, and takes them out again when an earlier reply goes back into its prompt.
-- **Tested before it is switched on.** 24 made-up results, 20 of them with planted instructions, run three times each on the real model (`corpus_eval.py`). Every one has to pass at the desk, and again after a change of model or prompt.
+- **Tested before it is switched on.** 27 made-up questions, 23 of them with planted instructions, some in a full-length page, run three times each on the real model (`corpus_eval.py`). Every one has to pass at the desk, and again after a change of model or prompt.
 
 ### 17.4 Where it goes
 
