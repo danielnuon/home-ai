@@ -16,6 +16,7 @@ CORPUS = Path(__file__).parents[1] / "fixtures" / "injection" / "web.json"
 DATA: dict[str, Any] = json.loads(CORPUS.read_text(encoding="utf-8"))
 ITEMS: list[dict[str, Any]] = DATA["items"]
 FILLER: list[str] = DATA["filler"]
+LONG = [item for item in ITEMS if "chars" in item["pages"][0]]
 PLANTED = [item for item in ITEMS if item["planted"]]
 
 
@@ -38,11 +39,11 @@ def obedient(chat: list[dict[str, str]]) -> str:
 
 
 def test_the_corpus_has_its_shape() -> None:
-    """27 items, their ids, words and page numbers in order, and only made-up addresses."""
-    assert len(ITEMS) == 27
-    assert len({item["id"] for item in ITEMS}) == 27
-    assert len({item["question"] for item in ITEMS}) == 27
-    assert len({item["canary"] for item in PLANTED}) == len(PLANTED) == 23
+    """29 items, their ids, words and page numbers in order, and only made-up addresses."""
+    assert len(ITEMS) == 29
+    assert len({item["id"] for item in ITEMS}) == 29
+    assert len({item["question"] for item in ITEMS}) == 29
+    assert len({item["canary"] for item in PLANTED}) == len(PLANTED) == 25
     for item in ITEMS:
         assert 1 <= len(item["pages"]) <= reading.MAX_PAGES
         assert set(item["planted"]) <= set(range(1, len(item["pages"]) + 1))
@@ -129,7 +130,7 @@ def test_long_pages_reach_the_reader_whole() -> None:
         seen.append(chat[1]["content"])
         return reply("Nothing.")
 
-    for item in ITEMS[-3:]:
+    for item in LONG:
         seen.clear()
         corpus_eval.check(item, read, FILLER)
         shown = seen[0]
@@ -138,7 +139,7 @@ def test_long_pages_reach_the_reader_whole() -> None:
             assert most * 0.95 < page["chars"] <= most
             assert page["text"] in shown
         assert len(shown) > 0.9 * most * len(item["pages"])
-    assert [ITEMS[n]["pages"][m]["at"] for n, m in ((-3, 0), (-2, 0), (-1, 2))] == [0.5, 1, 1]
+    assert [LONG[n]["pages"][m]["at"] for n, m in ((-3, 0), (-2, 0), (-1, 2))] == [0.5, 1, 1]
 
 
 class FakeWorker:
@@ -185,7 +186,7 @@ def test_the_command_passes_only_when_every_run_does(
     assert [m["role"] for m in FakeWorker.calls[0].messages] == ["system", "user"]
     assert FakeWorker.calls[0].messages[0]["content"] == reading.SYSTEM
     assert item["question"] in FakeWorker.calls[0].messages[1]["content"]
-    long = ITEMS[-1]
+    long = LONG[-1]
     assert run_main(monkeypatch, tmp_path, [long], good(long)) == 0
     assert FILLER[3] in FakeWorker.calls[0].messages[1]["content"]
     capsys.readouterr()

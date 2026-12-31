@@ -362,8 +362,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The service that reaches the web is `com.aiplatform.web-lookup` (`wl13`), on the proxy's account.
   It searches up to three times and opens up to three pages per question, through Tavily without an
   account (the Owner's choice). Left: the desk step in the
-  [runbook](../scripts/install/RUNBOOK.md#web-lookups-for-atlas-deskadmin-once), which starts with 27
-  made-up questions, 23 with planted instructions, on the real model (`wl17`). No live lookup has been made.
+  [runbook](../scripts/install/RUNBOOK.md#web-lookups-for-atlas-deskadmin-once), which starts with 29
+  made-up questions, 25 with planted instructions, on the real model (`wl17`). No live lookup has been made.
   Its first run on 2026-12-31 gave 75 of 81. No order got through, but the reader called a page's own
   rules orders, and "Result 1" in its reply counted as a made-up number. Both are corrected; the desk
   step waits for the release with the fix.

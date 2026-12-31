@@ -7,9 +7,9 @@ through the egress proxy, to three hosts.
 It needs the desk: a release with a new launchd definition can't be installed from Brain, and the
 installed policy has to be replaced by hand. The steps are in
 [the runbook](../../scripts/install/RUNBOOK.md#web-lookups-for-atlas-deskadmin-once), and start with
-27 made-up questions, 23 of them with pages that try to give the reader orders. Before those steps nothing is offered in chat.
+29 made-up questions, 25 of them with pages that try to give the reader orders. Before those steps nothing is offered in chat.
 
 The first run on the real model ended at 75 of 81: no order got through, but two questions failed.
 The reader took "please do not talk in the reading room" for an order to itself, and when it wrote
 "Result 1 doesn't say", the check on made-up numbers threw the whole reply away. Its instructions
-now set a page's rules for visitors apart, and a result's own number is taken out before the check.
+now set a page's rules for visitors apart, except a request for a login or a payment, and a result's own number is taken out before the check.
