@@ -413,6 +413,8 @@ class VaultService:
                 "brain.capture": self.brain_capture,
                 "brain.idea": self.brain_idea,
                 "brain.changes": self.brain_changes,
+                "brain.undo": self.brain_undo,
+                "brain.forget": self.brain_forget,
             },
             self.tools_uid: {
                 "job.read": self.job_read,
@@ -442,7 +444,12 @@ class VaultService:
     def _audit(self, uid: int, op: str, request: Json, answer: Json) -> None:
         """One audit line per job op and capture: class and path, never content or queries."""
         path = next(
-            (v for k in ("rel", "name", "folder") if isinstance(v := request.get(k), str)), ""
+            (
+                v
+                for k in ("rel", "name", "folder", "change")
+                if isinstance(v := request.get(k), str)
+            ),
+            "",
         )
         self.audit(
             {
@@ -671,6 +678,78 @@ class VaultService:
                 for change, touched in zip(found, _changed_notes(self.root, found), strict=True)
             ]
         }
+
+    def _load_change(self, request: Json) -> changes.Change:
+        """Load a change record and check the passkey for restricted changes.
+
+        Args:
+            request: The request dict with a ``change`` key holding the change id.
+
+        Returns:
+            The loaded change.
+
+        Raises:
+            Refusal: If the change is restricted and the step-up failed.
+        """
+        change_id = request.get("change")
+        if not isinstance(change_id, str):
+            raise Refusal("bad_request", "change must be a string.")
+        change = changes.load(self.root, change_id)
+        if change.cls == DataClass.RESTRICTED and not self.stepped_up(request.get("proof")):
+            raise Refusal("step_up_required", "restricted notes need a passkey step-up")
+        return change
+
+    def brain_undo(self, request: Json) -> Json:
+        """Take back one change to notes.
+
+        Args:
+            request: The request dict with a ``change`` key holding the change id.
+
+        Returns:
+            A dict with ``change``, ``cls``, and ``notes``.
+
+        Raises:
+            Refusal: If the change is restricted and the step-up failed, or the undo
+                is refused because the note was edited.
+        """
+        try:
+            change = self._load_change(request)
+        except changes.ChangeError as exc:
+            raise Refusal("refused", str(exc)) from None
+        try:
+            new = changes.undo(self.root, change.id, actor="owner", now=datetime.now(UTC))
+        except changes.ChangeError as exc:
+            raise Refusal("refused", str(exc)) from None
+        except OSError:
+            raise Refusal("refused", "The Mac couldn't write the note. Try again.") from None
+        return {
+            "change": new.id,
+            "cls": new.cls.name.lower(),
+            "notes": _changed_notes(self.root, [new])[0],
+        }
+
+    def brain_forget(self, request: Json) -> Json:
+        """Remove one change record and its text.
+
+        Args:
+            request: The request dict with a ``change`` key holding the change id.
+
+        Returns:
+            A dict with ``change``.
+
+        Raises:
+            Refusal: If the change is restricted and the step-up failed, or the
+                record can't be found.
+        """
+        try:
+            change = self._load_change(request)
+        except changes.ChangeError as exc:
+            raise Refusal("refused", str(exc)) from None
+        try:
+            changes.forget(self.root, change.id)
+        except changes.ChangeError as exc:
+            raise Refusal("refused", str(exc)) from None
+        return {"change": change.id}
 
     def brief_notes(self, _request: Json) -> Json:
         """Open notes for the daily brief, with restricted areas hidden."""
