@@ -297,7 +297,7 @@ class TestRepeatedActionId:
         """Repeated action_id with children 'zz' raises."""
         rows = [
             self._good_repair_spec(),
-            _row("task-a", _hex(1), "repair_spec", ["zz"]),
+            _row("task-a", _hex(1), "repair_spec", "zz"),
         ]
         with pytest.raises(ValueError, match=_INVALID_MSG):
             repair_events.repair_history(rows)
@@ -308,3 +308,20 @@ class TestRepeatedActionId:
         edges, actions = repair_events.repair_history([row, row])
         assert edges == (("child-x", "task-a"),)
         assert actions == (("task-a", _hex(1), "repair_spec"),)
+
+
+class TestInvalidInput:
+    """Invalid inputs should raise ValueError."""
+
+    def test_invalid_rows_types(self) -> None:
+        """rows None, 42, '', b'' and {} each raise with match=r'^invalid repair events$'."""
+        for val in [None, 42, "", b"", {}]:
+            with pytest.raises(ValueError, match=r"^invalid repair events$"):
+                repair_events.repair_history(val)
+
+    def test_invalid_single_row_children(self) -> None:
+        """A single repair_spec row with children None, 5 or 'zz' raises."""
+        for children in [None, 5, "zz"]:
+            rows = [_row("task-a", _hex(1), "repair_spec", children)]
+            with pytest.raises(ValueError, match=r"^invalid repair events$"):
+                repair_events.repair_history(rows)

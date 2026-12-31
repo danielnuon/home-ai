@@ -108,16 +108,15 @@ def _process_row(
     task = _validate_id(row["task"])
     action_id = _validate_action_id(row["action_id"])
     kind = _validate_kind(row["kind"])
+    children = _validate_list(row["children"])
 
     if action_id in seen_action_ids:
         stored = seen_action_ids[action_id]
-        children = _validate_list(row["children"])
         if (task, kind, tuple(children)) != stored:
             raise ValueError("invalid repair events") from None
         return
-    seen_action_ids[action_id] = (task, kind, tuple(row["children"]))
+    seen_action_ids[action_id] = (task, kind, tuple(children))
 
-    children = _validate_list(row["children"])
     if kind in ("retry", "backoff"):
         children = _validate_no_children(children)
     elif kind == "repair_spec":
@@ -166,16 +165,15 @@ def repair_history(
     seen_action_ids: dict[str, tuple[str, str, tuple[str, ...]]] = {}
     child_to_action: dict[str, str] = {}
 
+    if isinstance(rows, (str, bytes, Mapping)):
+        raise ValueError("invalid repair events") from None
+
     try:
         iterator = iter(rows)
     except TypeError:
         raise ValueError("invalid repair events") from None
 
-    while True:
-        try:
-            row = next(iterator)
-        except StopIteration:
-            break
+    for row in iterator:
         _process_row(row, seen_action_ids, child_to_action, edges, actions)
 
     return tuple(edges), tuple(actions)
