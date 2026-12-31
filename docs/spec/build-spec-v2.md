@@ -950,6 +950,17 @@ Accepted: a person who takes over Brain could send a request and approve its req
 - Chat stays at the likeliest word (seed 0). Sampling at 0.6 made nothing better in 39 replies. When someone wrongly disputed an answer, 3 of 6 sampled replies gave in at first, and none of the 3 at seed 0 did (both with Atlas's new wording). The vendor's own chat settings (temperature 0.7, top_p 0.8) weren't tried, because the worker has no field for them.
 - Atlas opened with "you're right, I was wrong" when its answer had been correct. A rule alone didn't stop that. The rule with one short example did, in all 3 such cases at chat's own setting.
 
+**Prompts outside the persona files, tried 2026-12-30.** Some jobs carry their instructions in code, so the loader never adds the rules to them. The idea planner was asked about five made-up ideas, twice each, for its questions and its frame. The check on a maintenance finding was given 12 made-up findings, twice each.
+
+| Prompt | Result | What we did |
+| --- | --- | --- |
+| Idea planner with the shared rules added | All 20 replies fit the format. It more often asked why people would pay when free options exist. The gains are small, and it still misread one idea's cost figures in one of two frames | Added to asking, framing and revising. Revising wasn't tried separately |
+| Idea planner with lines written for it instead | One of 10 frames couldn't be read. It called an untested idea impossible and pushed extra features on a simple one | Not used |
+| Finding check with its verdict last instead of first | 20 of 24 right both ways | Left as it was. Nothing calls it yet; try it with thinking on before anything relies on it |
+
+- Left without the rules on purpose: the readers of outside text (`personal/reader.py`, `web_lookup/query.py`, `web_lookup/reading.py`). They have no tools and one fixed output, and their exact wording is what the injection tests cover.
+- The coding queue's own prompt, `scripts/local-coder/agent.yaml`, gets its lines in a separate change that measures their effect on the pass rate.
+
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 
 Draft for the Owner's sign-off, 2026-12-16. Nothing in `spec/build-spec.md` changes until the stack below is approved. After sign-off, this review is folded into the spec as a decision row (the project's rule), and the rewritten spec and pivot plan follow.
