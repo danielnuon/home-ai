@@ -52,7 +52,7 @@ def test_work_item_without_local_review_raises(tmp_path: Path) -> None:
     """A real work item without local_review mapping is refused."""
     row = _base_row(work_item="idea-1")
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="missing local_review"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
@@ -62,7 +62,7 @@ def test_local_review_without_count_raises(tmp_path: Path) -> None:
     row = _base_row(work_item="idea-1", local_review=lr)
     del lr["probes"]
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="missing count"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
@@ -77,7 +77,7 @@ def test_stale_sha_in_local_review_raises(tmp_path: Path) -> None:
     }
     row = _base_row(work_item="idea-1", local_review=lr)
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="stale"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
@@ -92,7 +92,7 @@ def test_blocks_true_raises(tmp_path: Path) -> None:
     }
     row = _base_row(work_item="idea-1", local_review=lr)
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="blocks"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
@@ -107,7 +107,7 @@ def test_changes_verdict_raises(tmp_path: Path) -> None:
     }
     row = _base_row(work_item="idea-1", local_review=lr)
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="verdict"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
@@ -122,7 +122,7 @@ def test_probes_one_without_proof_raises(tmp_path: Path) -> None:
     }
     row = _base_row(work_item="idea-1", local_review=lr)
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="probe"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
@@ -171,7 +171,7 @@ def test_mismatched_sha_in_proof_raises(tmp_path: Path) -> None:
     }
     row = _base_row(work_item="idea-1", local_review=lr)
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="probe"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
@@ -187,7 +187,7 @@ def test_failed_probe_result_raises(tmp_path: Path) -> None:
     }
     row = _base_row(work_item="idea-1", local_review=lr)
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="probe"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
@@ -203,7 +203,7 @@ def test_boolean_count_in_proof_raises(tmp_path: Path) -> None:
     }
     row = _base_row(work_item="idea-1", local_review=lr)
     path = _write_status(tmp_path, [row])
-    with pytest.raises(ValueError, match="probe"):
+    with pytest.raises(ValueError, match=r"^work item lacks a current passing review$"):
         integrator._review_snapshot(path)
 
 
