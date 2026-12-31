@@ -1,5 +1,6 @@
 """Tests for ImageDesk picture serving and deletion (spec md2)."""
 
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -67,7 +68,7 @@ class TestSubmitSeed:
         row = desk._conn.execute(
             "SELECT request_json FROM image_jobs WHERE id = ?", (job_id,)
         ).fetchone()
-        stored: dict[str, Any] = eval(row["request_json"])
+        stored: dict[str, Any] = json.loads(row["request_json"])
         assert "seed" in stored
         assert 0 <= stored["seed"] <= SEED_MAX
 
@@ -81,7 +82,7 @@ class TestSubmitSeed:
             "SELECT request_json FROM image_jobs WHERE id = ?",
             (desk._queue.jobs(100)[0]["id"],),
         ).fetchone()
-        stored: dict[str, Any] = eval(row["request_json"])
+        stored: dict[str, Any] = json.loads(row["request_json"])
         assert stored["seed"] == 7
 
     def test_given_seed_0_is_kept(self, tmp_path: Path) -> None:
@@ -94,7 +95,7 @@ class TestSubmitSeed:
             "SELECT request_json FROM image_jobs WHERE id = ?",
             (desk._queue.jobs(100)[0]["id"],),
         ).fetchone()
-        stored: dict[str, Any] = eval(row["request_json"])
+        stored: dict[str, Any] = json.loads(row["request_json"])
         assert stored["seed"] == 0
 
 

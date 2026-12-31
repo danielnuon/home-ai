@@ -124,23 +124,25 @@ class ImageDesk:
         return name.endswith(".png") and _JOB_ID.fullmatch(name[:-4]) is not None
 
     def _compute_usage(self) -> tuple[int, int | None]:
-        """Compute used_bytes and free_bytes from ``self._out_dir``.
+        """The bytes our pictures take and the bytes left on their drive.
+
+        The folder may not exist before the first picture, and a drive can be away: then nothing
+        is counted and the free space is unknown.
 
         Returns:
             A tuple of (used_bytes, free_bytes).
         """
         if self._out_dir is None:
             return 0, None
-        used_bytes = sum(
-            entry.stat().st_size
-            for entry in self._out_dir.iterdir()
-            if entry.is_file() and not entry.is_symlink() and self._is_valid_png_name(entry.name)
-        )
+        used = 0
         try:
-            free_bytes = shutil.disk_usage(self._out_dir).free
+            for entry in self._out_dir.iterdir():
+                if self._is_valid_png_name(entry.name):
+                    info = entry.lstat()
+                    used += info.st_size if stat.S_ISREG(info.st_mode) else 0
+            return used, shutil.disk_usage(self._out_dir).free
         except OSError:
-            free_bytes = None
-        return used_bytes, free_bytes
+            return used, None
 
     def _expire_and_forget(self) -> None:
         """Remove expired picture files and their rows."""
@@ -203,10 +205,12 @@ class ImageDesk:
             except OSError:
                 raise ImageError("no such picture") from None
             try:
-                st = os.fstat(fd)
-                if not stat.S_ISREG(st.st_mode):
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
                     raise ImageError("no such picture")
-                data = os.read(fd, MAX_PICTURE + 1)
+                with os.fdopen(fd, "rb", closefd=False) as file:  # one os.read may stop early
+                    data = file.read(MAX_PICTURE + 1)
+            except OSError:
+                raise ImageError("no such picture") from None
             finally:
                 os.close(fd)
             if len(data) > MAX_PICTURE:

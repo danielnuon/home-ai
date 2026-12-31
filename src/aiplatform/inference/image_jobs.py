@@ -197,6 +197,24 @@ class MockImageEngine:
         self.rendered.append(request)
 
 
+def _library_row(row: sqlite3.Row) -> dict[str, Any]:
+    """One job for the picture library, with the prompt the plain job list leaves out."""
+    request = request_from_json(row["request_json"])
+    return {
+        "id": row["id"],
+        "status": row["status"],
+        "prompt": request.prompt,
+        "width": request.width,
+        "height": request.height,
+        "seed": request.seed,
+        "requested_by": request.requested_by,
+        "created": row["created"],
+        "started": row["started"],
+        "finished": row["finished"],
+        "deleted": row["deleted"],
+    }
+
+
 class ImageQueue:
     """The job table, over a connection the caller owns (autocommit mode)."""
 
@@ -372,138 +390,38 @@ class ImageQueue:
             ``this_week``.
         """
         limit = max(1, min(limit, 200))
-        now = self.clock()
-        week_ago = now - WEEK_S
-
-        # queue: running first, then queued by created, id ascending
-        rows = self.conn.execute(
-            "SELECT id, status, request_json, "
-            "created, started, finished, deleted "
-            "FROM image_jobs "
-            "WHERE status IN ('running', 'queued') "
-            "ORDER BY CASE WHEN status = 'running' THEN 0 ELSE 1 END, "
-            "created, id"
-        ).fetchall()
-        queue = []
-        for row in rows:
-            req = request_from_json(row["request_json"])
-            queue.append(
-                {
-                    "id": row["id"],
-                    "status": row["status"],
-                    "prompt": req.prompt,
-                    "width": req.width,
-                    "height": req.height,
-                    "seed": req.seed,
-                    "requested_by": req.requested_by,
-                    "created": row["created"],
-                    "started": row["started"],
-                    "finished": row["finished"],
-                    "deleted": row["deleted"],
-                }
-            )
-
-        # failed: status failed, not deleted, finished >= now - WEEK_S, newest finished first
-        rows = self.conn.execute(
-            "SELECT id, status, request_json, "
-            "created, started, finished, deleted "
-            "FROM image_jobs "
-            "WHERE status = 'failed' AND deleted IS NULL AND finished >= ? "
-            "ORDER BY finished DESC, id DESC LIMIT ?",
+        limit = max(1, min(limit, 200))
+        week_ago = self.clock() - WEEK_S
+        columns = "SELECT id, status, request_json, created, started, finished, deleted "
+        queue = self.conn.execute(
+            columns + "FROM image_jobs WHERE status IN ('running', 'queued') "
+            "ORDER BY status = 'running' DESC, created, id"
+        )
+        failed = self.conn.execute(
+            columns + "FROM image_jobs WHERE status = 'failed' AND deleted IS NULL "
+            "AND finished >= ? ORDER BY finished DESC, id DESC LIMIT ?",
             (week_ago, limit),
-        ).fetchall()
-        failed = []
-        for row in rows:
-            req = request_from_json(row["request_json"])
-            failed.append(
-                {
-                    "id": row["id"],
-                    "status": row["status"],
-                    "prompt": req.prompt,
-                    "width": req.width,
-                    "height": req.height,
-                    "seed": req.seed,
-                    "requested_by": req.requested_by,
-                    "created": row["created"],
-                    "started": row["started"],
-                    "finished": row["finished"],
-                    "deleted": row["deleted"],
-                }
-            )
-
-        # pictures: status done, not deleted, newest finished first
-        rows = self.conn.execute(
-            "SELECT id, status, request_json, "
-            "created, started, finished, deleted "
-            "FROM image_jobs "
-            "WHERE status = 'done' AND deleted IS NULL "
+        )
+        pictures = self.conn.execute(
+            columns + "FROM image_jobs WHERE status = 'done' AND deleted IS NULL "
             "ORDER BY finished DESC, id DESC LIMIT ?",
             (limit,),
-        ).fetchall()
-        pictures = []
-        for row in rows:
-            req = request_from_json(row["request_json"])
-            pictures.append(
-                {
-                    "id": row["id"],
-                    "status": row["status"],
-                    "prompt": req.prompt,
-                    "width": req.width,
-                    "height": req.height,
-                    "seed": req.seed,
-                    "requested_by": req.requested_by,
-                    "created": row["created"],
-                    "started": row["started"],
-                    "finished": row["finished"],
-                    "deleted": row["deleted"],
-                }
-            )
-
-        # deleted: rows with deleted set, newest deleted first
-        rows = self.conn.execute(
-            "SELECT id, status, request_json, "
-            "created, started, finished, deleted "
-            "FROM image_jobs "
-            "WHERE deleted IS NOT NULL "
+        )
+        deleted = self.conn.execute(
+            columns + "FROM image_jobs WHERE deleted IS NOT NULL "
             "ORDER BY deleted DESC, id DESC LIMIT ?",
             (limit,),
-        ).fetchall()
-        deleted = []
-        for row in rows:
-            req = request_from_json(row["request_json"])
-            deleted.append(
-                {
-                    "id": row["id"],
-                    "status": row["status"],
-                    "prompt": req.prompt,
-                    "width": req.width,
-                    "height": req.height,
-                    "seed": req.seed,
-                    "requested_by": req.requested_by,
-                    "created": row["created"],
-                    "started": row["started"],
-                    "finished": row["finished"],
-                    "deleted": row["deleted"],
-                }
-            )
-
-        # total: all done rows that aren't deleted
-        total = self.conn.execute(
-            "SELECT COUNT(*) FROM image_jobs WHERE status = 'done' AND deleted IS NULL"
-        ).fetchone()[0]
-
-        # this_week: done, not deleted, finished >= now - WEEK_S
-        this_week = self.conn.execute(
-            "SELECT COUNT(*) FROM image_jobs "
-            "WHERE status = 'done' AND deleted IS NULL AND finished >= ?",
+        )
+        total, this_week = self.conn.execute(
+            "SELECT COUNT(*), COUNT(CASE WHEN finished >= ? THEN 1 END) "
+            "FROM image_jobs WHERE status = 'done' AND deleted IS NULL",
             (week_ago,),
-        ).fetchone()[0]
-
+        ).fetchone()
         return {
-            "queue": queue,
-            "failed": failed,
-            "pictures": pictures,
-            "deleted": deleted,
+            "queue": [_library_row(row) for row in queue],
+            "failed": [_library_row(row) for row in failed],
+            "pictures": [_library_row(row) for row in pictures],
+            "deleted": [_library_row(row) for row in deleted],
             "total": total,
             "this_week": this_week,
         }
