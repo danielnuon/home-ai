@@ -19,7 +19,7 @@ def test_valid_utc_z() -> None:
     stamp = "2026-12-30T04:00:00Z"
     result = _measured_hardware(stamp)
     assert result is not None
-    assert result["hardware"]["sampled_at"] == datetime.fromisoformat(stamp)
+    assert result.sampled_at == datetime.fromisoformat(stamp)
 
 
 def test_valid_plus_hhmm() -> None:
@@ -27,7 +27,7 @@ def test_valid_plus_hhmm() -> None:
     stamp = "2026-12-30T04:00:00+01:00"
     result = _measured_hardware(stamp)
     assert result is not None
-    assert result["hardware"]["sampled_at"] == datetime.fromisoformat(stamp)
+    assert result.sampled_at == datetime.fromisoformat(stamp)
 
 
 def test_valid_minus_hhmm() -> None:
@@ -35,7 +35,7 @@ def test_valid_minus_hhmm() -> None:
     stamp = "2026-12-30T04:00:00-05:00"
     result = _measured_hardware(stamp)
     assert result is not None
-    assert result["hardware"]["sampled_at"] == datetime.fromisoformat(stamp)
+    assert result.sampled_at == datetime.fromisoformat(stamp)
 
 
 def test_valid_fractional_seconds() -> None:
@@ -43,7 +43,7 @@ def test_valid_fractional_seconds() -> None:
     stamp = "2026-12-30T04:00:00.123456Z"
     result = _measured_hardware(stamp)
     assert result is not None
-    assert result["hardware"]["sampled_at"] == datetime.fromisoformat(stamp)
+    assert result.sampled_at == datetime.fromisoformat(stamp)
 
 
 def test_valid_zero_cpu() -> None:
@@ -51,7 +51,7 @@ def test_valid_zero_cpu() -> None:
     stamp = "2026-12-30T04:00:00Z"
     result = _measured_hardware(stamp)
     assert result is not None
-    assert result["hardware"]["cpu_percent"] == 0.0
+    assert result.cpu_percent == 0.0
 
 
 def test_invalid_plus_01_90() -> None:
