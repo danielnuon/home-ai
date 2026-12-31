@@ -485,6 +485,11 @@ def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
     if not filtered:
         return []
 
+    # Every row must have day and seed when not all-minimal
+    for r in filtered:
+        if "day" not in r or "seed" not in r:
+            return []
+
     rows: list[tuple[datetime.date, str, bool]] = []
     try:
         rows = [
@@ -495,12 +500,8 @@ def brake_results(results: Sequence[Mapping[str, Any]]) -> list[bool]:
             )
             for r in filtered
         ]
-    except (ValueError, TypeError):
-        return []
-
-    try:
         return seed_schedule.catch_history(rows)
-    except ValueError:
+    except (ValueError, TypeError):
         return []
 
 
