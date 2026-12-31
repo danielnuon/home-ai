@@ -57,7 +57,11 @@ def _task(task: QueueTask, report: datetime | None) -> BuildTask:
     """One task, with why it waits or the note of its last step."""
     why = task.waiting if task.state == "pending" else task.note
     if task.held:
-        why = f"{HELD} Its last note: {why}" if why else f"{HELD} The queue has no note on it."
+        why = (
+            f"{HELD} Its last note: {why}"
+            if why
+            else f"{HELD} The queue has no note on why, or on who it waits for."
+        )
     return BuildTask(
         task.id, task.title, task.state, why or "", task.data_class, _age(task.updated, report)
     )

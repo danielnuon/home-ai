@@ -134,7 +134,10 @@ def test_the_queues_own_counts_win_over_the_listed_rows() -> None:
 def test_a_held_task_says_so_before_its_last_note() -> None:
     """Without it Atlas made up a failure; its note may be from a run that passed."""
     held = Queue().overview().tasks[5].model_copy(update={"held": True, "note": ""})
-    assert report_of(Queue(tasks=[held])).tasks[0].why == f"{HELD} The queue has no note on it."
+    assert (
+        report_of(Queue(tasks=[held])).tasks[0].why
+        == f"{HELD} The queue has no note on why, or on who it waits for."
+    )
     noted = held.model_copy(update={"note": "Waits for the desk."})
     assert (
         report_of(Queue(tasks=[noted])).tasks[0].why == f"{HELD} Its last note: Waits for the desk."

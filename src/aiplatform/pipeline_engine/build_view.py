@@ -24,8 +24,8 @@ NOTICE = (
     "task or number to another unless a note does."
 )
 MISSING = (
-    "No task or request with this id is in the report. The id may be wrong, or the report left "
-    "the task out: it doesn't hold every task."
+    "No task or request with this id is in the report. Either the id is wrong, or the report left "
+    "the task out, since it holds only a part of the queue. Tell the Owner that both are possible."
 )
 """What ``item`` says when it finds nothing: the queue's export has room for 600 tasks."""
 VIEW_STATES = {
@@ -180,10 +180,18 @@ def _size(total: int, listed: int, what: str, which: str) -> str:
 
 
 def _list_view(report: BuildReport, view: str) -> dict[str, Any]:
-    """The tasks of one list view, after how many there are in all."""
+    """The tasks of one list view, after how many there are in all.
+
+    A cut list says so again at its end: the model counted the rows and gave that as the total.
+    """
     kept, found = _cut_list([task_row(t) for t in report.tasks if t.state in VIEW_STATES[view]])
     total = max(found, sum(report.counts.get(state, 0) for state in VIEW_STATES[view]))
-    return {"size": _size(total, len(kept), *LIST_WORDS[view]), "tasks": kept}
+    more = {"more": f"And {total - len(kept)} more, so {total} in all."}
+    return {
+        "size": _size(total, len(kept), *LIST_WORDS[view]),
+        "tasks": kept,
+        **(more if total > len(kept) else {}),
+    }
 
 
 def _requests_view(report: BuildReport) -> dict[str, Any]:
@@ -259,7 +267,8 @@ def answer(report: BuildReport, view: str, item: str = "") -> dict[str, Any]:
       and ``next_up``.
     - ``running``, ``waiting``, ``review``, ``problems``: ``size``, a sentence with how many tasks
       are in :data:`VIEW_STATES` (by ``counts``, since a report may lack some tasks) and which
-      are listed, and ``tasks``, the :func:`task_row` of those.
+      are listed, and ``tasks``, the :func:`task_row` of those. When some are not listed,
+      ``more`` follows with how many those are and the total.
     - ``requests``: ``size`` and ``requests``. A request row has ``id``, ``title``,
       ``state`` (:data:`REQUEST_WORDS`), ``note`` and ``asked_by``, cleaned and cut like a task's.
     - ``plan``: ``now``, ``next_up`` and ``phases`` (``name``, ``state``, ``note``, cut the same).

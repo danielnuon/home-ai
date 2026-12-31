@@ -125,6 +125,7 @@ def test_a_list_has_its_own_tasks_and_says_how_many_there_are(
     result = answer(FULL, view)
     assert [row["id"] for row in result["tasks"]] == [f"t-{state}"]
     assert result["size"] == size
+    assert ("more" in result) == ("Only" in size)
 
 
 def test_no_list_is_longer_than_the_cap() -> None:
@@ -148,6 +149,7 @@ def test_no_list_is_longer_than_the_cap() -> None:
     )
     running = answer(report, "running")
     assert running["size"] == "15 in all, being built. Only the 12 first are listed here."
+    assert (list(running)[-1], running["more"]) == ("more", "And 3 more, so 15 in all.")
 
 
 def test_requests_and_the_plan_in_full() -> None:
