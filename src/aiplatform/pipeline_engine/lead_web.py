@@ -5,18 +5,20 @@ lookup is written from the Owner's typed messages by a model call of its own. Wh
 Atlas is checked fields. Chat runs in Brain's process, which never touches the network itself; it
 asks the lookup daemon over its socket.
 
-Queue task wl9 writes the body of `LeadWeb.lookup`; the docstrings and constants are the contract
-(pinned in ``test_factory_contracts.py``).
+The docstrings and constants are the contract (pinned in ``test_factory_contracts.py``).
 """
 
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, NoReturn
+from typing import Any
 
+from aiplatform.pipeline_engine.reply_links import link_list
 from aiplatform.pipeline_engine.store import WorkStore
 from aiplatform.tool_server.identity import Identity
-from aiplatform.web_lookup.rounds import Rounds
+from aiplatform.web_lookup import query, search, service
+from aiplatform.web_lookup.rounds import DaemonRefused, Found, NothingToLookUp, Rounds
 
 TOOL = "web.lookup"
 WRITER_ROLE = "web-query"
@@ -49,22 +51,49 @@ NOTHING = "There is nothing in the Owner's message to look up. Ask what to searc
 UNREAD = "The results could not be read. The Owner sees the links; say you could not check them."
 NO_RESULTS = "The search found nothing useful."
 DOWN = "The web can't be reached right now."
+owner_stopped: ContextVar[Callable[[], bool]] = ContextVar(
+    "web_lookup_stopped", default=lambda: False
+)
+"""Whether the Owner has stopped the reply. The chat loop sets it around a tool call, which runs in
+the same thread; an identity holds text only."""
 
 
 class WebToolError(ValueError):
     """The lookup didn't happen; the message is one of this module's or the daemon's fixed texts."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
+def _links(texts: tuple[str, ...]) -> tuple[str, ...]:
+    """The safe links of the newest message that has a link.
 
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
+    An older message never stands in for a newer one whose links are all refused: Atlas would
+    answer about a page the Owner didn't mean.
     """
-    raise NotImplementedError(f"written by queue task {task}")
+    for text in reversed(texts[-query.MAX_TURNS :]):
+        if links := link_list(text):
+            return tuple(link for link in links if search.safe_url(link) is not None)
+    return ()
+
+
+def _result(found: Found) -> dict[str, Any]:
+    """What the chat loop gets; the addresses only in the part it takes out for the Owner."""
+    result: dict[str, Any] = {"about": ABOUT}
+    if found.forecast is not None:
+        result["weather"] = found.forecast
+    else:
+        result["settled"] = found.settled
+        if found.unread:
+            result["note"] = UNREAD
+        elif not found.answers and not found.points:
+            result["note"] = NO_RESULTS
+        else:
+            result["answers"] = list(found.answers)
+            result["points"] = [{"text": p.text, "source": p.source} for p in found.points]
+    result[FOR_OWNER] = {
+        "searched": list(found.searched),
+        "urls": list(found.urls),
+        "ignored": found.ignored,
+    }
+    return result
 
 
 @dataclass(frozen=True)
@@ -84,15 +113,18 @@ class LeadWeb:
         2. The links are the addresses in the newest of the last ``query.MAX_TURNS`` of those texts
            that has any (`reply_links.links_in`), in the order they stand there, that pass
            `search.safe_url`.
-        3. ``rounds.run(texts, links, today())``. A forecast gives ``{"about": ABOUT, "weather":
-           <forecast>}``. Anything else gives ``{"about": ABOUT, "settled": <bool>, "answers":
-           [...], "points": [{"text", "source"}, ...]}``, with ``"note": UNREAD`` in place of
-           answers and points when ``unread``, or ``"note": NO_RESULTS`` when there are neither.
+        3. ``rounds.run(texts, links, today(), <what owner_stopped holds>)``. A forecast
+           gives ``{"about": ABOUT, "weather": <forecast>}``. Anything else gives
+           ``{"about": ABOUT, "settled": <bool>, "answers": [...], "points": [{"text",
+           "source"}, ...]}``, with ``"note": UNREAD`` in place of answers and points when
+           ``unread``, or ``"note": NO_RESULTS`` when there are neither.
            Every result also has ``FOR_OWNER: {"searched": [...], "urls": [...], "ignored":
            <int>}``. No address is ever outside FOR_OWNER.
         4. ``NothingToLookUp`` is ``WebToolError(NOTHING)``. ``DaemonRefused`` is
            ``WebToolError`` with ``service.MESSAGES[code]`` for a known code and :data:`DOWN`
-           otherwise. Any other exception from ``rounds`` is ``WebToolError(DOWN)``. All are
+           otherwise. When its ``sent`` is not empty, the same text is the ``"note"`` of a result
+           like the one above, with ``sent`` as ``searched``, so the Owner sees what was sent. Any
+           other exception from ``rounds`` is ``WebToolError(DOWN)``. All are
            raised ``from None``.
 
         Args:
@@ -104,9 +136,26 @@ class LeadWeb:
 
         Raises:
             WebToolError: As above. The text never holds the query or a page's words.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = who
-        _not_written("wl9")
+        """
+        thread, turn = who.extra.get("thread"), who.extra.get("turn")
+        if not isinstance(thread, str) or not isinstance(turn, str):
+            raise WebToolError(NOTHING)
+        texts = tuple(t.text for t in self.store.path(thread, turn) if t.author == "owner")
+        if not texts:
+            raise WebToolError(NOTHING)
+        try:
+            found = self.rounds.run(texts, _links(texts), self.today(), owner_stopped.get())
+        except NothingToLookUp:
+            raise WebToolError(NOTHING) from None
+        except DaemonRefused as refused:
+            text = service.MESSAGES.get(refused.code, DOWN)
+            if refused.sent:
+                told = {"searched": list(refused.sent), "urls": [], "ignored": 0}
+                return {"about": ABOUT, "settled": False, "note": text, FOR_OWNER: told}
+            raise WebToolError(text) from None
+        except Exception:  # noqa: BLE001 a model's or a library's error may quote the page
+            raise WebToolError(DOWN) from None
+        return _result(found)
 
     def handlers(self) -> dict[str, Callable[[Identity, dict[str, Any]], dict[str, Any]]]:
         """The tool name to handler map for the tool server."""

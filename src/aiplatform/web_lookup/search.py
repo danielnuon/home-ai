@@ -24,6 +24,20 @@ HEADERS = {"X-Tavily-Access-Mode": "keyless"}
 MAX_URL = 500
 MAX_OPEN_TEXT = 12_000
 
+PRIVATE_NAMES = (
+    ".ts.net",
+    ".local",
+    ".localdomain",
+    ".localhost",
+    ".lan",
+    ".home",
+    ".home.arpa",
+    ".internal",
+    ".intranet",
+    ".corp",
+    ".private",
+)
+"""Endings of names that only mean something on a private network, such as Brain's own address."""
 _ALLOWED = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~:/?#@!$&'*+,;=%"
 )
@@ -89,7 +103,7 @@ def _url_ok(raw: str) -> bool:
     # Validate the entire authority. This also excludes user info, percent escapes,
     # empty ports and malformed ports without asking urlsplit to convert a port.
     name = authority.removesuffix(".").lower()
-    if "." not in name or len(name) > 253:
+    if "." not in name or len(name) > 253 or f".{name}".endswith(PRIVATE_NAMES):
         return False
     labels = name.split(".")
     # Browsers can interpret shortened, octal and hexadecimal hosts as IP addresses.
@@ -104,7 +118,8 @@ def safe_url(raw: Any) -> str | None:
     It is text of at most :data:`MAX_URL` characters that starts with ``https://`` and holds only
     ASCII letters, digits and ``-._~:/?#@!$&'*+,;=%``: no blank space, bracket, parenthesis,
     quote, backslash, ``<`` or ``>``, so it can't break out of a Markdown link. ``urlsplit`` gives
-    it a host with a dot, no user name, no password and no port, and the host is not an IP address.
+    it a host with a dot, no user name, no password and no port, and the host is not an IP address
+    and doesn't end in one of :data:`PRIVATE_NAMES`.
 
     Args:
         raw: The address from the answer.
