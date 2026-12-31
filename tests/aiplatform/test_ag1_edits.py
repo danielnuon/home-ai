@@ -389,6 +389,56 @@ class TestEditDuplicateEdit:
         assert _every(tmp_path) == []
 
 
+class TestEditDuplicateUnicodePath:
+    """Two edits on Unicode-equivalent paths are refused."""
+
+    def test_composed_vs_decomposed_raises(self, tmp_path: Path) -> None:
+        """Caf\u00e9.md and cafe\u0301.md with different edits raise SuggestionError."""
+        data = _make_json(
+            edits=[
+                {"rel": "notes/Caf\u00e9.md", "before": "old one", "after": "new one"},
+                {"rel": "notes/cafe\u0301.md", "before": "old two", "after": "new two"},
+            ]
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+    def test_ascii_case_differs_raises(self, tmp_path: Path) -> None:
+        """Notes/A.md and notes/a.md with different edits raise SuggestionError."""
+        data = _make_json(
+            edits=[
+                {"rel": "notes/A.md", "before": "old one", "after": "new one"},
+                {"rel": "notes/a.md", "before": "old two", "after": "new two"},
+            ]
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
+    def test_equal_before_after_succeeds(self, tmp_path: Path) -> None:
+        """Two edits with equal before and after are not duplicates."""
+        data = _make_json(
+            edits=[
+                {"rel": "notes/Caf\u00e9.md", "before": "same", "after": "same"},
+                {"rel": "notes/a.md", "before": "same", "after": "same"},
+            ]
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        loaded = _load(tmp_path)
+        assert len(loaded.edits) == 2
+
+    def test_single_composed_succeeds(self, tmp_path: Path) -> None:
+        """A single edit with composed name succeeds."""
+        data = _make_json(edits=[{"rel": "notes/Caf\u00e9.md", "before": "old", "after": "new"}])
+        _write_json(tmp_path, GOOD_ID, data)
+        loaded = _load(tmp_path)
+        assert len(loaded.edits) == 1
+        assert loaded.edits[0].rel == "notes/Caf\u00e9.md"
+
+
 class TestValidNoteCreate:
     """A valid note.create with before=None round-trips correctly."""
 
