@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
 from control_center.contract.shell import (
     ArkDriveRequest,
@@ -11,6 +11,7 @@ from control_center.contract.shell import (
     DocChangeRequested,
     DocPage,
     GuideAnswer,
+    GuidePage,
     GuideQuestion,
     LibraryAnswer,
     LibraryOverview,
@@ -21,9 +22,19 @@ from control_center.contract.shell import (
     TrashOverview,
 )
 from control_center.contract.today import Alert, AlertAction
+from control_center.guide_pages import guide_page
 from control_center.routes import BackendsDep, StepUp
 
 router = APIRouter()
+
+
+@router.get("/guide/page")
+def guide_page_facts(
+    request: Request, backends: BackendsDep, path: Annotated[str, Query(max_length=200)] = "/"
+) -> GuidePage:
+    """What the page on screen is for, whether it is built, and what waits for the Owner there."""
+    live = request.app.state.config.data == "live"
+    return guide_page(path, request.app.state.page_states if live else None, backends)
 
 
 @router.post("/guide/ask")

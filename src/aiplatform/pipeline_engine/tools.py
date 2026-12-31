@@ -119,9 +119,9 @@ LEADS: dict[str, Lead] = {
     for lead in (
         Lead("atlas", "Atlas", "Chief of Staff", "P01", "po-1-atlas"),
         Lead("spark", "Spark", "Ideation Lead", "P02"),
-        Lead("foreman", "Foreman", "Development Lead", "P03"),
-        Lead("custodian", "Custodian", "Maintenance Lead", "P04"),
-        Lead("wayfinder", "Wayfinder", "Platform Guide", "P05"),
+        Lead("foreman", "Foreman", "Development Lead", "P03", "gov-3-foreman"),
+        Lead("custodian", "Custodian", "Maintenance Lead", "P04", "mnt-1-custodian"),
+        Lead("wayfinder", "Wayfinder", "Platform Guide", "P05", "gov-6-wayfinder"),
     )
 }
 
