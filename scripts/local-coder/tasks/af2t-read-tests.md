@@ -6,7 +6,7 @@ priority: 14
 steps: 50
 minutes: 35
 data_class: public
-depends_on: [af2-read-files]
+depends_on: [af2-f2]
 allowed_paths:
   - tests/aiplatform/test_af2t_read_limits.py
 checks:
