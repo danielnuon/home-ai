@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -30,12 +31,14 @@ ITEMS = "config/factory/trial_items.json"
 PATTERNS = "config/factory/protected_paths.txt"
 
 
-def load(top: Path, name: str) -> list[dict[str, Any]]:
+def load(top: Path, name: str, there: Callable[[str], bool]) -> list[dict[str, Any]]:
     """One set of trial items, checked as if a planner had written them.
 
     Args:
         top: A checkout of ``main``.
         name: The set.
+        there: Whether an item was started before. Those are left out unchecked, because a test
+            file that has been merged is no longer new.
 
     Returns:
         Per item its ``id``, ``requirements`` and ``slices``, as ``work_plan`` accepts them.
@@ -47,8 +50,9 @@ def load(top: Path, name: str) -> list[dict[str, Any]]:
     sets = work_plan.read_object((top / ITEMS).read_text(encoding="utf-8"), ("version", "sets"))
     if name not in sets["sets"]:
         raise ValueError("no such set")
+    found = [one for one in sets["sets"][name] if not there(one["id"])]
     patterns = diffcheck.load_patterns((top / PATTERNS).read_text(encoding="utf-8"))
-    return [_checked(one, patterns, lambda p: (top / p).exists()) for one in sets["sets"][name]]
+    return [_checked(one, patterns, lambda p: (top / p).exists()) for one in found]
 
 
 def _checked(
@@ -112,31 +116,40 @@ def _say(text: str) -> None:
     print(text)  # noqa: T201
 
 
-def main(argv: Sequence[str] | None = None, ask: Callable[[str], str] = input) -> int:
+def main(argv: Sequence[str] | None = None, ask: Callable[[str], str] | None = None) -> int:
     """Print every item of the set, ask the Owner once, and start them.
 
     Args:
         argv: Arguments without the program name; None reads ``sys.argv``.
-        ask: Asks the Owner a question.
+        ask: Asks the Owner a question; None asks in the terminal, and only there.
 
     Returns:
-        0 when they were started, 1 when the Owner did not answer ``yes`` or there is no queue.
+        0 when they were started, 1 when the Owner did not answer ``yes``, there is no terminal
+        to ask in, no queue, or nothing left to start.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--queue", type=Path, required=True)
-    parser.add_argument("--set", default="first", choices=("first", "revert"))
+    parser.add_argument("--set", default="first", choices=("first", "spare", "revert"))
     args = parser.parse_args(argv)
     if not (args.queue / "tasks").is_dir():
         _say("That is not the queue's folder.")
         return 1
-    items = load(TOP, args.set)
+    if ask is None and not sys.stdin.isatty():
+        _say("Run this in Terminal, because it asks the Owner a question.")
+        return 1
+    work = args.queue / work_items.FOLDER
+    items = load(TOP, args.set, lambda item: os.path.lexists(work / item))
+    if not items:
+        _say("Every item of this set was started before.")
+        return 1
     for one in items:
         _say(f"[{one['id']}]\n{work_plan.requirements_text(one['requirements'])}")
-    if ask(f"Approve and start these {len(items)} items? Type yes: ").strip().lower() != "yes":
+    if (ask or input)(
+        f"Approve and start these {len(items)} items? Type yes: "
+    ).strip().lower() != "yes":
         _say("Nothing was started.")
         return 1
-    started = start(args.queue, items)
-    _say(f"Started {len(started)}; {len(items) - len(started)} were there already.")
+    _say(f"Started {len(start(args.queue, items))}.")
     return 0
 
 

@@ -488,6 +488,105 @@
         ]
       }
     ],
+    "spare": [
+      {
+        "id": "trial-11",
+        "requirements": {
+          "version": 1,
+          "title": "Test read_json directly",
+          "problem": [
+            "It reads the scheduler's saved state. No test names `read_json` today, so a change to it could go wrong unseen."
+          ],
+          "criteria": [
+            {
+              "given": "the function `read_json` as it is on main",
+              "when": "its new tests run",
+              "then": "each case in the plan gives exactly the listed result"
+            },
+            {
+              "given": "the change",
+              "when": "it is compared with main",
+              "then": "only one new test file and one note were added"
+            }
+          ],
+          "leaves_out": [
+            "Any change to the function itself."
+          ]
+        },
+        "slices": [
+          {
+            "kind": "tests",
+            "title": "Tests for read_json",
+            "file": "tests/aiplatform/test_read_json.py",
+            "test_file": "",
+            "interface": "",
+            "steps": [
+              "Import `read_json` from `aiplatform.operations.service`.",
+              "Use `tmp_path` for every file.",
+              "Write one short test for each case, with a one-line docstring, and compare exact values."
+            ],
+            "cases": [
+              "a file that isn't there gives `{}`",
+              "a file with `{\"a\": 1}` gives `{\"a\": 1}`",
+              "a file with `[1]` (JSON, but no object) gives `{}`",
+              "a file with `{` (broken JSON) gives `{}`",
+              "an empty file gives `{}`"
+            ],
+            "read": [
+              "src/aiplatform/operations/service.py:60-68"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "trial-12",
+        "requirements": {
+          "version": 1,
+          "title": "Test statement_format directly",
+          "problem": [
+            "It decides from the file name how a statement is read. No test names `statement_format` today, so a change to it could go wrong unseen."
+          ],
+          "criteria": [
+            {
+              "given": "the function `statement_format` as it is on main",
+              "when": "its new tests run",
+              "then": "each case in the plan gives exactly the listed result"
+            },
+            {
+              "given": "the change",
+              "when": "it is compared with main",
+              "then": "only one new test file and one note were added"
+            }
+          ],
+          "leaves_out": [
+            "Any change to the function itself."
+          ]
+        },
+        "slices": [
+          {
+            "kind": "tests",
+            "title": "Tests for statement_format",
+            "file": "tests/aiplatform/test_statement_format.py",
+            "test_file": "",
+            "interface": "",
+            "steps": [
+              "Import `statement_format` from `aiplatform.operations.finance_import_child`.",
+              "Import `ImportRefusedError` from the same module and use `pytest.raises` for the refusals.",
+              "Write one short test for each case, with a one-line docstring, and compare exact values."
+            ],
+            "cases": [
+              "`\"a.csv\"` gives `\"csv\"`, `\"a.ofx\"` gives `\"ofx\"` and `\"a.qfx\"` gives `\"qfx\"`",
+              "`\"B.CSV\"` gives `\"csv\"`",
+              "`\"a.pdf\"`, `\"a\"` and `\"a.csv.txt\"` raise `ImportRefusedError` whose text starts with `Brain reads CSV, OFX or QFX exports`",
+              "`\"\"` and `\".csv\"` raise `ImportRefusedError` whose text starts with `Rename the file`"
+            ],
+            "read": [
+              "src/aiplatform/operations/finance_import_child.py:68-86"
+            ]
+          }
+        ]
+      }
+    ],
     "revert": [
       {
         "id": "revert-1",

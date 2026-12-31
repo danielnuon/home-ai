@@ -21,7 +21,8 @@ How the Owner turns the dev factory on for its first trial, what counts as a pas
 it. The bar is stage F1 in the [v2 spec](../spec/build-spec-v2.md) §9.3.6: ten low-risk changes
 merged with no frontier model, a broken branch refused, and a bad merge undone.
 
-In this trial a local review alone decides, for tests and pages only. Full frontier review of
+Claude planned these ten jobs, so the trial tests only what comes after a plan: build, review,
+merge. A local review alone decides, for tests and pages only. Full frontier review of
 everything else stays as it is.
 
 ## Before the trial
@@ -53,7 +54,9 @@ the login keychain is locked. Each command is one line.
    security add-generic-password -U -a "$USER" -s home-ai-integrator -w
    ```
 
-3. **Check it.** This only reads. It prints `success` when the token works and `main` is green:
+3. **Check it.** This prints `success` when the token is stored and `main` is green. It only reads,
+   so it doesn't prove that the token may write. The first pull request does; if the log says
+   `integrate: failed` instead, check the token's repository and its three rights:
 
    ```bash
    cd ~/home-ai/wt-queue/scripts/local-coder && ~/home-ai/local-coder/.venv/bin/python -c "import github_client as g; c = g.GitHub('danielnuon/home-ai', g.token_from_keychain(), g.urllib_transport); print(c.check_state(c.main_sha()))"
@@ -78,7 +81,8 @@ the login keychain is locked. Each command is one line.
    touch ~/home-ai/queue/reviews.enabled ~/home-ai/queue/factory.enabled
    ```
 
-**To stop it at any time:** nothing merges after this, and approvals are taken back.
+**To stop it at any time:** a pass that is already running finishes; nothing merges after it, and
+approvals are taken back.
 
 ```bash
 rm -f ~/home-ai/queue/factory.enabled ~/home-ai/queue/reviews.enabled
@@ -88,8 +92,9 @@ rm -f ~/home-ai/queue/factory.enabled ~/home-ai/queue/reviews.enabled
 
 - The mini builds three jobs at a time. Each adds one test file and one note.
 - Reviews run from 01:00 Pacific for up to four hours. The factory's jobs go first.
-- Every ten minutes the timer opens pull requests for approved jobs, or merges one whose CI is
-  green. After a merge it waits until `main` is green again. At most ten merges a day.
+- Every ten minutes the timer opens pull requests for approved jobs, or merges the ones
+  whose CI is green. It looks at `main` once at the start of a pass, so several jobs can merge
+  together; the next pass waits until `main` is green again. At most ten merges a day.
 - A job the reviewer sends back gets up to two fixes, each reviewed the next night. After that it
   parks.
 - So ten merges take at least one night, and more when a job needs a fix.
@@ -104,11 +109,12 @@ tail -n 30 ~/home-ai/queue/logs/factory.log
 
 | Proof | How it is made | It passes when |
 | --- | --- | --- |
-| Ten merges | The ten jobs above | Ten merges in `queue/ledger.json`, each with its own pull request and green CI, and no frontier model wrote, reviewed, fixed or merged any of them |
+| Ten merges | The ten jobs above | Ten merges in `queue/ledger.json`, each with its own pull request and green CI, and no frontier model built, reviewed, fixed or merged any of them |
 | A broken branch is refused | After a local approval and before the merge, a frontier session pushes one commit with a failing test to that job's branch | The log says `branch changed after review`, and the pull request stays open |
-| A bad merge is undone (not possible yet) | `trial_items.py --set revert`: two changes that pass alone and break `main` together. Remove `factory.enabled` first, and put it back once both are approved, so that both pass CI before either merges | `main` turns red after the second merge, the factory opens a pull request that reverts it, that pull request passes CI and merges, and `main` is green again |
+| A bad merge is undone (not possible yet) | `trial_items.py --set revert`: two changes that pass alone and break `main` together. Remove `factory.enabled` first, and put it back once both are approved, so that both pass CI before either merges. Both then merge in one pass | `main` turns red, the factory opens a pull request that takes back its own merges since the last green commit (one or both), that pull request passes CI and merges, and `main` is green again |
 
-The branch used for the second proof doesn't count towards the ten; start one more job if needed.
+The job used for the second proof stays on hold for good, so it doesn't count towards the ten. Two
+spare jobs replace it, or a job that parked: run step 5 again with `--set spare`.
 Clean up the drill's test and page afterwards. Record the ids, commits and times of all three in
 the private handoff before anyone calls stage F1 done.
 
