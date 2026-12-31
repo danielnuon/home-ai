@@ -26,9 +26,14 @@ from aiplatform.audit_logger.client import AuditSink
 from aiplatform.inference.router import Deferred
 from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable
 from aiplatform.pipeline_engine.detail import DISCORD_DEFAULT, thread_label, visible
-from aiplatform.pipeline_engine.lead_web import AFTER_LOOKUP, FOR_OWNER, TOOL
+from aiplatform.pipeline_engine.lead_web import AFTER_LOOKUP, FOR_OWNER, TOOL, owner_stopped
 from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt, Stream
-from aiplatform.pipeline_engine.reply_links import footer, links_in, without_links
+from aiplatform.pipeline_engine.reply_links import (
+    footer,
+    links_in,
+    without_addresses,
+    without_links,
+)
 from aiplatform.pipeline_engine.store import Turn, WorkStore
 from aiplatform.pipeline_engine.tools import LEADS, Lead, identity_for
 from aiplatform.tool_server.server import ToolServer
@@ -166,12 +171,11 @@ class _Web:
         self.found = told[FOR_OWNER]
         return {key: value for key, value in told.items() if key != FOR_OWNER}
 
-    def finish(self, answer: ModelReply) -> ModelReply:
-        """The whole reply: the safe words, then the lookup's sources, which code wrote."""
-        text = self.words(answer.text)
-        if self.found is not None and text.strip():
-            text += footer(self.found["searched"], self.found["urls"], self.found["ignored"])
-        return replace(answer, text=text)
+    def foot(self) -> str:
+        """What was looked up and the sources, written by code; empty when nothing was sent."""
+        if self.found is None or not self.found["searched"]:
+            return ""
+        return footer(self.found["searched"], self.found["urls"], self.found["ignored"])
 
 
 @dataclass(frozen=True)
@@ -326,7 +330,8 @@ class LeadLoop:
         web = _Web(self._typed_links(reply))
         stream = Stream(lambda text: self._partial(reply.id, web.words(text)), cancel)
         answer, proposed = self._think(thread, session, reply, prompt, _Ask(stream, web))
-        self._stream(reply, web.finish(answer), cancel)
+        answer = replace(answer, text=web.words(answer.text))
+        self._stream(reply, answer, cancel, web.foot())
         self._after(thread, session, proposed)
 
     def _typed_links(self, reply: Turn) -> frozenset[str]:
@@ -357,7 +362,11 @@ class LeadLoop:
             role_prompt=self._role_prompt(lead),
             tools=self.tools.tools_for(identity_for(lead, session, thread)),
             summary=summary["text"] if summary else "",
-            recent_turns=[(t.author, t.text) for t in branch],
+            # A source's address is a stranger's text, and this turn's tools are all back.
+            recent_turns=[
+                (t.author, without_addresses(t.text) if t.author == "lead" else t.text)
+                for t in branch
+            ],
         )
 
     def _role_prompt(self, lead: Lead) -> str:
@@ -387,7 +396,11 @@ class LeadLoop:
                 return ModelReply(FAILED.format(reason=exc)), None
             if answer.tool is None or stream.cancel.is_set():
                 return answer, proposed
-            result = self._tool(who, answer, offered)
+            stop = owner_stopped.set(stream.cancel.is_set)
+            try:
+                result = self._tool(who, answer, offered)
+            finally:
+                owner_stopped.reset(stop)
             if answer.tool == "work.propose_resolution" and result.get("status") == "ok":
                 proposed = str(result["result"]["proposed"])
             told = result.get("result", result.get("reason", ""))
@@ -417,11 +430,18 @@ class LeadLoop:
         self.store.update_turn(reply_id, text, "streaming")
         self._emit(reply_id)
 
-    def _stream(self, reply: Turn, answer: ModelReply, cancel: threading.Event) -> None:
-        """Finish the reply turn; a stand-in answer is written word by word first."""
+    def _stream(
+        self, reply: Turn, answer: ModelReply, cancel: threading.Event, foot: str = ""
+    ) -> None:
+        """Finish the reply turn; a stand-in answer is written word by word first.
+
+        ``foot`` stands under it also when the reply is empty or was stopped: the Owner always
+        sees what was sent.
+        """
         if answer.streamed:
             text = answer.text or ("" if answer.stopped or cancel.is_set() else NO_ANSWER)
             stopped = answer.stopped or cancel.is_set()
+            text = (text + foot).lstrip("\n") if foot else text
             self.store.update_turn(reply.id, text, "stopped" if stopped else "done")
             self._emit(reply.id)
             return
@@ -434,6 +454,7 @@ class LeadLoop:
             self._emit(reply.id)
             if self.settings.word_delay_s:
                 time.sleep(self.settings.word_delay_s)
+        text = (text + foot).lstrip("\n") if foot else text
         self.store.update_turn(reply.id, text, "stopped" if cancel.is_set() else "done")
         self._emit(reply.id)
 

@@ -86,9 +86,10 @@ def sky(place: Any = "Springfield", days: Any = 1) -> dict[str, Any]:
     return {"op": "weather", "place": place, "days": days}
 
 
-def no(code: str) -> dict[str, Any]:
-    """The whole answer of a refusal."""
-    return {"ok": False, "error": code, "message": MESSAGES[code]}
+def no(code: str, sent: str | None = None) -> dict[str, Any]:
+    """The whole answer of a refusal; ``sent`` when the request had left the Mac."""
+    answer = {"ok": False, "error": code, "message": MESSAGES[code]}
+    return answer if sent is None else {**answer, "sent": sent}
 
 
 def daily(days: int) -> dict[str, Any]:
@@ -196,6 +197,11 @@ def test_a_long_query_in_another_script_is_sent() -> None:
     [
         find("call 415-555-0123"),
         find("plumber near 12 Oak Street"),
+        find("call 415%2D555%2D0123"),
+        find("call 415%252D555%252D0123"),
+        find("someone%40mailhost.net"),
+        sky("415%2D555%2D0123"),
+        read("https://example.org/a", "415%2D555%2D0123"),
         sky("415-555-0123"),
         read("https://example.org/a", "415-555-0123"),
         read(PHONE_URL),
@@ -321,18 +327,21 @@ def test_the_limit_holds_when_many_ask_at_once() -> None:
         ([], "unreachable"),
     ],
 )
-def test_a_failure_gives_its_code_and_no_words(answer: Any, code: str) -> None:
+def test_a_failure_gives_its_code_and_what_was_sent(answer: Any, code: str) -> None:
     """The three "too many" answers are busy; everything else is unreachable."""
-    for request_ in (find(), read("https://example.org/a"), sky()):
+    requests = [(find(), "tide times"), (read("https://example.org/a"), ""), (sky(), "Springfield")]
+    for request_, sent in requests:
         desk = make(Web(answer))
-        assert desk.handle(BRAIN, request_) == no(code)
+        assert desk.handle(BRAIN, request_) == no(code, sent)
         assert desk.audit.events == [{"event": "web.lookup", "op": request_["op"], "result": code}]
 
 
 def test_what_was_not_found_has_its_own_code() -> None:
     """A page without text, a town nobody knows, and no town at all."""
-    assert make(Web({"results": []})).handle(BRAIN, read("https://example.org/a")) == no("unopened")
-    assert make(Web({"results": []})).handle(BRAIN, sky("Nowhere")) == no("unknown_place")
+    none = Web({"results": []})
+    assert make(none).handle(BRAIN, read("https://example.org/a")) == no("unopened", "")
+    assert make(none).handle(BRAIN, sky("Nowhere")) == no("unknown_place", "Nowhere")
+    assert make(none, home_place="Oldtown").handle(BRAIN, sky("")) == no("unknown_place", "Oldtown")
     assert make(Web({})).handle(BRAIN, sky("")) == no("no_place")
 
 

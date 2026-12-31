@@ -50,7 +50,7 @@ class FakeRounds:
         self.found = found or Found(searched=())
         self.asked: list[tuple[Any, Any, Any]] = []
 
-    def run(self, texts: Any, links: Any, today: Any) -> Found:
+    def run(self, texts: Any, links: Any, today: Any, _stopped: Any) -> Found:
         """Record one lookup."""
         self.asked.append((texts, links, today))
         return self.found

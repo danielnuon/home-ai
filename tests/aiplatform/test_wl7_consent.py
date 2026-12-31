@@ -291,6 +291,7 @@ class TestRefusals:
             "ok": False,
             "error": "unopened",
             "message": MESSAGES["unopened"],
+            "sent": "",
         }
 
     def test_weather_refusal(self) -> None:
@@ -301,6 +302,7 @@ class TestRefusals:
             "ok": False,
             "error": "unreachable",
             "message": MESSAGES["unreachable"],
+            "sent": "Testville",
         }
 
 

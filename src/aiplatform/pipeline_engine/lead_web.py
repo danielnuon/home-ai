@@ -9,6 +9,7 @@ The docstrings and constants are the contract (pinned in ``test_factory_contract
 """
 
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -50,6 +51,11 @@ NOTHING = "There is nothing in the Owner's message to look up. Ask what to searc
 UNREAD = "The results could not be read. The Owner sees the links; say you could not check them."
 NO_RESULTS = "The search found nothing useful."
 DOWN = "The web can't be reached right now."
+owner_stopped: ContextVar[Callable[[], bool]] = ContextVar(
+    "web_lookup_stopped", default=lambda: False
+)
+"""Whether the Owner has stopped the reply. The chat loop sets it around a tool call, which runs in
+the same thread; an identity holds text only."""
 
 
 class WebToolError(ValueError):
@@ -107,15 +113,18 @@ class LeadWeb:
         2. The links are the addresses in the newest of the last ``query.MAX_TURNS`` of those texts
            that has any (`reply_links.links_in`), in the order they stand there, that pass
            `search.safe_url`.
-        3. ``rounds.run(texts, links, today())``. A forecast gives ``{"about": ABOUT, "weather":
-           <forecast>}``. Anything else gives ``{"about": ABOUT, "settled": <bool>, "answers":
-           [...], "points": [{"text", "source"}, ...]}``, with ``"note": UNREAD`` in place of
-           answers and points when ``unread``, or ``"note": NO_RESULTS`` when there are neither.
+        3. ``rounds.run(texts, links, today(), <what owner_stopped holds>)``. A forecast
+           gives ``{"about": ABOUT, "weather": <forecast>}``. Anything else gives
+           ``{"about": ABOUT, "settled": <bool>, "answers": [...], "points": [{"text",
+           "source"}, ...]}``, with ``"note": UNREAD`` in place of answers and points when
+           ``unread``, or ``"note": NO_RESULTS`` when there are neither.
            Every result also has ``FOR_OWNER: {"searched": [...], "urls": [...], "ignored":
            <int>}``. No address is ever outside FOR_OWNER.
         4. ``NothingToLookUp`` is ``WebToolError(NOTHING)``. ``DaemonRefused`` is
            ``WebToolError`` with ``service.MESSAGES[code]`` for a known code and :data:`DOWN`
-           otherwise. Any other exception from ``rounds`` is ``WebToolError(DOWN)``. All are
+           otherwise. When its ``sent`` is not empty, the same text is the ``"note"`` of a result
+           like the one above, with ``sent`` as ``searched``, so the Owner sees what was sent. Any
+           other exception from ``rounds`` is ``WebToolError(DOWN)``. All are
            raised ``from None``.
 
         Args:
@@ -135,11 +144,15 @@ class LeadWeb:
         if not texts:
             raise WebToolError(NOTHING)
         try:
-            found = self.rounds.run(texts, _links(texts), self.today())
+            found = self.rounds.run(texts, _links(texts), self.today(), owner_stopped.get())
         except NothingToLookUp:
             raise WebToolError(NOTHING) from None
         except DaemonRefused as refused:
-            raise WebToolError(service.MESSAGES.get(refused.code, DOWN)) from None
+            text = service.MESSAGES.get(refused.code, DOWN)
+            if refused.sent:
+                told = {"searched": list(refused.sent), "urls": [], "ignored": 0}
+                return {"about": ABOUT, "settled": False, "note": text, FOR_OWNER: told}
+            raise WebToolError(text) from None
         except Exception:  # noqa: BLE001 a model's or a library's error may quote the page
             raise WebToolError(DOWN) from None
         return _result(found)

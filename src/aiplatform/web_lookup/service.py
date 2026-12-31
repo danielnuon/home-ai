@@ -9,7 +9,8 @@ The docstrings and constants are the contract (pinned in ``test_factory_contract
 
 import json
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -44,7 +45,7 @@ MESSAGES = {
     "busy": "The search company refused for now (too many searches). Try again later.",
     "unreachable": "The web can't be reached right now.",
 }
-"""Every error's text. An answer never holds a query, an address or another program's words."""
+"""Every error's text. It never holds a query, an address or another program's words."""
 
 
 class Fetch(Protocol):
@@ -66,15 +67,29 @@ _KEYS = {
 }
 _BUSY = (429, 432, 433)
 _MAX_UNQUOTED = 5
-"""How many layers of percent-encoding are taken off an address before it is called private."""
+"""How many layers of percent-encoding are taken off a text before it is called private."""
 
 
 class _Refused(Exception):
-    """A request that ends here. It carries the code only, never what was asked."""
+    """A request that ends here. ``sent`` is what had already left the Mac, None when nothing."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, sent: str | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.sent = sent
+
+
+@contextmanager
+def _sending(sent: str) -> Iterator[None]:
+    """Give every failure of a request that left the Mac its code, and what was in it."""
+    try:
+        yield
+    except _Refused as refused:
+        raise _Refused(refused.code, sent) from None
+    except FetchError as error:
+        raise _Refused("busy" if error.status in _BUSY else "unreachable", sent) from None
+    except (search.SearchError, weather.WeatherError):
+        raise _Refused("unreachable", sent) from None
 
 
 def _checked(form: dict[str, Any]) -> query.Lookup:
@@ -96,18 +111,14 @@ def _checked(form: dict[str, Any]) -> query.Lookup:
 
 
 def _private(text: str) -> bool:
-    return not scrubber.scan(text).clear
-
-
-def _private_url(url: str) -> bool:
-    """Whether an address holds something private, also when it is written in percent codes."""
+    """Whether a text or an address holds something private, also written in percent codes."""
     for _ in range(_MAX_UNQUOTED):
-        if _private(url):
+        if not scrubber.scan(text).clear:
             return True
-        plain = unquote_plus(url)
-        if plain == url:
+        plain = unquote_plus(text)
+        if plain == text:
             return False
-        url = plain
+        text = plain
     return True
 
 
@@ -139,7 +150,9 @@ class LookupService:
         "title", "text"}}`` from `search.parse_open`; None is ``unopened``. ``{"op": "weather",
         "place": <text>, "days": <int>}`` gives ``{"ok": True, "forecast":
         <weather.parse_forecast>}``; a blank place means ``home_place``. Anything refused gives
-        ``{"ok": False, "error": <code>, "message": MESSAGES[<code>]}``.
+        ``{"ok": False, "error": <code>, "message": MESSAGES[<code>]}``, and when the request had
+        already been sent also ``"sent"``: the words or the place in it, empty for an ``open``. So
+        the Owner sees what left the Mac when nothing came back, too.
 
         The checks run in this order, and nothing is sent before all have passed:
 
@@ -149,9 +162,10 @@ class LookupService:
            ``query.WHEN``, ``near_home`` a bool, ``days`` 1 to 7, not a bool, and a ``url`` that
            `search.safe_url` accepts: ``bad_request``.
         3. A search or an open while ``search_on`` is False: ``off``. No place at all: ``no_place``.
-        4. ``inference.scrubber.scan`` of the words to be sent or the place is not clear:
-           ``private``. The same for a ``url`` that no search returned lately (``_known``); one
-           that a search returned holds nothing of the Owner's and is not scanned.
+        4. ``inference.scrubber.scan`` of the words to be sent or the place is not clear, as they
+           are or with percent codes decoded: ``private``. The same for a
+           ``url`` that no search returned lately (``_known``); one that a search returned holds
+           nothing of the Owner's and is not scanned.
         5. The day's count for that op is at its limit: ``limit``. The count goes up before the
            request is sent, under the lock, and starts again when ``today()`` changes.
 
@@ -180,6 +194,8 @@ class LookupService:
         except _Refused as refused:
             result = refused.code
             answer = {"ok": False, "error": result, "message": MESSAGES[result]}
+            if refused.sent is not None:
+                answer["sent"] = refused.sent
         finally:
             self.audit.emit({"event": "web.lookup", "op": op, "result": result})
         return answer
@@ -190,16 +206,11 @@ class LookupService:
             raise _Refused("forbidden")
         if op == "other" or set(request) != _KEYS[op]:
             raise _Refused("bad_request")
-        try:
-            if op == "search":
-                return self._search(request)
-            if op == "open":
-                return self._open(request)
-            return self._weather(request)
-        except FetchError as error:
-            raise _Refused("busy" if error.status in _BUSY else "unreachable") from None
-        except (search.SearchError, weather.WeatherError):
-            raise _Refused("unreachable") from None
+        if op == "search":
+            return self._search(request)
+        if op == "open":
+            return self._open(request)
+        return self._weather(request)
 
     def _count(self, op: str) -> None:
         """Count one request of ``op`` before it is sent, or refuse it."""
@@ -232,8 +243,9 @@ class LookupService:
             raise _Refused("private")
         self._count("search")
         body = search.request_body(sent, item.when)
-        data = self.fetch(search.HOST, search.PATH, body=body, headers=search.HEADERS)
-        pages = search.parse_results(data)
+        with _sending(sent):
+            data = self.fetch(search.HOST, search.PATH, body=body, headers=search.HEADERS)
+            pages = search.parse_results(data)
         self._remember([page.url for page in pages])
         found = [{"url": page.url, "title": page.title, "text": page.text} for page in pages]
         return {"ok": True, "sent": sent, "pages": found}
@@ -249,14 +261,15 @@ class LookupService:
             raise _Refused("off")
         with self._lock:
             known = url in self._known
-        if _private(words) or (not known and _private_url(url)):
+        if _private(words) or (not known and _private(url)):
             raise _Refused("private")
         self._count("open")
         body = search.open_body(url, words)
-        data = self.fetch(search.HOST, search.OPEN_PATH, body=body, headers=search.HEADERS)
-        page = search.parse_open(data, url)
-        if page is None:
-            raise _Refused("unopened")
+        with _sending(""):
+            data = self.fetch(search.HOST, search.OPEN_PATH, body=body, headers=search.HEADERS)
+            page = search.parse_open(data, url)
+            if page is None:
+                raise _Refused("unopened")
         return {"ok": True, "page": {"url": page.url, "title": page.title, "text": page.text}}
 
     def _weather(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -267,11 +280,14 @@ class LookupService:
         if _private(name):
             raise _Refused("private")
         self._count("weather")
-        place = weather.parse_place(self.fetch(weather.GEOCODING_HOST, weather.place_path(name)))
-        if place is None:
-            raise _Refused("unknown_place")
-        data = self.fetch(weather.FORECAST_HOST, weather.forecast_path(place, item.days))
-        return {"ok": True, "forecast": weather.parse_forecast(data, place, item.days)}
+        with _sending(name):
+            found = self.fetch(weather.GEOCODING_HOST, weather.place_path(name))
+            place = weather.parse_place(found)
+            if place is None:
+                raise _Refused("unknown_place")
+            data = self.fetch(weather.FORECAST_HOST, weather.forecast_path(place, item.days))
+            forecast = weather.parse_forecast(data, place, item.days)
+        return {"ok": True, "forecast": forecast}
 
 
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

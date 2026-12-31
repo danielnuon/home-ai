@@ -307,7 +307,10 @@ class ChatEndpoints:
         if not path:
             raise EndpointError("That message isn't in this conversation.")
         new_id = self.store.open_thread(
-            source["lead"], f"{source['title']} (branch)", parent_thread=source["id"]
+            source["lead"],
+            f"{source['title']} (branch)",
+            parent_thread=source["id"],
+            data_class=source["data_class"],
         )
         session = self.store.lead_session(new_id, "full", "web")
         parent = None

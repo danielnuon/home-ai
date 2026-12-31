@@ -15,6 +15,7 @@ MARK = "(link) "
 BLANK = " \t\r\n"
 """What ends an address here. Python's ``\\s`` differs from the browser's, so it is not used."""
 MAX_SOURCES = 8
+_SOURCE = re.compile(r"\[([0-9]+) [^\s\[\]()]*\]\([^\s()]*\)")
 _START = re.compile(r"(?:https?|mailto):", re.IGNORECASE | re.ASCII)
 _RUN = re.compile(f"[^{BLANK}]+")
 _AFTER = ").,;:!?]*_\"'>"
@@ -125,6 +126,29 @@ def without_links(text: str, allowed: Collection[str]) -> str:
         at = scheme_end
         while text[at : at + 1] in ("/", "\\"):
             at += 1
+    return "".join(out) + text[at:]
+
+
+def without_addresses(text: str) -> str:
+    """A lead's earlier reply as a model may read it: what it says, without where it points.
+
+    An address is a stranger's words too, and its path can spell out an order. So a source of
+    `footer`, ``[<n> <host>](<url>)``, becomes ``[<n>]``, and any other address, as `links_in` finds
+    it, becomes ``(link)``.
+
+    Args:
+        text: The stored reply.
+
+    Returns:
+        The text without an address or a source's host.
+    """
+    text = _SOURCE.sub(r"[\1]", text)
+    out = []
+    at = 0
+    for start, _, stop, _ in _addresses(text):
+        if start >= at:
+            out.append(text[at:start] + MARK.strip())
+            at = stop
     return "".join(out) + text[at:]
 
 
