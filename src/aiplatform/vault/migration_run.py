@@ -29,6 +29,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import time
 import urllib.parse
 from collections.abc import Callable
 from datetime import UTC as _UTC
@@ -78,6 +79,21 @@ def as_owner(argv: list[str], data: bytes) -> "subprocess.CompletedProcess[bytes
     )
 
 
+def _tools_answer(path: Path) -> bool:
+    """Check if a Unix-socket at ``path`` accepts connections."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(2)
+            s.connect(str(path))
+    except FileNotFoundError:
+        return False
+    except ConnectionRefusedError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def tools_running(path: Path = TOOLS_SOCKET) -> bool:
     """Whether the tool server answers: a Unix-socket connect to ``path`` within 2 seconds.
 
@@ -90,17 +106,12 @@ def tools_running(path: Path = TOOLS_SOCKET) -> bool:
     Returns:
         False only when nothing listens there.
     """
-    try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(2)
-            s.connect(str(path))
-    except FileNotFoundError:
-        return False
-    except ConnectionRefusedError:
-        return False
-    except OSError:
-        return True
-    return True
+    for i in range(3):
+        if _tools_answer(path):
+            return True
+        if i < 2:
+            time.sleep(0.5)
+    return False
 
 
 def _snapshot(db: Path) -> list[tuple[str, str, str, str]]:
