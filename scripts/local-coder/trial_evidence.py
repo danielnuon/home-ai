@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import sys
 from collections.abc import Iterable, Mapping
 
 import integrator
@@ -282,3 +283,60 @@ def _reject_nonfinite(obj: object) -> None:
     elif isinstance(obj, list):
         for val in obj:
             _reject_nonfinite(val)
+
+
+def _err() -> None:
+    """Print the error message to stderr."""
+    sys.stderr.write("Trial evidence unavailable.\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the trial evidence counts command from the CLI.
+
+    Args:
+        argv: Command-line arguments; defaults to sys.argv[1:].
+
+    Returns:
+        0 on success, 2 on any error.
+    """
+    import sys
+    from pathlib import Path
+
+    from work_items import read_file
+
+    if argv is None:
+        argv = sys.argv[1:]
+
+    if len(argv) < 1 or len(argv) > 2:
+        _err()
+        return 2
+
+    for arg in argv:
+        if arg.startswith("-") or not arg:
+            _err()
+            return 2
+
+    ledger_text = read_file(Path(argv[0]))
+    if ledger_text is None:
+        _err()
+        return 2
+
+    checks_text: str | None = None
+    if len(argv) == 2:
+        checks_text = read_file(Path(argv[1]))
+        if checks_text is None:
+            _err()
+            return 2
+
+    try:
+        result = snapshot(ledger_text, checks_text)
+    except ValueError:
+        _err()
+        return 2
+
+    sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
