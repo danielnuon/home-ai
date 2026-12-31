@@ -77,7 +77,7 @@
           {
             "given": "open suggestions with an id and a title",
             "when": "the brief items are made",
-            "then": "each gives one item in the original order: title 'Atlas suggests: ' plus the trimmed title, no date, the suggestion's id as its reference, and the area 'atlas'"
+            "then": "each gives one item in the original order: title 'Atlas suggests: ' plus the trimmed title, no date, the suggestion's id as its reference, and the domain 'atlas'"
           },
           {
             "given": "a suggestion that appears more than once",
@@ -558,7 +558,7 @@
             "then": "the migration's own error is raised"
           },
           {
-            "given": "two paths anywhere in the list that differ only in capitals or in how an accent is stored",
+            "given": "two paths anywhere in the list that are the same, or differ only in capitals or in how an accent is stored",
             "when": "the list is checked",
             "then": "the migration's own error is raised"
           },
