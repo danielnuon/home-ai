@@ -30,6 +30,15 @@ class ReleaseVersion(ContractModel):
     """Markdown: warnings in bold, then `### ` headings and `- ` lines."""
 
 
+class FactoryItem(ContractModel):
+    """Each factory-merged item carries its risk and audit status."""
+
+    item: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    risk: Literal["R0", "R1", "R2"]
+    audited: bool = Field(strict=True)
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+
 class AvailableUpdate(ContractModel):
     """The newest release on `main` that passed CI, when it is not the installed one."""
 
@@ -49,6 +58,8 @@ class AvailableUpdate(ContractModel):
     """The release's version, such as `2026.12.3`; None before `main` had release tags."""
     versions: list[ReleaseVersion] = Field(default_factory=list)
     """Every release since the installed one, newest first, with its notes."""
+    factory_items: list[FactoryItem] = Field(default_factory=list)
+    """Factory-merged items with their risk and audit status."""
 
 
 class InstallStep(ContractModel):

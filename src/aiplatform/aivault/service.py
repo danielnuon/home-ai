@@ -167,6 +167,49 @@ def _create(root: Path, cls: DataClass, rel: str, text: str, actor: str = "owner
         raise Refusal("refused", "The Mac couldn't write the note. Try again.") from None
 
 
+def _hidden_text(cls: DataClass, rel: str, text: str | None) -> bool:
+    """Whether a note's text puts it in a hidden area, or in one that can't be read."""
+    if text is None:
+        return False
+    try:
+        return parse_note(text, rel=rel, cls=cls).area in _HIDDEN_AREAS
+    except NoteError:
+        return True
+
+
+def _hidden_edit(root: Path, cls: DataClass, edit: changes.Edit) -> bool:
+    """Whether the note is hidden before or after the edit, or as it is today."""
+    try:
+        today = changes.read_note(root, cls, edit.rel)
+    except (changes.ChangeError, OSError):
+        return True
+    return any(_hidden_text(cls, edit.rel, text) for text in (edit.before, edit.after, today))
+
+
+def _changed_notes(root: Path, found: list[changes.Change]) -> list[list[Json]]:
+    """For each change, newest first, which notes it touched and how, never their text.
+
+    A path often holds the title's words, so a change that touches a note Brain's lists leave out
+    has only empty paths. So have the older changes to those paths: a note may have been moved or
+    put in a hidden area later. ``found`` must hold every newer change to notes of its classes.
+    """
+    hidden: set[tuple[DataClass, str]] = set()
+    answer: list[list[Json]] = []
+    for change in found:
+        paths = {(change.cls, edit.rel) for edit in change.edits}
+        hide = bool(paths & hidden) or any(
+            _hidden_edit(root, change.cls, edit) for edit in change.edits
+        )
+        if hide:
+            hidden |= paths
+        rows: list[Json] = []
+        for edit in change.edits:
+            how = "added" if edit.before is None else "removed" if edit.after is None else "changed"
+            rows.append({"rel": "" if hide else edit.rel, "change": how})
+        answer.append(rows)
+    return answer
+
+
 def _add(
     into: dict[str, list[dict[str, Any]]], lists: dict[str, Any], cls: DataClass, area: str
 ) -> None:
@@ -369,6 +412,7 @@ class VaultService:
                 "brain.recent": self.brain_recent,
                 "brain.capture": self.brain_capture,
                 "brain.idea": self.brain_idea,
+                "brain.changes": self.brain_changes,
             },
             self.tools_uid: {
                 "job.read": self.job_read,
@@ -602,6 +646,31 @@ class VaultService:
         found.sort(key=lambda row: (row["cls"], row["rel"]))
         found.sort(key=lambda row: row["written"], reverse=True)
         return {"notes": found[: listings.RECENT_MAX]}
+
+    def brain_changes(self, request: Json) -> Json:
+        """The newest changes to public and internal notes: which notes and how, never the text."""
+        limit = request.get("limit", changes.RECENT_MAX)
+        if type(limit) is not int or not 1 <= limit <= changes.RECENT_MAX:
+            raise Refusal(
+                "bad_request", f"limit must be a whole number from 1 to {changes.RECENT_MAX}"
+            )
+        found = changes.recent(self.root, BRAIN_CLASSES, limit)
+        return {
+            "changes": [
+                {
+                    "id": change.id,
+                    "at": change.at,
+                    "actor": change.actor,
+                    "kind": change.kind,
+                    "cls": change.cls.name.lower(),
+                    "state": change.state,
+                    "action": change.action,
+                    "undoes": change.undoes,
+                    "notes": touched,
+                }
+                for change, touched in zip(found, _changed_notes(self.root, found), strict=True)
+            ]
+        }
 
     def brief_notes(self, _request: Json) -> Json:
         """Open notes for the daily brief, with restricted areas hidden."""

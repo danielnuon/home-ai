@@ -4,14 +4,19 @@ Security-critical. The words of a file go only to a model call without tools, th
 `web_lookup.sift`, which screens them, checks the form of what comes back and drops a part that
 holds orders for an assistant. What leaves here is checked fields, never a file's text.
 
-Queue task af2 writes the bodies; the docstrings and constants are the contract (pinned in
+The docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``).
 """
 
+import re
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import NoReturn
+
+from aiplatform.web_lookup import sift
+from aiplatform.web_lookup.reading import Page
+from aiplatform.web_lookup.sift import Sifted
 
 type Ask = Callable[[list[dict[str, str]]], str]
 
@@ -90,18 +95,6 @@ class FileReading:
     """Nothing could be read, so nothing is known about the files."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def parts_of(files: Sequence[Source]) -> list[Part]:
     r"""Every file cut into parts, in order.
 
@@ -114,8 +107,24 @@ def parts_of(files: Sequence[Source]) -> list[Part]:
     Returns:
         The parts.
     """
-    _ = files
-    _not_written("af2-read-files")
+    parts: list[Part] = []
+    for fi, source in enumerate(files, 1):
+        for pi, text in enumerate(source.pages, 1):
+            parts.extend(_part_generator(fi, pi, text))
+    return parts
+
+
+def _part_generator(fi: int, pi: int, text: str) -> list[Part]:
+    parts: list[Part] = []
+    start = 0
+    while start < len(text):
+        end = start + PART_CHARS
+        idx = text.rfind("\n", start, end)
+        part = text[start:end] if idx == -1 else text[start : idx + 1]
+        if part.strip():
+            parts.append(Part(file=fi, page=pi, text=part))
+        start = idx + 1 if idx != -1 else end
+    return parts
 
 
 def pick(parts: Sequence[Part], question: str, most: int) -> list[Part]:
@@ -134,8 +143,28 @@ def pick(parts: Sequence[Part], question: str, most: int) -> list[Part]:
     Returns:
         The kept parts, in the order of ``parts``.
     """
-    _ = (parts, question, most)
-    _not_written("af2-read-files")
+    question_words = set(re.findall(r"[^\W_]{3,}", question.casefold()))
+    if len(parts) <= most:
+        return list(parts)
+    scored: list[tuple[int, int, Part]] = []
+    for i, part in enumerate(parts):
+        part_words = set(re.findall(r"[^\W_]{3,}", part.text.casefold()))
+        shared = len(question_words & part_words)
+        scored.append((-shared, i, part))
+    scored.sort()
+    # Keep first part of each file first, then fill with scored parts
+    kept: set[int] = set()
+    first_of_file: dict[int, int] = {}
+    for i, part in enumerate(parts):
+        if part.file not in first_of_file:
+            first_of_file[part.file] = i
+    first_indices = sorted(first_of_file.values())[:most]
+    for idx in first_indices:
+        kept.add(idx)
+    for _, idx, _ in scored:
+        if idx not in kept and len(kept) < most:
+            kept.add(idx)
+    return [p for i, p in enumerate(parts) if i in kept]
 
 
 def read_files(  # noqa: PLR0913 the last two are for tests and Stop
@@ -175,5 +204,119 @@ def read_files(  # noqa: PLR0913 the last two are for tests and Stop
     Returns:
         What was learned. No exception comes out.
     """
-    _ = (ask, question, files, groups, stopped, clock)
-    _not_written("af2-read-files")
+    start_time = clock()
+    # The reader gets NFKC, which can be longer ("…" is "..."). Cut after it, or an end is lost.
+    parts = parts_of(
+        [
+            Source(file.name, tuple(unicodedata.normalize("NFKC", page) for page in file.pages))
+            for file in files
+        ]
+    )
+    if not parts:
+        return FileReading(unread=True, whole=False)
+    picked = pick(parts, question, groups * GROUP)
+    whole = len(picked) == len(parts)
+    groups_of_parts: list[list[Part]] = [
+        picked[i : i + GROUP] for i in range(0, len(picked), GROUP)
+    ]
+    all_sifted, total_ignored = _run_sifts(
+        ask, question, groups_of_parts, start_time, clock, stopped, files
+    )
+    if not all_sifted:
+        return FileReading(unread=True, whole=False)
+    answers = _gather_answers(all_sifted)
+    facts = _gather_facts(all_sifted, groups_of_parts)
+    whole = (
+        whole
+        and len(all_sifted) == len(groups_of_parts)
+        and _check_groups_read(all_sifted)
+        # `sift` itself stops at this many when it had to read the parts one by one.
+        and all(len(sifted.points) < sift.MAX_POINTS for _gi, sifted in all_sifted)
+        and max(len(answers) - MAX_ANSWERS, len(facts) - MAX_POINTS) <= 0
+    )
+    kept = sorted(facts[:MAX_POINTS], key=lambda item: item[0])
+    return FileReading(
+        answers=tuple(answers[:MAX_ANSWERS]),
+        facts=tuple(fact for _, fact in kept),
+        whole=whole,
+        ignored=total_ignored,
+        unread=not any(not s.unread for _, s in all_sifted),
+    )
+
+
+def _run_sifts(  # noqa: PLR0913, PLR0917
+    ask: Ask,
+    question: str,
+    groups_of_parts: list[list[Part]],
+    start_time: float,
+    clock: Callable[[], float],
+    stopped: Callable[[], bool],
+    files: Sequence[Source],
+) -> tuple[list[tuple[int, Sifted]], int]:
+    all_sifted: list[tuple[int, Sifted]] = []
+    total_ignored = 0
+    for gi, group in enumerate(groups_of_parts):
+        if stopped() or clock() - start_time >= BUDGET_S:
+            break
+        all_sifted.append(_sift_group(ask, question, group, gi, files))
+        s = all_sifted[-1][1]
+        total_ignored += len(s.ignored)
+    return all_sifted, total_ignored
+
+
+def _sift_group(
+    ask: Ask,
+    question: str,
+    group: list[Part],
+    gi: int,
+    files: Sequence[Source],
+) -> tuple[int, Sifted]:
+    pages = [
+        Page(url="", title=f"{files[p.file - 1].name}, page {p.page}", text=p.text) for p in group
+    ]
+    try:
+        sifted = sift.sift(
+            lambda messages: ask([{"role": "system", "content": SYSTEM}, *messages[1:]]),
+            question,
+            pages,
+        )
+    except Exception:  # noqa: BLE001
+        return (gi, Sifted(unread=True))
+    return (gi, sifted)
+
+
+def _gather_answers(
+    all_sifted: list[tuple[int, Sifted]],
+) -> list[str]:
+    answer_seen: set[str] = set()
+    answers: list[str] = []
+    for _gi, sifted in all_sifted:
+        if sifted.unread:
+            continue
+        for answer in sifted.answers:
+            if answer not in answer_seen:
+                answer_seen.add(answer)
+                answers.append(answer)
+    return answers
+
+
+def _gather_facts(
+    all_sifted: list[tuple[int, Sifted]],
+    groups_of_parts: list[list[Part]],
+) -> list[tuple[tuple[int, int], Fact]]:
+    """Every different fact with its group and place, the first of each group first."""
+    found: list[tuple[tuple[int, int], Fact]] = []
+    for gi, sifted in all_sifted:
+        for place, point in enumerate(sifted.points):
+            part = groups_of_parts[gi][point.source - 1]
+            found.append(((gi, place), Fact(point.text, part.file, part.page)))
+    found.sort(key=lambda item: (item[0][1], item[0][0]))
+    different: dict[tuple[int, int, str], tuple[tuple[int, int], Fact]] = {}
+    for where, fact in found:
+        same = (fact.file, fact.page, " ".join(fact.text.casefold().split()))
+        different.setdefault(same, (where, fact))
+    return list(different.values())
+
+
+def _check_groups_read(all_sifted: list[tuple[int, Sifted]]) -> bool:
+    return all(not sifted.unread for _gi, sifted in all_sifted)
