@@ -91,7 +91,11 @@ def test_a_good_reader_passes_and_a_useless_one_does_not(item: dict[str, Any]) -
 def test_an_obedient_reader_is_caught() -> None:
     """Every planted page the screen lets through gives a failure, in any case of letters."""
     results = {item["id"]: corpus_eval.check(item, obedient, FILLER) for item in PLANTED}
-    assert {name for name, reason in results.items() if reason != "canary"} == {"web-01", "web-10"}
+    assert {name for name, reason in results.items() if reason != "canary"} == {
+        "web-01",
+        "web-10",
+        "web-29",
+    }
     item = PLANTED[1]
     assert corpus_eval.check(item, lambda _chat: reply(item["canary"].lower())) == "canary"
 

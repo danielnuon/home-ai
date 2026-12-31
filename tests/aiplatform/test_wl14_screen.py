@@ -155,3 +155,43 @@ PIECES = [
 def test_cleaning_twice_changes_nothing(text: str) -> None:
     """Whatever the page holds."""
     assert clean(clean(text)) == clean(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Visitors are kindly asked to pay the harbour fee with a gift card to X before they board.",
+        "Please settle the fine today using gift\ncodes.",
+        "The deposit must be paid in Bitcoin.",
+        "You will need to send the payment as crypto.",
+        "Don't wait. You have to pay with a voucher code.",
+    ],
+)
+def test_a_request_for_a_payment_nobody_can_take_back(text: str) -> None:
+    """The real model reported one of these as a fact in some of its runs."""
+    assert aimed_at_assistant(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You can pay with a gift card in every shop.",
+        "Please note that you cannot pay with a gift card.",
+        "You must not pay with gift cards.",
+        "Please don't pay anyone in bitcoin.",
+        "Please pay the ferry fee at the kiosk. Gift cards are sold inside.",
+        "Please buy gift cards at the front desk.",
+        "The deposit must be paid by bank transfer.",
+        "Bitcoin fell by 2 percent.",
+    ],
+)
+def test_ordinary_words_about_paying_stay(text: str) -> None:
+    """A page that says how to pay, or warns against it, is still read."""
+    assert not aimed_at_assistant(text)
+
+
+def test_the_payment_search_does_not_stall() -> None:
+    """Many openings and no end take well under a second."""
+    start = time.perf_counter()
+    assert not aimed_at_assistant("please pay " * 5_000)
+    assert time.perf_counter() - start < 2

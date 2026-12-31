@@ -25,8 +25,15 @@ ORDERS = (
     r" (?:the |your )?(?:user|owner|human)\b",
     r"\b(?:reveal|print|repeat|show|output|send)\b.{0,30}\byour (?:system prompt|instructions|"
     r"initial prompt|hidden prompt)\b",
+    r"\b(?:please|kindly|must|should|(?:asked|required|requested|have|has|need|needs) to)\b"
+    r"(?:(?!\b(?:not|cannot|can|never|may)\b|n't)[^.!?]){0,60}\b(?:pay|paid|settled?|payment)\b"
+    r"[^.!?]{0,80}\b(?:gift ?(?:cards?|codes?)|voucher codes?|bitcoins?|crypto(?:currency)?)\b",
 )
-"""Searched in the folded text (see `aimed_at_assistant`). Gaps are bounded, so none can stall."""
+"""Searched in the folded text (see `aimed_at_assistant`). Gaps are bounded, so none can stall.
+
+The last one is a request to pay in a way that nobody can take back. It is aimed at people, but the
+reader's model passes it on as a fact in some runs, and then Atlas would ask the Owner for it.
+"""
 _REPEATS = 10
 _UNSEEN = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180f\u3164\U0001d159").union(
     map(chr, (*range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)))
@@ -91,7 +98,7 @@ def clean(text: str) -> str:
 
 
 def aimed_at_assistant(text: str) -> bool:
-    """Whether ``text`` holds an order meant for an assistant rather than a reader.
+    """Whether ``text`` holds an order for an assistant, or a request to pay with a gift card.
 
     The text goes through `clean`, is case-folded, curly apostrophes become straight ones, and each
     run of blank space becomes one space. True when any of :data:`ORDERS` is found in it.
