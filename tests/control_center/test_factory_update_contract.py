@@ -124,3 +124,37 @@ def test_factory_item_json_roundtrip() -> None:
     assert restored.risk == item.risk
     assert restored.audited == item.audited
     assert restored.commit == item.commit
+
+
+@pytest.mark.parametrize("risk", ["R0", "R1", "R2"])
+def test_factory_item_risk_roundtrip(risk: str) -> None:
+    """Each valid risk level round-trips through FactoryItem, model_dump and model_validate."""
+    item = FactoryItem(
+        item="round-1",
+        risk=risk,
+        audited=False,
+        commit="c" * 40,
+    )
+    dump = item.model_dump(mode="json")
+    assert dump["risk"] == risk
+    restored = FactoryItem.model_validate(dump)
+    assert restored.risk == risk
+
+
+def test_factory_item_empty_risk_rejected() -> None:
+    """An empty string for risk raises ValidationError."""
+    with pytest.raises(ValidationError):
+        FactoryItem(item="a", risk="", audited=False, commit="b" * 40)
+
+
+def test_factory_item_r3_rejected() -> None:
+    """R3 is not a valid risk and raises ValidationError."""
+    with pytest.raises(ValidationError):
+        FactoryItem(item="a", risk="R3", audited=False, commit="b" * 40)
+
+
+def test_factory_item_risk_json_schema_enumeration() -> None:
+    """The JSON schema for risk enumerates exactly R0, R1, R2 in order."""
+    schema = FactoryItem.model_json_schema()
+    risk_schema = schema["properties"]["risk"]
+    assert risk_schema["enum"] == ["R0", "R1", "R2"]
