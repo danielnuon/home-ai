@@ -1,7 +1,7 @@
 ---
 id: rfm2p-heading-needed
 kind: fix
-risk: R1
+risk: R2
 priority: 5
 steps: 30
 minutes: 25
@@ -20,7 +20,7 @@ checks:
 # Read no pytest findings without the summary heading
 
 ## Goal
-When pytest output has no "short test summary info" heading, `pytest_records` in src/aiplatform/jobs/scan_parse.py reads every line, so a captured log line such as `FAILED x.py::t - boom` from a run that was cut off becomes a finding. Task rfm2c asked for no records in that case, but kept the old behaviour and a test that expects it. The script returns no records without a heading, removes the unused `_HEADING` pattern, and turns that one test around; that change is intended. Run this script:
+When pytest output has no "short test summary info" heading, `pytest_records` in src/aiplatform/jobs/scan_parse.py reads every line, so a captured log line such as `FAILED x.py::t - boom` from a run that was cut off becomes a finding. Task rfm2c asked for no records in that case, but kept the old behaviour and a test that expects it. The script returns no records without a heading, removes the unused `_HEADING` pattern, and turns that one test around; that change is intended. It removes assertions, so this task is R2 and an independent reviewer reads it. Run this script:
 ```python
 from pathlib import Path
 
