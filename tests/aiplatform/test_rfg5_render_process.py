@@ -471,7 +471,7 @@ class TestKeyboardInterrupt:
         mock_proc = MagicMock()
         mock_proc.pid = 12345
         mock_proc.returncode = None
-        mock_proc.wait.side_effect = KeyboardInterrupt("user interrupt")
+        mock_proc.wait.side_effect = [KeyboardInterrupt("user interrupt"), None]
 
         with (
             patch("aiplatform.inference.mflux_render.subprocess.Popen", return_value=mock_proc),
