@@ -1,6 +1,6 @@
 """Brain's queue, requests and plan as the one report Atlas reads (ad3)."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +9,7 @@ import pytest
 from aiplatform.pipeline_engine.build_view import BuildPhase, BuildReport, BuildRequest
 from aiplatform.pipeline_engine.tools import LEADS, identity_for
 from control_center import wiring
-from control_center.backends.build_report import build_report
+from control_center.backends.build_report import HELD, build_report
 from control_center.backends.local_queue_runs import FileJobs
 from control_center.backends.mock.local_queue import MockLocalQueue
 from control_center.backends.mock.requests import MockRequests
@@ -66,7 +66,9 @@ class Queue(MockLocalQueue):
             for i, state in enumerate(states)
         ]  # fmt: skip
         base = {"tasks": tasks, "updated": NOW, "workers": 5, "stale": True, "problem": None}
-        return real.model_copy(update=base | {"counts": {"done": 90}} | self.changes)
+        return real.model_copy(
+            update=base | {"counts": {"done": 90}, "build_counts": None} | self.changes
+        )
 
 
 def report_of(queue: MockLocalQueue) -> BuildReport:
@@ -83,8 +85,65 @@ def test_tasks_come_in_the_order_atlas_is_asked_about() -> None:
         ("pending-7", "w7"), ("done-0", "n0"), ("superseded-1", "n1"), ("cancelled-3", "n3"),
     ]  # fmt: skip
     assert (tasks[0].title, tasks[0].state, tasks[0].data_class) == ("T6", "running", "internal")
-    assert (tasks[0].updated, tasks[5].updated) == (NOW.isoformat(), "")
+    assert (tasks[0].updated, tasks[5].updated) == ("just before this report", "")
     assert queue.asked == 1
+
+
+@pytest.mark.parametrize("state", ["blocked", "review"])
+def test_stuck_work_and_work_to_check_come_newest_first(state: str) -> None:
+    """Only the first rows are shown, so they should be the ones that just happened."""
+    base = Queue().overview().tasks[5].model_copy(update={"state": state})
+    rows = [
+        base.model_copy(update={"id": name, "updated": time})
+        for name, time in (("none", None), ("old", NOW), ("new", NOW + timedelta(hours=1)))
+    ]
+    assert [t.id for t in report_of(Queue(tasks=rows)).tasks] == ["new", "old", "none"]
+    waiting = [row.model_copy(update={"state": "pending"}) for row in rows]
+    assert [t.id for t in report_of(Queue(tasks=waiting)).tasks] == ["none", "old", "new"]
+
+
+@pytest.mark.parametrize(
+    ("ago", "words"),
+    [
+        (timedelta(seconds=59), "just before this report"),
+        (timedelta(minutes=1), "1 minute before this report"),
+        (timedelta(minutes=2), "2 minutes before this report"),
+        (timedelta(minutes=59), "59 minutes before this report"),
+        (timedelta(hours=1), "1 hour before this report"),
+        (timedelta(hours=23), "23 hours before this report"),
+        (timedelta(days=1), "1 day before this report"),
+        (timedelta(days=5, hours=3), "5 days before this report"),
+        (timedelta(minutes=-9), "just before this report"),
+    ],
+)
+def test_ages_are_worked_out_for_the_model(ago: timedelta, words: str) -> None:
+    """It has no clock, and made up "15 minutes ago" from the bare times."""
+    task = Queue().overview().tasks[5].model_copy(update={"updated": NOW - ago})
+    assert report_of(Queue(tasks=[task])).tasks[0].updated == words
+
+
+def test_the_queues_own_counts_win_over_the_listed_rows() -> None:
+    """The export has room for 600 tasks, so counting its rows says too few."""
+    counts = {"pending": 74, "superseded": 1}
+    full = {"done": 9, "review": 2, "running": 4, "pending": 100, "blocked": 25}
+    report = report_of(Queue(counts=counts, build_counts=full))
+    assert report.counts == {"superseded": 1} | full
+    assert report_of(Queue(counts=counts, build_counts=None)).counts == counts
+
+
+def test_a_held_task_says_so_before_its_last_note() -> None:
+    """Without it Atlas made up a failure; its note may be from a run that passed."""
+    held = Queue().overview().tasks[5].model_copy(update={"held": True, "note": ""})
+    assert (
+        report_of(Queue(tasks=[held])).tasks[0].why
+        == f"{HELD} The queue has no note on why, or on who it waits for."
+    )
+    noted = held.model_copy(update={"note": "Waits for the desk."})
+    assert (
+        report_of(Queue(tasks=[noted])).tasks[0].why == f"{HELD} Its last note: Waits for the desk."
+    )
+    failed = held.model_copy(update={"held": False})
+    assert report_of(Queue(tasks=[failed])).tasks[0].why == ""
 
 
 def test_a_pending_task_that_is_next_has_no_reason() -> None:

@@ -10,6 +10,7 @@ import pytest
 from aiplatform.pipeline_engine import local
 from aiplatform.pipeline_engine.build_view import (
     MAX_ROWS,
+    MISSING,
     NOTICE,
     TEXT_CAP,
     VIEWS,
@@ -43,6 +44,11 @@ FULL = BuildReport(
 HEAD = {"as_of": FULL.updated, "stale": True, "notice": NOTICE}
 
 
+def head(view: str) -> dict[str, Any]:
+    """How the answer for ``view`` starts, as :func:`ask` asks for it."""
+    return {"view": view} | HEAD
+
+
 def ask(view: str) -> dict[str, Any]:
     """One view of the full report."""
     return answer(FULL, view, "t-running" if view == "item" else "")
@@ -51,22 +57,21 @@ def ask(view: str) -> dict[str, Any]:
 @pytest.mark.parametrize("view", VIEWS)
 def test_every_answer_starts_with_its_time_and_the_notice(view: str) -> None:
     """A list without them would read as fresh, and its titles as instructions."""
-    assert dict(list(ask(view).items())[:3]) == HEAD
+    assert dict(list(ask(view).items())[: len(head(view))]) == head(view)
     json.dumps(ask(view))
 
 
 def test_the_overview_counts_what_the_queue_counted() -> None:
     """The export may hold fewer tasks than there are, so the counts are the queue's own."""
-    assert ask("overview") == HEAD | {
+    assert ask("overview") == head("overview") | {
         "counts": {
             "being built": 1,
             "waiting to start": 40,
             "built, waits for Claude or Codex to check it": 5,
-            "stuck, needs Claude or Codex": 2,
+            "stuck: it failed or is on hold": 2,
         },
         "workers": 4,
         "running": [task_row(FULL.tasks[0])],
-        "stuck": 2,
         "needs_owner": [
             {
                 "id": "atlas-1",
@@ -80,7 +85,7 @@ def test_the_overview_counts_what_the_queue_counted() -> None:
         "next_up": ["Pages", "Jobs"],
     }
     empty = answer(BuildReport(), "overview")
-    assert (empty["counts"], empty["stuck"]) == ({}, 0)
+    assert empty["counts"] == {}
 
 
 @pytest.mark.parametrize("data_class", ["public", "internal", "restricted", "unknown", ""])
@@ -92,14 +97,35 @@ def test_only_public_and_internal_words_are_shown(data_class: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("view", "state"),
-    [("running", "running"), ("waiting", "pending"), ("review", "review"), ("problems", "blocked")],
+    ("view", "state", "size"),
+    [
+        ("running", "running", "1 in all, being built."),
+        (
+            "waiting",
+            "pending",
+            "40 in all, waiting to start. Only the 1 first in line are listed here.",
+        ),
+        (
+            "review",
+            "review",
+            "5 in all, built and waiting for Claude or Codex to check them. "
+            "Only the 1 newest are listed here.",
+        ),
+        (
+            "problems",
+            "blocked",
+            "2 in all, stuck: they failed or are on hold. Only the 1 newest are listed here.",
+        ),
+    ],
 )
-def test_a_list_has_its_own_tasks_and_none_left_over(view: str, state: str) -> None:
-    """``more`` is 0, never negative, when everything fits."""
+def test_a_list_has_its_own_tasks_and_says_how_many_there_are(
+    view: str, state: str, size: str
+) -> None:
+    """The queue's own count wins, because a report has no room for every task."""
     result = answer(FULL, view)
     assert [row["id"] for row in result["tasks"]] == [f"t-{state}"]
-    assert result["more"] == 0
+    assert result["size"] == size
+    assert ("more" in result) == ("Only" in size)
 
 
 def test_no_list_is_longer_than_the_cap() -> None:
@@ -117,8 +143,13 @@ def test_no_list_is_longer_than_the_cap() -> None:
     assert [row["id"] for row in answer(report, "item", "a")["tasks"]] == first
     assert len(answer(report, "plan")["phases"]) == MAX_ROWS
     requests = answer(report, "requests")
-    assert (len(requests["requests"]), requests["more"]) == (MAX_ROWS, 3)
-    assert answer(report, "running")["more"] == 3
+    assert (len(requests["requests"]), requests["size"]) == (
+        MAX_ROWS,
+        "15 in all, of every kind. Only the 12 first are listed here.",
+    )
+    running = answer(report, "running")
+    assert running["size"] == "15 in all, being built. Only the 12 first are listed here."
+    assert (list(running)[-1], running["more"]) == ("more", "And 3 more, so 15 in all.")
 
 
 def test_requests_and_the_plan_in_full() -> None:
@@ -128,7 +159,7 @@ def test_requests_and_the_plan_in_full() -> None:
         ("idea-2", "being built", CLAUDE),
         ("idea-3", "odd", CLAUDE),
     ]
-    assert answer(FULL, "plan") == HEAD | {
+    assert answer(FULL, "plan") == head("plan") | {
         "now": "Vault",
         "next_up": ["Pages", "Jobs"],
         "phases": [{"name": "Phase 1", "state": "done", "note": "p" * TEXT_CAP}],
@@ -148,6 +179,22 @@ def test_an_item_prefers_the_request_and_keeps_private_titles_out() -> None:
     assert result["found"]["title"] == "Request"
     assert [(t["title"], t["why"]) for t in result["tasks"]] == [("Private job", "")]
     assert "ecret" not in json.dumps([answer(report, v, "one") for v in VIEWS])
+
+
+def test_an_unknown_id_says_what_that_can_mean() -> None:
+    """The export leaves out old finished tasks, so an unknown id isn't always a wrong one."""
+    report = BuildReport(tasks=(BuildTask("one-1", "Task", "blocked"),))
+    assert answer(report, "item", "two") == {
+        "view": "item",
+        "as_of": "",
+        "stale": False,
+        "notice": NOTICE,
+        "found": None,
+        "tasks": [],
+        "missing": MISSING,
+    }
+    for known in ("one", "one-1"):
+        assert "missing" not in answer(report, "item", known)
 
 
 def test_a_problem_ends_every_view_but_the_plan() -> None:

@@ -11,6 +11,7 @@ different threads run side by side and never share a context. Idle sessions hibe
 summary and recent turns (15.8.2).
 """
 
+import itertools
 import json
 import threading
 import time
@@ -72,6 +73,24 @@ CHAT_RULES = (
     "earlier. Don't bring up the platform unless the Owner does."
 )
 """What a persona needs to know about chat, added after its own prompt."""
+
+FOLLOW_UP_TOOLS = frozenset({"pipeline.status"})
+"""Tools whose results stay in view for the next reply, so "what went wrong with the first one?"
+is answered from them and not made up. Never a tool that shows outside text, such as web pages:
+that text must not reach a turn it wasn't asked for in."""
+FOLLOW_UP_MINUTES = 10
+"""How long such a result stays in view; the build moves on, so after that Atlas looks again."""
+FOLLOW_UP_CHARS = 12_000
+"""How much of them stays in view at most, about 3,000 tokens: one long list and one task."""
+
+
+def _asked(result: str) -> dict[str, Any]:
+    """The arguments behind a stored result: ``pipeline.status`` repeats them in its answer."""
+    try:
+        data = json.loads(result)
+    except ValueError:
+        return {}
+    return {k: data[k] for k in ("view", "item") if k in data} if isinstance(data, dict) else {}
 
 
 def lead_prompt(lead: Lead, folder: Path | None = None) -> str:
@@ -306,14 +325,49 @@ class LeadLoop:
             ids = [t.id for t in branch]
             after = ids.index(summary["upto_turn"]) + 1 if summary["upto_turn"] in ids else 0
             branch = branch[min(after, max(0, len(branch) - self.settings.recent_turns)) :]
+        tools = self.tools.tools_for(identity_for(lead, session, thread))
         return Prompt(
             lead=lead.name,
             session_id=session["id"],
             role_prompt=self._role_prompt(lead),
-            tools=self.tools.tools_for(identity_for(lead, session, thread)),
+            tools=tools,
             summary=summary["text"] if summary else "",
             recent_turns=[(t.author, t.text) for t in branch],
+            last_shown=self._last_shown(thread["id"], branch, level, tools),
         )
+
+    def _last_shown(
+        self, thread_id: str, branch: list[Turn], level: str, offered: list[str]
+    ) -> list[tuple[str, dict[str, Any], str]]:
+        """What :data:`FOLLOW_UP_TOOLS` showed for the branch's last reply, oldest first.
+
+        Tool turns hang under the Owner's turn, next to the reply, which is stored first. A
+        regenerated reply is another sibling, so the ones after it are not this reply's. Only a
+        tool that this turn may use counts (the thread may have moved to another lead), and only
+        for a few minutes: the model has no clock to see that a result is old. Of the same call
+        the newest result is kept, and older ones go first when there is too much.
+        """
+        reply = next((t for t in reversed(branch) if t.author not in ("owner", "tool")), None)
+        if reply is None:
+            return []
+        siblings = [t for t in self.store.turns(thread_id) if t.parent_id == reply.parent_id]
+        after = siblings[[t.id for t in siblings].index(reply.id) + 1 :]
+        own = list(itertools.takewhile(lambda t: t.author == "tool", after))
+        since = self.store.clock() - timedelta(minutes=FOLLOW_UP_MINUTES)
+        kept: list[tuple[str, dict[str, Any], str]] = []
+        room = FOLLOW_UP_CHARS
+        for turn in reversed(own):
+            tool = turn.tool or ""
+            if tool not in FOLLOW_UP_TOOLS or tool not in offered:
+                continue
+            if not visible(turn.detail_level, level) or datetime.fromisoformat(turn.time) < since:
+                continue
+            args = _asked(turn.text)
+            if len(turn.text) > room or (tool, args) in [(k[0], k[1]) for k in kept]:
+                continue
+            room -= len(turn.text)
+            kept.insert(0, (tool, args, turn.text))
+        return kept
 
     def _role_prompt(self, lead: Lead) -> str:
         """The lead's prompt; a broken persona file is audited and must not stop chat."""
@@ -345,7 +399,8 @@ class LeadLoop:
             if answer.tool == "work.propose_resolution" and result.get("status") == "ok":
                 proposed = str(result["result"]["proposed"])
             text = json.dumps(result.get("result", result.get("reason", "")))
-            self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
+            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
+                self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
             prompt.tool_results.append((answer.tool, text))
             prompt.tool_args.append(dict(answer.args))
         return ModelReply("I stopped after too many tool calls in one turn."), None
