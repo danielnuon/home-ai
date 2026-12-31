@@ -10,13 +10,7 @@ import pytest
 _PATH = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 sys.path.insert(0, str(_PATH))
 
-_SPEC = __import__("importlib.util").util.spec_from_file_location(
-    "integrator_under_test", _PATH / "integrator.py"
-)
-assert _SPEC is not None and _SPEC.loader is not None
-ig = __import__("importlib.util").util.module_from_spec(_SPEC)
-sys.modules[_SPEC.name] = ig
-_SPEC.loader.exec_module(ig)
+import integrator as ig
 
 
 class FakeGitHub:
@@ -29,30 +23,32 @@ class FakeGitHub:
             branch: The branch name to determine the PR number.
         """
         self._branch = branch
-        self._pr_number = 1 if "t1" in branch else 2
-        self._pr_head = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
-        self._pr_files = ["docs/quality/edge-cases/collections.md"]
-        self._merge_sha = "c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
 
     def check_state(self, sha: str, name: str = "ci") -> str:
         """Return green CI state."""
         return "success"
 
     def open_pr(self, head: str, title: str, body: str) -> int:
-        """Return PR 1 or 2 according to branch."""
-        return self._pr_number
+        """Return PR 1 or 2 according to branch head."""
+        return 1 if "t1" in head else 2
 
     def pr_head(self, number: int) -> str:
-        """Return the matching PR head sha."""
-        return self._pr_head
+        """Return the matching PR head sha based on number."""
+        if number == 1:
+            return "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+        return "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3"
 
     def pr_files(self, number: int) -> list[str]:
         """Return safe docs."""
-        return self._pr_files
+        return ["docs/quality/edge-cases/collections.md"]
 
     def merge(self, number: int, sha: str) -> str:
-        """Return distinct 40-hex digest."""
-        return self._merge_sha
+        """Assert sha matches pr_head(number) and return distinct digest."""
+        expected = self.pr_head(number)
+        assert sha == expected, f"sha {sha} != pr_head {expected}"
+        if number == 1:
+            return "c" * 40
+        return "d" * 40
 
     def merged_commit(self, number: int, branch: str, sha: str) -> None:
         """Return None."""
@@ -146,3 +142,4 @@ def test_watch_main_first_receipt_per_pass(tmp_path: Path, monkeypatch: pytest.M
     assert result2 == 0
     saved2 = json.loads(ledger_file.read_text())
     assert [m["item"] for m in saved2["merges"]] == ["t1", "t2"]
+    assert [m["sha"] for m in saved2["merges"]] == ["c" * 40, "d" * 40]
