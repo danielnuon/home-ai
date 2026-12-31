@@ -17,7 +17,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from aiplatform.personal import vault_source
+from aiplatform.personal import vault_extras, vault_source
 from aiplatform.personal.brief import Brief, collect
 from aiplatform.personal.brief_inputs import Sources, gather
 from aiplatform.personal.brief_render import plain_lines, render, summary
@@ -106,13 +106,14 @@ def write_weekly(review: WeeklyReview, folder: Path) -> Path:
     return target
 
 
-def run_daily(
+def run_daily(  # noqa: PLR0913 -- the paths and three injected sources
     today: dt.date,
     *,
     db: Path = DEFAULT_PATH,
     folder: Path = BRIEF_DIR,
     sources: Sources | None = None,
     vault: Callable[[], tuple[Note, ...] | None] = vault_source.open_notes,
+    extras: Callable[[dt.date], vault_extras.Extras | None] = vault_extras.fetch,
 ) -> str:
     """Collect, write and describe today's brief.
 
@@ -124,6 +125,8 @@ def run_daily(
             None reads neither, which gives a brief from ``personal.db`` alone.
         vault: Asks the vault service for the open notes; None from it means no answer. Only
             called after the move.
+        extras: Asks the vault service for the reminders and warranty dates of that day; None from
+            it means no answer. Only called after the move.
 
     Returns:
         The run's one-line outcome.
@@ -145,6 +148,7 @@ def run_daily(
             finally:
                 slim.conn.close()
             brief = vault_source.add_notes(brief, vault(), today, owner)
+            brief = vault_extras.add_nudges(brief, extras(today), owner)
     finally:
         records.conn.close()
     write_brief(brief, folder)
@@ -157,6 +161,7 @@ def run_weekly(
     db: Path = DEFAULT_PATH,
     folder: Path = BRIEF_DIR,
     vault: Callable[[], tuple[Note, ...] | None] = vault_source.open_notes,
+    extras: Callable[[dt.date], vault_extras.Extras | None] = vault_extras.fetch,
 ) -> str:
     """Collect, write and describe today's weekly review.
 
@@ -166,6 +171,8 @@ def run_weekly(
         folder: The briefs folder.
         vault: Asks the vault service for the open notes; None from it means no answer. Only
             called after the move.
+        extras: Asks the vault service for the reminders and warranty dates of that day; None from
+            it means no answer. Only called after the move.
 
     Returns:
         The run's one-line outcome.
@@ -176,6 +183,7 @@ def run_weekly(
         review = collect_weekly(records, today)
         if moved:
             review = vault_source.review_from_notes(review, vault(), today)
+            review = vault_extras.with_renewals(review, extras(today))
     finally:
         records.conn.close()
     write_weekly(review, folder)

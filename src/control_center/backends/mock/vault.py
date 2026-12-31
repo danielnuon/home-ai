@@ -19,6 +19,8 @@ from control_center.contract.vault import (
     CaptureResult,
     FileCaptureRequest,
     FileCaptureResult,
+    NoteHit,
+    NoteHits,
     NoteView,
     RecentFolder,
     RecentNote,
@@ -169,6 +171,21 @@ class MockVault:
             body=note.get("_body", ""),
             editor_url=None,
         )
+
+    def search(self, query: str) -> NoteHits:
+        """Search notes matching the query."""
+        words = query.lower().split()
+        if not words:
+            return NoteHits(hits=[])
+        hits: list[NoteHit] = []
+        for (cls, rel), note in self._notes.items():
+            body = note.get("_body", "")
+            title = _title(note, rel)
+            combined = (title + " " + body).lower()
+            if all(w in combined for w in words):
+                snippet = body[:80]
+                hits.append(NoteHit(rel=rel, cls=cls, title=title, snippet=snippet))  # type: ignore[arg-type]
+        return NoteHits(hits=hits)
 
     def today(self) -> VaultToday:
         """Overdue, due soon and waiting across every area."""
