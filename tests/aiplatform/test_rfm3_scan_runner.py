@@ -109,9 +109,7 @@ class TestCheckRunner:
         script = (
             "import os; "
             'val = os.environ.get("SECRET_TOKEN", "NOT_FOUND"); '
-            "print(val); "
-            'print("DONE"); '
-            "import sys; sys.exit(0)"
+            'print("src/a.py:1:1: E501 " + val)'
         )
         runner = check_runner(tmp_path, "test-repo")
 
@@ -123,8 +121,7 @@ class TestCheckRunner:
 
         exit_code, findings = runner(check)
         assert exit_code == 0
-        found = any("secret_value" in f.detail for f in findings)
-        assert not found, "SECRET_TOKEN leaked into command environment"
+        assert [f.title for f in findings] == ["NOT_FOUND"]
 
     def test_timeout_with_child_process(self, tmp_path: Path) -> None:
         """A command that starts a sleeping child and sleeps itself raises TimeoutError."""
@@ -169,10 +166,10 @@ class TestCheckRunner:
         monkeypatch.setattr("aiplatform.jobs.scan_run.MAX_OUTPUT", 100)
 
         script = (
-            "import sys; "
-            "for _ in range(200): "
-            '    print("A", end="", flush=True); '
-            "    time.sleep(0.1)"
+            "import time\n"
+            "for _ in range(200):\n"
+            '    print("A" * 20, end="", flush=True)\n'
+            "    time.sleep(0.1)\n"
         )
         runner = check_runner(tmp_path, "test-repo")
 
@@ -226,10 +223,10 @@ class TestCheckRunner:
         monkeypatch.setattr("aiplatform.jobs.scan_run.MAX_OUTPUT", 100)
 
         script = (
-            "import sys; "
-            "for _ in range(200): "
-            '    print("A", end="", flush=True); '
-            "    time.sleep(0.1)"
+            "import time\n"
+            "for _ in range(200):\n"
+            '    print("A" * 20, end="", flush=True)\n'
+            "    time.sleep(0.1)\n"
         )
         runner = check_runner(tmp_path, "test-repo")
 
