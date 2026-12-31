@@ -7,6 +7,8 @@ bodies; the contract is pinned in ``tests/aiplatform/test_factory_contracts.py``
 """
 
 import ast
+import os
+import stat
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -16,6 +18,8 @@ CHARS_PER_TOKEN = 4
 """Characters counted as one token when applying the cap."""
 TRUNCATED = "… (map cut at the token cap)"
 """Last line of a map that hit the cap."""
+MAX_SOURCE_BYTES = 1_000_000
+"""Largest ``.py`` file read; a bigger one is left out of the map entirely."""
 
 
 def signatures(source: str) -> list[str]:
@@ -174,6 +178,10 @@ def repo_map(root: Path, packages: Sequence[str], cap_tokens: int = MAP_CAP_TOKE
     file once, ``__pycache__`` skipped), writes a header line ``"## <relative path>"`` then its
     :func:`signatures`; a file that doesn't parse gets the single line ``"(does not parse)"``
     instead; a file with no lines is left out entirely. Blocks are joined by one blank line.
+    Only plain files with one name, at most :data:`MAX_SOURCE_BYTES` long, are read: links,
+    hard-linked or special files, larger files and any file or folder whose name holds a control
+    character are left out, and linked folders are not entered, so nothing outside ``root``
+    reaches the planner.
     When the text exceeds ``cap_tokens * CHARS_PER_TOKEN`` characters, it keeps whole lines
     from the start while the kept text plus a final :data:`TRUNCATED` line fits, then adds that
     line. The result ends with one newline (``""`` when nothing was found).
@@ -187,11 +195,13 @@ def repo_map(root: Path, packages: Sequence[str], cap_tokens: int = MAP_CAP_TOKE
         The map text.
 
     Raises:
-        ValueError: ``cap_tokens`` under 1, or a package that is absolute, contains ``..`` or
-            is not a folder under ``root``.
+        ValueError: ``cap_tokens`` under 1, ``root`` is a link, or a package that is absolute,
+            contains ``..``, passes through a link or is not a folder under ``root``.
     """
     if cap_tokens < 1:
         raise ValueError("cap_tokens must be at least 1")
+    if root.is_symlink():
+        raise ValueError("root is a link")
 
     seen: set[str] = set()
     blocks: list[str] = []
@@ -216,9 +226,18 @@ def _validate_package(root: Path, pkg: str) -> None:
     """Validate a package path and raise ValueError if invalid."""
     if pkg.startswith("/") or ".." in pkg.split("/"):
         raise ValueError(f"package {pkg!r} is absolute or contains '..'")
-    pkg_path = root / pkg
+    pkg_path = root
+    for part in Path(pkg).parts:
+        pkg_path = pkg_path / part
+        if pkg_path.is_symlink():
+            raise ValueError(f"package {pkg!r} passes through a link")
     if not pkg_path.is_dir():
         raise ValueError(f"package {pkg!r} is not a folder under root")
+
+
+def _plain_name(name: str) -> bool:
+    """Whether a file or folder name has no control characters."""
+    return not any(ord(c) < 32 or ord(c) == 127 for c in name)
 
 
 def _collect_py_files(root: Path, pkg: str, seen: set[str]) -> list[Path]:
@@ -226,7 +245,7 @@ def _collect_py_files(root: Path, pkg: str, seen: set[str]) -> list[Path]:
     pkg_path = root / pkg
     py_files: list[Path] = []
     for dirpath, dirnames, filenames in pkg_path.walk():
-        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        dirnames[:] = [d for d in dirnames if d != "__pycache__" and _plain_name(d)]
         _add_py_files(root, dirpath, filenames, seen, py_files)
     py_files.sort(key=lambda p: str(p.relative_to(root)))
     return py_files
@@ -237,7 +256,7 @@ def _add_py_files(
 ) -> None:
     """Add .py files from a directory to the list, skipping duplicates."""
     for fname in sorted(filenames):
-        if fname.endswith(".py"):
+        if fname.endswith(".py") and _plain_name(fname):
             full = dirpath / fname
             rel = str(full.relative_to(root))
             if rel not in seen:
@@ -248,14 +267,35 @@ def _add_py_files(
 def _make_block(rel: str, fpath: Path) -> str | None:
     """Create a block for a single file, or None if it should be skipped."""
     header = f"## {rel}"
+    data = _read_plain(fpath)
+    if data is None:
+        return None
     try:
-        source = fpath.read_text(encoding="utf-8")
-        lines = signatures(source)
+        lines = signatures(data.decode("utf-8"))
     except (SyntaxError, UnicodeDecodeError):
         lines = ["(does not parse)"]
     if not lines:
         return None
     return "\n".join([header, *lines])
+
+
+def _read_plain(fpath: Path) -> bytes | None:
+    """The bytes of a plain, singly named file up to the size limit, else None."""
+    try:
+        fd = os.open(fpath, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            data = f.read(MAX_SOURCE_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return data if len(data) <= MAX_SOURCE_BYTES else None
 
 
 def _apply_cap(result: str, cap_tokens: int) -> str:
