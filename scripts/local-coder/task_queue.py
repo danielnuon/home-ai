@@ -87,6 +87,7 @@ import local_review
 import occupancy
 import outbox
 import probe_gate
+import replay_items
 import review_fix
 import review_job
 import review_window
@@ -601,14 +602,14 @@ class Queue:
         return sorted(ready, key=lambda t: (t["priority"], t["created"], t["id"]))
 
     def base_for(self, task: Task) -> str:
-        """The ref a task starts from: its dependency still in review, else ``origin/main``."""
+        """Dependency in review, a replay's old commit, or origin/main."""
         by_id = {t["id"]: t for t in self.tasks()}
         tips = review_tips(resolved_deps(task, by_id), by_id)
         for tip in tips:
             other = by_id[tip]
             if other.get("branch"):
                 return f"refs/heads/{other['branch']}"
-        return "origin/main"
+        return replay_items.start_ref(self.root, task)
 
     def claim(self, task: Task, worker: int | None = None) -> Task:
         """Mark a task running for a new attempt."""
@@ -2503,7 +2504,7 @@ def plan_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outc
              "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
     if sh(fetch, log, timeout=180):
         raise AttemptFailed("git fetch of main failed", infra=True)
-    result, output = run_agent(task, "origin/main", log, q)
+    result, output = run_agent(task, replay_items.start_ref(q.root, task), log, q)
     if result is None:
         raise AttemptFailed("run.py gave no result: " + output[-200:], infra=True)
     brief.update({k: result.get(k) for k in RUN_KEYS})
