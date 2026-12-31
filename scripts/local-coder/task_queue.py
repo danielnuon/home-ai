@@ -793,7 +793,7 @@ class Queue:
         """Store a known-bug review's result; False when it could not be kept."""
         try:
             self._store_seed_result(task, record)
-        except (OSError, ValueError) as err:
+        except (KeyError, OSError, ValueError) as err:
             self.log(f"{task['id']}: the result was not saved: {type(err).__name__}")
             return False
         return True

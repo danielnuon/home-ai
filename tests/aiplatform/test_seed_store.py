@@ -64,6 +64,7 @@ def test_only_a_plain_file_of_its_own(tmp_path: Path, kind: str) -> None:
         os.link(other, path)
     else:
         os.mkfifo(path)
-    with pytest.raises(OSError):
+    match = "plain file" if kind in ("second name", "pipe") else None
+    with pytest.raises(OSError, match=match):
         seed_store.append_line(path, "b\n")
     assert other.read_text() == "kept\n"
