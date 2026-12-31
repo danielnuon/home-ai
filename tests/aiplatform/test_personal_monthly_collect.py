@@ -16,7 +16,7 @@ class TestMissingStatements:
     """Test 1: missing_statements detection."""
 
     def test_missing_statements(self, r):
-        """A has a transaction, B has a balance, C and D have nothing: only C is missing."""
+        """A covers half the month, B all of it, C nothing: A and C are named, not mom's D."""
         # Create accounts A, B, C, D for "me"
         acct_a = account(r, "me", "acct-a")
         acct_b = account(r, "me", "acct-b")
@@ -26,7 +26,8 @@ class TestMissingStatements:
         # A has a transaction on 2026-11-05
         txn(r, acct_a, "2026-11-05", 1000)
 
-        # B only has a balance on 2026-11-30
+        # B has a balance at both ends of the month
+        balance(r, acct_b, "2026-10-31", 5000)
         balance(r, acct_b, "2026-11-30", 5000)
 
         # C has nothing
@@ -34,9 +35,8 @@ class TestMissingStatements:
 
         close = collect(r.conn, "me", "2026-11")
 
-        # Only C should be missing
-        assert len(close.missing_statements) == 1
-        ms = close.missing_statements[0]
+        assert [ms.account_id for ms in close.missing_statements] == [acct_a, acct_c]
+        ms = close.missing_statements[1]
         assert ms.account_id == acct_c
         assert ms.institution == "Bank"
         assert ms.last4 is None
@@ -47,18 +47,19 @@ class TestUncategorized:
     """Test 2: uncategorized count."""
 
     def test_uncategorized(self, r):
-        """Two NULL-category in Nov, one categorized, one in Oct, one linked pair: 2."""
+        """Two unsorted payments in Nov; sorted, October, linked and money in don't count: 2."""
         acct = account(r, "me", "acct-x")
 
         # Two NULL-category transactions in November
-        txn(r, acct, "2026-11-01", 100, category=None)
-        txn(r, acct, "2026-11-15", 200, category=None)
+        txn(r, acct, "2026-11-01", -100, category=None)
+        txn(r, acct, "2026-11-15", -200, category=None)
+        txn(r, acct, "2026-11-16", 250, category=None)
 
         # One categorized transaction in November
-        txn(r, acct, "2026-11-10", 300, category="Food")
+        txn(r, acct, "2026-11-10", -300, category="Food")
 
         # One NULL-category on 2026-10-31 (outside November)
-        txn(r, acct, "2026-10-31", 400, category=None)
+        txn(r, acct, "2026-10-31", -400, category=None)
 
         # A pair linked inter-principal: me -500 and mom +500, both NULL category
         acct_mom = account(r, "mom", "acct-mom")

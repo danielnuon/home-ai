@@ -10,8 +10,7 @@ month is empty.
 import sqlite3
 from dataclasses import dataclass
 
-from aiplatform.personal.finance_view import months_ending
-from aiplatform.personal.monthly import month_end
+from aiplatform.personal.months import month_end, months_ending
 
 STARTS_BY = 7
 """A first row up to this day of a month still makes that month whole."""

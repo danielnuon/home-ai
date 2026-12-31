@@ -23,8 +23,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from aiplatform.personal.figures import BudgetLine, Figure, budget_vs_actual, net_worth
-from aiplatform.personal.monthly import budgets_for, month_end
+from aiplatform.personal.figures import (
+    BudgetLine,
+    Figure,
+    budget_vs_actual,
+    counted_rows,
+    net_worth,
+)
+from aiplatform.personal.monthly import budgets_for
+from aiplatform.personal.months import month_end
+from aiplatform.personal.months import months_ending as months_ending
 
 TRANSFER = "transfer"
 """The category for money between the principal's own accounts; compared case-insensitively."""
@@ -152,36 +160,10 @@ def budget_figure_id(category: str) -> str:
     return "budget-" + category.encode().hex()
 
 
-def months_ending(month: str, count: int) -> tuple[str, ...]:
-    """The ``count`` months ending with ``month`` (``YYYY-MM``), oldest first.
-
-    Args:
-        month: The last month.
-        count: How many, at least 1.
-
-    Returns:
-        ``YYYY-MM`` strings; ``months_ending("2026-02", 3)`` is 2025-12, 2026-01, 2026-02.
-    """
-    year_str, m_str = month.split("-")
-    year, m = int(year_str), int(m_str)
-    result: list[str] = []
-    for i in range(count):
-        m2 = m - i
-        y2 = year
-        while m2 <= 0:
-            m2 += 12
-            y2 -= 1
-        result.append(f"{y2:04d}-{m2:02d}")
-    result.reverse()
-    return tuple(result)
-
-
 def cash_flow(conn: sqlite3.Connection, principal: str, month: str) -> CashFlow:
     """Money in and out of the principal's accounts in ``month``, as `CashFlow` documents.
 
-    Rows: ``transactions`` joined to ``accounts`` where ``accounts.principal = principal``,
-    ``date`` starts with ``month + "-"``, ``inter_principal_link IS NULL`` and the category is
-    NULL or not ``TRANSFER`` case-insensitively. Select with SQL; add in Python.
+    Rows: ``figures.counted_rows``, so moves between the principal's own accounts are neither.
 
     Args:
         conn: The restricted store (row factory ``sqlite3.Row``).
@@ -191,18 +173,7 @@ def cash_flow(conn: sqlite3.Connection, principal: str, month: str) -> CashFlow:
     Returns:
         The month's flow; zero figures with no sources when nothing moved.
     """
-    rows = conn.execute(
-        """
-        SELECT t.id, t.amount_cents
-        FROM transactions t
-        JOIN accounts a ON a.id = t.account_id
-        WHERE a.principal = ?
-          AND t.date LIKE ? || '-%'
-          AND t.inter_principal_link IS NULL
-          AND (t.category IS NULL OR UPPER(t.category) != 'TRANSFER')
-        """,
-        (principal, month),
-    ).fetchall()
+    rows = counted_rows(conn, principal, month)
 
     in_cents = 0
     out_cents = 0
