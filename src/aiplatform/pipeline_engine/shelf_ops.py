@@ -5,18 +5,33 @@ to a model.
 """
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from aiplatform.audit_logger.client import AuditSink
-from aiplatform.pipeline_engine.chat_shelf import TITLE_CHARS, ChatShelf
+from aiplatform.pipeline_engine.chat_shelf import (
+    NO_TITLE,
+    NOT_DELETED,
+    TITLE_CHARS,
+    ChatShelf,
+    ShelfError,
+)
 from aiplatform.pipeline_engine.endpoints import EndpointError
 
 type Json = dict[str, Any]
 
 NOT_FOUND = "That chat isn't in this list."
-NO_TITLE = "Write a name first."
-NOT_DELETED = "Delete the chat first."
+
+
+def _plain(op: Callable[[Json], Json]) -> Callable[[Json], Json]:
+    """Wrap an op to turn ShelfError into EndpointError."""
+
+    def wrapper(request: Json) -> Json:
+        try:
+            return op(request)
+        except ShelfError as error:
+            raise EndpointError(str(error)) from None
+
+    return wrapper
 
 
 class ShelfOps:
@@ -180,11 +195,6 @@ class ShelfOps:
         state = self.shelf.state(thread_id)
         if state.deleted_at is None:
             raise EndpointError(NOT_DELETED)
-        thread = self.shelf.store.thread(thread_id)
-        if thread is not None and thread["temporary"]:
-            created = datetime.fromisoformat(thread["created"])
-            if datetime.now(UTC) > created + timedelta(hours=24):
-                raise EndpointError(NOT_DELETED)
         self.shelf.purge(thread_id)
         self.audit.emit({"event": "owner_command", "command": "chat.purge", "thread": thread_id})
         return {"thread_id": thread_id}
@@ -202,3 +212,19 @@ class ShelfOps:
         for tid in gone:
             self.audit.emit({"event": "chat.gone", "thread": tid})
         return {"gone": gone}
+
+    def ops(self) -> dict[str, Callable[[Json], Json]]:
+        """The operations, by name, for ``ChatEndpoints`` to serve to Brain.
+
+        Returns:
+            A dict mapping operation names to wrapped callables.
+        """
+        return {
+            "chat.rename": _plain(self.rename),
+            "chat.pin": _plain(self.pin),
+            "chat.archive": _plain(self.archive),
+            "chat.put_back": _plain(self.put_back),
+            "chat.delete": _plain(self.delete),
+            "chat.purge": _plain(self.purge),
+            "chat.sweep": _plain(self.sweep),
+        }
