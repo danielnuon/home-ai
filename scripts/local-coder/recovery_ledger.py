@@ -69,14 +69,13 @@ def _validate_source_records(
     """
     seen_sha: set[str] = set()
     seen_item: set[str] = set()
-    seen_rows: set[tuple[str, str]] = set()
     for record in merges_list:
         sha = record.sha
         item = record.item
         reverted = record.reverted
-        if not isinstance(sha, str) or not sha:
+        if not isinstance(sha, str) or not sha.strip():
             raise ValueError("Invalid source record")
-        if not isinstance(item, str) or not item:
+        if not isinstance(item, str) or not item.strip():
             raise ValueError("Invalid source record")
         if not isinstance(reverted, bool):
             raise ValueError("Invalid source record")
@@ -86,10 +85,6 @@ def _validate_source_records(
         if item in seen_item:
             raise ValueError("Invalid source record")
         seen_item.add(item)
-        row_key = (sha, item)
-        if row_key in seen_rows:
-            raise ValueError("Invalid source record")
-        seen_rows.add(row_key)
 
 
 def marked(

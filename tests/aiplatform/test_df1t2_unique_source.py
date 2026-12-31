@@ -42,39 +42,41 @@ class TestSourceValidation:
     def test_duplicate_sha_rejected(self) -> None:
         """Duplicate SHA in source merges raises ValueError."""
         merges = [
+            _make_record("good", "good-item"),
             _make_record("aaa", "item1"),
             _make_record("aaa", "item2"),
         ]
-        targets = []
-        with pytest.raises(ValueError):
+        targets = [("good", "good-item")]
+        with pytest.raises(ValueError, match=r"^Invalid source record$"):
             recovery_ledger.marked(merges, targets)
 
     def test_duplicate_item_rejected(self) -> None:
         """Duplicate item in source merges raises ValueError."""
         merges = [
+            _make_record("good", "good-item"),
             _make_record("aaa", "item1"),
             _make_record("bbb", "item1"),
         ]
-        targets = []
-        with pytest.raises(ValueError):
+        targets = [("good", "good-item")]
+        with pytest.raises(ValueError, match=r"^Invalid source record$"):
             recovery_ledger.marked(merges, targets)
 
     def test_repeated_identical_row_rejected(self) -> None:
         """Repeated identical row in source merges raises ValueError."""
         rec = _make_record("aaa", "item1")
         merges = [rec, rec]
-        targets = []
-        with pytest.raises(ValueError):
+        targets = [("good", "good-item")]
+        with pytest.raises(ValueError, match=r"^Invalid source record$"):
             recovery_ledger.marked(merges, targets)
 
     def test_ambiguous_unrelated_row_rejected(self) -> None:
         """Ambiguous unrelated row raises ValueError."""
         merges = [
             _make_record("aaa", "item1"),
-            _make_record("aaa", "item1"),
+            _make_record("aaa", "item2"),
         ]
-        targets = []
-        with pytest.raises(ValueError):
+        targets = [("good", "good-item")]
+        with pytest.raises(ValueError, match=r"^Invalid source record$"):
             recovery_ledger.marked(merges, targets)
 
     def test_non_string_sha_rejected(self) -> None:
@@ -227,19 +229,20 @@ class TestSourceValidation:
     def test_no_marker_in_messages(self) -> None:
         """ValueError messages contain no marker strings."""
         rec = merge_policy.MergeRecord(
-            sha="aaa",
-            item="item1",
+            sha="secret-sha",
+            item="secret-item",
             risk="R1",
             owner_tapped=False,
             reverted=False,
             escape=False,
         )
         merges = [rec, rec]
-        targets = []
+        targets = [("good", "good-item")]
         with pytest.raises(ValueError) as exc_info:
             recovery_ledger.marked(merges, targets)
         msg = str(exc_info.value)
-        assert "marker" not in msg.lower()
+        assert "secret-sha" not in msg
+        assert "secret-item" not in msg
 
     def test_untouched_input(self) -> None:
         """Original merges list is not mutated."""
@@ -260,3 +263,21 @@ class TestSourceValidation:
         targets = []
         with pytest.raises(ValueError):
             recovery_ledger.marked(merges, targets)
+
+    def test_target_type_validation(self) -> None:
+        """Target cases with valid record plus bad target raise ValueError."""
+        merges = [
+            _make_record("aaa", "item1"),
+        ]
+        int_sha = (1, "item1")
+        with pytest.raises(ValueError):
+            recovery_ledger.marked(merges, [int_sha])
+        int_item = ("aaa", 1)
+        with pytest.raises(ValueError):
+            recovery_ledger.marked(merges, [int_item])
+        list_sha = (["aaa"], "item1")
+        with pytest.raises(ValueError):
+            recovery_ledger.marked(merges, [list_sha])
+        unknown = ("zzz", "item1")
+        with pytest.raises(ValueError):
+            recovery_ledger.marked(merges, [unknown])
