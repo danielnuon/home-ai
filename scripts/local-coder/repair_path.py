@@ -43,8 +43,11 @@ def proposal(
     if not isinstance(second_failure, bool):
         raise ValueError("second_failure must be a bool")
 
-    counts = repair_counts(events)
-    count = counts.get(root, 0)
+    try:
+        count = repair_counts(events).get(root, 0)
+    except (ValueError, TypeError, AttributeError):
+        # Its text repeats the event, and a queue note must not carry one.
+        raise ValueError("the repair history is not valid") from None
 
     if second_failure and cause in _SECOND_FAILURE_CAUSES:
         return next_action("overflow", count)
