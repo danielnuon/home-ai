@@ -60,8 +60,7 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   (`ob3`), and the queue checks each file (`ob1`, `ob1c`), stores it (`ob2`) and does so on every
   pass (`ob5`, `ob5b`). The installed Brain reads the requests
   and hands over an approval or a cancel (`ob4`, `rq3`, `rq6`); one test joins both sides from
-  the request to the queued tasks (`test_e2e1_request_to_plan.py`). The page stays closed until
-  the idea chat is in. The Owner reruns
+  the request to the queued tasks (`test_e2e1_request_to_plan.py`). The page is open. The Owner reruns
   `install-queue.sh` so that a new file wakes the queue; until then it looks every 15 minutes.
 - Nothing starts the integrator or the validator yet. The pass that runs both is written (`fw1`,
   `fw2`, `fw2b`) and does nothing without `queue/factory.enabled`. It tells a work item that CI
@@ -109,9 +108,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   with tests of the routes (`rq5t`, `rq5u`).
   The page is built (`/idea-chats`): a box under each of Spark's
   questions, the framed idea with changes, the approval and the way to the install. New
-  work and "Your requests" on Jobs show only once it opens. Live composition with `rfi5`
-  is still needed. `rq6` is already in the source tree. Check the page on real answers
-  before clearing the page.
+  work and "Your requests" on Jobs show with it. It is open on the installed Brain since
+  2026-12-31: the planner was tried on the Mac's model, and one test takes an idea through the
+  page's own routes to an approved request. A first request on the Mac is still to be made.
 
 ## Brain updates
 

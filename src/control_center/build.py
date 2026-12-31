@@ -132,6 +132,7 @@ AREAS: tuple[Area, ...] = (
         "a note, and your confirmation sends it to be built.",
         ("/idea-chats", "/requests"),
         private=True,
+        cleared=True,  # internal ideas only, planned on this Mac's model; the queue checks again
     ),
     Area(
         "/chat",
