@@ -1336,14 +1336,14 @@ def export_window(tasks: list[Task], limit: int = EXPORT_TASKS) -> list[Task]:
     """Return at most ``limit`` tasks, open ones first, preserving input order.
 
     A task is closed when its state is ``done``, ``superseded`` or ``cancelled``;
-    any other state is open.  Open tasks are ranked: running, blocked, review,
-    then every other open state; within one state the newest ``updated`` first.
+    any other state is open.  Open tasks are ranked: running, blocked, pending,
+    review, then every other open state; within one state the newest ``updated`` first.
     Closed tasks follow, newest ``updated`` first.  Missing or None ``updated``
     counts as the oldest.  Returns the kept tasks in the order they had in
     ``tasks``.
     """
     CLOSED_STATES = {"done", "superseded", "cancelled"}
-    STATE_ORDER = {"running": 0, "blocked": 1, "review": 2}
+    STATE_ORDER = {"running": 0, "blocked": 1, "pending": 2, "review": 3}
 
     open_tasks = [t for t in tasks if t.get("state") not in CLOSED_STATES]
     closed_tasks = [t for t in tasks if t.get("state") in CLOSED_STATES]
@@ -1351,7 +1351,7 @@ def export_window(tasks: list[Task], limit: int = EXPORT_TASKS) -> list[Task]:
     # Sort open tasks: by state_order ascending, then by updated descending.
     # Use two-pass stable sort: first by updated desc, then by state_order asc.
     open_sorted = sorted(open_tasks, key=lambda t: t.get("updated") or "", reverse=True)
-    open_sorted = sorted(open_sorted, key=lambda t: STATE_ORDER.get(t.get("state", ""), 3))
+    open_sorted = sorted(open_sorted, key=lambda t: STATE_ORDER.get(t.get("state", ""), 4))
 
     # Sort closed tasks by updated descending
     closed_sorted = sorted(closed_tasks, key=lambda t: t.get("updated") or "", reverse=True)
