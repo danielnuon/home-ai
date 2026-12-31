@@ -91,6 +91,7 @@ import review_job
 import review_window
 import run_export
 import sandbox_kills
+import seed_store
 import seeded_review
 import shim
 import spec_check
@@ -776,21 +777,32 @@ class Queue:
             outcome.update(ok=False, infra=True, note="the planner's answer could not be stored")
 
     def _store_seed_result(self, task: Task, record: dict[str, Any]) -> None:
-        """Append one line to the seeded review results file."""
+        """Append one line to the seeded review results file.
+
+        Raises when the record is about another commit or model, or the line could not be saved.
+        """
+        asked = (task["review_sha"], task["review_model"])
+        if (record.get("sha"), record.get("model")) != asked:
+            raise ValueError("the result is about another commit or model")
         line = seeded_review.result_line(
             task["seed_day"], task["seed"], record, task["seed_path"], task["seed_lines"]
         )
-        with open(self.root / seeded_review.RESULTS_FILE, "a", encoding="utf-8") as f:
-            f.write(line)
+        seed_store.append_line(self.root / seeded_review.RESULTS_FILE, line)
+
+    def _keep_seed_result(self, task: Task, record: dict[str, Any]) -> bool:
+        """Store a known-bug review's result; False when it could not be kept."""
+        try:
+            self._store_seed_result(task, record)
+        except (OSError, ValueError) as err:
+            self.log(f"{task['id']}: the result was not saved: {type(err).__name__}")
+            return False
+        return True
 
     def store_local_review(self, task: Task, record: dict[str, Any]) -> None:
         """Put an advisory verdict on the task it is about, and change nothing else there.
 
         Dropped when that task is gone, is being worked on again, or has a newer commit.
         """
-        if task.get("seed"):
-            self._store_seed_result(task, record)
-            return
         reviewed = self._maybe_load(str(task.get("reviews")))
         if (
             reviewed is None
@@ -817,7 +829,12 @@ class Queue:
             meta = {"model": task.get("review_model"), "sha": task.get("review_sha"), "time": now()}
             record = local_review.read_review("", meta) | {"error": note[:200]}
         if record is not None and not infra and task.get("review_sha"):
-            self.store_local_review(task, record)
+            if not task.get("seed"):
+                self.store_local_review(task, record)
+            elif not self._keep_seed_result(task, record):
+                task.update(state="cancelled", note="the result could not be saved")
+                self.save(task, "cancelled", task["note"])
+                return True
         task.update(state="done" if outcome.get("ok") else "cancelled", note=note[:300])
         self.save(task, task["state"], task["note"])
         return True
