@@ -62,8 +62,9 @@ class Desk:
         self.calls.append(argv)
         asked = migration_write._request(data)
         assert asked is not None
+        moved = migration_write.set_aside(*asked)
         counts = migration_write.write_notes(*asked)
-        line = json.dumps({"ok": True, "counts": counts}) + "\n"
+        line = json.dumps({"ok": True, "counts": counts, "set_aside": moved}) + "\n"
         return self.after(subprocess.CompletedProcess(argv, 0, line.encode(), b""))
 
     def run(self, *, apply: bool, running: Callable[[], bool] = lambda: False) -> dict[str, object]:
@@ -86,8 +87,13 @@ class Desk:
         return str(caught.value)
 
     def notes(self) -> int:
-        """How many notes the vault holds."""
-        return len(list(self.root.rglob("*.md")))
+        """How many notes the vault holds, without the copies that were set aside."""
+        return len([rel for rel in self.names() if "stopped-move-" not in rel])
+
+    def names(self) -> list[str]:
+        """Every note's path in the internal class."""
+        top = self.root / "internal"
+        return sorted(str(p.relative_to(top)) for p in top.rglob("*.md"))
 
 
 @pytest.fixture
@@ -119,7 +125,7 @@ def test_the_real_run_writes_the_notes_and_then_the_marker(desk: Desk) -> None:
 
     desk.after = no_marker_yet
     summary = desk.run(apply=True)
-    assert (summary["applied"], summary["total"]) == (True, 3)
+    assert (summary["applied"], summary["total"], summary["set_aside"]) == (True, 3, 0)
     assert desk.calls == [[sys.executable, "-I", "-m", "aiplatform.vault.migration_write"]]
     assert desk.notes() == 3
     marker = json.loads(desk.marker.read_text())
@@ -133,7 +139,7 @@ def _printed(text: str, code: int = 0) -> Callable[[Done], Done]:
     return lambda done: subprocess.CompletedProcess(done.args, code, text.encode(), SECRET.encode())
 
 
-OK = json.dumps({"ok": True, "counts": COUNTS})
+OK = json.dumps({"ok": True, "counts": COUNTS, "set_aside": 0})
 FAILED = "The vault writer failed; nothing was switched over."
 DIFFER = "The vault writer's counts differ; nothing was switched over."
 
@@ -149,8 +155,10 @@ DIFFER = "The vault writer's counts differ; nothing was switched over."
         (json.dumps([SECRET]), 0, FAILED),
         (json.dumps({"ok": False, "error": SECRET}), 0, FAILED),
         (json.dumps({"ok": 1, "counts": COUNTS}), 0, FAILED),
-        (json.dumps({"ok": True}), 0, DIFFER),
-        (json.dumps({"ok": True, "counts": COUNTS | {"cases": 1}}), 0, DIFFER),
+        (json.dumps({"ok": True, "counts": COUNTS}), 0, FAILED),
+        (json.dumps({"ok": True, "counts": COUNTS, "set_aside": SECRET}), 0, FAILED),
+        (json.dumps({"ok": True, "set_aside": 0}), 0, DIFFER),
+        (json.dumps({"ok": True, "counts": COUNTS | {"cases": 1}, "set_aside": 0}), 0, DIFFER),
     ],
 )
 def test_a_child_that_failed_switches_nothing(desk: Desk, text: str, code: int, said: str) -> None:
@@ -225,3 +233,30 @@ def test_a_record_changed_during_the_move_stops_the_switch(desk: Desk, change: s
     desk.after = meanwhile
     assert desk.refusal() == "A record changed during the move; nothing was switched over."
     assert not desk.marker.exists()
+
+
+def test_a_second_run_leaves_no_old_copy_behind(desk: Desk) -> None:
+    """One record renamed, one deleted and one edited while the first run was busy."""
+
+    def meanwhile(done: Done) -> Done:
+        conn = desk.open()
+        conn.execute("UPDATE projects SET name = 'Barn'")
+        conn.execute("DELETE FROM cases WHERE id = 'c2'")
+        conn.execute("UPDATE cases SET next_action = 'Call the plumber' WHERE id = 'c1'")
+        conn.close()
+        return done
+
+    desk.after = meanwhile
+    assert desk.refusal().startswith("A record changed")
+    old = {rel.rpartition("/")[2] for rel in desk.names()}
+    desk.after = lambda done: done
+    summary = desk.run(apply=True)
+    assert (summary["applied"], summary["total"], summary["set_aside"]) == (True, 2, 3)
+
+    aside = [rel for rel in desk.names() if rel.startswith("stopped-move-")]
+    kept = [rel for rel in desk.names() if rel not in aside]
+    assert {rel.rpartition("/")[2] for rel in aside} == old
+    assert sorted(rel.split("/")[1] for rel in aside) == ["cases", "cases", "projects"]
+    assert [rel.rpartition("/")[2] for rel in kept] == [f"{SECRET}-c1-c1.md", "barn-p1.md"]
+    text = (desk.root / "internal" / kept[0]).read_text()
+    assert "Call the plumber" in text

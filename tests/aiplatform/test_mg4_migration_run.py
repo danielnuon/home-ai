@@ -82,6 +82,7 @@ def test_apply_without_sudo(work: Run, capsys: pytest.CaptureFixture[str]) -> No
         (PermissionError(13, "no", "/secret"), "PermissionError"),
         (sqlite3.OperationalError("secret"), "OperationalError"),
         (subprocess.TimeoutExpired(["secret"], 1), "TimeoutExpired"),
+        (KeyError("secret"), "KeyError"),
     ],
 )
 def test_why_it_stopped(

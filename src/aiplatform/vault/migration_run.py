@@ -9,6 +9,10 @@ Stop the tool server first (``launchctl bootout system/com.aiplatform.tool-serve
 again after: it is the only writer of these tables, and a record written during the move would be
 hidden by the marker. ``--apply`` refuses while it answers.
 
+A run that stops leaves notes in the vault, which nothing uses yet. Just run it again: copies that
+no longer match a row are moved to ``internal/stopped-move-<time>/`` first (``migration_write.
+set_aside``) and counted as ``set_aside`` in the summary.
+
 Root reads the database (its folder belongs to the tool server's user), and a child process with
 the Owner's user and groups writes the vault. The marker is written last, by root, only when the
 child's counts equal the dry run's.
@@ -107,16 +111,23 @@ def _snapshot(db: Path) -> list[tuple[str, str, str, str]]:
         conn.close()
 
 
-def _check_answer(done: "subprocess.CompletedProcess[bytes]", counts: object) -> None:
-    """Refuse unless the child wrote and read back every note; its own words are never shown."""
+def _check_answer(done: "subprocess.CompletedProcess[bytes]", counts: object) -> int:
+    """How many old copies the child set aside.
+
+    Refuses unless it wrote and read back every note; its own words are never shown.
+    """
     try:
         answer = json.loads(done.stdout)
     except (RecursionError, ValueError):
         answer = None
     if done.returncode != 0 or not isinstance(answer, dict) or answer.get("ok") is not True:
         raise migrate.MigrationError("The vault writer failed; nothing was switched over.")
+    moved = answer.get("set_aside")
+    if type(moved) is not int:
+        raise migrate.MigrationError("The vault writer failed; nothing was switched over.")
     if answer.get("counts") != counts:
         raise migrate.MigrationError("The vault writer's counts differ; nothing was switched over.")
+    return moved
 
 
 def _refuse_while(writer_running: Callable[[], bool]) -> None:
@@ -145,9 +156,10 @@ def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effect
     With ``apply``: refuse first if ``writer_running()``. Then start ``[sys.executable, "-I", "-m",
     "aiplatform.vault.migration_write"]`` through ``child`` with the notes as JSON. The child must
     exit 0 and print exactly one JSON object with ``ok`` true and ``counts`` equal to the
-    summary's. Then ``writer_running()`` must still be False and a second ``snapshot_notes`` of
-    ``db`` must equal the first. Only then ``cutover.write_marker`` runs, and ``"applied"`` becomes
-    True. No rows at all is a valid batch: the child still runs and the marker is still written.
+    summary's; its ``set_aside`` count goes into the answer. Then ``writer_running()`` must still
+    be False and a second ``snapshot_notes`` of ``db`` must equal the first. Only then
+    ``cutover.write_marker`` runs, and ``"applied"`` becomes True. No rows at all is a valid batch:
+    the child still runs and the marker is still written.
 
     Args:
         db: ``personal.db``; it must exist.
@@ -158,7 +170,8 @@ def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effect
         writer_running: Whether anything could still write the tables.
 
     Returns:
-        The summary: ``version``, ``counts``, ``total``, ``bytes`` and ``applied``.
+        The summary: ``version``, ``counts``, ``total``, ``bytes`` and ``applied``, and after a real
+        run ``set_aside``, the copies of an earlier, stopped run that were moved out of the way.
 
     Raises:
         MigrationError: Already moved, no database, bad rows, a writer still running, a child
@@ -175,12 +188,12 @@ def run(  # noqa: PLR0913 -- the three paths, the switch and two injected effect
     _refuse_while(writer_running)
     request = json.dumps({"root": str(root), "notes": notes}).encode("utf-8")
     done = child([sys.executable, "-I", "-m", "aiplatform.vault.migration_write"], request)
-    _check_answer(done, counts)
+    moved = _check_answer(done, counts)
     _refuse_while(writer_running)
     if _snapshot(db) != notes:
         raise migrate.MigrationError("A record changed during the move; nothing was switched over.")
     cutover.write_marker(counts, datetime.now(_UTC), marker)
-    return summary | {"applied": True}
+    return summary | {"applied": True, "set_aside": moved}
 
 
 def _stopped(reason: str) -> int:
@@ -194,9 +207,9 @@ def main(argv: list[str] | None = None) -> int:
 
     The last three default to ``DEFAULT_PATH``, ``VAULT_ROOT`` and ``MARKER``. Prints the summary
     as indented JSON and returns 0, or prints ``Migration stopped: <reason>`` to stderr and
-    returns 1 for a ``MigrationError``, ``sqlite3.Error``, ``OSError`` or
-    ``subprocess.TimeoutExpired``; for the last three the reason is the exception's class name
-    only. ``--apply`` needs root (``os.geteuid() == 0``).
+    returns 1 for a ``MigrationError``, ``sqlite3.Error``, ``OSError``,
+    ``subprocess.TimeoutExpired`` or ``KeyError`` (no such user or group); for the last four the
+    reason is the exception's class name only. ``--apply`` needs root (``os.geteuid() == 0``).
 
     Args:
         argv: Arguments without the program name; None reads ``sys.argv``.
@@ -216,7 +229,8 @@ def main(argv: list[str] | None = None) -> int:
         summary = run(args.db, args.root, args.marker, apply=args.apply)
     except migrate.MigrationError as exc:
         return _stopped(str(exc))
-    except (OSError, sqlite3.Error, subprocess.TimeoutExpired) as exc:  # may quote a path or row
+    except (KeyError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
+        # Its text may quote a path or a row.
         return _stopped(type(exc).__name__)
     print(json.dumps(summary, indent=2))  # noqa: T201
     return 0
