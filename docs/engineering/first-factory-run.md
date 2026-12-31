@@ -118,6 +118,28 @@ spare jobs replace it, or a job that parked: run step 5 again with `--set spare`
 Clean up the drill's test and page afterwards. Record the ids, commits and times of all three in
 the private handoff before anyone calls stage F1 done.
 
+
+## Independent checks for the ten factory merges
+
+Run this read-only command on a desktop in the repo checkout that includes this change,
+using the local-coder venv Python as elsewhere in this guide:
+
+```bash
+~/home-ai/local-coder/.venv/bin/python3 scripts/local-coder/trial_evidence.py \
+  "$HOME/home-ai/queue/ledger.json"
+```
+
+Pass an optional second argument pointing to an existing private checks JSON file.
+The command prints a JSON object with fields `candidates` (eligible trial merges),
+`confirmed` (those independently verified), `remaining` (10 minus confirmed), and
+when run with only the ledger it shows zero confirmed. The checks file is a JSON
+array of objects with keys `pr` (positive integer), `sha` (the 40-char lowercase hex
+commit), `ci` (whether the PR CI passed on the merged head), and `unassisted` (no
+frontier build, review, or fix occurred). The reporter never contacts GitHub or uses
+credentials; its inputs must be checked separately, and the totals alone cannot prove
+the refusal or revert proofs. Missing or invalid files cause the command to fail.
+Never include a real SHA, path to private receipts, or token in the checks file.
+
 ## Known limits of this trial
 
 - The factory undoes only its own merges, and only when the failed checks ran a second time and
