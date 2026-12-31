@@ -6,7 +6,6 @@ fixed-key mapping without exposing arm assignments to the auditor.
 
 from __future__ import annotations
 
-import copy
 import random
 from collections.abc import Mapping, Sequence
 
@@ -72,23 +71,35 @@ def audit_result(
         ValueError: On any invalid input or overflow.
     """
     try:
-        key_map = audit_keys(ids, seed)
-    except ValueError:
-        raise ValueError("invalid input") from None
+        return _audit_result(ids, seed, cases)
+    except (ValueError, TypeError, OverflowError):
+        exc = ValueError("invalid input")
+        exc.__suppress_context__ = True
+        raise exc from None
+
+
+def _audit_result(
+    ids: Sequence[str],
+    seed: int,
+    cases: Mapping[str, Mapping[str, int | float]],
+) -> dict[str, object]:
+    """Internal audit logic without exception wrapping."""
+    key_map = audit_keys(ids, seed)
 
     expected_keys = {f"case-{i + 1:02d}" for i in range(20)}
     if not isinstance(cases, Mapping):
         raise ValueError("invalid input")
     if set(cases.keys()) != expected_keys:
         raise ValueError("invalid input")
-    observations: dict[str, Mapping[str, int | float]] = {}
+
+    observations: dict[str, dict[str, int | float]] = {}
     for case_id in expected_keys:
         metrics = cases[case_id]
         if not isinstance(metrics, Mapping):
             raise ValueError("invalid input")
         if set(metrics.keys()) != set(_METRICS):
             raise ValueError("invalid input")
+        observations[key_map[case_id]] = dict(metrics)
 
-    observations = {key_map[case_id]: dict(metrics) for case_id, metrics in cases.items()}
     arms = comparison.assign_arms(ids, seed)
-    return comparison.compare(arms, copy.deepcopy(observations))
+    return comparison.compare(arms, observations)
