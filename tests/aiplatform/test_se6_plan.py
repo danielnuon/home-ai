@@ -4,7 +4,6 @@ import datetime
 import sys
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -47,13 +46,15 @@ def _make_change(
     return tq.seeded_review.Change(base=base, head=head, lines=lines)
 
 
-def _seed_review_success(seed: tq.seeded_review.Seed, change: tq.seeded_review.Change) -> None:
+def _seed_review_success(
+    monkeypatch: pytest.MonkeyPatch, seed: tq.seeded_review.Seed, change: tq.seeded_review.Change
+) -> None:
     """Patch seeded_review.build to return *change* for any seed."""
 
     def fake_build(s: tq.seeded_review.Seed, ref: str, git: Any) -> tq.seeded_review.Change:
         return change
 
-    patch.object(tq.seeded_review, "build", fake_build).start()
+    monkeypatch.setattr(tq.seeded_review, "build", fake_build)
 
 
 class TestPlanSeeds:
@@ -62,7 +63,7 @@ class TestPlanSeeds:
     def test_plan_seeds_no_reviewer(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """plan_seeds returns when no reviewer model is loaded."""
         q = _queue(tmp_path)
-        monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: [])
+        monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: SEEDS)
         added: list[tuple[str, tq.seeded_review.Seed, str, datetime.date]] = []
 
         def fake_add(tid: str, seed: tq.seeded_review.Seed, model: str, day: datetime.date) -> None:
@@ -79,7 +80,7 @@ class TestPlanSeeds:
         review1 = {"id": "r1", "job": "review", "state": "pending"}
         review2 = {"id": "r2", "job": "review", "state": "running"}
         monkeypatch.setattr(q, "tasks", lambda: [review1, review2])
-        monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: [])
+        monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: SEEDS)
         added: list[tuple[str, tq.seeded_review.Seed, str, datetime.date]] = []
 
         def fake_add(tid: str, seed: tq.seeded_review.Seed, model: str, day: datetime.date) -> None:
@@ -93,7 +94,7 @@ class TestPlanSeeds:
         """Two seeds are queued when room is 2 (MAX_OPEN=2, no open reviews)."""
         q = _queue(tmp_path)
         monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: SEEDS)
-        _seed_review_success(SEEDS[0], _make_change())
+        _seed_review_success(monkeypatch, SEEDS[0], _make_change())
         monkeypatch.setattr(
             tq.seeded_review,
             "due",
@@ -118,7 +119,7 @@ class TestPlanSeeds:
         review1 = {"id": "r1", "job": "review", "state": "done"}
         monkeypatch.setattr(q, "tasks", lambda: [review1])
         monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: SEEDS)
-        _seed_review_success(SEEDS[0], _make_change())
+        _seed_review_success(monkeypatch, SEEDS[0], _make_change())
         added: list[tuple[str, tq.seeded_review.Seed, str, datetime.date]] = []
 
         def fake_add(tid: str, seed: tq.seeded_review.Seed, model: str, day: datetime.date) -> None:
@@ -161,7 +162,7 @@ class TestPlanSeeds:
         review1 = {"id": "r1", "job": "review", "state": "pending"}
         monkeypatch.setattr(q, "tasks", lambda: [review1])
         monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: SEEDS)
-        _seed_review_success(SEEDS[0], _make_change())
+        _seed_review_success(monkeypatch, SEEDS[0], _make_change())
         added: list[tuple[str, tq.seeded_review.Seed, str, datetime.date]] = []
 
         def fake_add(tid: str, seed: tq.seeded_review.Seed, model: str, day: datetime.date) -> None:
@@ -198,7 +199,7 @@ class TestPlanSeeds:
     ) -> None:
         """plan_seeds does nothing when the loaded coder model is the only one."""
         q = _queue(tmp_path)
-        monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: [])
+        monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: SEEDS)
         # DEFAULT_CODER is the coder, so pick_reviewer returns None
         added: list[tuple[str, tq.seeded_review.Seed, str, datetime.date]] = []
 
@@ -264,36 +265,29 @@ class TestPlanReviewsIntegration:
     def test_plan_seeds_no_repeat_id(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """No repeat of the same id when seeds are already in the queue."""
         q = _queue(tmp_path)
-        # Pre-create a review task with a known id
-        existing = {"id": "seed-review-2026-01-15-1", "job": "review", "state": "pending"}
+        today = datetime.date.today()
+        # Pre-create a done review task with today's task_id-1 so due skips it
+        existing = {"id": f"rv-daily-{today:%Y%m%d}-1", "job": "review", "state": "done"}
         monkeypatch.setattr(q, "tasks", lambda: [existing])
         monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: SEEDS)
-        _seed_review_success(SEEDS[0], _make_change())
+        _seed_review_success(monkeypatch, SEEDS[0], _make_change())
         added: list[tuple[str, tq.seeded_review.Seed, str, datetime.date]] = []
 
         def fake_add(tid: str, seed: tq.seeded_review.Seed, model: str, day: datetime.date) -> None:
             added.append((tid, seed, model, day))
 
         monkeypatch.setattr(q, "add_seed_review", fake_add)
-        # due receives seed ids (strings) and known set; filter out already-known task ids
-        monkeypatch.setattr(
-            tq.seeded_review,
-            "due",
-            lambda seeds, day, known, room: [
-                (tq.review_job.review_id("a"), s)
-                for s in seeds[:2]
-                if tq.review_job.review_id("a") not in known
-            ],
-        )
+        # Use the real seeded_review.due (not mocked)
         tq.plan_seeds(q, ["qwen3.6-27b"])
-        # Should not have added the same id
-        task_ids = {t["id"] for t in q.tasks()}
-        assert len(task_ids) <= 3
+        # task_id-1 was in known, so added holds exactly tasks numbered 2 and 3
+        assert len(added) == 2
+        assert added[0][0] == f"daily-{today:%Y%m%d}-2"
+        assert added[1][0] == f"daily-{today:%Y%m%d}-3"
 
     def test_plan_seeds_broken_build_cancelled(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Broken build is cancelled."""
+        """Broken build is cancelled and never rebuilt."""
         q = _queue(tmp_path)
         monkeypatch.setattr(tq.seeded_review, "load_seeds", lambda root: SEEDS)
 
@@ -303,10 +297,14 @@ class TestPlanReviewsIntegration:
         monkeypatch.setattr(tq.seeded_review, "build", fake_build)
         # Don't mock add_seed_review so tasks are actually created
         tq.plan_seeds(q, ["qwen3.6-27b"])
-        # Should have a cancelled record
+        # Exactly two tasks, both cancelled
         tasks = q.tasks()
-        assert len(tasks) >= 1
-        assert any(t.get("state") == "cancelled" for t in tasks)
+        assert len(tasks) == 2
+        assert all(t.get("state") == "cancelled" for t in tasks)
+        # Call plan_seeds twice more: broken seed is never built again
+        tq.plan_seeds(q, ["qwen3.6-27b"])
+        tq.plan_seeds(q, ["qwen3.6-27b"])
+        assert len(q.tasks()) == 3
 
     def test_plan_seeds_no_results_file_on_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
