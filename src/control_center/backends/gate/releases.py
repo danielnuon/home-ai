@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from aiplatform.approval_gate.client import GateClient, GateRefusedError
 from aiplatform.release.impact import (
     BY_LABEL,
@@ -24,6 +26,7 @@ from aiplatform.release.impact import (
 from control_center.backends.errors import NotFoundError, RefusedError, StepUpRequiredError
 from control_center.contract.release import (
     AvailableUpdate,
+    FactoryItem,
     InstallProgress,
     InstallStatus,
     InstallStep,
@@ -52,6 +55,26 @@ def _read(path: Path) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _factory_items(update: dict[str, Any]) -> list[FactoryItem]:
+    """What the factory merged in this release, or nothing when any row is off.
+
+    A partial list would read as the whole one, so one bad row, or a task or commit named twice,
+    drops them all. The rest of the update still shows.
+    """
+    rows = update.get("factory_items")
+    fields = set(FactoryItem.model_fields)
+    if not isinstance(rows, list):
+        return []
+    if any(not isinstance(row, dict) or set(row) != fields for row in rows):
+        return []
+    try:
+        items = [FactoryItem.model_validate(row) for row in rows]
+    except ValidationError:
+        return []
+    distinct = min(len({i.item for i in items}), len({i.commit for i in items}))
+    return items if distinct == len(items) else []
 
 
 def available_update(data: dict[str, Any]) -> AvailableUpdate | None:
@@ -92,6 +115,7 @@ def available_update(data: dict[str, Any]) -> AvailableUpdate | None:
         desk_command=desk_command_for(commit) if isinstance(update.get("commit"), str) else "",
         desk_account=DESK_ACCOUNT,
         desk_recovery=DESK_RECOVERY,
+        factory_items=_factory_items(update),
     )
 
 
