@@ -8,12 +8,16 @@ built by the caller from per-principal figures and shows each share.
 
 Spending rules (20.4, 20.9): spending is money out (``amount_cents < 0``) of the principal's
 accounts, shown as a positive number. A transaction labeled inter-principal
-(``inter_principal_link`` set) is never spending or income for either side.
+(``inter_principal_link`` set) is never spending or income for either side, nor is a move
+between the principal's own accounts (`counted_rows`).
 """
 
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
+
+from aiplatform.personal.months import month_end
+from aiplatform.personal.transfers import own_moves
 
 UNCATEGORIZED = "uncategorized"
 
@@ -64,15 +68,41 @@ class BudgetLine:
     remaining_cents: int
 
 
+def counted_rows(conn: sqlite3.Connection, principal: str, month: str) -> list[sqlite3.Row]:
+    """The month's transactions that are spending or income, not moves of the same money.
+
+    Left out are linked rows, rows with the category transfer, both sides of what
+    ``transfers.own_moves`` finds (paying off an imported card, whose purchases already are the
+    spending), and money arriving on a card or loan (a payment to it, or a refund).
+
+    Args:
+        conn: The restricted store (row factory ``sqlite3.Row``).
+        principal: Whose accounts.
+        month: ``YYYY-MM``.
+
+    Returns:
+        ``id``, ``category`` and ``amount_cents`` of each, by date and id.
+    """
+    rows = conn.execute(
+        "SELECT t.id, t.category, t.amount_cents FROM transactions t "
+        "JOIN accounts a ON a.id = t.account_id WHERE a.principal = ? AND t.date LIKE ? || '-%' "
+        "AND t.inter_principal_link IS NULL "
+        "AND (t.category IS NULL OR UPPER(t.category) != 'TRANSFER') "
+        "AND (t.amount_cents < 0 OR a.type NOT IN ('credit', 'loan')) ORDER BY t.date, t.id",
+        (principal, month),
+    ).fetchall()
+    moved = own_moves(conn, principal, f"{month}-01", month_end(month))
+    return [row for row in rows if row["id"] not in moved]
+
+
 def spending_by_category(conn: sqlite3.Connection, principal: str, month: str) -> dict[str, Figure]:
     """The principal's spending in ``month`` (``YYYY-MM``) per category.
 
-    Rows: ``transactions`` joined to ``accounts`` where ``accounts.principal = principal``,
-    ``date`` starts with ``month + "-"``, ``amount_cents < 0`` and ``inter_principal_link IS
-    NULL``. A NULL category counts as ``UNCATEGORIZED``. Each category's figure: ``cents`` =
-    the sum of ``-amount_cents``; ``label`` = ``f"{category} spending {month}"``; ``formula`` =
+    Rows: `counted_rows` with ``amount_cents < 0``. A
+    NULL category counts as ``UNCATEGORIZED``. Each category's figure: ``cents`` = the
+    sum of ``-amount_cents``; ``label`` = ``f"{category} spending {month}"``; ``formula`` =
     ``f"sum of {n} payments out"``; ``sources`` = sorted ``"transactions:<id>"``. Categories with
-    no rows are absent. Use SQL only to select rows; add them in Python.
+    no rows are absent.
 
     Args:
         conn: The restricted store.
@@ -82,18 +112,7 @@ def spending_by_category(conn: sqlite3.Connection, principal: str, month: str) -
     Returns:
         Category name to figure.
     """
-    rows = conn.execute(
-        """
-        SELECT t.id, t.category, t.amount_cents
-        FROM transactions t
-        JOIN accounts a ON a.id = t.account_id
-        WHERE a.principal = ?
-          AND t.date LIKE ? || '-%'
-          AND t.amount_cents < 0
-          AND t.inter_principal_link IS NULL
-        """,
-        (principal, month),
-    ).fetchall()
+    rows = [row for row in counted_rows(conn, principal, month) if row["amount_cents"] < 0]
 
     categories: dict[str, list[tuple[str, int]]] = {}
     for row in rows:
