@@ -1,15 +1,15 @@
 """Proxy tokens: which network profile a caller may use, and for how long (spec 10.5).
 
 The tool server registers one token per container (or per web fetch) over the proxy's control
-socket, and passes it to the container in its proxy URL. Only the tool server's user may
-register or revoke tokens; a token names its profile and task, so the proxy's log ties every
-byte to a task.
+socket, and passes it to the container in its proxy URL. The web lookup daemon registers one per
+request, for its own profile only. Nobody else may register or revoke tokens; a token names its
+profile and task, so the proxy's log ties every byte to a task.
 """
 
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from aiplatform.ipc import Json
@@ -59,9 +59,23 @@ class Grants:
 
 
 def control_handler(
-    grants: Grants, allowed_uids: frozenset[int], known_profiles: frozenset[str]
+    grants: Grants,
+    allowed_uids: frozenset[int],
+    known_profiles: frozenset[str],
+    only: Mapping[int, frozenset[str]] | None = None,
 ) -> Callable[[int, Json], Json]:
-    """The control socket's handler: ``issue`` and ``revoke`` for the tool server only."""
+    """The control socket's handler: ``issue`` and ``revoke`` for the allowed users only.
+
+    Args:
+        grants: The live tokens.
+        allowed_uids: Who may ask.
+        known_profiles: The policy's network profiles.
+        only: The profiles of a user who may not have them all.
+
+    Returns:
+        The handler.
+    """
+    limits = only or {}
 
     def handle(uid: int, request: Json) -> Json:
         if uid not in allowed_uids:
@@ -69,7 +83,8 @@ def control_handler(
         op = request.get("op")
         if op == "issue":
             profile = str(request.get("profile", ""))
-            if profile not in known_profiles or profile == "none":
+            allowed = limits.get(uid, known_profiles)
+            if profile not in known_profiles & allowed or profile == "none":
                 return {"ok": False, "error": "unknown_profile"}
             ttl = int(request.get("ttl_seconds", 3600))
             token = grants.issue(profile, str(request.get("task", "")), ttl)

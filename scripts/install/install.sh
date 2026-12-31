@@ -413,7 +413,7 @@ phase2_check() {
 }
 
 # --- Phase 3: isolation layer (R-30, R-31, R-33) ----------------------------------------------
-P3_LABELS=(com.aiplatform.egress-proxy com.aiplatform.tool-server com.aiplatform.aivault)
+P3_LABELS=(com.aiplatform.egress-proxy com.aiplatform.web-lookup com.aiplatform.tool-server com.aiplatform.aivault)
 P3_AGENTS=(com.aiplatform.colima com.aiplatform.docker-api-proxy)
 COLIMA_CHANGED=/var/aiplatform/release/colima-config-changed
 phase3_install() {
