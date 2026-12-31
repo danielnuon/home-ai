@@ -84,6 +84,23 @@ class SessionIdeas:
         finally:
             self._changing.release()
 
+    def _stored(self, idea_id: str) -> IdeaSession:
+        """The stored session; a damaged file is a plain message, not a crash.
+
+        Args:
+            idea_id: The conversation.
+
+        Returns:
+            The session.
+
+        Raises:
+            ConflictError: The file can't be read.
+        """
+        try:
+            return self._sessions.get(idea_id)
+        except (OSError, ValueError):
+            raise ConflictError("This idea's file is damaged and can't be opened.") from None
+
     def recent(self) -> IdeaList:
         """The newest ``IDEAS_SHOWN`` conversations; the title is ``idea_title`` of the idea."""
         sessions = self._sessions.recent(contract.IDEAS_SHOWN)
@@ -103,7 +120,7 @@ class SessionIdeas:
             if not text.strip():
                 raise ConflictError("text is blank")
             try:
-                session = self._sessions.get(idea_id)
+                session = self._stored(idea_id)
             except KeyError:
                 raise NotFoundError("No such idea.") from None
             if session.state != "framed":
@@ -130,7 +147,7 @@ class SessionIdeas:
     def get(self, idea_id: str) -> IdeaView:
         """One conversation."""
         try:
-            session = self._sessions.get(idea_id)
+            session = self._stored(idea_id)
         except KeyError:
             raise NotFoundError("No such idea.") from None
         return to_view(session)
@@ -141,7 +158,7 @@ class SessionIdeas:
             if not text.strip():
                 raise ConflictError("text is blank")
             try:
-                session = self._sessions.get(idea_id)
+                session = self._stored(idea_id)
             except KeyError:
                 raise NotFoundError("No such idea.") from None
             if session.state != "asking":
@@ -156,7 +173,7 @@ class SessionIdeas:
         """Frame now."""
         with self._one_change():
             try:
-                session = self._sessions.get(idea_id)
+                session = self._stored(idea_id)
             except KeyError:
                 raise NotFoundError("No such idea.") from None
             if session.state == "confirmed":
@@ -171,7 +188,7 @@ class SessionIdeas:
         """Write the request."""
         with self._one_change():
             try:
-                session = self._sessions.get(idea_id)
+                session = self._stored(idea_id)
             except KeyError:
                 raise NotFoundError("No such idea.") from None
             if session.state != "framed":
