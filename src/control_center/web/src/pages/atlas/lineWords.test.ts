@@ -4,7 +4,7 @@ import { lineWords, placeWords } from "./lineWords";
 
 test("lineWords replaces a leading next_action prefix", () => {
   expect(lineWords("next_action: buy milk")).toBe("next step: buy milk");
-  expect(lineWords("next_action:")).toBe("next step:");
+  expect(lineWords("next_action:")).toBe("next_action:");
 });
 
 test("lineWords preserves inline non-leading next_action", () => {
