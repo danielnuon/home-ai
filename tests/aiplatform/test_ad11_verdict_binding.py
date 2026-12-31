@@ -307,7 +307,7 @@ class TestAtlasVerdictBinding:
         assert ids == {"atlas-1-note"}
 
     def test_later_unreadable_lines(self, tmp_path: Path) -> None:
-        """Later unreadable lines do not affect the valid verdict."""
+        """An unidentified damaged record withholds Atlas authorizations."""
         verdicts_path = tmp_path / "frontier-reviews.jsonl"
         _write_verdicts(
             verdicts_path,
@@ -326,6 +326,22 @@ class TestAtlasVerdictBinding:
         rows = [_make_row("atlas-1-note", sha=VALID_SHA)]
         status_path = tmp_path / "status.json"
         _write_status(status_path, rows)
+        result = integrator._review_snapshot(status_path)
+        ids = {t.id for t in result}
+        assert ids == set()
+        _write_verdicts(
+            verdicts_path,
+            [
+                json.dumps(
+                    {
+                        "id": "atlas-1-note",
+                        "verdict": "as_is",
+                        "sha": VALID_SHA,
+                        "reviewer": "claude",
+                    }
+                ),
+            ],
+        )
         result = integrator._review_snapshot(status_path)
         ids = {t.id for t in result}
         assert ids == {"atlas-1-note"}
