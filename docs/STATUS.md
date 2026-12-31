@@ -370,6 +370,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **"Think hard" in chat**: "think hard", "use the best model" or `/deep` in the Owner's message now
   asks the router for the stronger model, or for more thinking when that model isn't loaded (rfs4,
   rfs5).
+- **Lint on correction jobs**: a fix job no longer stops at the start because the file it was sent to
+  correct fails lint; its own checks still have to pass at the end (pf3).
 
 ## Next
 
