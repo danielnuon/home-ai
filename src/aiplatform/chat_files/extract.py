@@ -112,8 +112,8 @@ def split(text: str) -> tuple[tuple[str, ...], bool]:
             pages.append(text[start:])
             break
         last_nl = text.rfind("\n", start, end)
-        if last_nl > start:
-            pages.append(text[start:last_nl])
+        if last_nl >= start:
+            pages.append(text[start : last_nl + 1])
             start = last_nl + 1
         else:
             pages.append(text[start:end])
@@ -198,7 +198,7 @@ def _handle_pdf(
     Raises:
         FileRefusedError: If unreadable, password-protected, or scanned.
     """
-    if not data[:1024].startswith(b"%PDF-"):
+    if b"%PDF-" not in data[:1024]:
         raise FileRefusedError(UNREADABLE) from None
     try:
         pages, _cut = pdf(data)
@@ -208,7 +208,7 @@ def _handle_pdf(
         raise FileRefusedError(UNREADABLE) from None
     if all(p.isspace() or p == "" for p in pages):
         raise FileRefusedError(SCANNED) from None
-    return Extracted(name=label(name), kind="pdf", pages=pages, cut=False)
+    return Extracted(name=label(name), kind="pdf", pages=pages, cut=_cut)
 
 
 def _handle_text(data: bytes, name: str) -> Extracted:
@@ -224,7 +224,7 @@ def _handle_text(data: bytes, name: str) -> Extracted:
     Raises:
         FileRefusedError: If it looks like a PDF, contains NUL, or is empty.
     """
-    if data[:1024].startswith(b"%PDF-"):
+    if b"%PDF-" in data[:1024]:
         raise FileRefusedError(WRONG_KIND) from None
     text = _decoded(data)
     if "\x00" in text:
