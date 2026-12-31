@@ -123,7 +123,7 @@ its three hosts before step 3. Install the release first. Every command is one l
 **deskadmin**, with `owner` logged in.
 
 1. Try the planted instructions on the real model. It sends nothing to the web and takes some
-   minutes. Go on only when it ends with `81/81`. With fewer, stop here, change nothing, and send
+   minutes. Go on only when it ends with `87/87`. With fewer, stop here, change nothing, and send
    Claude or Codex the printed lines: they name the failed items and hold no page text.
 
    ```sh

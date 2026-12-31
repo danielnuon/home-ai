@@ -200,11 +200,12 @@ def candidates(
       this id, is not pending or running, and its ``review_sha`` differs from the task's own
       ``sha`` (the task has one). So one commit is reviewed once, even when the review failed.
 
-    Order: ids whose frontier verdict is ``fix`` or ``rejected`` and other ids in ``frontier``
-    take turns, then the rest; within each group the newest ``updated`` first, then by id. The
-    group with fewer pending or running reviews goes first, and on a tie the one with known
-    defects. A reviewer that calls every branch bad would catch every defect, so its false
-    alarms on good branches have to be counted in the same nights.
+    Order: branches of a work item come first, because the factory can't merge one before its
+    review and the others only wait to be compared. Then ids whose frontier verdict is ``fix`` or
+    ``rejected`` and other ids in ``frontier`` take turns, then the rest; within each group the
+    newest ``updated`` first, then by id. The group with fewer pending or running reviews goes
+    first, and on a tie the one with known defects. A reviewer that calls every branch bad would
+    catch every defect, so its false alarms on good branches have to be counted in the same nights.
 
     Args:
         tasks: Every task record.
@@ -231,18 +232,20 @@ def candidates(
     qualified.sort(key=lambda t: str(t.get("updated") or ""), reverse=True)
 
     def _group(tid: Any) -> str:
+        if id_to_task.get(tid, {}).get("work_item"):
+            return "item"
         if tid not in frontier:
             return "rest"
         return "good" if frontier[tid].get("verdict") == "as_is" else "bad"
 
-    waiting: dict[str, list[str]] = {"bad": [], "good": [], "rest": []}
+    waiting: dict[str, list[str]] = {"item": [], "bad": [], "good": [], "rest": []}
     for t in qualified:
         waiting[_group(t.get("id", ""))].append(t.get("id", ""))
     busy = [_group(tid) for tid in under_review]
     first, second = ("good", "bad") if busy.count("bad") > busy.count("good") else ("bad", "good")
     turns = zip_longest(waiting[first], waiting[second])
     mixed = [tid for pair in turns for tid in pair if tid is not None]
-    return [*mixed, *waiting["rest"]][:room]
+    return [*waiting["item"], *mixed, *waiting["rest"]][:room]
 
 
 def verdict_text(patch: str) -> str:
