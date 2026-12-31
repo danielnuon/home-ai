@@ -160,8 +160,7 @@ def pick(parts: Sequence[Part], question: str, most: int) -> list[Part]:
     first_indices = sorted(first_of_file.values())[:most]
     for idx in first_indices:
         kept.add(idx)
-    for _, _, part in scored:
-        idx = parts.index(part)
+    for _, idx, _ in scored:
         if idx not in kept and len(kept) < most:
             kept.add(idx)
     return [p for i, p in enumerate(parts) if i in kept]
@@ -217,21 +216,19 @@ def read_files(  # noqa: PLR0913 the last two are for tests and Stop
         ask, question, groups_of_parts, start_time, clock, stopped, files
     )
     if not all_sifted:
-        return FileReading(unread=True, whole=whole)
+        return FileReading(unread=True, whole=False)
     answers = _gather_answers(all_sifted)
     facts = _gather_facts(all_sifted, groups_of_parts)
-    whole = _check_whole(
-        whole=whole,
-        all_sifted=all_sifted,
-        picked=picked,
-        parts=parts,
-        facts=facts,
-        answers=answers,
+    whole = (
+        whole
+        and len(all_sifted) == len(groups_of_parts)
+        and _check_groups_read(all_sifted)
+        and max(len(answers) - MAX_ANSWERS, len(facts) - MAX_POINTS) <= 0
     )
-    facts.sort(key=lambda f: (f.file, f.page))
+    kept = sorted(facts[:MAX_POINTS], key=lambda item: item[0])
     return FileReading(
-        answers=tuple(answers),
-        facts=tuple(facts),
+        answers=tuple(answers[:MAX_ANSWERS]),
+        facts=tuple(fact for _, fact in kept),
         whole=whole,
         ignored=total_ignored,
         unread=not any(not s.unread for _, s in all_sifted),
@@ -288,7 +285,7 @@ def _gather_answers(
         if sifted.unread:
             continue
         for answer in sifted.answers:
-            if answer not in answer_seen and len(answers) < MAX_ANSWERS:
+            if answer not in answer_seen:
                 answer_seen.add(answer)
                 answers.append(answer)
     return answers
@@ -297,69 +294,19 @@ def _gather_answers(
 def _gather_facts(
     all_sifted: list[tuple[int, Sifted]],
     groups_of_parts: list[list[Part]],
-) -> list[Fact]:
-    group_facts: list[list[Fact]] = []
+) -> list[tuple[tuple[int, int], Fact]]:
+    """Every different fact with its group and place, the first of each group first."""
+    found: list[tuple[tuple[int, int], Fact]] = []
     for gi, sifted in all_sifted:
-        if sifted.unread:
-            continue
-        g = groups_of_parts[gi]
-        gf: list[Fact] = []
-        for pt in sifted.points:
-            p = g[pt.source - 1]
-            gf.append(Fact(pt.text, p.file, p.page))
-        group_facts.append(gf)
-    taken = _take_turns(group_facts)
-    return _dedup_facts(taken)
-
-
-def _take_turns(group_facts: list[list[Fact]]) -> list[Fact]:
-    taken: list[Fact] = []
-    max_len = max((len(gf) for gf in group_facts), default=0)
-    for col in range(max_len):
-        _take_from_col(group_facts, col, taken)
-        if len(taken) >= MAX_POINTS:
-            break
-    return taken
-
-
-def _take_from_col(group_facts: list[list[Fact]], col: int, taken: list[Fact]) -> None:
-    for row in range(len(group_facts)):
-        if col < len(group_facts[row]):
-            taken.append(group_facts[row][col])
-            if len(taken) >= MAX_POINTS:
-                break
-
-
-def _dedup_facts(taken: list[Fact]) -> list[Fact]:
-    seen: set[tuple[int, int, str]] = set()
-    facts: list[Fact] = []
-    for fact in taken:
-        key = (fact.file, fact.page, fact.text)
-        if key not in seen:
-            seen.add(key)
-            if len(facts) < MAX_POINTS:
-                facts.append(fact)
-    return facts
-
-
-def _check_whole(  # noqa: PLR0913
-    *,
-    whole: bool,
-    all_sifted: list[tuple[int, Sifted]],
-    picked: list[Part],
-    parts: list[Part],
-    facts: list[Fact],
-    answers: list[str],
-) -> bool:
-    if not _check_groups_read(all_sifted):
-        return False
-    if len(picked) < len(parts):
-        return False
-    if len(facts) >= MAX_POINTS:
-        return False
-    if len(answers) >= MAX_ANSWERS:
-        return False
-    return whole
+        for place, point in enumerate(sifted.points):
+            part = groups_of_parts[gi][point.source - 1]
+            found.append(((gi, place), Fact(point.text, part.file, part.page)))
+    found.sort(key=lambda item: (item[0][1], item[0][0]))
+    different: dict[tuple[int, int, str], tuple[tuple[int, int], Fact]] = {}
+    for where, fact in found:
+        same = (fact.file, fact.page, " ".join(fact.text.casefold().split()))
+        different.setdefault(same, (where, fact))
+    return list(different.values())
 
 
 def _check_groups_read(all_sifted: list[tuple[int, Sifted]]) -> bool:

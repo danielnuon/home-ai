@@ -6,7 +6,7 @@ priority: 14
 steps: 50
 minutes: 40
 data_class: public
-depends_on: [af2-f2, af3-file-box]
+depends_on: [af2-read-files, af3-file-box]
 allowed_paths:
   - src/aiplatform/pipeline_engine/lead_files.py
   - tests/aiplatform/test_af4_lead_files.py

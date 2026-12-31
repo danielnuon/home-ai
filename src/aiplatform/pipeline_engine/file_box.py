@@ -8,9 +8,12 @@ The docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``).
 """
 
+import secrets
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 
 from aiplatform.chat_files.extract import Extracted
 from aiplatform.pipeline_engine.store import WorkStore
@@ -84,6 +87,20 @@ class FileBox:
             for statement in filter(str.strip, SCHEMA.split(";")):
                 store.conn.execute(statement)
 
+    @contextmanager
+    def _unit(self) -> Iterator[None]:
+        """Hold the lock; keep all that is written inside, or none of it on an error."""
+        conn = self.store.conn
+        with self.store.lock:
+            conn.execute("SAVEPOINT files")
+            try:
+                yield
+            except BaseException:
+                conn.execute("ROLLBACK TO files")
+                conn.execute("RELEASE files")
+                raise
+            conn.execute("RELEASE files")
+
     def add(self, file: Extracted, data: bytes) -> ChatFile:
         """Keep a file the Owner picked, before it is sent.
 
@@ -100,20 +117,19 @@ class FileBox:
             FileBoxError: :data:`UNSENT_FULL`, with :data:`MAX_UNSENT` files unsent.
         """
         now = self.store.clock()
-        cutoff = (
-            now.__class__(now.year, now.month, now.day)
-            - __import__("datetime").timedelta(hours=UNSENT_HOURS)
-        ).isoformat()
+        cutoff = (now - timedelta(hours=UNSENT_HOURS)).isoformat()
         with self.store.lock:
+            # Outside the unit: a refused file must not bring the old ones back.
             self.store.conn.execute(
                 "DELETE FROM chat_files WHERE thread_id IS NULL AND added <= ?", (cutoff,)
             )
+        with self._unit():
             count = self.store.conn.execute(
                 "SELECT COUNT(*) FROM chat_files WHERE thread_id IS NULL"
             ).fetchone()[0]
             if count >= MAX_UNSENT:
                 raise FileBoxError(UNSENT_FULL)
-            file_id = "F-" + __import__("secrets").token_hex(8)
+            file_id = "F-" + secrets.token_hex(8)
             self.store.conn.execute(
                 "INSERT INTO chat_files "
                 "(id, thread_id, name, kind, pages, cut, size, added, data) "
@@ -170,7 +186,10 @@ class FileBox:
         with self.store.lock:
             placeholders = ",".join("?" for _ in file_ids)
             rows = self.store.conn.execute(
-                "SELECT id FROM chat_files WHERE id IN (" + placeholders + ")", file_ids
+                "SELECT id FROM chat_files WHERE id IN ("
+                + placeholders
+                + ") AND thread_id IS NULL",
+                tuple(file_ids),
             ).fetchall()
             existing = {row["id"] for row in rows}
             for fid in file_ids:
@@ -189,8 +208,8 @@ class FileBox:
             thread_id: The chat.
             turn_id: The Owner's message.
         """
-        self.check(file_ids)
-        with self.store.lock:
+        with self._unit():
+            self.check(file_ids)
             for i, fid in enumerate(file_ids):
                 self.store.conn.execute(
                     "UPDATE chat_files SET thread_id = ? WHERE id = ? AND thread_id IS NULL",

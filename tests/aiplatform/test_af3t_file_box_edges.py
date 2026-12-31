@@ -4,7 +4,6 @@ These tests exercise boundary conditions: unsent file expiration, capacity limit
 transaction safety, batched queries, chat purging, and file database behaviour.
 """
 
-import contextlib
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
@@ -108,38 +107,35 @@ class TestUnsentExpiration:
         assert f.id in ids
 
     def test_unsent_24h_deleted_with_pages(self) -> None:
-        """At 24:00 the next add deletes the unsent file with its pages."""
+        """At 24:00 the next add deletes the unsent file with its pages, at any time of day."""
         store, _clock = _make_store()
         box = FileBox(store)
-
-        # File added on Jan 13 so that at Jan 15 midnight it is past cutoff
-        old_time = datetime(2025, 1, 13, 23, 59, 59, tzinfo=UTC)
-        clock_value = old_time
-
-        def clock():
-            return clock_value
-
-        store.clock = clock
+        now = [datetime(2025, 1, 13, 1, 0, 0, tzinfo=UTC)]
+        store.clock = lambda: now[0]
         f = box.add(_make_extracted(), b"data")
-
-        # Verify pages exist
-        pages = box.text(f.id)
-        assert len(pages) > 0
-
-        # Move to Jan 15 midnight; cutoff = Jan 14 00:00, file added Jan 13 23:59:59
-        clock_value = datetime(2025, 1, 15, 0, 0, 0, tzinfo=UTC)
-
-        # Next add should purge the old file
+        now[0] += timedelta(hours=24)
         box.add(_make_extracted("new.pdf"), b"new data")
-
-        # Old file should be gone
-        rows = store.conn.execute("SELECT id FROM chat_files WHERE thread_id IS NULL").fetchall()
-        ids = {r["id"] for r in rows}
+        ids = {r["id"] for r in store.conn.execute("SELECT id FROM chat_files")}
         assert f.id not in ids
+        assert box.text(f.id) == ()
 
-        # Pages should also be gone
-        pages = box.text(f.id)
-        assert pages == ()
+    def test_refused_add_still_deletes_old_files(self) -> None:
+        """With too many unsent files the add is refused, and the old ones are gone all the same."""
+        store, _clock = _make_store()
+        box = FileBox(store)
+        now = [datetime(2025, 1, 13, 1, 0, 0, tzinfo=UTC)]
+        store.clock = lambda: now[0]
+        old = box.add(_make_extracted("old.pdf"), b"data")
+        store.conn.execute("UPDATE chat_files SET added = ?", ("2025-01-12T01:00:00+00:00",))
+        for i in range(MAX_UNSENT):
+            # Straight into the table: the box itself would have dropped the old file first.
+            store.conn.execute(
+                "INSERT INTO chat_files VALUES (?, NULL, 'n', 'text', 1, 0, 1, ?, x'00')",
+                (f"F-{i}", now[0].isoformat()),
+            )
+        with pytest.raises(FileBoxError, match=UNSENT_FULL):
+            box.add(_make_extracted("overflow.pdf"), b"data")
+        assert box.text(old.id) == ()
 
     def test_sent_file_stays_forever(self) -> None:
         """A sent file stays for ever."""
@@ -297,28 +293,46 @@ class TestCheckMethod:
 
 
 class TestAttachTransaction:
-    """Test attach inside a transaction."""
+    """Attaching is all or nothing, and only for files that weren't sent."""
 
-    def test_failed_attach_keeps_test_data(self) -> None:
-        """A failed attach inside a transaction keeps what the test wrote before."""
+    def test_sent_file_is_refused_in_another_chat(self) -> None:
+        """A file that was sent stays in its own chat."""
+        store, _clock = _make_store()
+        box = FileBox(store)
+        thread1, _session1, turn1 = _setup_chat(store)
+        thread2, _session2, turn2 = _setup_chat(store)
+        f = box.add(_make_extracted(), b"data")
+        box.attach([f.id], thread1, turn1.id)
+        with pytest.raises(FileBoxError, match="there any more"):
+            box.check([f.id])
+        with pytest.raises(FileBoxError, match="there any more"):
+            box.attach([f.id], thread2, turn2.id)
+        assert box.of_turns([turn2.id]) == {}
+
+    def test_half_done_attach_is_undone_and_the_rest_kept(self) -> None:
+        """An error at the second file undoes the first, not what the caller wrote before."""
         store, _clock = _make_store()
         box = FileBox(store)
         thread_id, _session, turn = _setup_chat(store)
-
-        f1 = box.add(_make_extracted("doc1.pdf"), b"data1")
-        box.add(_make_extracted("doc2.pdf"), b"data2")
-
-        # Open a transaction, attach one file, then fail with an unknown file
+        sent = box.add(_make_extracted(), b"data")
+        first = box.add(_make_extracted("doc1.pdf"), b"data1")
+        second = box.add(_make_extracted("doc2.pdf"), b"data2")
         store.conn.execute("BEGIN")
-        with contextlib.suppress(FileBoxError):
-            box.attach([f1.id, "F-unknown"], thread_id, turn.id)
-        store.conn.execute("ROLLBACK")
+        # Place 1 of the message is taken, so the second file can't have it.
+        store.conn.execute("INSERT INTO chat_file_turns VALUES (?, 1, ?)", (turn.id, sent.id))
+        with pytest.raises(sqlite3.IntegrityError):
+            box.attach([first.id, second.id], thread_id, turn.id)
+        store.conn.execute("COMMIT")
+        box.check([first.id, second.id])
+        assert [f.id for f in box.of_turns([turn.id])[turn.id]] == [sent.id]
 
-        # f1 should still be unsent
-        rows = store.conn.execute(
-            "SELECT thread_id FROM chat_files WHERE id = ?", (f1.id,)
-        ).fetchall()
-        assert rows[0]["thread_id"] is None
+    def test_half_done_add_is_undone(self) -> None:
+        """An error at a page leaves no file behind."""
+        store, _clock = _make_store()
+        box = FileBox(store)
+        with pytest.raises(sqlite3.Error):
+            box.add(_make_extracted(pages=("fine", None)), b"data")
+        assert store.conn.execute("SELECT COUNT(*) FROM chat_files").fetchone()[0] == 0
 
 
 class TestCarryMethod:

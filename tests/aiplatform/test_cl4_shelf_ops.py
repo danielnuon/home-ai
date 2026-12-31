@@ -364,3 +364,63 @@ class TestShelfOps:
         assert tid2 in result["gone"]
         gone_events = [e for e in audit.events if e["event"] == "chat.gone"]
         assert len(gone_events) == 2
+
+
+def test_every_op_through_ops_and_no_title_in_the_audit() -> None:
+    """Brain reaches exactly seven ops; each does its work and names no title."""
+    ops, store, shelf, _halts, _reindexed, audit = make_shelf_ops()
+    served = ops.ops()
+    thread_id = _make_chat(store, title="Zebra plan")
+    ask = {"thread": thread_id, "lead": "owner"}
+    assert served["chat.rename"](ask | {"title": "Quokka list"}) == {"thread_id": thread_id}
+    assert store.thread(thread_id)["title"] == "Quokka list"
+    assert served["chat.pin"](ask | {"pinned": True}) == {"thread_id": thread_id}
+    assert shelf.state(thread_id).pinned
+    assert served["chat.archive"](ask) == {"thread_id": thread_id}
+    assert shelf.state(thread_id).archived_at is not None
+    assert served["chat.put_back"](ask) == {"thread_id": thread_id}
+    assert shelf.state(thread_id).archived_at is None
+    assert served["chat.delete"](ask) == {"thread_id": thread_id}
+    assert shelf.state(thread_id).deleted_at is not None
+    assert served["chat.purge"](ask) == {"thread_id": thread_id}
+    assert store.thread(thread_id) is None
+    assert served["chat.sweep"]({}) == {"gone": []}
+    done = ["rename", "pin", "archive", "put_back", "delete", "purge"]
+    assert [event["command"] for event in audit.events] == [f"chat.{name}" for name in done]
+    assert set(served) == {*(f"chat.{name}" for name in done), "chat.sweep"}
+    assert "Zebra" not in str(audit.events)
+    assert "Quokka" not in str(audit.events)
+
+
+def test_ops_refuse_in_words_brain_can_show() -> None:
+    """A refusal of the shelf comes out as the error Brain understands."""
+    ops, store, _shelf, halts, _reindexed, audit = make_shelf_ops()
+    thread_id = _make_chat(store, kind="case")
+    with pytest.raises(EndpointError, match=NOT_A_CHAT):
+        ops.ops()["chat.delete"]({"thread": thread_id, "lead": "owner"})
+    assert halts == []
+    assert audit.events == []
+
+
+def test_deleted_temporary_chat_can_go_at_once() -> None:
+    """Its 24 hours are up, but the Owner deleted it, so it may be removed now."""
+    ops, store, _shelf, _halts, _reindexed, _audit = make_shelf_ops()
+    thread_id = _make_chat(store, temporary=True, created_offset=timedelta(hours=25))
+    ask = {"thread": thread_id, "lead": "owner"}
+    ops.ops()["chat.delete"](ask)
+    assert ops.ops()["chat.purge"](ask) == {"thread_id": thread_id}
+    assert store.thread(thread_id) is None
+
+
+def test_halt_sees_the_chat_already_deleted() -> None:
+    """The reply is stopped after the mark, so nothing new can start in between."""
+    _ops, store, shelf, _halts, _reindexed, audit = make_shelf_ops()
+    seen: list[bool] = []
+
+    def halt(thread_id: str) -> bool:
+        seen.append(shelf.state(thread_id).deleted_at is not None)
+        return True
+
+    ops = ShelfOps(shelf, halt, lambda _thread_id: None, audit)
+    ops.ops()["chat.delete"]({"thread": _make_chat(store), "lead": "owner"})
+    assert seen == [True]
