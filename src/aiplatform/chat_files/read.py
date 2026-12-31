@@ -151,7 +151,20 @@ def pick(parts: Sequence[Part], question: str, most: int) -> list[Part]:
         shared = len(question_words & part_words)
         scored.append((-shared, i, part))
     scored.sort()
-    return [p for _, _, p in scored[:most]]
+    # Keep first part of each file first, then fill with scored parts
+    kept: set[int] = set()
+    first_of_file: dict[int, int] = {}
+    for i, part in enumerate(parts):
+        if part.file not in first_of_file:
+            first_of_file[part.file] = i
+    first_indices = sorted(first_of_file.values())[:most]
+    for idx in first_indices:
+        kept.add(idx)
+    for _, _, part in scored:
+        idx = parts.index(part)
+        if idx not in kept and len(kept) < most:
+            kept.add(idx)
+    return [p for i, p in enumerate(parts) if i in kept]
 
 
 def read_files(  # noqa: PLR0913 the last two are for tests and Stop
@@ -201,7 +214,7 @@ def read_files(  # noqa: PLR0913 the last two are for tests and Stop
         picked[i : i + GROUP] for i in range(0, len(picked), GROUP)
     ]
     all_sifted, total_ignored = _run_sifts(
-        ask, question, groups_of_parts, start_time, clock, stopped
+        ask, question, groups_of_parts, start_time, clock, stopped, files
     )
     if not all_sifted:
         return FileReading(unread=True, whole=whole)
@@ -232,13 +245,14 @@ def _run_sifts(  # noqa: PLR0913, PLR0917
     start_time: float,
     clock: Callable[[], float],
     stopped: Callable[[], bool],
+    files: Sequence[Source],
 ) -> tuple[list[tuple[int, Sifted]], int]:
     all_sifted: list[tuple[int, Sifted]] = []
     total_ignored = 0
     for gi, group in enumerate(groups_of_parts):
         if stopped() or clock() - start_time >= BUDGET_S:
             break
-        all_sifted.append(_sift_group(ask, question, group, gi))
+        all_sifted.append(_sift_group(ask, question, group, gi, files))
         s = all_sifted[-1][1]
         total_ignored += len(s.ignored)
     return all_sifted, total_ignored
@@ -249,8 +263,11 @@ def _sift_group(
     question: str,
     group: list[Part],
     gi: int,
+    files: Sequence[Source],
 ) -> tuple[int, Sifted]:
-    pages = [Page(url="", title=f"{p.file}, page {p.page}", text=p.text) for p in group]
+    pages = [
+        Page(url="", title=f"{files[p.file - 1].name}, page {p.page}", text=p.text) for p in group
+    ]
     try:
         sifted = sift.sift(
             lambda messages: ask([{"role": "system", "content": SYSTEM}, *messages[1:]]),
