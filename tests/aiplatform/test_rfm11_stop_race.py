@@ -7,6 +7,8 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 
+import pytest
+
 from aiplatform.jobs.weekly_triage import run_triage
 from aiplatform.maintenance.findings import Finding, Findings
 
@@ -115,6 +117,38 @@ def test_wont_fix_decision_with_reason() -> None:
     # Status should be unconfirmed (not real on open -> unconfirmed)
     current = findings.get("AAA")
     assert current.status == "unconfirmed"
+
+
+@pytest.mark.parametrize("real", [True, False])
+def test_owner_decision_during_the_call_wins(real: bool) -> None:
+    """The Owner's answer while the model is asked is kept, whatever the model says."""
+    findings = _make_findings()
+    _make_finding(findings, "AAA", "open", evidence=("src/app/main.py:12::test_crash",))
+
+    def ask(messages: list[dict[str, str]]) -> str:
+        findings.set_status("AAA", "wont-fix", reason="Accepted for now")
+        node = "src/app/main.py:12::test_crash" if real else ""
+        return _make_reply(real=real, failing_test=node, recommendation="fix")
+
+    def write_request(key: str, value: str) -> str:
+        raise AssertionError("no request after the Owner decided")
+
+    report = run_triage(
+        findings=findings,
+        repo="demo",
+        ask=ask,
+        write_request=write_request,
+        stop=lambda: False,
+        triaged={},
+        today="2026-01-01",
+    )
+
+    assert report.checked == 1
+    assert (report.real, report.doubted, report.unread, report.unsent) == (0, 0, 0, 0)
+    assert report.requested == ()
+    assert report.triaged == {"AAA": "2026-01-01"}
+    current = findings.get("AAA")
+    assert (current.status, current.reason) == ("wont-fix", "Accepted for now")
 
 
 def test_real_verdict_with_proven_node() -> None:
