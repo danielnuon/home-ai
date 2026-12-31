@@ -7,20 +7,37 @@ from collections.abc import Mapping
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
-def _valid_id(id_: str) -> bool:
-    """Return True if *id_* matches the task-id pattern."""
+def _valid_id(id_: object) -> bool:
+    """Return True if *id_* is a str matching the task-id pattern."""
+    if not isinstance(id_, str):
+        return False
     return bool(_ID_RE.fullmatch(id_))
 
 
 def _is_valid_row(row: object) -> bool:
-    """Return True if *row* is a valid task mapping with valid list fields."""
+    """Return True if *row* is a valid task mapping with valid list fields.
+
+    Malformed rows (explicit None for list fields, or non-str entries) return False.
+    Absent keys are treated as empty lists.
+    """
     if not isinstance(row, Mapping):
         return False
     for _key in ("depends_on", "replaced_by", "gates"):
-        val = row.get(_key)
-        if val is not None and not isinstance(val, list):
+        if _key not in row:
+            continue
+        val = row[_key]
+        if not _is_valid_list_field(val):
             return False
     return True
+
+
+def _is_valid_list_field(val: object) -> bool:
+    """Return True if *val* is a list of str or None (malformed)."""
+    if val is None:
+        return False
+    if not isinstance(val, list):
+        return False
+    return all(isinstance(_item, str) for _item in val)
 
 
 def _ids_in_row(row: Mapping[str, object], key: str) -> list[str]:
@@ -62,6 +79,8 @@ def _collect_reachable(
         row = tasks.get(tid)
         if row is None or not isinstance(row, Mapping):
             return None
+        if not _is_valid_row(row):
+            return None
         for dep in _gather_edges(row):
             if dep not in visited:
                 queue.append(dep)
@@ -89,10 +108,27 @@ def _build_adj(
     return adj
 
 
-def _dfs_cycle(adj: dict[str, set[str]], start: str) -> bool:
-    """Iterative DFS cycle check starting from *start*."""
-    GRAY, BLACK = 1, 2
+def _has_cycle(reachable: set[str], tasks: Mapping[str, Mapping[str, object]]) -> bool:
+    """Return True if the reachable subgraph contains a cycle."""
+    adj = _build_adj(reachable, tasks)
     color: dict[str, int] = {}
+    GRAY, BLACK = 1, 2
+    for s in reachable:
+        if s in color:
+            continue
+        if _dfs_cycle_shared(adj, s, color, GRAY, BLACK):
+            return True
+    return False
+
+
+def _dfs_cycle_shared(
+    adj: dict[str, set[str]],
+    start: str,
+    color: dict[str, int],
+    GRAY: int,
+    BLACK: int,
+) -> bool:
+    """Iterative DFS cycle check from *start*, sharing *color* dict."""
     stack: list[tuple[str, int]] = [(start, 0)]
     while stack:
         node, idx = stack[-1]
@@ -111,12 +147,6 @@ def _dfs_cycle(adj: dict[str, set[str]], start: str) -> bool:
             color[node] = BLACK
             stack.pop()
     return False
-
-
-def _has_cycle(reachable: set[str], tasks: Mapping[str, Mapping[str, object]]) -> bool:
-    """Return True if the reachable subgraph contains a cycle."""
-    adj = _build_adj(reachable, tasks)
-    return any(_dfs_cycle(adj, s) for s in reachable)
 
 
 def _row_has_missing(row: Mapping[str, object], tasks: Mapping[str, object]) -> bool:
@@ -138,9 +168,9 @@ def _has_missing_deps(reachable: set[str], tasks: Mapping[str, Mapping[str, obje
 
 
 def _validate_input(
-    parent: str,
-    children: tuple[str, str],
-    tasks: Mapping[str, Mapping[str, object]],
+    parent: object,
+    children: object,
+    tasks: object,
 ) -> bool:
     """Validate all inputs; return True if valid, False if malformed."""
     valid = isinstance(children, tuple) and len(children) == 2

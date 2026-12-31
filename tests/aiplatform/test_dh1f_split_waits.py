@@ -323,3 +323,80 @@ def test_cycle_through_replaced_by_indirect() -> None:
     }
     # child-b replaced_by child-a, no cycle
     assert repair_split.split_waits("parent", ("child-a", "child-b"), tasks) is False
+
+
+# ---------------------------------------------------------------------------
+# Findings from review - malformed rows must give True
+# ---------------------------------------------------------------------------
+
+
+def test_a_with_gates_none() -> None:
+    """a with gates None is malformed, should return True."""
+    tasks: dict[str, dict[str, object]] = {
+        "p": {},
+        "a": {"gates": None},
+        "b": {},
+    }
+    assert repair_split.split_waits("p", ("a", "b"), tasks) is True
+
+
+def test_a_with_depends_on_7() -> None:
+    """a with depends_on [7] references missing id, should return True."""
+    tasks: dict[str, dict[str, object]] = {
+        "p": {},
+        "a": {"depends_on": ["7"]},
+        "b": {},
+    }
+    assert repair_split.split_waits("p", ("a", "b"), tasks) is True
+
+
+def test_a_with_gates_5() -> None:
+    """a with gates [5] has malformed gate (non-str entry), should return True."""
+    tasks: dict[str, dict[str, object]] = {
+        "p": {},
+        "a": {"gates": [5]},
+        "b": {},
+    }
+    assert repair_split.split_waits("p", ("a", "b"), tasks) is True
+
+
+def test_a_depends_on_x_with_malformed_depends_on() -> None:
+    """a depending on x where x has depends_on [["p"]] is malformed, True."""
+    tasks: dict[str, dict[str, object]] = {
+        "p": {},
+        "a": {"depends_on": ["x"]},
+        "b": {},
+        "x": {"depends_on": [["p"]]},
+    }
+    assert repair_split.split_waits("p", ("a", "b"), tasks) is True
+
+
+def test_a_depends_on_x_with_replaced_by_none() -> None:
+    """a depending on x where x has replaced_by None is malformed, True."""
+    tasks: dict[str, dict[str, object]] = {
+        "p": {},
+        "a": {"depends_on": ["x"]},
+        "b": {},
+        "x": {"replaced_by": None},
+    }
+    assert repair_split.split_waits("p", ("a", "b"), tasks) is True
+
+
+def test_parent_5() -> None:
+    """parent id is 5 (integer, not a valid id), should return True."""
+    tasks: dict[str, dict[str, object]] = {
+        "p": {},
+        "a": {},
+        "b": {},
+    }
+    assert repair_split.split_waits(5, ("a", "b"), tasks) is True
+
+
+def test_children_list_first() -> None:
+    """children (["a"], "b") - first element is a list, not a str, True."""
+    tasks: dict[str, dict[str, object]] = {
+        "p": {},
+        "a": {},
+        "b": {},
+    }
+    assert repair_split.split_waits("p", (["a"], "b"), tasks) is True
