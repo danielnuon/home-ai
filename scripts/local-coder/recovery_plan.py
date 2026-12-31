@@ -106,31 +106,27 @@ def recovery_items(
             ``reverted`` flag. Propagates ``ValueError`` from bad
             history.
     """
-    seen_sha: dict[str, MergeRecord] = {}
-    seen_item: dict[str, MergeRecord] = {}
-    for rec in merges:
-        sha = rec.sha
-        item = rec.item
-        if not isinstance(rec.reverted, bool):
-            raise ValueError("non-boolean reverted flag")
-        if not isinstance(item, str) or not item.strip():
-            raise ValueError("blank item id")
-        if sha in seen_sha:
-            raise ValueError("duplicate commit SHA")
-        if item in seen_item:
-            raise ValueError("duplicate item id")
-        seen_sha[sha] = rec
-        seen_item[item] = rec
+    return recovery_plan(rows, head, merges)
 
-    unreverted = {rec.sha for rec in seen_sha.values() if not rec.reverted}
 
-    action, shas = main_watch.response(rows, head, unreverted)
+def _validate_red_prefix(
+    rows: list[tuple[str, str, str]],
+    red_shas: tuple[str, ...],
+) -> None:
+    """Validate the red-sha prefix against history rows.
 
-    if action in ("healthy", "pause"):
-        return (action, ())
-
-    items: tuple[tuple[str, str], ...] = tuple((sha, seen_sha[sha].item) for sha in shas)
-    return (action, items)
+    Raises ``ValueError("invalid recovery span")`` on any mismatch.
+    """
+    if len(red_shas) == 0:
+        raise ValueError("invalid recovery span")
+    if len(red_shas) > len(rows):
+        raise ValueError("invalid recovery span")
+    for sha in red_shas:
+        if sha == "0" * 40:
+            raise ValueError("invalid recovery span")
+    for i, sha in enumerate(red_shas):
+        if rows[i][0] != sha:
+            raise ValueError("invalid recovery span")
 
 
 def _validate_green_anchor(
@@ -148,14 +144,7 @@ def _validate_green_anchor(
             followed by a green row, or the last red parent
             mismatches the green anchor.
     """
-    if len(red_shas) > len(rows):
-        raise ValueError("invalid recovery span")
-    for sha in red_shas:
-        if sha == "0" * 40:
-            raise ValueError("invalid recovery span")
-    for i, sha in enumerate(red_shas):
-        if rows[i][0] != sha:
-            raise ValueError("invalid recovery span")
+    _validate_red_prefix(rows, red_shas)
     green_idx = len(red_shas)
     if green_idx >= len(rows):
         raise ValueError("invalid recovery span")
@@ -163,8 +152,7 @@ def _validate_green_anchor(
         raise ValueError("invalid recovery span")
     if rows[green_idx][0] == "0" * 40:
         raise ValueError("invalid recovery span")
-    last_red_sha = red_shas[-1]
-    last_red_parent = rows[red_shas.index(last_red_sha)][1]
+    last_red_parent = rows[green_idx - 1][1]
     if last_red_parent != rows[green_idx][0]:
         raise ValueError("invalid recovery span")
     return rows[green_idx][0]
