@@ -24,6 +24,8 @@ from typing import Any
 
 import diffcheck
 import merge_policy
+import seeded_review
+import work_items
 from github_client import GitHub
 from merge_policy import Decision
 
@@ -380,10 +382,22 @@ def _check_history(merges: list[dict[str, Any]]) -> None:
             raise ValueError("invalid merge date")
 
 
+def _seeded(path: Path) -> list[bool]:
+    """How the local reviewer did on the known bugs, oldest first; empty when it can't be told.
+
+    One line that can't be read empties the list: it may hold a miss, and without figures the
+    brake stays on.
+    """
+    results, problems = seeded_review.parse_results(work_items.read_file(path) or "")
+    return [] if problems else seeded_review.brake_results(results)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """One integrator pass: ``--repo``, ``--status``, ``--ledger``, ``--patterns``, ``--allow-r1``.
 
-    Loads the ledger and the status list, builds :class:`GitHub` with
+    Loads the ledger, puts the figures of ``seeded_review.RESULTS_FILE`` beside it in its
+    ``seeded`` (none when that file is missing, a link, over ``work_items.MAX_BYTES`` or has a bad
+    line, so the brake stays on), loads the status list, builds :class:`GitHub` with
     ``github_client.token_from_keychain()`` and ``github_client.urllib_transport``, runs
     :func:`step` on each :func:`ready` task (a :class:`github_client.GitHubError` on one task
     is printed as ``"<id>: <message>"`` and the pass goes on), saves the ledger and prints one
@@ -406,6 +420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     ledger = load_ledger(args.ledger)
+    ledger["seeded"] = _seeded(Path(args.ledger).with_name(seeded_review.RESULTS_FILE))
     tasks = _review_snapshot(Path(args.status))
     patterns = diffcheck.load_patterns(Path(args.patterns).read_text(encoding="utf-8"))
     if not tasks:

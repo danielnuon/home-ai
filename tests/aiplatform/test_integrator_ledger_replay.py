@@ -125,12 +125,13 @@ class TestLedgerReplay:
         # Assert the CLI returned zero (no errors).
         assert result == 0
 
-        # Assert the ledger was updated: original record and seed list preserved.
+        # Assert the ledger was updated: original record preserved, and old
+        # figures about the reviewer gone, because no results file backs them.
         updated_ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         assert updated_ledger["version"] == 1
         assert len(updated_ledger["merges"]) == 2
         assert updated_ledger["merges"][0] == prior_merge
-        assert updated_ledger["seeded"] == [True, False]
+        assert updated_ledger["seeded"] == []
 
         # Assert the appended merge has the expected fields.
         new_merge = updated_ledger["merges"][1]
