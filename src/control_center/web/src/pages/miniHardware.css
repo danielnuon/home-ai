@@ -16,7 +16,7 @@
 }
 
 .mini-hw-link > span {
-  justify-content: end;
+  justify-self: end;
   color: var(--text);
   font-size: 0.875rem;
   font-weight: 500;
