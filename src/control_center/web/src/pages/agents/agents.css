@@ -176,6 +176,10 @@
     gap: var(--space-4);
   }
 
+  .jobs-numbers:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .jobs-number {
     font-size: 26px;
   }

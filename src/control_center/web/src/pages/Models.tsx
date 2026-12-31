@@ -18,6 +18,7 @@ import { MetricTiles } from "../components/Rows";
 import { SettingRow } from "../components/SettingControl";
 import { Trends } from "../components/Trends";
 import { StatusText } from "../design/status";
+import { BetterModels } from "./models/BetterModels";
 import { Families } from "./models/Families";
 import { Candidates, FigureGrid, Routing } from "./models/Panels";
 
@@ -136,6 +137,7 @@ export default function Models() {
         >
           <MetricTiles metrics={models.stats} />
           <PendingPlan ids={models.plan_decisions} />
+          <BetterModels />
           <Families models={models} />
           <Section title="Queue and split">
             <FigureGrid figures={[...models.queue, ...models.split]} />

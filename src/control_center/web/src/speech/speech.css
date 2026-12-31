@@ -1,0 +1,53 @@
+/* Speaking and hearing: the bar while the microphone is on, a voice to pick, and the words being read. */
+.composer.hearing {
+  align-items: center;
+}
+
+.composer .speak {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent-text);
+}
+
+.listening {
+  min-width: 0;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.wave {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  height: 24px;
+}
+
+.wave i {
+  flex: none;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent-text);
+}
+
+.composer.hearing .mono {
+  padding: 0 var(--space-3);
+}
+
+.voice-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+::highlight(reading) {
+  background-color: color-mix(in srgb, var(--accent-fill) 34%, transparent);
+}

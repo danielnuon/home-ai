@@ -1,13 +1,14 @@
 /**
  * @file The message box (decision 270): one slim pill that grows with what is typed, with at most
- * one button at its end. Empty, there is none; with words in it, Send; while a reply is being
- * written and nothing is typed, Stop. A soft glow around the pill says the lead is working.
+ * one button at its end. Empty, there is a microphone where speech works; with words in it, Send;
+ * while a reply is being written and nothing is typed, Stop. Spoken words land in the box to be
+ * checked first, unless the Owner chose to send them at once. A soft glow around the pill says the lead is working.
  *
  * On a phone the open chat has the bottom of the screen to itself: the tab bar, the search field
  * and Wayfinder step away (shell.css), and the header's back arrow leads to where they are.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Mic, Square } from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
@@ -22,6 +23,9 @@ import { send } from "../../api/client";
 import type { ChatThread } from "../../api/types";
 import { AnimatePresence, FADE, m } from "../../design/motion";
 import { useLayout } from "../../design/useLayout";
+import { answerAloud } from "../../speech/answer";
+import { Listening, useDictation } from "../../speech/Listening";
+import { SPEECH, useCanSpeak, useSetting } from "../../speech/useSpeech";
 
 interface ComposerProps {
   leadId: string;
@@ -83,9 +87,16 @@ const BUTTON = {
   transition: { duration: 0.16 },
 } as const;
 
-/** The pill's one button: Send, Stop, or nothing. */
-function EndButton(props: { typed: boolean; busy: boolean; onStop: (() => void) | null }) {
-  const { typed, busy, onStop } = props;
+interface EndButtonProps {
+  typed: boolean;
+  busy: boolean;
+  onStop: (() => void) | null;
+  /** Starts listening; null where speech doesn't work. */
+  onSpeak: (() => void) | null;
+}
+
+/** The pill's one button: Send, Stop, Speak, or nothing. */
+function EndButton({ typed, busy, onStop, onSpeak }: EndButtonProps) {
   return (
     <span className="composer-end">
       <AnimatePresence initial={false}>
@@ -113,32 +124,85 @@ function EndButton(props: { typed: boolean; busy: boolean; onStop: (() => void) 
             <Square size={13} fill="currentColor" aria-hidden="true" />
           </m.button>
         )}
+        {!typed && !onStop && onSpeak && (
+          <m.button
+            key="speak"
+            type="button"
+            className="btn send speak"
+            aria-label="Speak"
+            onClick={onSpeak}
+            {...BUTTON}
+          >
+            <Mic size={20} aria-hidden="true" />
+          </m.button>
+        )}
       </AnimatePresence>
     </span>
   );
 }
 
-/** The message box. */
-export function Composer(props: ComposerProps) {
-  const { leadId, leadName, threadId, onStarted, onStop, temporary } = props;
-  const [text, setText] = useState("");
-  const field = useGrow(text);
+type Delivery = Pick<ComposerProps, "leadId" | "threadId" | "onStarted" | "temporary">;
+
+/** Sends words to the lead and opens the chat they started; answers whether they went. */
+function useDelivery({ leadId, threadId, onStarted, temporary }: Delivery) {
   const client = useQueryClient();
   const post = useAction<ChatThread>({ refresh: ["chat"] });
-  const typed = text.trim() !== "";
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!typed || post.busy) return;
-    const body = { text: text.trim(), thread_id: threadId, temporary: temporary === true };
-    const sent = await post.run(() => send<ChatThread>("POST", `/chat/${leadId}`, body));
-    if (!sent) return;
-    // Words typed while the message was on its way stay in the box.
-    setText((now) => (now === text ? "" : now));
-    if (threadId === null && sent.thread) {
-      client.setQueryData(["chat", leadId, sent.thread.id], sent);
-      onStarted(sent.thread.id);
-    }
+  const deliver = async (words: string): Promise<ChatThread | null> => {
+    if (!words || post.busy) return null;
+    const body = { text: words, thread_id: threadId, temporary: temporary === true };
+    return post.run(() => send<ChatThread>("POST", `/chat/${leadId}`, body));
   };
+  const open = (sent: ChatThread) => {
+    if (threadId !== null || !sent.thread) return;
+    client.setQueryData(["chat", leadId, sent.thread.id], sent);
+    onStarted(sent.thread.id);
+  };
+  return { deliver, open, busy: post.busy };
+}
+
+/** How speech works in the box: whether it does, and the Owner's two choices. */
+function useSpoken() {
+  const { dictation, reading } = useCanSpeak();
+  const aloud = useSetting(SPEECH.aloud)?.value === "on" && reading;
+  const unchecked = useSetting(SPEECH.unchecked)?.value === "on";
+  return { dictation, aloud, unchecked };
+}
+
+/** The message box. */
+export function Composer(props: ComposerProps) {
+  const { leadName, onStop } = props;
+  const [text, setText] = useState("");
+  const field = useGrow(text);
+  const { deliver, open, busy } = useDelivery(props);
+  /** Whether what is in the box was spoken. */
+  const spoken = useRef(false);
+  const { dictation, aloud, unchecked } = useSpoken();
+  const say = async (words: string) => {
+    const sent = await deliver(words);
+    if (!sent) return;
+    if (spoken.current && aloud) answerAloud(sent);
+    spoken.current = false;
+    // Words typed while the message was on its way stay in the box.
+    setText((now) => (now.trim() === words ? "" : now));
+    open(sent);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void say(text.trim());
+  };
+  const dictating = useDictation((words) => {
+    spoken.current = true;
+    // The words stay in the box until the message has gone, so a refusal loses nothing.
+    setText(words);
+    if (unchecked) void say(words);
+  });
+  if (dictating.stage !== "idle") {
+    return (
+      <div className="composer hearing">
+        <Listening dictating={dictating} />
+      </div>
+    );
+  }
   return (
     <form className="composer" data-working={onStop ? "" : undefined} onSubmit={submit}>
       <textarea
@@ -147,10 +211,18 @@ export function Composer(props: ComposerProps) {
         aria-label={`Message ${leadName}`}
         placeholder={`Message ${leadName}`}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          if (!event.target.value.trim()) spoken.current = false;
+        }}
         onKeyDown={sendOnEnter}
       />
-      <EndButton typed={typed} busy={post.busy} onStop={onStop} />
+      <EndButton
+        typed={text.trim() !== ""}
+        busy={busy}
+        onStop={onStop}
+        onSpeak={dictation && dictating.possible ? () => void dictating.start() : null}
+      />
     </form>
   );
 }

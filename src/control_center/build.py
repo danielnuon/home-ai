@@ -378,16 +378,17 @@ AREAS: tuple[Area, ...] = (
         "/voice",
         "Voice",
         "Arrives with stage V1, voice with Atlas (spec v2 14)",
-        "Voice profiles.",
-        ("/voice",),
-    ),
-    Area(
-        "/speech",
-        "Speaking and listening",
-        "Arrives with stage V1, voice with Atlas (spec v2 14)",
         "Speak to Atlas and hear replies, on this Mac only.",
         ("/speech",),
-        private=True,  # opens once the voice server runs on the Mac and Chat has the buttons
+        private=True,  # opens once the voice server runs on the Mac
+    ),
+    # Holds the Voice page's approval calls, which wait for a phone service.
+    Area(
+        "/voice-calls",
+        "Approval by phone",
+        "Arrives with stage V1, voice with Atlas (spec v2 14)",
+        "Voice profiles for approval calls.",
+        ("/voice",),
     ),
     Area(
         "/search",

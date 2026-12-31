@@ -1,0 +1,52 @@
+/* Better models: two scores as bars, and two models side by side. */
+.duel {
+  display: grid;
+  gap: 3px;
+  max-width: 420px;
+}
+
+.duel i {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-strong);
+}
+
+.duel i.win {
+  background: var(--data-1);
+}
+
+.duel i.lose {
+  background: var(--mist-fill);
+  opacity: 0.6;
+}
+
+.versus {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.versus :is(th, td) {
+  padding: var(--space-3) 0 var(--space-3) var(--space-2);
+  text-align: right;
+  vertical-align: bottom;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+}
+
+.versus :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.versus thead th {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.versus thead b {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
