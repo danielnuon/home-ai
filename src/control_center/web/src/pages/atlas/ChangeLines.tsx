@@ -10,16 +10,18 @@ type SideProps = {
   lines: string[];
   isEmpty: boolean;
   place?: string;
+  after?: boolean;
 };
 
 /** Renders one side (removed or added) of a note change. */
-function Side({ label, lines, isEmpty, place }: SideProps): JSX.Element {
+function Side({ label, lines, isEmpty, place, after }: SideProps) {
+  if (!isEmpty && lines.length === 0 && !place) {
+    return null;
+  }
   return (
-    <div>
+    <div className={after ? "at-after" : undefined}>
       {place && (
-        <p className="muted small">
-          in: {place}
-        </p>
+        <p className="muted small">in: {place}</p>
       )}
       <p className="muted small">{label}</p>
       {isEmpty ? (
@@ -39,13 +41,11 @@ function Side({ label, lines, isEmpty, place }: SideProps): JSX.Element {
  */
 export function ChangeLines({
   note,
-  labels,
+  labels = ["Now", "After"],
 }: {
   note: NoteLines;
   labels?: readonly [string, string];
-}): JSX.Element {
-  const firstLabel = labels?.[0] ?? "Now";
-  const secondLabel = labels?.[1] ?? "After";
+}) {
   const isMoved = note.change === "moved";
   const placeFrom = isMoved ? placeWords(note.came_from) : undefined;
   const placeTo = isMoved ? placeWords(note.rel) : undefined;
@@ -60,19 +60,18 @@ export function ChangeLines({
     <div className="card stack at-diff">
       <p className="row-title">{note.note}</p>
       <Side
-        label={firstLabel}
+        label={labels[0]}
         lines={note.removed}
         isEmpty={showNotSet}
         place={placeFrom}
       />
-      <div className="at-after">
-        <Side
-          label={secondLabel}
-          lines={note.added}
-          isEmpty={false}
-          place={placeTo}
-        />
-      </div>
+      <Side
+        label={labels[1]}
+        lines={note.added}
+        isEmpty={false}
+        place={placeTo}
+        after
+      />
     </div>
   );
 }
