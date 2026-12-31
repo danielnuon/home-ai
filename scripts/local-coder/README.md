@@ -147,7 +147,8 @@ lr1 to lr7 write it and connect it to the queue.
 
 The reviewer is the 27B, which does not fit in memory beside the 35B coder. The nightly review
 window below swaps them. Branches with a known defect and branches the frontier review took as is
-take turns, so both missed defects and false alarms are counted.
+take turns, so both missed defects and false alarms are counted. A work item's last branch goes
+before all of them, because the factory can't merge it without its review.
 
 ### The nightly review window
 

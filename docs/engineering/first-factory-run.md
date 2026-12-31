@@ -1,0 +1,121 @@
+---
+id: GUIDE-0003
+title: "The factory's first run"
+type: runbook
+status: approved
+owner_role: KNW-1
+approver: owner
+created: 2026-12-31
+last_reviewed: 2026-12-31
+review_cadence_days: 90
+risk_class: R1
+work_item: null      # prepares the first work items
+supersedes: []
+covers: [scripts/local-coder/factory_pass.py, scripts/local-coder/install-factory.sh, scripts/local-coder/trial_items.py, config/factory/trial_items.json]
+data_class: internal
+---
+
+# The factory's first run
+
+How the Owner turns the dev factory on for its first trial, what counts as a pass, and how to stop
+it. The bar is stage F1 in the [v2 spec](../spec/build-spec-v2.md) §9.3.6: ten low-risk changes
+merged with no frontier model, a broken branch refused, and a bad merge undone.
+
+In this trial a local review alone decides, for tests and pages only. Full frontier review of
+everything else stays as it is.
+
+## Before the trial
+
+| What | How to see it | State on 2026-12-31 |
+| --- | --- | --- |
+| `main` only takes pull requests with a green `ci` | `gh api repos/danielnuon/home-ai/rules/branches/main` | Done since 2026-12-05 |
+| Proof for each local approval (df1 recovery) | PR 438 is merged | In review |
+| The factory's items are reviewed first at night | The change that added this page is merged | In review |
+| Undoing a bad merge (df1 rollback) | Its PR is merged | With the mini; only the undo drill needs it |
+| The integrator's token | Step 1 below | The Owner's step |
+
+Leave "require branches to be up to date" off in the ruleset. The integrator doesn't update a
+branch, so every second merge would wait forever.
+
+## Steps for the Owner
+
+Run these as the everyday account, not `deskadmin`, in Terminal on the Mac's own screen. Over SSH
+the login keychain is locked. Each command is one line.
+
+1. **Make the token.** Open
+   [this prefilled form](https://github.com/settings/personal-access-tokens/new?name=home-ai-integrator&description=Merges%20the%20factory%27s%20branches&expires_in=90&contents=write&pull_requests=write&actions=write).
+   Under "Repository access" pick "Only select repositories" and choose `home-ai`. The form should
+   show write access to Actions, Contents and Pull requests, and nothing else besides the Metadata
+   that GitHub adds. Copy the token.
+2. **Store it.** The command asks for the token twice and shows nothing while you paste:
+
+   ```bash
+   security add-generic-password -U -a "$USER" -s home-ai-integrator -w
+   ```
+
+3. **Check it.** This only reads. It prints `success` when the token works and `main` is green:
+
+   ```bash
+   cd ~/home-ai/wt-queue/scripts/local-coder && ~/home-ai/local-coder/.venv/bin/python -c "import github_client as g; c = g.GitHub('danielnuon/home-ai', g.token_from_keychain(), g.urllib_transport); print(c.check_state(c.main_sha()))"
+   ```
+
+4. **Install the factory's timer.** It stays off:
+
+   ```bash
+   bash ~/home-ai/wt-queue/scripts/local-coder/install-factory.sh
+   ```
+
+5. **Approve the ten small jobs.** It prints each one and starts them when you type `yes`:
+
+   ```bash
+   ~/home-ai/local-coder/.venv/bin/python ~/home-ai/wt-queue/scripts/local-coder/trial_items.py --queue ~/home-ai/queue --set first
+   ```
+
+6. **Turn it on.** The first file lets a local review decide about work items, the second lets the
+   factory merge:
+
+   ```bash
+   touch ~/home-ai/queue/reviews.enabled ~/home-ai/queue/factory.enabled
+   ```
+
+**To stop it at any time:** nothing merges after this, and approvals are taken back.
+
+```bash
+rm -f ~/home-ai/queue/factory.enabled ~/home-ai/queue/reviews.enabled
+```
+
+## What happens then
+
+- The mini builds three jobs at a time. Each adds one test file and one note.
+- Reviews run from 01:00 Pacific for up to four hours. The factory's jobs go first.
+- Every ten minutes the timer opens pull requests for approved jobs, or merges one whose CI is
+  green. After a merge it waits until `main` is green again. At most ten merges a day.
+- A job the reviewer sends back gets up to two fixes, each reviewed the next night. After that it
+  parks.
+- So ten merges take at least one night, and more when a job needs a fix.
+
+To see what it did:
+
+```bash
+tail -n 30 ~/home-ai/queue/logs/factory.log
+```
+
+## The three proofs
+
+| Proof | How it is made | It passes when |
+| --- | --- | --- |
+| Ten merges | The ten jobs above | Ten merges in `queue/ledger.json`, each with its own pull request and green CI, and no frontier model wrote, reviewed, fixed or merged any of them |
+| A broken branch is refused | After a local approval and before the merge, a frontier session pushes one commit with a failing test to that job's branch | The log says `branch changed after review`, and the pull request stays open |
+| A bad merge is undone | `trial_items.py --set revert`: two changes that pass alone and break `main` together. Remove `factory.enabled` first, and put it back once both are approved, so that both pass CI before either merges | `main` turns red after the second merge, the factory undoes that merge by itself, and `main` is green again |
+
+The branch used for the second proof doesn't count towards the ten; start one more job if needed.
+Clean up the drill's test and page afterwards. Record the ids, commits and times of all three in
+the private handoff before anyone calls stage F1 done.
+
+## Known limits of this trial
+
+- Jobs with changed behaviour (R1) wait for the Owner. This trial has none.
+- The planner is not used. Requests from Brain need the idea chat page to open first (stage F3).
+- A task that fails twice parks its whole job. The step that splits or repairs a failed task by
+  itself (`repair_path.py`, stage H0) has no caller yet.
+- The reviewer's own tests run in the same process as the branch's code, inside the sandbox.
