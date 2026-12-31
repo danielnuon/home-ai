@@ -413,6 +413,7 @@ class VaultService:
                 "brain.capture": self.brain_capture,
                 "brain.idea": self.brain_idea,
                 "brain.changes": self.brain_changes,
+                "brain.change": self.brain_change,
                 "brain.undo": self.brain_undo,
                 "brain.forget": self.brain_forget,
             },
@@ -679,6 +680,61 @@ class VaultService:
             ]
         }
 
+    def brain_change(self, request: Json) -> Json:
+        """Show one change with its note text."""
+        try:
+            change = self._load_change(request)
+        except changes.ChangeError as exc:
+            raise Refusal("refused", str(exc)) from None
+        notes = self._change_notes(change)
+        return {
+            "id": change.id,
+            "at": change.at,
+            "actor": change.actor,
+            "kind": change.kind,
+            "cls": change.cls.name.lower(),
+            "state": change.state,
+            "action": change.action,
+            "undoes": change.undoes,
+            "notes": notes,
+        }
+
+    def _change_notes(self, change: changes.Change) -> list[Json]:
+        """Build note dicts with current text for each edit of a change.
+
+        Args:
+            change: The change to describe.
+
+        Returns:
+            One dict per edit with rel, change, before, after, current, edited.
+        """
+        notes: list[Json] = []
+        for edit in change.edits:
+            how = "added" if edit.before is None else "removed" if edit.after is None else "changed"
+            current: str | None = None
+            edited: bool = False
+            try:
+                current = changes.read_note(self.root, change.cls, edit.rel)
+            except (changes.ChangeError, OSError):
+                current = None
+                edited = True
+            if not edited:
+                if change.state == "done":
+                    edited = current != edit.after
+                elif change.state in ("started", "undone"):
+                    edited = current not in (edit.before, edit.after)
+            notes.append(
+                {
+                    "rel": edit.rel,
+                    "change": how,
+                    "before": edit.before,
+                    "after": edit.after,
+                    "current": current,
+                    "edited": edited,
+                }
+            )
+        return notes
+
     def _load_change(self, request: Json) -> changes.Change:
         """Load a change record and check the passkey for restricted changes.
 
@@ -811,7 +867,7 @@ class VaultService:
                 rel = f"captures/{day}-{stem[:60].rstrip('-')}-{secrets.token_hex(3)}.md"
                 try:
                     _create(self.root, cls, rel, content)
-                    return {"rel": rel, "cls": cls.name.lower()}
+                    return {"rel": rel, "cls": cls.name.lower(), "_content": content}
                 except FileExistsError:
                     continue
         raise Refusal("refused", "Could not pick a free name; try again.")
