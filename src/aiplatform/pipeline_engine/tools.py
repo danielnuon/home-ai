@@ -40,6 +40,17 @@ LEAD_TOOLS = frozenset(
 only read, and only Atlas's profile has them.
 ``web.lookup`` is the only web tool, for Atlas alone, and takes no arguments."""
 
+OUTSIDE_TOOLS = frozenset(
+    {
+        "web.lookup",
+        "web.research",
+        "browser.task",
+        "mail.read",
+        "mail.search",
+    }
+)
+"""Tools whose results come from outside; what they return must never start build work."""
+
 
 def _schema(description: str, **properties: str) -> dict[str, Any]:
     """A tool definition in the chat template's ``tools`` form; every argument is a string."""
