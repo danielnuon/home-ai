@@ -81,9 +81,6 @@ def feedback(days: Iterable[FeedbackDay], today: date) -> Feedback | None:
         A Feedback instance with exact sums and the slow flag, or None when
         the input is invalid.
 
-    Raises:
-        ValueError: When *today* is not a valid date or the 14 prior dates
-            cannot be represented.
     """
     window = _build_window(today)
     if window is None:
@@ -123,3 +120,26 @@ def feedback(days: Iterable[FeedbackDay], today: date) -> Feedback | None:
         undone=total_undone,
         slow=slow,
     )
+
+
+def suggestion_times(
+    report: Feedback | None, *, paused: bool, stopped: bool, reduced: bool
+) -> tuple[tuple[int, int], ...]:
+    """Return the allowed automatic local clock slots.
+
+    Args:
+        report: Aggregated feedback summary, or None when no data is available.
+        paused: True when Atlas suggestions are paused by the Owner.
+        stopped: True when the kill switch has stopped all suggestions.
+        reduced: True when a previous low-approval decision is in effect.
+
+    Returns:
+        A tuple of (hour, minute) pairs representing the allowed automatic
+        suggestion times. Empty when stopped or paused. One slot ((6, 0),)
+        when reduced or the report is slow. Three slots otherwise.
+    """
+    if stopped or paused:
+        return ()
+    if reduced or (report is not None and report.slow):
+        return ((6, 0),)
+    return ((6, 0), (12, 30), (17, 30))
