@@ -220,7 +220,7 @@ def _main() -> int:
         installed=validator._commit(),
         git=git,
         main_green=main_green,
-        integrate=integrator.main,
+        integrate=lambda argv: integrator.main([*argv, "--watch-main"]),
         validate=validator.main,
     )
     _say(lines)

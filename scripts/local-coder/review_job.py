@@ -118,6 +118,9 @@ follows from them.
 Limits; an answer that breaks one is lost too: `line` is a number from 1 up, so use 1 for a
 finding about a whole file or about something missing. `why` has at most 500 characters, so two
 or three sentences. At most 30 findings and 10 probes; `code` has at most 4000 characters.
+A probe runs alone, without the repository's conftest: imports first, then one plain function
+with no arguments, fixtures or decorators. It can import from `src/` and the repository root; for
+any other folder, extend `sys.path` and import inside the function.
 This command reads the answer the way the queue does and names the first fault. Run it each time
 you write the file:
 

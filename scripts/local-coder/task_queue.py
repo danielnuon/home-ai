@@ -86,6 +86,7 @@ import job_requests
 import local_review
 import occupancy
 import outbox
+import probe_gate
 import review_fix
 import review_job
 import review_window
@@ -96,6 +97,7 @@ import seeded_review
 import shim
 import spec_check
 import spec_size
+import verdict
 import verify_gates
 import weekly_numbers
 import work_items
@@ -810,6 +812,9 @@ class Queue:
             or reviewed.get("sha", task["review_sha"]) != task["review_sha"]
         ):
             self.log(f"verdict of {task['id']} dropped: the reviewed task changed")
+            return
+        if "probe_result" in record and not _probe_subject(task, reviewed, record):
+            self.log("review test result dropped because the subject changed")
             return
         reviewed["local_review"] = record
         self.save(reviewed, "local_review")
@@ -2336,10 +2341,75 @@ def read_plan(step: str, patch: str, base: str) -> dict[str, Any]:
     return {"version": 1, "slices": slices}
 
 
+def _probe_subject(task: Task, subject: Task | None, record: dict[str, Any]) -> bool:
+    """The same public work item must still be awaiting review on this precise head."""
+    if subject is None or "seed" in task or export_privacy.is_private(subject):
+        return False
+    sha, item = task.get("review_sha"), subject.get("work_item")
+    return (
+        not export_privacy.is_private(task)
+        and subject.get("id") == task.get("reviews")
+        and subject.get("state") == "review"
+        and isinstance(item, str)
+        and re.fullmatch(work_plan.ITEM_ID, item) is not None
+        and isinstance(sha, str)
+        and re.fullmatch(r"[0-9a-f]{40}", sha) is not None
+        and subject.get("sha") == sha == record.get("sha")
+    )
+
+
+def _run_review_probes(sha: str, probes: tuple[verdict.Probe, ...]) -> bool:
+    """Check the approved head in a fresh networkless test sandbox, never on this host."""
+    source = probe_gate.module_text(probes)
+    import run  # Only available in the supervisor's environment.
+
+    with tempfile.TemporaryDirectory(dir=run.TASKS, prefix="probes-") as name:
+        folder = Path(name)
+        probe_gate._checkout(REPO, folder, sha)
+        try:
+            _write_new(folder / "repo" / "_factory_probes.py", source)
+        except FileExistsError:
+            return False
+        command, stamp = probe_gate._invocation(probes)
+        code, output = _gate_run(run, folder, "test", command, 120, folder / "check.log")
+        return code == 0 and output.splitlines()[1:] == [stamp]
+
+
+def _check_review_probes(task: Task, q: Queue, patch: str, record: dict[str, Any]) -> None:
+    """A failing test blocks the item. Only the count and outcome enter the queue."""
+    if record["verdict"] != "approve" or not record["probes"] or "seed" in task:
+        return
+    subject = q._maybe_load(task["reviews"])
+    if not _probe_subject(task, subject, record):
+        return
+    sha = task["review_sha"]
+    try:
+        probes = verdict.parse_verdict(local_review.verdict_text(patch)).probes
+        passed = _run_review_probes(sha, probes) is True
+    except (ValueError, RecursionError):
+        raise AttemptFailed(
+            "review tests could not be read",
+            feedback="Use only imports and one plain, zero-argument test per probe.",
+        ) from None
+    except (OSError, subprocess.SubprocessError, AttemptFailed):
+        raise AttemptFailed("review test sandbox unavailable", infra=True) from None
+    record["probe_result"] = {"sha": sha, "count": len(probes), "passed": passed}
+    if not passed:
+        record.update(verdict="changes", blocks=True)
+        record["findings"].append(
+            {
+                "file": review_job.VERDICT_PATH,
+                "line": 1,
+                "severity": "blocking",
+                "why": "The review tests did not all pass on this commit.",
+            }
+        )
+
+
 def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outcome:
     """Run the advisory reviewer on one commit and read its verdict from the patch.
 
-    Nothing of a review is checked out, committed or pushed.
+    Only a disposable checkout of the reviewed commit can run a work item's tests.
 
     Args:
         task: The review task, made by ``Queue.add_review``.
@@ -2355,7 +2425,11 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
     """
     sha, model = task.get("review_sha"), task.get("review_model")
     made_here = all((task.get("reviews"), sha, model, task.get("review_base")))
-    if not made_here or task.get("data_class") != "public":
+    if (
+        not made_here
+        or export_privacy.is_private(task)
+        or not ID_RE.fullmatch(str(task["reviews"]))
+    ):
         raise AttemptFailed("not a review the queue made", final=True)
     result, output = run_agent(task, str(sha), log, q)
     if result is None:
@@ -2373,6 +2447,10 @@ def review_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Ou
     if record["verdict"] == "none":
         advice = f"Write {review_job.VERDICT_PATH} exactly in the answer format, then submit."
         raise AttemptFailed(f"no usable verdict: {record['error']}", feedback=advice)
+    # An advisory answer counts even when the run was cut short; one that can approve may not.
+    if not usable and (q._maybe_load(str(task["reviews"])) or {}).get("work_item"):
+        raise AttemptFailed("the review was not submitted", feedback="Submit the final verdict.")
+    _check_review_probes(task, q, patch, record)
     note = f"advisory: {record['verdict']}"
     return {"ok": True, "branch": None, "note": note, "local_review": record}
 
@@ -3025,15 +3103,27 @@ def step_items(q: "Queue") -> None:
             q.save(task, "cancelled")
         switch = q.root / DECIDE
         act = switch.is_file() and not switch.is_symlink()
-        for task in [] if act else q.tasks():
-            if task.get("work_item") and task["state"] == "review" and task.pop("review", None):
-                q.save(task, "approval withdrawn")
-        for task_id in work_items.advance(q.root, _by_id(q), act, now(), q.add_work):
-            task = q.load(task_id)
-            if task.get("risk") in ("R0", "R1") and task.get("review") != "approve":
-                q.save(task | {"review": "approve"}, "approved")
+        passed: set[str] = set()
+        try:
+            current = work_items.advance(q.root, _by_id(q), act, now(), q.add_work)
+            if act and switch.is_file() and not switch.is_symlink():
+                passed.update(current)
+        finally:
+            _sync_approvals(q, passed)
     except Exception as err:  # noqa: BLE001 (one item must not stop the queue)
         q.log(f"moving the work items on failed: {type(err).__name__}")
+
+
+def _sync_approvals(q: Queue, passed: set[str]) -> None:
+    """Withdraw obsolete marks even when local reviews remain enabled or the pass failed."""
+    for task in q.tasks():
+        if not task.get("work_item") or task["state"] != "review":
+            continue
+        if task["id"] in passed and task.get("risk") in ("R0", "R1"):
+            if task.get("review") != "approve":
+                q.save(task | {"review": "approve"}, "approved")
+        elif task.pop("review", None):
+            q.save(task, "approval withdrawn")
 
 
 def _by_id(q: "Queue") -> dict[str, Task]:
