@@ -112,7 +112,9 @@ def test_every_lead_is_offered_platform_tools_only(lead: str) -> None:
     e = engine()
     thread_id = e.store.open_thread(lead, "t")
     session = e.store.lead_session(thread_id, "full", "web")
-    offered = set(e.tools.tools_for(identity_for(LEADS[lead], session, e.store.thread(thread_id))))
+    thread = e.store.thread(thread_id)
+    assert thread is not None
+    offered = set(e.tools.tools_for(identity_for(LEADS[lead], session, thread)))
 
     assert offered <= LEAD_TOOLS
     assert offered & {"exec.run", "fs.read", "fs.write", "browser.task", "web.research"} == set()
@@ -154,15 +156,17 @@ def test_the_tool_server_still_refuses_a_tool_outside_the_leads_profile() -> Non
     """10.4: Wayfinder's profile has no work.propose_resolution: not offered, and denied anyway."""
     e = engine()
     thread_id = chat(e, "That's all, resolve this", lead="wayfinder")
-    who = identity_for(
-        LEADS["wayfinder"], e.store.sessions(thread_id)[0], e.store.thread(thread_id)
-    )
+    thread = e.store.thread(thread_id)
+    assert thread is not None
+    who = identity_for(LEADS["wayfinder"], e.store.sessions(thread_id)[0], thread)
 
     assert (
         "there is no work.propose_resolution tool" in turns(e, thread_id, "wayfinder")[-1]["text"]
     )
     assert e.tools.call(who, "work.propose_resolution", {})["status"] == "denied"
-    assert e.store.thread(thread_id)["state"] == "idle"
+    thread = e.store.thread(thread_id)
+    assert thread is not None
+    assert thread["state"] == "idle"
 
 
 def test_every_lead_call_is_in_the_ledger_with_its_session() -> None:
@@ -220,8 +224,12 @@ def test_two_concurrent_threads_to_one_lead_stay_isolated() -> None:
     texts = {p.last_owner_text(): prompt_text(p) for p in seen}
     assert "Bravo" not in texts["Alpha: the roof quote"]
     assert "Alpha" not in texts["Bravo: the dentist"]
-    assert e.store.turn(reply_a.id).text == "ok: Alpha: the roof quote"
-    assert e.store.turn(reply_b.id).text == "ok: Bravo: the dentist"
+    turn_a = e.store.turn(reply_a.id)
+    assert turn_a is not None
+    assert turn_a.text == "ok: Alpha: the roof quote"
+    turn_b = e.store.turn(reply_b.id)
+    assert turn_b is not None
+    assert turn_b.text == "ok: Bravo: the dentist"
 
 
 def test_messages_to_a_busy_thread_queue_in_order() -> None:
@@ -230,11 +238,13 @@ def test_messages_to_a_busy_thread_queue_in_order() -> None:
     thread_id = e.store.open_thread("atlas", "t")
     _, first, done_first = e.loop.submit(TurnRequest(thread_id, "one two three four"))
     done_first.result(timeout=5)
-    _, second, done_second = e.loop.submit(TurnRequest(thread_id, "five"))
+    second_owner, second, done_second = e.loop.submit(TurnRequest(thread_id, "five"))
     done_second.result(timeout=5)
 
     assert len(e.store.sessions(thread_id)) == 1
-    assert e.store.turn(second.id).parent_id == e.store.turn(second.id).parent_id
+    reply_turn = e.store.turn(second.id)
+    assert reply_turn is not None
+    assert reply_turn.parent_id == second_owner.id
     assert e.store.path(thread_id, second.id)[1].id == first.id
 
 
@@ -410,6 +420,7 @@ def test_a_lead_proposes_resolution_and_the_engine_resolves() -> None:
     thread_id = chat(e, "Thanks, that's all")
 
     thread = e.store.thread(thread_id)
+    assert thread is not None
     assert thread["state"] == "resolved"
     assert thread["outcome"] == "answered"
     assert e.store.sessions(thread_id)[0]["end_reason"] == "thread_resolved"
