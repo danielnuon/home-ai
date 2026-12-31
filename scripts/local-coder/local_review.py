@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 import diffcheck
+import replay_items
 import review_job
 import verdict
 
@@ -131,7 +132,7 @@ def _task_qualifies(
     id_to_task: dict[str, Mapping[str, Any]],
 ) -> bool:
     """Check whether a task qualifies for review."""
-    if not _qualifies_basic(t):
+    if replay_items.is_replay(t.get("work_item")) or not _qualifies_basic(t):
         return False
     if not _qualifies_state(t, frontier):
         return False

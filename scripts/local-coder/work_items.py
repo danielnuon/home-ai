@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import replay_items
 import review_proof
 import work_plan
 
@@ -365,7 +366,9 @@ def next_specs(
         return [(f"{name}-plan", work_plan.planner_spec(name, "plan", inputs))]
     plan = slices(folder)
     if action == "queue_slices":
-        return [s for s in work_plan.slice_specs(name, shown, plan) if s[0] not in by_id]
+        risk = "R2" if replay_items.is_replay(name) else ""  # nothing merges R2 by itself
+        made = work_plan.slice_specs(name, shown, plan, fixed_risk=risk)
+        return [s for s in made if s[0] not in by_id]
     if action == "queue_fix":
         ids = chain(folder, by_id)
         number = 1 + sum(i.startswith(f"{name}-fix") for i in ids)
