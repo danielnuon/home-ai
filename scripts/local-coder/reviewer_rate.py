@@ -12,6 +12,35 @@ import merge_policy
 import seeded_review
 
 
+def _has_conflicting_counts(text: str, end: datetime.date, model: str | None) -> int:
+    """Count distinct (day, seed) pairs with both True and False caught.
+
+    Checks every original line via :func:`seeded_review.parse_results` in a
+    separate pass.  Only considers valid rows strictly before *end* matching
+    the chosen model.  Repeated identical observations count once.
+
+    Returns the count of conflicting pairs.
+    """
+    pairs: dict[tuple[str, str], set[bool]] = {}
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        parsed, problems = seeded_review.parse_results(line)
+        if problems or not parsed:
+            continue
+        row = parsed[0]
+        row_date = datetime.date.fromisoformat(row["day"])
+        if row_date >= end:
+            continue
+        if row["model"] != model:
+            continue
+        key = (row["day"], row["seed"])
+        if key not in pairs:
+            pairs[key] = set()
+        pairs[key].add(row["caught"])
+    return sum(1 for vals in pairs.values() if True in vals and False in vals)
+
+
 def figures(text: str, end: datetime.date) -> dict[str, Any] | None:
     """Parse results, keep rows before *end*, and return windowed statistics.
 
@@ -31,6 +60,17 @@ def figures(text: str, end: datetime.date) -> dict[str, Any] | None:
         return None
 
     model = kept[-1]["model"] if kept else None
+    conflict_count = _has_conflicting_counts(text, end, model) if model else 0
+
+    if conflict_count > 0:
+        return {
+            "model": model,
+            "caught": 0,
+            "tried": 0,
+            "enough": False,
+            "unreadable": len(problems) + conflict_count,
+        }
+
     brake = seeded_review.brake_results(kept)
     window = brake[-merge_policy.SEEDED_WINDOW :] if brake else []
     caught = sum(1 for c in window if c)
