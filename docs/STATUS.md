@@ -124,6 +124,8 @@ Brain withholds the command when the release id is invalid. The
 [desk runbook](../scripts/install/RUNBOOK.md) also covers a manual update to the latest main.
 Live verification of the new card follows installation.
 
+When the update card receives `factory_items`, it shows the task, risk, short commit and whether Claude also audited it (fd1, fd2, fd7). Connecting the watcher to verified factory merge records is still pending.
+
 An update renames nearly every page file, so an app left open across one asks for files that are
 gone. Such a page now reloads itself once (`shell/pageLoad.ts`), never over typed words and only
 when Brain answers; any other page error shows a plain message (`shell/PageError.tsx`). The service
