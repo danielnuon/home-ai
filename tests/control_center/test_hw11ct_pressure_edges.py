@@ -29,6 +29,30 @@ def test_pressure_labels(level: str, expected_status: str, expected_label: str) 
 
 
 @pytest.mark.parametrize(
+    "memory,expected_status,expected_label,expected_level",
+    [
+        ({}, "neutral", "not measured yet", "normal"),
+        ({"level": "x"}, "neutral", "not measured yet", "normal"),
+        ({"level": ["normal"]}, "neutral", "not measured yet", "normal"),
+    ],
+)
+def test_pressure_unknown_level(
+    memory: dict,
+    expected_status: str,
+    expected_label: str,
+    expected_level: str,
+) -> None:
+    """Spec: missing or unknown level gives neutral pressure and normal level."""
+    client = Mock()
+    client.call.return_value = {"memory": memory}
+    world = build_world(EventBus(), live=True)
+    system = OpsStatus(world, client).system()
+    assert system.pressure.status == expected_status
+    assert system.pressure.label == expected_label
+    assert system.pressure_level == expected_level
+
+
+@pytest.mark.parametrize(
     "swap_gb,expected",
     [
         (math.nan, "not measured yet"),
@@ -36,6 +60,12 @@ def test_pressure_labels(level: str, expected_status: str, expected_label: str) 
         (-math.inf, "not measured yet"),
         (9007199254740992, "not measured yet"),
         (9007199254740991, "9007199254740991 GB · alert at 2 GB"),
+        (None, "not measured yet"),
+        (True, "not measured yet"),
+        ("2", "not measured yet"),
+        (-0.5, "not measured yet"),
+        (0, "0 GB · alert at 2 GB"),
+        (2.5, "2.5 GB · alert at 2 GB"),
     ],
 )
 def test_swap_bounds(swap_gb, expected: str) -> None:
