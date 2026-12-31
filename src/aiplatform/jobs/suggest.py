@@ -144,7 +144,7 @@ def build_messages(
     if watch.strip():
         parts.append(
             "<<<WATCH LIST>>>\n"
-            + watch.replace("<<<", "<< <")[:MAX_WATCH_CHARS]
+            + draft_runner._unfence(watch)[:MAX_WATCH_CHARS]
             + "\n<<<END WATCH LIST>>>"
         )
 
@@ -152,9 +152,9 @@ def build_messages(
     for i, look in enumerate(looks, start=1):
         kinds = KINDS_BY_RULE.get(look.rule, OTHER_KINDS)
         detail = " ".join(look.detail.splitlines())
-        detail = detail.replace("<<<", "<< <")
-        text = look.text.replace("<<<", "<< <")[:MAX_NOTE_CHARS]
-        title = look.title.replace("<<<", "<< <")
+        detail = draft_runner._unfence(detail)
+        text = draft_runner._unfence(look.text)[:MAX_NOTE_CHARS]
+        title = draft_runner._unfence(look.title)
         parts.append(
             f"Note {i} ({look.cls}; {detail}). Kinds: {', '.join(kinds)}"
             f"\n{draft_runner.FENCE.format(n=i)}"

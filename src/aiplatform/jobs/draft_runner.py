@@ -48,6 +48,13 @@ DATA_NOTE = (
 )
 
 
+def _unfence(text: str) -> str:
+    """The text with no ``<<<`` left in it, however many signs stand in a row."""
+    while "<<<" in text:
+        text = text.replace("<<<", "<< <")
+    return text
+
+
 class JobError(ValueError):
     """The job is not allowed or not well formed; it does not run."""
 
@@ -134,7 +141,7 @@ def build_messages(job: DraftJob) -> list[dict[str, str]]:
 
     for n, inp in enumerate(job.inputs, start=1):
         # Escape any "<<<" in the input so it cannot close its fence
-        safe_inp = inp.replace("<<<", "<< <")
+        safe_inp = _unfence(inp)
         fence = FENCE.format(n=n)
         fence_end = FENCE_END.format(n=n)
         block = f"{fence}\n{safe_inp}\n{fence_end}"
