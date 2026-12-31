@@ -150,7 +150,7 @@ its three hosts before step 3. Install the release first. Every command is one l
    ```
 
    ```sh
-   sudo cp -p /etc/aiplatform/policy.yaml /etc/aiplatform/policy.yaml.before-web && sudo install -o root -g wheel -m 644 /opt/aiplatform/current/src/config/policy.yaml /etc/aiplatform/policy.yaml
+   { sudo test -e /etc/aiplatform/policy.yaml.before-web || sudo cp -p /etc/aiplatform/policy.yaml /etc/aiplatform/policy.yaml.before-web; } && sudo install -o root -g wheel -m 644 /opt/aiplatform/current/src/config/policy.yaml /etc/aiplatform/policy.yaml
    ```
 
 4. Let the watchdog see the new service. The first command should show the `web-lookup` line and
