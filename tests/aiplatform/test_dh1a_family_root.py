@@ -169,3 +169,49 @@ def test_error_no_secret_marker():
     with pytest.raises(ValueError) as exc_info:
         lineage_root("Bad-Id", [])
     assert secret_marker not in str(exc_info.value)
+
+
+def test_family_action_invalid_task_id_in_action():
+    """An action whose task id is not a valid id raises ValueError."""
+    with pytest.raises(ValueError, match=r"^invalid repair history$"):
+        repair_chain.family_action("a", "steps", False, [], [("Bad Id", "x", "split")])
+
+
+def test_family_action_invalid_task_id_with_newline():
+    """An action whose task id contains a newline raises ValueError."""
+    with pytest.raises(ValueError, match=r"^invalid repair history$"):
+        repair_chain.family_action("a", "steps", False, [], [("a\n", "x", "split")])
+
+
+def test_family_action_mapping_proxy_as_links():
+    """MappingProxyType as links raises ValueError."""
+    import types
+
+    with pytest.raises(ValueError, match=r"^invalid repair history$"):
+        repair_chain.family_action("a", "steps", False, types.MappingProxyType({}), [])
+
+
+def test_family_action_mapping_proxy_as_actions():
+    """MappingProxyType as actions raises ValueError."""
+    import types
+
+    with pytest.raises(ValueError, match=r"^invalid repair history$"):
+        repair_chain.family_action("a", "steps", False, [], types.MappingProxyType({}))
+
+
+def test_family_action_links_none():
+    """None as links raises ValueError."""
+    with pytest.raises(ValueError, match=r"^invalid repair history$"):
+        repair_chain.family_action("a", "steps", False, None, [])
+
+
+def test_family_action_links_int():
+    """Int as links raises ValueError."""
+    with pytest.raises(ValueError, match=r"^invalid repair history$"):
+        repair_chain.family_action("a", "steps", False, 42, [])
+
+
+def test_family_action_links_empty_str():
+    """Empty str as links raises ValueError."""
+    with pytest.raises(ValueError, match=r"^invalid repair history$"):
+        repair_chain.family_action("a", "steps", False, "", [])
