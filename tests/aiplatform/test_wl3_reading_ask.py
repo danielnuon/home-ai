@@ -49,7 +49,7 @@ def test_seven_pages_give_five() -> None:
 
 def test_two_pages_exact_structure() -> None:
     """Two pages give a list with system and user messages, roles, question, markers."""
-    from aiplatform.web_lookup.reading import SYSTEM
+    from aiplatform.web_lookup.reading import END, SYSTEM
 
     pages = [
         Page("https://example.com/a", "Title A", "Text A"),
@@ -71,7 +71,7 @@ def test_two_pages_exact_structure() -> None:
                 "<<RESULT 2 nonce123>>\n"
                 "Title B\n"
                 "Text B\n"
-                "<<END RESULT 2 nonce123>>"
+                f"<<END RESULT 2 nonce123>>\n\n{END}"
             ),
         },
     ]
