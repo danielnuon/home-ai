@@ -30,6 +30,7 @@ from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.endpoints import Callers, ChatEndpoints
 from aiplatform.pipeline_engine.front_door import FrontDoor
 from aiplatform.pipeline_engine.lead_loop import LeadLoop, LoopSettings
+from aiplatform.pipeline_engine.lead_notes import LeadNotes
 from aiplatform.pipeline_engine.lead_web import LeadWeb
 from aiplatform.pipeline_engine.maintenance_ops import MaintenanceOps
 from aiplatform.pipeline_engine.memory_ops import MemoryOps, open_history, open_memory
@@ -146,6 +147,8 @@ class StandInOptions:
     build: Callable[[], BuildReport] | None = None
     web: Callable[[WorkStore], LeadWeb] | None = None
     """Makes the web lookup tool; None offers none."""
+    notes: LeadNotes | None = None
+    """Reads the vault for chat; None offers no note tools."""
 
 
 LEAD_ROLES = {lead.name: Family.CONVERSE for lead in LEADS.values()}
@@ -184,6 +187,8 @@ def assemble(core: Core, opts: StandInOptions) -> EngineParts:
     PlatformTools(store, status, opts.build).register(tools)
     if opts.web is not None:
         tools.handlers.update(opts.web(store).handlers())
+    if opts.notes is not None:
+        tools.handlers.update(opts.notes.handlers())
     loop = LeadLoop(store, tools, core.model, audit, opts.settings)
     callers = opts.callers or Callers(brain=frozenset({os.getuid()}), adapter=frozenset())
     endpoints = ChatEndpoints(loop, callers, audit, opts.front_door)
