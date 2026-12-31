@@ -1,5 +1,6 @@
 """Tests for read_note and save in the change journal."""
 
+import fcntl
 import json
 import os
 import shutil
@@ -194,6 +195,7 @@ class TestSave:
 
     def test_os_fsync_raises(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """os.fsync or os.replace raising OSError gives the fixed sentence."""
+        monkeypatch.delattr(fcntl, "F_FULLFSYNC", raising=False)
         vault = _build_vault(tmp_path)
         change = _make_change()
 
