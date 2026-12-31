@@ -35,7 +35,7 @@ def _good_row():
         "lane": "local",
         "result": "review",
         "wall_s": 1,
-        "finish": "2026-01-01T00:01:00+00:00",
+        "time": "2026-01-01T00:01:00+00:00",
     }
 
 
@@ -81,7 +81,7 @@ def test_wall_s_infinity_is_rejected():
 def test_time_as_datetime_object_is_rejected():
     """time as a datetime object is rejected."""
     row = _good_row()
-    row["finish"] = datetime(2026, 1, 1, 0, 1, 0, tzinfo=UTC)
+    row["time"] = datetime(2026, 1, 1, 0, 1, 0, tzinfo=UTC)
     rows = [row]
     stable_since = _stable_midnight()
     assert slot_coverage.covers_attempts(rows, stable_since) is False
@@ -90,7 +90,7 @@ def test_time_as_datetime_object_is_rejected():
 def test_time_is_none_is_rejected():
     """time as None is rejected."""
     row = _good_row()
-    row["finish"] = None
+    row["time"] = None
     rows = [row]
     stable_since = _stable_midnight()
     assert slot_coverage.covers_attempts(rows, stable_since) is False
@@ -99,7 +99,7 @@ def test_time_is_none_is_rejected():
 def test_time_malformed_iso_is_rejected():
     """time as malformed ISO string is rejected."""
     row = _good_row()
-    row["finish"] = "not-a-date"
+    row["time"] = "not-a-date"
     rows = [row]
     stable_since = _stable_midnight()
     assert slot_coverage.covers_attempts(rows, stable_since) is False
@@ -108,7 +108,7 @@ def test_time_malformed_iso_is_rejected():
 def test_time_naive_iso_str_is_rejected():
     """time as naive ISO string (no tz) is rejected."""
     row = _good_row()
-    row["finish"] = "2026-01-01T00:01:00"
+    row["time"] = "2026-01-01T00:01:00"
     rows = [row]
     stable_since = _stable_midnight()
     assert slot_coverage.covers_attempts(rows, stable_since) is False
@@ -117,9 +117,9 @@ def test_time_naive_iso_str_is_rejected():
 def test_custom_tzinfo_utcoffset_none_is_rejected():
     """Custom tzinfo with utcoffset returning None causes rejection."""
     row = _good_row()
-    row["finish"] = "2026-01-01T00:01:00+00:00"
+    row["time"] = "2026-01-01T00:01:00+00:00"
     # Replace the finish with one parsed using the custom tzinfo
-    row["finish"] = datetime(2026, 1, 1, 0, 1, 0, tzinfo=NoneTzInfo()).isoformat()
+    row["time"] = datetime(2026, 1, 1, 0, 1, 0, tzinfo=NoneTzInfo()).isoformat()
     rows = [row]
     stable_since = _stable_midnight()
     assert slot_coverage.covers_attempts(rows, stable_since) is False
@@ -128,7 +128,7 @@ def test_custom_tzinfo_utcoffset_none_is_rejected():
 def test_valid_aware_offset_plus_03_00_at_03_01_is_accepted():
     """Valid aware datetime with offset +03:00 at 03:01 is accepted."""
     row = _good_row()
-    row["finish"] = "2026-01-01T03:01:00+03:00"
+    row["time"] = "2026-01-01T03:01:00+03:00"
     rows = [row]
     stable_since = _stable_midnight()
     assert slot_coverage.covers_attempts(rows, stable_since) is True
