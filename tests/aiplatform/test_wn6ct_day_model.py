@@ -6,8 +6,6 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
 
 import integrator
@@ -39,17 +37,19 @@ def _write(tmp, entries):
     return p
 
 
-@pytest.mark.parametrize("kept", (30, 33))
-def test_33_unique_days_reverse_window(tmp_path, kept):
+def test_33_unique_days_reverse_window(tmp_path):
     """33 unique day+seed combos over 11 days, reverse order, window of 30."""
     entries = []
     for offset in range(10, -1, -1):
         d = (BASE + timedelta(days=offset)).isoformat()
         for s in SEEDS:
-            entries.append(_rec(d, s, True))
+            if offset == 0:
+                entries.append(_rec(d, s, False))
+            else:
+                entries.append(_rec(d, s, True))
     earliest = BASE.isoformat()
     for s in SEEDS:
-        entries.append(_rec(earliest, s, True))
+        entries.append(_rec(earliest, s, False))
     entries.append(_rec(earliest, "a", False, model="old"))
     result = integrator._seeded(_write(tmp_path, entries))
     assert len(result) == 30
