@@ -14,7 +14,9 @@ token, which is how the Owner's Stop reaches the GPU; the records still follow, 
 review window for some minutes, or closes it. Only the task queue calls it, with the token it
 already holds; the coding sandbox never has that token.
 
-``GET /v1/images``, ``POST /v1/images`` and ``POST /v1/images/cancel`` serve image jobs
+``GET /v1/images``, ``GET /v1/images/library``, ``GET /v1/images/file/<id>``,
+``POST /v1/images``, ``POST /v1/images/cancel``, ``POST /v1/images/delete`` and
+``POST /v1/images/restore`` serve image jobs
 when an ``ImageDesk`` is configured.
 """
 
@@ -247,14 +249,40 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(401, {"error": "unauthorized"})
         elif self.path == "/v1/status":
             self._json(200, service.status())
-        elif self.path == "/v1/images":
-            if service.images is None:
+        elif self.path == "/v1/images" or self.path.startswith("/v1/images/"):
+            self._images_get(service)
+        else:
+            self._json(404, {"error": "not_found"})
+
+    def _images_get(self, service: WorkerService) -> None:
+        """Serve ``GET /v1/images``, ``/v1/images/library`` and ``/v1/images/file/<id>``."""
+        if service.images is None:
+            self._json(404, {"error": "not_found"})
+            return
+        if self.path == "/v1/images":
+            try:
+                self._json(200, service.images.listing())
+            except ImageError as exc:
+                self._json(400, {"error": "bad_request", "message": str(exc)})
+        elif self.path == "/v1/images/library":
+            try:
+                self._json(200, service.images.library())
+            except ImageError as exc:
+                self._json(400, {"error": "bad_request", "message": str(exc)})
+        elif self.path.startswith("/v1/images/file/"):
+            job_id = self.path[len("/v1/images/file/") :]
+            try:
+                data = service.images.picture(job_id)
+            except ImageError:
                 self._json(404, {"error": "not_found"})
-            else:
-                try:
-                    self._json(200, service.images.listing())
-                except ImageError as exc:
-                    self._json(400, {"error": "bad_request", "message": str(exc)})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
         else:
             self._json(404, {"error": "not_found"})
 
@@ -268,7 +296,13 @@ class _Handler(BaseHTTPRequestHandler):
             self._handle_images(service)
             return
         if self.path == "/v1/images/cancel":
-            self._handle_images_cancel(service)
+            self._handle_images_change(service, "cancel")
+            return
+        if self.path == "/v1/images/delete":
+            self._handle_images_change(service, "delete")
+            return
+        if self.path == "/v1/images/restore":
+            self._handle_images_change(service, "restore")
             return
         if self.path not in ("/v1/run", "/v1/cancel", "/v1/mode"):
             self._json(404, {"error": "not_found"})
@@ -294,8 +328,8 @@ class _Handler(BaseHTTPRequestHandler):
         except ImageError as exc:
             self._json(400, {"error": "bad_request", "message": str(exc)})
 
-    def _handle_images_cancel(self, service: WorkerService) -> None:
-        """Serve ``POST /v1/images/cancel``: cancel a queued image job."""
+    def _handle_images_change(self, service: WorkerService, change: str) -> None:
+        """Serve ``POST /v1/images/cancel``, ``/delete`` and ``/restore``."""
         if service.images is None:
             self._json(404, {"error": "not_found"})
             return
@@ -305,12 +339,20 @@ class _Handler(BaseHTTPRequestHandler):
             return
         try:
             body = json.loads(self.rfile.read(length))
-            job_id = str(body.get("id", ""))
         except (ValueError, AttributeError) as exc:
             self._json(400, {"error": "bad_request", "message": str(exc)})
             return
+        if not isinstance(body, dict):
+            self._json(400, {"error": "bad_request", "message": "body must be an object"})
+            return
+        job_id = str(body.get("id", ""))
+        ops = {
+            "cancel": service.images.cancel,
+            "delete": service.images.delete,
+            "restore": service.images.restore,
+        }
         try:
-            self._json(200, service.images.cancel(job_id))
+            self._json(200, ops[change](job_id))
         except ImageError as exc:
             self._json(400, {"error": "bad_request", "message": str(exc)})
 
@@ -459,6 +501,12 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="path to the image jobs database (enables image endpoints)",
     )
+    parser.add_argument(
+        "--images-dir",
+        type=Path,
+        default=None,
+        help="folder the finished pictures are in",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     lock = lockfile.load(args.lock)
@@ -473,7 +521,7 @@ def main(argv: list[str] | None = None) -> None:
         args.batch_decode,
         args.batch_streams,
     )
-    images = ImageDesk(args.images_db, time.time) if args.images_db else None
+    images = ImageDesk(args.images_db, time.time, args.images_dir) if args.images_db else None
     service = WorkerService(worker, args.token_file.read_text().strip(), args.timings, images)
     _Server(("127.0.0.1", args.port), service).serve_forever()
 
