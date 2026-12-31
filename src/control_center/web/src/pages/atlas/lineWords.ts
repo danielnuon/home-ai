@@ -19,9 +19,8 @@ export function lineWords(line: string): string {
     result = "next step: " + result.slice("next_action: ".length);
   }
 
-  const dueMatch = result.match(/^due: (\d{4}-\d{2}-\d{2})$/);
-  if (dueMatch) {
-    const dateStr = dueMatch[1];
+  const dateStr = result.match(/^due: (\d{4}-\d{2}-\d{2})$/)?.[1];
+  if (dateStr !== undefined) {
     const date = new Date(dateStr + "T00:00:00Z");
 
     if (
