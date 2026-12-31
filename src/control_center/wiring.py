@@ -21,14 +21,18 @@ from control_center.backends.job_outbox import JobOutbox
 from control_center.backends.live_ideas import live_ideas
 from control_center.backends.local_queue import EXPORT_PATH
 from control_center.backends.local_queue_runs import FileJobs
+from control_center.backends.local_speech import LocalSpeech
 from control_center.backends.mock.chat import MockLeadChat
 from control_center.backends.mock.engine import MockPipelineEngine
+from control_center.backends.mock.finder import MockFinder
 from control_center.backends.mock.gate import MockApprovalGate
 from control_center.backends.mock.ideas import MockIdeas
 from control_center.backends.mock.local_queue import MockLocalQueue
+from control_center.backends.mock.media import MockMedia
 from control_center.backends.mock.memory import MockMemory
 from control_center.backends.mock.releases import MockReleases
 from control_center.backends.mock.requests import MockRequests
+from control_center.backends.mock.speech import MockSpeech
 from control_center.backends.mock.status import MockStatusAggregator
 from control_center.backends.mock.vault import MockVault
 from control_center.backends.mock.vault_jobs import MockVaultJobs
@@ -159,5 +163,8 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         vault=live_vault if live else MockVault(),  # spec v2 7.1
         vault_jobs=JobOutbox() if live else MockVaultJobs(),
         ideas=ideas,
+        media=MockMedia(),  # live after md5 (the model worker's image routes)
+        speech=LocalSpeech() if live else MockSpeech(),
+        finder=MockFinder(),  # live after mf1 and a first run (the selector's report file)
     )
     return backends, world
