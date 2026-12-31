@@ -355,7 +355,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   to `seeded-reviews.jsonl`, apart from the real reviews; a result that can't be saved whole, or
   is about another commit or model, counts as none. The figures for the quality brake count each
   bug once a day and only for the newest model (se7). All 15 bugs were built with real Git; no
-  night has run yet, and nothing feeds the figures to the brake.
+  night has run yet. Each integrator pass reads the figures for the brake from that file; without
+  it, or with a line that can't be read, the brake stays on.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the
