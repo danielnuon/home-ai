@@ -5,8 +5,8 @@ this file every ten minutes as the Owner. It ships **switched off**: without the
 :data:`SWITCH` file it does nothing at all. Turning it on also needs branch protection on ``main``
 and the integrator's token, which are the Owner's steps (P-6 in the v2 spec).
 
-While ``main``'s newest commit is not green, :func:`run` merges nothing and ``main_heal`` repairs
-it.
+While ``main``'s newest commit is not green, :func:`run` merges nothing. ``rollback``
+undoes the factory's own merges when they broke it, and ``main_heal`` repairs the rest.
 
 Queue tasks fw1-fw2 write the bodies; the docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``). This file is a protected path.
@@ -175,6 +175,7 @@ def _main() -> int:
     import github_client
     import integrator
     import main_heal
+    import rollback
     import validator
 
     queue, checkout = (Path(argument) for argument in sys.argv[1:3])
@@ -225,6 +226,8 @@ def _main() -> int:
     )
     _say(lines)
     _say(ci_report.report(queue, main_green, check_state, failed_jobs))
+    # Before main_heal, which then sees that an undo is under way and starts no fix.
+    _say(rollback.run(queue, github, datetime.datetime.now(datetime.UTC)))
     tools = main_heal.Tools(history=history, failed_jobs=failed_jobs, rerun=rerun)
     _say(main_heal.watch(queue, tools, datetime.datetime.now(datetime.UTC)))
     return 0

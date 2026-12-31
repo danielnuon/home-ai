@@ -5,9 +5,10 @@ red stretch of ``main`` is one case, kept in :data:`CASE`. The failed jobs run o
 which answers a flaky check. If they fail again and the factory can repeat them, a work item fixes
 them. Otherwise the case parks and the Owner is told (``attention.py``).
 
-Nothing is reverted here. A green check on a revert proves little when CI skips the jobs that
-failed, and a check can turn red with no change at all, so an undone merge could be an innocent
-one. While ``main`` is red the integrator merges nothing, so a fix waits for a merge by hand.
+Nothing is reverted here: a check can turn red with no change at all, so an undone merge could be
+an innocent one. ``rollback.py`` runs first and undoes only the factory's own merges, when nothing
+else came after the last green commit; it sets the case's step to ``"fix"`` meanwhile. While
+``main`` is red the integrator merges nothing, so a fix waits for a merge by hand.
 
 Queue tasks mh1 to mh4 write the bodies; the docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``). This file is a protected path.
@@ -39,7 +40,7 @@ CHECKED = "heal/checked"
 """An empty file; its modification time is the last look that worked."""
 STEPS = ("waiting", "rerun", "fix", "parked")
 """How far a case is: CI hasn't answered for the newest commit yet, the failed jobs run again, a
-work item is fixing it, or it needs the Owner."""
+work item or an undo is fixing it, or it needs the Owner."""
 ENDS = ("flaky", "healed", "cleared", "parked")
 """How a case ended: green after the rerun, green by the fix, green without it, or green after it
 had parked."""

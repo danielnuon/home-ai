@@ -85,7 +85,7 @@ def urllib_transport(
     returned, not raised; a network failure raises ``OSError``.
 
     Args:
-        method: ``GET``, ``POST`` or ``PUT``.
+        method: ``GET``, ``POST`` or ``PUT``; ``PATCH`` only for one pull request.
         url: The full URL.
         body: A JSON body, or None.
         headers: Request headers.
@@ -114,7 +114,10 @@ def urllib_transport(
 
 def _validate_target(method: str, url: str) -> None:
     """Only the GitHub repository endpoints used by the integrator are valid."""
-    if method not in ("GET", "POST", "PUT") or not url.startswith(API_ROOT + "/repos/"):
+    closing = method == "PATCH" and re.fullmatch(r"[^?#]+/pulls/[1-9][0-9]*", url)
+    if not (method in ("GET", "POST", "PUT") or closing) or not url.startswith(
+        API_ROOT + "/repos/"
+    ):
         raise ValueError("unexpected GitHub target")
     parts = urlsplit(url)
     if parts.fragment or "\\" in url or any(c.isspace() or ord(c) < 32 for c in url):
@@ -182,6 +185,13 @@ def _is_failed_run(run: dict[str, Any], sha: str) -> bool:
         return False
     conclusion = run.get("conclusion")
     return conclusion not in ("success", "skipped", "neutral")
+
+
+def _unfinished(run: dict[str, Any]) -> bool:
+    """Whether this is a CI job that has not finished."""
+    app = run.get("app")
+    ours = isinstance(app, dict) and app.get("slug") == "github-actions"
+    return ours and run.get("status") != "completed"
 
 
 def _job_name(run: dict[str, Any]) -> str | None:
@@ -544,6 +554,129 @@ class GitHub:
             raise GitHubError(200, "merge not confirmed")
         return _sha(data.get("sha"))
 
+    def pr_open(self, number: int) -> bool:
+        """Whether PR ``number`` is still open: ``GET /pulls/<n>`` (200), its ``state``.
+
+        Args:
+            number: The PR number.
+
+        Returns:
+            False when somebody closed it, or it is merged.
+        """
+        data = self._request("GET", f"/repos/{self.repo}/pulls/{_number(number)}", None, 200)
+        if data.get("state") not in ("open", "closed"):
+            raise GitHubError(200, "invalid pull request state")
+        return bool(data["state"] == "open")
+
+    def ci_ended(self, sha: str) -> str:
+        """When the newest ``ci`` check of commit ``sha`` ended, or ``""``.
+
+        The ``completed_at`` of the one with the highest ``id`` among all check runs. The check of
+        a second run is a new one, so its time tells whether a rerun took place.
+
+        Args:
+            sha: The full commit sha.
+
+        Returns:
+            An ISO 8601 time, or ``""`` when there is no finished check.
+        """
+        runs = [run for run in self._runs(sha) if run.get("name") == "ci"]
+        ended = max(runs, key=lambda run: int(run["id"])).get("completed_at") if runs else ""
+        return ended if isinstance(ended, str) else ""
+
+    def branch_commit(self, branch: str) -> str | None:
+        """The commit ``branch`` points at: ``GET /git/ref/heads/<branch>``, None for a 404.
+
+        Args:
+            branch: The branch, of the form :meth:`undo_branch` takes.
+
+        Returns:
+            The full sha, or None when there is no such branch.
+
+        Raises:
+            ValueError: Another kind of name.
+        """
+        if not re.fullmatch(r"local/recover-[0-9a-f]{40}", branch):
+            raise ValueError("not an undo branch")
+        try:
+            path = f"/repos/{self.repo}/git/ref/heads/{branch}"
+            data = self._request("GET", path, None, 200)
+        except GitHubError as err:
+            if err.status == 404:
+                return None
+            raise
+        return _sha(_field(data, "object").get("sha"))
+
+    def close_pr(self, number: int) -> None:
+        """Close PR ``number`` without merging: ``PATCH /pulls/<n>``, ``state`` ``"closed"`` (200).
+
+        Args:
+            number: The PR number.
+        """
+        path = f"/repos/{self.repo}/pulls/{_number(number)}"
+        if self._request("PATCH", path, {"state": "closed"}, 200).get("state") != "closed":
+            raise GitHubError(200, "pull request not closed")
+
+    def tree_of(self, commit: str) -> str:
+        """The id of all of ``commit``'s files: ``GET /git/commits/<sha>`` (200), its ``tree.sha``.
+
+        Two commits with the same id hold exactly the same files.
+
+        Args:
+            commit: The full commit sha.
+
+        Returns:
+            The tree's sha.
+        """
+        data = self._request("GET", f"/repos/{self.repo}/git/commits/{_sha(commit)}", None, 200)
+        if data.get("sha") != commit:
+            raise GitHubError(200, "unexpected commit")
+        return _sha(_field(data, "tree").get("sha"))
+
+    def commit_tree(self, tree: str, parent: str, message: str) -> str:
+        """Make a commit with the files ``tree`` on top of ``parent``; nothing points at it yet.
+
+        ``POST /git/commits`` with ``message``, ``tree`` and ``parents`` (201). A reply with other
+        files or parents raises :class:`GitHubError`.
+
+        Args:
+            tree: The files, from :meth:`tree_of`.
+            parent: The full sha of the commit it follows.
+            message: The commit message.
+
+        Returns:
+            The new commit's sha.
+        """
+        body = {"message": message, "tree": _sha(tree), "parents": [_sha(parent)]}
+        data = self._request("POST", f"/repos/{self.repo}/git/commits", body, 201)
+        parents = data.get("parents")
+        _objects(parents)
+        if _field(data, "tree").get("sha") != tree or [p.get("sha") for p in parents] != [parent]:
+            raise GitHubError(201, "unexpected commit")
+        return _sha(data.get("sha"))
+
+    def undo_branch(self, branch: str, commit: str) -> None:
+        """Make ``branch`` point at ``commit``; it may already do so, but is never moved.
+
+        Only names of the form ``local/recover-<full commit id>``, so this can't create or touch
+        any other branch. ``GET /git/ref/heads/<branch>``: 200 with ``commit`` is done, 200 with
+        another commit raises :class:`GitHubError`, and 404 leads to ``POST /git/refs`` (201).
+
+        Args:
+            branch: The branch, from ``recovery_plan.request_text``.
+            commit: The full sha.
+
+        Raises:
+            ValueError: Another kind of name.
+        """
+        there = self.branch_commit(branch)
+        if there is None:
+            body = {"ref": f"refs/heads/{branch}", "sha": _sha(commit)}
+            data = self._request("POST", f"/repos/{self.repo}/git/refs", body, 201)
+            there = _field(data, "object").get("sha")
+        if there != commit:
+            raise GitHubError(200, "the undo branch holds another commit")
+
     def main_sha(self) -> str:
         """The commit ``main`` points at: ``GET /git/ref/heads/main`` (200), its ``object.sha``.
 
@@ -570,6 +703,9 @@ class GitHub:
             sha = _sha(entry.get("sha"))
             first_parent = self._first_parent(entry)
             state = self._map_state(self.check_state(sha))
+            # While failed jobs run again, "ci" keeps its old failure until all of them are done.
+            if state == "red" and any(_unfinished(r) for r in self._runs(sha)):
+                state = "pending"
             result.append((sha, first_parent, state))
             if state == "green":
                 break

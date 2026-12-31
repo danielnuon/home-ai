@@ -30,9 +30,9 @@ everything else stays as it is.
 | What | How to see it | State on 2026-12-31 |
 | --- | --- | --- |
 | `main` only takes pull requests with a green `ci` | `gh api repos/danielnuon/home-ai/rules/branches/main` | Done since 2026-12-05 |
-| Proof for each local approval (df1 recovery) | PR 438 is merged | In review |
-| The factory's items are reviewed first at night | The change that added this page is merged | In review |
-| Undoing a bad merge | A step makes the revert pull request by itself | Not possible yet: the parts that decide are with the mini, and nothing makes the pull request. Only the undo drill needs it |
+| Proof for each local approval (df1 recovery) | PR 438 is merged | Done |
+| The factory's items are reviewed first at night | The change that added this page is merged | Done |
+| Undoing a bad merge | The change that added `rollback.py` is merged | Done when you read this on `main`; it has never met the real GitHub, so watch the first undo |
 | The integrator's token | Step 1 below | The Owner's step |
 
 Leave "require branches to be up to date" off in the ruleset. The integrator doesn't update a
@@ -111,7 +111,7 @@ tail -n 30 ~/home-ai/queue/logs/factory.log
 | --- | --- | --- |
 | Ten merges | The ten jobs above | Ten merges in `queue/ledger.json`, each with its own pull request and green CI, and no frontier model built, reviewed, fixed or merged any of them |
 | A broken branch is refused | After a local approval and before the merge, a frontier session pushes one commit with a failing test to that job's branch | The log says `branch changed after review`, and the pull request stays open |
-| A bad merge is undone (not possible yet) | `trial_items.py --set revert`: two changes that pass alone and break `main` together. Remove `factory.enabled` first, and put it back once both are approved, so that both pass CI before either merges. Both then merge in one pass | `main` turns red, the factory opens a pull request that takes back its own merges since the last green commit (one or both), that pull request passes CI and merges, and `main` is green again |
+| A bad merge is undone | `trial_items.py --set revert`: two changes that pass alone and break `main` together. Remove `factory.enabled` first, and put it back once both are approved, so that both pass CI before either merges. Both then merge in one pass | `main` turns red, the factory opens a pull request that takes back its own merges since the last green commit (one or both), that pull request passes CI and merges, and `main` is green again |
 
 The job used for the second proof stays on hold for good, so it doesn't count towards the ten. Two
 spare jobs replace it, or a job that parked: run step 5 again with `--set spare`.
@@ -120,10 +120,14 @@ the private handoff before anyone calls stage F1 done.
 
 ## Known limits of this trial
 
-- A merge that breaks `main` stops every later merge, but nothing undoes it yet. Undo it by hand with a
-  revert pull request.
+- The factory undoes only its own merges, and only when the failed checks ran a second time and
+  nothing else was merged after the last green commit. Otherwise it stops and Today shows a card.
+- If a pass is killed just after it opened an undo's pull request, and `main` turns green by itself,
+  that pull request stays open. Close it by hand.
 - Jobs with changed behaviour (R1) wait for the Owner. This trial has none.
-- The planner is not used. Requests from Brain need the idea chat page to open first (stage F3).
+- The planner is not used. Stage F3 needs a Brain update that holds PR 442,
+  which opens New work and Your requests. Send one small request before the 72-hour run, because no
+  real one has gone through yet.
 - A task that fails twice parks its whole job. The step that splits or repairs a failed task by
   itself (`repair_path.py`, stage H0) has no caller yet.
 - The reviewer's own tests run in the same process as the branch's code, inside the sandbox.
