@@ -398,6 +398,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   test clip renders, and Ctrl-C stops it.
 - **Notes in prompts** (fs1): a note can't end its own block in the draft and suggestion prompts,
   however many `<` signs it holds.
+- **Comparing the lean and the full way of working** (stage F2): the 20 pieces of work can be given
+  to a judge under neutral names, the judge's counts joined with the measured times, and each
+  piece's cost added up over every try, failed ones included (`comparison_input.py`,
+  `comparison_cost.py`, df2b to df2i). Bad input is refused without naming a piece. Nothing runs
+  the comparison yet.
 
 ## Next
 
