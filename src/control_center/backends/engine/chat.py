@@ -21,6 +21,7 @@ from control_center.contract.today import (
     ChatLead,
     ChatMessage,
     ChatPutAway,
+    ChatStep,
     ChatThread,
     DeletedChat,
 )
@@ -142,6 +143,7 @@ class EngineLeadChat:
             stopped=turn["stopped"],
             branch=turn["branch"],
             sibling_ids=turn["siblings"],
+            steps=[ChatStep(**step) for step in turn["steps"]],
         )
 
     # LeadChat

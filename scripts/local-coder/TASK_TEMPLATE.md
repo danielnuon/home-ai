@@ -15,6 +15,10 @@ Why this change, in two or three sentences. Name the files to read first, as lin
 (`sed -n 120,180p path`), never whole files: the agent's context is 32k tokens, and a spec that
 has it read a long module or test file overflows (the queue then blocks it for a split). Inline
 the signatures, constants and table columns it needs; keep to one function or about 10 tests.
+Keep everything below the front matter under 2,200 characters when the task asks for code and
+tests: 89% of such specs passed at the first attempt, against 62% of longer ones (774 runs to
+2026-12-30). When it can't be that short, put the tests in a task of their own that depends on
+the code.
 
 ## Do
 Numbered, concrete steps. Give exact names, inputs and expected outputs where you know them.

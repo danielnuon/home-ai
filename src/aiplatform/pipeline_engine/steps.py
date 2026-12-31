@@ -2,10 +2,11 @@
 
 Each tool call is one step. Its words come from the tables here and its result from counts alone:
 nothing a tool returned is ever shown, so a note or a web page can't put words on the Owner's
-screen. Queue task cs2 writes the bodies; the docstrings and constants are the contract.
+screen. The docstrings and constants are the contract.
 """
 
-from typing import Any, NoReturn
+import json
+from typing import Any
 
 from aiplatform.pipeline_engine.store import Turn
 
@@ -32,18 +33,6 @@ COUNTED = {"directory.search": "employees", "work.status": "threads", "pipeline.
 """Tools whose result is a list worth counting, and the key it stands under."""
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 def counted(tool: str, text: str) -> str:
     """How many things a tool found, in words.
 
@@ -56,8 +45,22 @@ def counted(tool: str, text: str) -> str:
         :data:`COUNTED`, or ``text`` is not a JSON object with a list under that key. It never
         raises and never holds a word from ``text``.
     """
-    _ = (tool, text)
-    _not_written("cs2-step-words")
+    if tool not in COUNTED:
+        return ""
+    key = COUNTED[tool]
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    if key not in data:
+        return ""
+    value = data[key]
+    if not isinstance(value, list):
+        return ""
+    count = len(value)
+    return "None found" if count == 0 else f"{count} found"
 
 
 def step_view(turn: Turn) -> dict[str, Any]:
@@ -73,5 +76,17 @@ def step_view(turn: Turn) -> dict[str, Any]:
         (``running``, ``done`` or ``failed`` for the three states above) and ``look`` (True for a
         tool that is in :data:`WORDS` and not in :data:`CHANGES`).
     """
-    _ = turn
-    _not_written("cs2-step-words")
+    tool = turn.tool or ""
+    doing, done_name = WORDS.get(tool, OTHER)
+    state_map = {"streaming": "running", "done": "done", "stopped": "failed"}
+    state = state_map.get(turn.state, "failed")
+    result = counted(tool, turn.text) if turn.state == "done" else ""
+    look = tool in WORDS and tool not in CHANGES
+    return {
+        "id": turn.id,
+        "doing": doing,
+        "done": done_name,
+        "result": result,
+        "state": state,
+        "look": look,
+    }

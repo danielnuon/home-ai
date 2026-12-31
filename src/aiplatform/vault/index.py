@@ -7,6 +7,7 @@ method bodies; the schema and its migration are here.
 """
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from aiplatform.vault.notes import Note
@@ -159,7 +160,7 @@ class Index:
             (rel, message[:300]),
         )
 
-    def search(self, query: str, limit: int = 20) -> list[Hit]:
+    def search(self, query: str, limit: int = 20, hidden_areas: Sequence[str] = ()) -> list[Hit]:
         """Full-text search over titles and bodies, best match first.
 
         The query is never passed to FTS5 as syntax. It is split on whitespace; each term
@@ -173,6 +174,8 @@ class Index:
         Args:
             query: What the Owner or a job typed.
             limit: Most results wanted.
+            hidden_areas: Areas whose notes are left out before the limit is applied; a hit
+                without a row in ``notes`` is then left out too, and a note without an area stays.
 
         Returns:
             The hits.
@@ -193,11 +196,18 @@ class Index:
         # Clamp limit to 1..MAX_RESULTS
         clamped_limit = max(1, min(limit, MAX_RESULTS))
 
+        # The areas are filtered in the query: after LIMIT, hidden hits would push out allowed ones
+        visible = ""
+        if hidden_areas:
+            marks = ", ".join("?" for _ in hidden_areas)
+            visible = (
+                f"AND rel IN (SELECT rel FROM notes WHERE area IS NULL OR area NOT IN ({marks})) "
+            )
         rows = self.conn.execute(
             "SELECT rel, title, snippet(notes_fts, 2, '[', ']', '…', 12) "
-            "FROM notes_fts WHERE notes_fts MATCH ? "
+            f"FROM notes_fts WHERE notes_fts MATCH ? {visible}"
             "ORDER BY rank LIMIT ?",
-            (fts_query, clamped_limit),
+            (fts_query, *hidden_areas, clamped_limit),
         ).fetchall()
 
         return [Hit(rel=row[0], title=row[1], snippet=row[2]) for row in rows]

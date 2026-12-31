@@ -9,10 +9,16 @@ Queue tasks wn1 to wn3 write the bodies; the docstrings and constants are the co
 ``test_factory_contracts.py``). This file is a protected path.
 """
 
+import datetime as dt
+import json
+import math
+import os
+import stat
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 FOLDER = "weekly"
 """Folder in the queue folder with one ``<ISO year>-W<two-digit week>.json`` per week."""
@@ -20,18 +26,6 @@ PAGE = "REVIEW-weekly-numbers.md"
 """The page, in the queue folder. ``task_queue.review_lists`` exports every ``REVIEW-*.md``."""
 MAX_BYTES = 8_000_000
 """How much of the end of each file is read; two weeks of attempts are far below it."""
-
-
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
 
 
 def tail_rows(path: Path) -> list[dict[str, Any]]:
@@ -45,8 +39,28 @@ def tail_rows(path: Path) -> list[dict[str, Any]]:
         dropped, since it may be half a line. Lines that are not JSON objects are skipped. A
         missing, unreadable or linked file gives an empty list.
     """
-    _ = path
-    _not_written("wn1-week-rows")
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(handle, "rb") as file:
+            facts = os.fstat(handle)
+            if not stat.S_ISREG(facts.st_mode):
+                return []
+            cut = facts.st_size > MAX_BYTES
+            file.seek(max(0, facts.st_size - MAX_BYTES))
+            lines = file.read(MAX_BYTES).split(b"\n")
+    except OSError:
+        return []
+    found = (_object(line) for line in (lines[1:] if cut else lines))
+    return [row for row in found if row is not None]
+
+
+def _object(line: bytes) -> dict[str, Any] | None:
+    """The JSON object on one line, or None."""
+    try:
+        value = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def week_rows(
@@ -64,8 +78,17 @@ def week_rows(
     Returns:
         The rows of that window.
     """
-    _ = rows, key, start, end
-    _not_written("wn1-week-rows")
+    timed = ((row, _moment(row.get(key))) for row in rows)
+    return [row for row, time in timed if time is not None and start <= time < end]
+
+
+def _moment(value: object) -> datetime | None:
+    """An ISO 8601 time with its zone, or None."""
+    try:
+        time = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return time if time is not None and time.utcoffset() is not None else None
 
 
 def numbers(
@@ -91,8 +114,44 @@ def numbers(
         ``ValueError``); ``personas`` (``tuning.compare_windows`` of the two weeks); and ``heals``,
         the number of the week's closed cases per ``state``, sorted by state.
     """
-    _ = attempts, samples, closed, end
-    _not_written("wn2-numbers")
+    import metrics_report
+    import tuning
+
+    start = end - timedelta(days=7)
+    week = week_rows(attempts, "time", start, end)
+    before = week_rows(attempts, "time", start - timedelta(days=7), start)
+    wall = [row["wall_s"] for row in week if _seconds(row.get("wall_s"))]
+    ends = [row.get("state") for row in week_rows(closed, "closed", start, end)]
+    return {
+        "version": 1,
+        "end": end.isoformat(),
+        "totals": metrics_report.attempt_totals(week),
+        "totals_before": metrics_report.attempt_totals(before),
+        "wall": metrics_report.wall_summary(wall) if wall else None,
+        "occupancy": _occupancy(samples, end),
+        "personas": tuning.compare_windows(before, week),
+        "heals": dict(sorted(Counter(state for state in ends if isinstance(state, str)).items())),
+    }
+
+
+def _seconds(value: object) -> bool:
+    """Whether a value is a length of time."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return math.isfinite(value) and value >= 0
+
+
+def _occupancy(samples: Sequence[Mapping[str, Any]], end: datetime) -> dict[str, object] | None:
+    """How busy the queue was in the week before ``end``, or None when that isn't known."""
+    import metrics_report
+
+    times = [time for time in (_moment(row.get("time")) for row in samples) if time is not None]
+    if not times:
+        return None
+    try:
+        return metrics_report.week_report(samples, started=min(times), now=end)
+    except ValueError:
+        return None
 
 
 def page(figures: Mapping[str, Any]) -> str:
@@ -114,8 +173,66 @@ def page(figures: Mapping[str, Any]) -> str:
     Returns:
         The Markdown, ending with one newline.
     """
-    _ = figures
-    _not_written("wn2-numbers")
+    sections = {
+        "Attempts": _attempts(figures["totals"], figures["totals_before"]),
+        "Time": _time(figures["wall"]),
+        "Workers": _workers(figures["occupancy"]),
+        "Personas": [_persona(row) for row in figures["personas"]],
+        "Repairs of main": [f"{state}: {count}" for state, count in figures["heals"].items()],
+    }
+    parts = [f"# The week to {figures['end'][:10]}\n"]
+    for name, lines in sections.items():
+        parts.append(f"## {name}\n\n" + "".join(f"- {line}\n" for line in lines or ["No data yet"]))
+    return "\n".join(parts)
+
+
+def _percent(part: float, whole: float) -> str:
+    """A share in whole percent, or a dash when there is nothing to share."""
+    return f"{round(100 * part / whole)}%" if whole else "-"
+
+
+def _beside(now: object, before: object) -> str:
+    """A figure with the week before."""
+    return f"{now} (before: {before})"
+
+
+def _attempts(now: Mapping[str, Any], before: Mapping[str, Any]) -> list[str]:
+    """The lines about all attempts."""
+    if not now["attempts"] and not before["attempts"]:
+        return []
+    names = {"attempts": "Total", "review": "Built", "failed": "Failed", "infra": "Infrastructure"}
+    lines = [f"{name}: {_beside(now[key], before[key])}" for key, name in names.items()]
+    built = [_percent(week["review"], week["review"] + week["failed"]) for week in (now, before)]
+    return [*lines, f"Share built: {_beside(*built)}"]
+
+
+def _time(wall: Mapping[str, Any] | None) -> list[str]:
+    """The lines about how long an attempt took."""
+    if wall is None:
+        return []
+    names = {"median_s": "Median", "p95_s": "95th percentile"}
+    return [f"{name}: {wall[key] / 60:.1f} minutes" for key, name in names.items()]
+
+
+def _workers(occupancy: Mapping[str, Any] | None) -> list[str]:
+    """The lines about how much work waited."""
+    if occupancy is None or not occupancy["active"]:
+        return []
+    waited = _percent(occupancy["busy"], occupancy["active"])
+    measured = "yes" if occupancy["complete"] else "no"
+    return [f"Work waited for more workers: {waited} of the time", f"Whole week: {measured}"]
+
+
+def _persona(row: Mapping[str, Any]) -> str:
+    """The line about one persona."""
+    name = "no persona" if row["persona"] == "unspecified" else row["persona"]
+    attempts, share, tokens = (
+        [row[f"{week}_{key}"] for week in ("after", "before")]
+        for key in ("attempts", "pass_pct", "tokens")
+    )
+    built = _beside(*("-" if value is None else f"{round(value)}%" for value in share))
+    used = _beside(*("-" if value is None else value for value in tokens))
+    return f"{name}: {_beside(*attempts)} attempts, {built} built, {used} tokens"
 
 
 def write(root: Path, now: datetime) -> bool:
@@ -135,6 +252,24 @@ def write(root: Path, now: datetime) -> bool:
 
     Raises:
         OSError: A write failed, or :data:`FOLDER` is a symbolic link.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = root, now
-    _not_written("wn3-write-week")
+    """
+    import main_heal
+    import work_items
+
+    today = now.astimezone(dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    end = today - timedelta(days=today.weekday())
+    folder = root / FOLDER
+    if folder.is_symlink():
+        raise OSError(f"{FOLDER} is a symbolic link")
+    file = folder / f"{end - timedelta(days=1):%G-W%V}.json"
+    if file.exists():
+        return False
+    attempts, samples, closed = (
+        tail_rows(root / name) for name in ("metrics.jsonl", "occupancy.jsonl", main_heal.CLOSED)
+    )
+    figures = numbers(attempts, samples, closed, end)
+    text = json.dumps(figures, indent=2, allow_nan=False) + "\n"
+    folder.mkdir(exist_ok=True)
+    work_items.write_file(root / PAGE, page(figures))
+    work_items.write_file(file, text)
+    return True
