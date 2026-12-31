@@ -1,258 +1,103 @@
-"""Tests for comparison_report.summarize with seed=7 arm assignment."""
+"""The comparison's decision at exactly twice the model time, through the real scoring code."""
 
+import importlib
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/local-coder"))
-comparison_report = __import__("importlib").import_module("comparison_report")
-comparison = __import__("importlib").import_module("comparison")
-comparison_input = __import__("importlib").import_module("comparison_input")
+comparison = importlib.import_module("comparison")
+comparison_input = importlib.import_module("comparison_input")
+report = importlib.import_module("comparison_report")
 
-_ERR = "invalid comparison report"
-
-
-def _build_snapshot(
-    groups: dict,
-    attempts: dict,
-    rows: list,
-    seed: int,
-    findings: dict,
-) -> str:
-    """Build a JSON snapshot string."""
-    return json.dumps(
-        {
-            "version": 1,
-            "seed": seed,
-            "groups": groups,
-            "attempts": attempts,
-            "rows": rows,
-            "findings": findings,
-        }
-    )
+SEED = 7
+SLICES = [f"slice-{n:02d}" for n in range(20)]
+ARMS = comparison.assign_arms(SLICES, SEED)
+LIFECYCLE = [name for name in SLICES if ARMS[name] == "lifecycle"]
 
 
-def _build_ids() -> list[str]:
-    """Return twenty synthetic slice IDs."""
-    return [f"slice-{i:02d}" for i in range(20)]
+def _row(name: str, attempt: int, seconds: float) -> dict[str, Any]:
+    """One attempt that spent *seconds* of model time."""
+    return {
+        "id": f"task-{name}",
+        "attempt": attempt,
+        "prefill_ms": 0.0,
+        "decode_ms": seconds * 1000,
+        "wall_s": seconds,
+    }
 
 
-def _build_groups(ids: list[str]) -> dict[str, list[str]]:
-    """Return groups mapping each slice ID to a single task ID."""
-    return {sid: [f"task-{i:02d}"] for i, sid in enumerate(ids)}
+def _summary(*, extra_attempt: bool = False, fewer_in: str | None = None) -> dict[str, Any]:
+    """Score one second per lean slice and two per lifecycle slice, one blocking finding each.
+
+    *extra_attempt* puts a failed attempt of one millisecond before a lifecycle slice's last one.
+    *fewer_in* is a slice without its blocking finding.
+    """
+    attempts = {f"task-{name}": 1 for name in SLICES}
+    rows = [_row(name, 1, 2.0 if name in LIFECYCLE else 1.0) for name in SLICES]
+    if extra_attempt:
+        first = LIFECYCLE[0]
+        attempts[f"task-{first}"] = 2
+        rows = [row for row in rows if row["id"] != f"task-{first}"]
+        rows += [_row(first, 1, 0.001), _row(first, 2, 2.0)]
+    findings = {
+        case: {"blocking": int(name != fewer_in), "fixes": 0, "survived": 0}
+        for case, name in comparison_input.audit_keys(SLICES, SEED).items()
+    }
+    data = {
+        "version": 1,
+        "seed": SEED,
+        "groups": {name: [f"task-{name}"] for name in SLICES},
+        "attempts": attempts,
+        "rows": rows,
+        "findings": findings,
+    }
+    result: dict[str, Any] = report.summarize(json.dumps(data))
+    return result
 
 
-def _build_findings() -> dict[str, dict[str, int]]:
-    """Return findings for case-01 through case-20, all blocking=1."""
-    findings: dict[str, dict[str, int]] = {}
-    for i in range(1, 21):
-        findings[f"case-{i:02d}"] = {"blocking": 1, "fixes": 2, "survived": 3}
-    return findings
+def _figures(result: dict[str, Any], field: str) -> tuple[float, float]:
+    """One figure of the lean arm and of the lifecycle arm."""
+    return result["lean"][field], result["lifecycle"][field]
 
 
-class TestSummarizeSeed7:
-    """Prove the comparison decision at exactly twice the model time."""
+def test_exactly_twice_the_time_keeps_the_lifecycle() -> None:
+    """Equal findings at exactly twice the time is not more than twice."""
+    result = _summary()
+    assert _figures(result, "blocking") == (10, 10)
+    assert _figures(result, "model_s") == (10.0, 20.0)
+    assert result["keep_lifecycle"] is True
 
-    def _make_full_snapshot(
-        self,
-        blocked_case: str | None = None,
-        extra_ms_lean: bool = False,
-    ) -> tuple[str, dict, dict, dict]:
-        """Build snapshot with seed=7 arms, return (snapshot, groups, attempts, findings)."""
-        ids = _build_ids()
-        groups = _build_groups(ids)
-        attempts: dict[str, int] = {f"task-{i:02d}": 1 for i in range(20)}
-        rows: list[dict[str, object]] = []
 
-        arms = comparison.assign_arms(ids, 7)
-        findings = _build_findings()
+def test_a_failed_attempt_of_a_millisecond_tips_the_decision() -> None:
+    """A failed attempt counts, so the time is just over twice and the lifecycle is dropped."""
+    result = _summary(extra_attempt=True)
+    assert _figures(result, "blocking") == (10, 10)
+    assert _figures(result, "model_s") == pytest.approx((10.0, 20.001), abs=1e-9)
+    assert result["keep_lifecycle"] is False
 
-        # One lifecycle task gets 2 attempts (1 failed at 1ms + 1 success at 2s)
-        lifecycle_task_extra = "task-09"
-        attempts[lifecycle_task_extra] = 2
 
-        for i in range(20):
-            sid = f"slice-{i:02d}"
-            tid = f"task-{i:02d}"
-            arm = arms[sid]
-            if arm == "lean":
-                if extra_ms_lean:
-                    rows.append(
-                        {
-                            "id": tid,
-                            "attempt": 1,
-                            "prefill_ms": 1000.1,
-                            "decode_ms": 0.0,
-                            "wall_s": 1.0,
-                        }
-                    )
-                else:
-                    rows.append(
-                        {
-                            "id": tid,
-                            "attempt": 1,
-                            "prefill_ms": 1000.0,
-                            "decode_ms": 0.0,
-                            "wall_s": 1.0,
-                        }
-                    )
-            elif tid == lifecycle_task_extra:
-                rows.append(
-                    {
-                        "id": tid,
-                        "attempt": 1,
-                        "prefill_ms": 1.0,
-                        "decode_ms": 0.0,
-                        "wall_s": 0.001,
-                    }
-                )
-                rows.append(
-                    {
-                        "id": tid,
-                        "attempt": 2,
-                        "prefill_ms": 2000.0,
-                        "decode_ms": 0.0,
-                        "wall_s": 2.0,
-                    }
-                )
-            else:
-                rows.append(
-                    {
-                        "id": tid,
-                        "attempt": 1,
-                        "prefill_ms": 2000.0,
-                        "decode_ms": 0.0,
-                        "wall_s": 2.0,
-                    }
-                )
+def test_one_finding_fewer_keeps_the_lifecycle_at_any_price() -> None:
+    """The same time, but one blocking finding fewer in a lifecycle slice."""
+    result = _summary(extra_attempt=True, fewer_in=LIFECYCLE[3])
+    assert _figures(result, "blocking") == (10, 9)
+    assert result["keep_lifecycle"] is True
 
-        if blocked_case is not None:
-            findings[blocked_case]["blocking"] = 0
 
-        snapshot = _build_snapshot(groups, attempts, rows, 7, findings)
-        return snapshot, groups, attempts, findings
+def test_one_finding_fewer_in_a_lean_slice_drops_it() -> None:
+    """The blinded case leads back to the right arm."""
+    lean = next(name for name in SLICES if name not in LIFECYCLE)
+    result = _summary(extra_attempt=True, fewer_in=lean)
+    assert _figures(result, "blocking") == (9, 10)
+    assert result["keep_lifecycle"] is False
 
-    def test_initial_same_blocking_keep_lifecycle_true(self) -> None:
-        """Initial scenario: same blocking figures, expect keep_lifecycle True."""
-        _snapshot, _groups, _attempts, _findings = self._make_full_snapshot(extra_ms_lean=True)
 
-        result = comparison_report.summarize(_snapshot)
-
-        assert result["keep_lifecycle"] is True
-        assert "lean" in result
-        assert "lifecycle" in result
-
-        lean = result["lean"]
-        lifecycle = result["lifecycle"]
-
-        # Both arms have same blocking totals (10 each)
-        assert lean["blocking"] == 10
-        assert lifecycle["blocking"] == 10
-
-        # Model totals approximately 10 and 20
-        assert lean["model_s"] == pytest.approx(10.0, abs=0.1)
-        assert lifecycle["model_s"] == pytest.approx(20.0, abs=0.1)
-
-        # Assert both per-arm blocking totals
-        assert lean["blocking"] == 10
-        assert lifecycle["blocking"] == 10
-
-    def test_one_fewer_lifecycle_blocking_keep_lifecycle_true(self) -> None:
-        """One fewer lifecycle blocking finding by the blinded case key, expect True."""
-        # Use audit_keys to find a lifecycle case key
-        ids = _build_ids()
-        key_map = comparison_input.audit_keys(ids, 7)
-        arms = comparison.assign_arms(ids, 7)
-
-        # Find a lifecycle case
-        lifecycle_cases = [case for case, sid in key_map.items() if arms.get(sid) == "lifecycle"]
-        assert len(lifecycle_cases) == 10
-
-        snapshot, _groups, _attempts, _findings = self._make_full_snapshot(
-            blocked_case=lifecycle_cases[0]
-        )
-
-        result = comparison_report.summarize(snapshot)
-
-        assert result["keep_lifecycle"] is True
-
-        lifecycle = result["lifecycle"]
-        lean = result["lean"]
-
-        # Lifecycle has one fewer blocking
-        assert lifecycle["blocking"] == 9
-        assert lean["blocking"] == 10
-
-    def test_model_totals_approximately_10_and_20_001(self) -> None:
-        """Model totals approximately 10 and 20.001."""
-        # Use extra_ms_lean to get lean model_s = 10.001
-        snapshot, _groups, _attempts, _findings = self._make_full_snapshot(extra_ms_lean=True)
-
-        result = comparison_report.summarize(snapshot)
-
-        lean = result["lean"]
-        lifecycle = result["lifecycle"]
-
-        assert lean["model_s"] == pytest.approx(10.001, abs=0.001)
-        assert lifecycle["model_s"] == pytest.approx(20.001, abs=0.001)
-
-    def test_no_task_case_ids_or_seed_in_reported_fields(self) -> None:
-        """Assert no task/case IDs or seed in reported fields."""
-        snapshot, _groups, _attempts, _findings = self._make_full_snapshot()
-
-        result = comparison_report.summarize(snapshot)
-
-        lean = result["lean"]
-        lifecycle = result["lifecycle"]
-        keep = result["keep_lifecycle"]
-
-        # Check all string values in lean/lifecycle don't contain task IDs, case IDs, or seed
-        for arm_data in (lean, lifecycle):
-            for _key, val in arm_data.items():
-                if isinstance(val, (int, float)):
-                    continue
-                if isinstance(val, str):
-                    assert "task-" not in val
-                    assert "case-" not in val
-                    assert "seed" not in val
-
-        # keep_lifecycle is a bool, not a string
-        assert isinstance(keep, bool)
-
-    def test_attempts_manifest_current(self) -> None:
-        """Keep the attempts manifest current."""
-        _snapshot, _groups, attempts, _findings = self._make_full_snapshot()
-
-        # Verify the attempts dict matches what we built
-        assert len(attempts) == 20
-        assert attempts["task-09"] == 2
-        for i in range(20):
-            tid = f"task-{i:02d}"
-            if tid == "task-09":
-                assert attempts[tid] == 2
-            else:
-                assert attempts[tid] == 1
-
-    def test_comparison_assign_arms_seed7(self) -> None:
-        """Get assignment by comparison.assign_arms with seed=7."""
-        ids = _build_ids()
-        arms = comparison.assign_arms(ids, 7)
-
-        assert len(arms) == 20
-        lean_count = sum(1 for v in arms.values() if v == "lean")
-        lifecycle_count = sum(1 for v in arms.values() if v == "lifecycle")
-        assert lean_count == 10
-        assert lifecycle_count == 10
-
-    def test_audit_keys_mapping(self) -> None:
-        """Use comparison_input.audit_keys for mapping cases to slices."""
-        ids = _build_ids()
-        key_map = comparison_input.audit_keys(ids, 7)
-
-        assert len(key_map) == 20
-        expected_keys = {f"case-{i:02d}" for i in range(1, 21)}
-        assert set(key_map.keys()) == expected_keys
-        # All values are valid slice IDs
-        assert set(key_map.values()) == set(ids)
+def test_the_report_holds_only_totals() -> None:
+    """No slice, task, case or seed appears in it."""
+    result = _summary()
+    fields = {"blocking", "fixes", "survived", "model_s", "wall_s"}
+    assert set(result) == {"lean", "lifecycle", "keep_lifecycle"}
+    assert set(result["lean"]) == set(result["lifecycle"]) == fields
