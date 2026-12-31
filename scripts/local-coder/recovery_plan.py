@@ -56,12 +56,12 @@ def recovery_plan(
         item = rec.item
         if not isinstance(rec.reverted, bool):
             raise ValueError("non-boolean reverted flag")
-        if not item:
+        if not isinstance(item, str) or not item.strip():
             raise ValueError("blank item id")
         if sha in seen_sha:
-            raise ValueError(f"duplicate commit SHA {sha}")
+            raise ValueError("duplicate commit SHA")
         if item in seen_item:
-            raise ValueError(f"duplicate item id {item}")
+            raise ValueError("duplicate item id")
         seen_sha[sha] = rec
         seen_item[item] = rec
 
