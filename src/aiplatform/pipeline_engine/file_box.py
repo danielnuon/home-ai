@@ -4,13 +4,13 @@ A file belongs to one chat and goes with it: when the chat is deleted for good, 
 the same transaction. One that was picked and never sent belongs to no chat, and goes a day later.
 The bytes are kept only so the Owner can open the file again; everything else uses the text.
 
-Queue task af3 writes the bodies; the docstrings and constants are the contract (pinned in
+The docstrings and constants are the contract (pinned in
 ``test_factory_contracts.py``).
 """
 
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NoReturn
 
 from aiplatform.chat_files.extract import Extracted
 from aiplatform.pipeline_engine.store import WorkStore
@@ -69,18 +69,6 @@ class ChatFile:
     size: int
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 class FileBox:
     """The files of every chat; safe to share between threads."""
 
@@ -110,9 +98,51 @@ class FileBox:
 
         Raises:
             FileBoxError: :data:`UNSENT_FULL`, with :data:`MAX_UNSENT` files unsent.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = (file, data)
-        _not_written("af3-file-box")
+        """
+        now = self.store.clock()
+        cutoff = (
+            now.__class__(now.year, now.month, now.day)
+            - __import__("datetime").timedelta(hours=UNSENT_HOURS)
+        ).isoformat()
+        with self.store.lock:
+            self.store.conn.execute(
+                "DELETE FROM chat_files WHERE thread_id IS NULL AND added <= ?", (cutoff,)
+            )
+            count = self.store.conn.execute(
+                "SELECT COUNT(*) FROM chat_files WHERE thread_id IS NULL"
+            ).fetchone()[0]
+            if count >= MAX_UNSENT:
+                raise FileBoxError(UNSENT_FULL)
+            file_id = "F-" + __import__("secrets").token_hex(8)
+            self.store.conn.execute(
+                "INSERT INTO chat_files "
+                "(id, thread_id, name, kind, pages, cut, size, added, data) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    file_id,
+                    None,
+                    file.name,
+                    file.kind,
+                    len(file.pages),
+                    int(file.cut),
+                    len(data),
+                    now.isoformat(),
+                    data,
+                ),
+            )
+            for page_num, page_text in enumerate(file.pages, 1):
+                self.store.conn.execute(
+                    "INSERT INTO chat_file_pages (file_id, page, text) VALUES (?,?,?)",
+                    (file_id, page_num, page_text),
+                )
+            return ChatFile(
+                id=file_id,
+                name=file.name,
+                kind=file.kind,
+                pages=len(file.pages),
+                cut=bool(file.cut),
+                size=len(data),
+            )
 
     def drop(self, file_id: str) -> None:
         """Delete a file that wasn't sent. One that was sent, or an unknown id, stays as it is.
@@ -120,8 +150,10 @@ class FileBox:
         Args:
             file_id: The file.
         """
-        _ = file_id
-        _not_written("af3-file-box")
+        with self.store.lock:
+            self.store.conn.execute(
+                "DELETE FROM chat_files WHERE id = ? AND thread_id IS NULL", (file_id,)
+            )
 
     def check(self, file_ids: Sequence[str]) -> None:
         """Refuse files that can't be sent with one message.
@@ -132,9 +164,20 @@ class FileBox:
         Raises:
             FileBoxError: :data:`TOO_MANY` for more than :data:`MAX_FILES`; :data:`GONE` when one is
                 unknown, sent already or named twice.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = file_ids
-        _not_written("af3-file-box")
+        """
+        if len(file_ids) > MAX_FILES:
+            raise FileBoxError(TOO_MANY)
+        with self.store.lock:
+            placeholders = ",".join("?" for _ in file_ids)
+            rows = self.store.conn.execute(
+                "SELECT id FROM chat_files WHERE id IN (" + placeholders + ")", file_ids
+            ).fetchall()
+            existing = {row["id"] for row in rows}
+            for fid in file_ids:
+                if fid not in existing:
+                    raise FileBoxError(GONE)
+            if len(existing) != len(file_ids):
+                raise FileBoxError(GONE)
 
     def attach(self, file_ids: Sequence[str], thread_id: str, turn_id: str) -> None:
         """Give unsent files to a chat and to one of its messages, in this order.
@@ -146,8 +189,17 @@ class FileBox:
             thread_id: The chat.
             turn_id: The Owner's message.
         """
-        _ = (file_ids, thread_id, turn_id)
-        _not_written("af3-file-box")
+        self.check(file_ids)
+        with self.store.lock:
+            for i, fid in enumerate(file_ids):
+                self.store.conn.execute(
+                    "UPDATE chat_files SET thread_id = ? WHERE id = ? AND thread_id IS NULL",
+                    (thread_id, fid),
+                )
+                self.store.conn.execute(
+                    "INSERT INTO chat_file_turns (turn_id, place, file_id) VALUES (?,?,?)",
+                    (turn_id, i, fid),
+                )
 
     def carry(self, from_turn: str, to_turn: str) -> None:
         """Give an edited message the files of the one it replaces. Both then have them.
@@ -156,8 +208,15 @@ class FileBox:
             from_turn: The message that was edited.
             to_turn: The new one, in the same chat.
         """
-        _ = (from_turn, to_turn)
-        _not_written("af3-file-box")
+        with self.store.lock:
+            self.store.conn.execute(
+                "INSERT INTO chat_file_turns "
+                "(turn_id, place, file_id) "
+                "SELECT ?, place, file_id "
+                "FROM chat_file_turns "
+                "WHERE turn_id = ?",
+                (to_turn, from_turn),
+            )
 
     def of_turns(self, turn_ids: Sequence[str]) -> dict[str, list[ChatFile]]:
         """The files of some messages.
@@ -168,8 +227,43 @@ class FileBox:
         Returns:
             Message id to its files in order, only for messages that have any.
         """
-        _ = turn_ids
-        _not_written("af3-file-box")
+        result: dict[str, list[ChatFile]] = {}
+        with self.store.lock:
+            for i in range(0, len(turn_ids), 500):
+                batch = turn_ids[i : i + 500]
+                placeholders = ",".join("?" for _ in batch)
+                sql = (
+                    "SELECT cft.turn_id, cf.id, cf.name, cf.kind, cf.pages, "
+                    "cf.cut, cf.size "
+                    "FROM chat_file_turns cft "
+                    "JOIN chat_files cf ON cf.id = cft.file_id "
+                    "WHERE cft.turn_id IN (" + placeholders + ") "
+                    "ORDER BY cft.turn_id, cft.place"
+                )
+                rows = self.store.conn.execute(sql, batch).fetchall()
+                for row in rows:
+                    self._add_file_to_turn(result, row)
+            return result
+
+    def _add_file_to_turn(
+        self,
+        result: dict[str, list[ChatFile]],
+        row: sqlite3.Row,
+    ) -> None:
+        """Add a file row to a turn's result list."""
+        tid = row["turn_id"]
+        if tid not in result:
+            result[tid] = []
+        result[tid].append(
+            ChatFile(
+                id=row["id"],
+                name=row["name"],
+                kind=row["kind"],
+                pages=row["pages"],
+                cut=bool(row["cut"]),
+                size=row["size"],
+            )
+        )
 
     def text(self, file_id: str) -> tuple[str, ...]:
         """A file's text, page by page.
@@ -180,8 +274,11 @@ class FileBox:
         Returns:
             Its pages, or an empty tuple for an unknown id.
         """
-        _ = file_id
-        _not_written("af3-file-box")
+        with self.store.lock:
+            rows = self.store.conn.execute(
+                "SELECT text FROM chat_file_pages WHERE file_id = ? ORDER BY page", (file_id,)
+            ).fetchall()
+            return tuple(row["text"] for row in rows)
 
     def data(self, file_id: str, thread_id: str) -> tuple[ChatFile, bytes] | None:
         """A sent file with its bytes, for the Owner to open.
@@ -193,5 +290,23 @@ class FileBox:
         Returns:
             The file and its bytes, or None when this chat has no such file.
         """
-        _ = (file_id, thread_id)
-        _not_written("af3-file-box")
+        with self.store.lock:
+            row = self.store.conn.execute(
+                "SELECT id, name, kind, pages, cut, size, data "
+                "FROM chat_files "
+                "WHERE id = ? AND thread_id = ?",
+                (file_id, thread_id),
+            ).fetchone()
+            if row is None:
+                return None
+            return (
+                ChatFile(
+                    id=row["id"],
+                    name=row["name"],
+                    kind=row["kind"],
+                    pages=row["pages"],
+                    cut=bool(row["cut"]),
+                    size=row["size"],
+                ),
+                row["data"],
+            )
