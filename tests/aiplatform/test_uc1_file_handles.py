@@ -1,6 +1,7 @@
 """Tests that save closes every file descriptor it opens."""
 
 import errno
+import fcntl
 import os
 from contextlib import suppress
 from pathlib import Path
@@ -75,6 +76,7 @@ class TestFileHandles:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """All fds are closed when os.fsync raises."""
+        monkeypatch.delattr(fcntl, "F_FULLFSYNC", raising=False)
         vault = _build_vault(tmp_path)
         change = _make_change_with_edit()
 
@@ -115,6 +117,7 @@ class TestFileHandles:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A fsync error leaves a previously saved record intact."""
+        monkeypatch.delattr(fcntl, "F_FULLFSYNC", raising=False)
         vault = _build_vault(tmp_path)
         old_change = _make_change_with_edit(change_id="chg-20250101-000000-aaaaaa")
         save(vault, old_change)
