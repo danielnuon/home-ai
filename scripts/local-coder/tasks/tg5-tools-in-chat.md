@@ -30,7 +30,7 @@ Spec v2 §22.5. The grants, the policy and `AFTER_LOOKUP` already name both tool
    `PlatformTools.register` adds `"calc.run"`: it returns `{"result": work_out(str(args.get("line", "")))}`.
 2. steps.py, WORDS: `"calc.run": ("Working it out", "Worked it out")` and `"chats.search": ("Searching your past chats", "Searched your past chats")`.
 3. standin.py, `assemble`: after `memory` is made, `tools.handlers.update(LeadChats(memory.ops()["history.search"]).handlers())`.
-4. lead_loop.py, `_think`: where the tools are cut to AFTER_LOOKUP after TOOL, do the same after an offered `"chats.search"`, whatever it returned.
+4. lead_loop.py, `_think`: where the tools are cut to AFTER_LOOKUP after TOOL, do the same after an offered `"chats.search"`, whatever it returned. In a temporary chat (`thread["temporary"]`) `chats.search` is never offered: Brain says there that no memory is read.
 
 ## Tests (`tests/aiplatform/test_tg5_tools_in_chat.py`)
 With `build_standin` and a scripted model:
@@ -38,6 +38,7 @@ With `build_standin` and a scripted model:
 - `calc.run` with `0.18 * 64.50` puts `11.61` in the next prompt; `9**9**9` gives a refusal, and the turn still ends with a reply.
 - After `chats.search`, `work.propose_resolution` in the same turn is "no such tool"; `calc.run` still works.
 - A made-up chat about "zebrafish" is found from another chat, and not after it is deleted from the index.
+- In a temporary chat Atlas is offered `calc.run` and not `chats.search`, and a call to it is "no such tool".
 - The audit events hold neither "zebrafish" nor "64.50".
 - Every tool in LEAD_TOOLS has an entry in `steps.WORDS`.
 

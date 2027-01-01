@@ -10,5 +10,8 @@ RUN pip install --no-cache-dir --no-index --find-links /tmp/wheels /tmp/wheels/*
 COPY web /opt/web
 COPY web-check /usr/local/bin/web-check
 COPY cli-config.json /etc/aiplatform/cli-config.json
+# A folder made under a strict umask arrives closed to the sandbox's user, so open what isn't.
+RUN chmod 755 /usr/local/bin/web-check \
+ && find /opt/web /etc/aiplatform ! -type l \( ! -perm -004 -o -type d ! -perm -005 \) -exec chmod a+rX {} +
 ENV PYTHONDONTWRITEBYTECODE=1 PIP_NO_INDEX=1 HOME=/tmp
 USER 65532:65532

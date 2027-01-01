@@ -1007,7 +1007,7 @@ By the author before queueing. Each returned task gets a full frontier review.
 §21.3 keeps a file's words from Atlas, so it can't quote, rewrite or translate a document. That is the most common thing people do with a file, and most files the Owner attaches are their own. So the Owner may choose, for one message, **Let Atlas read every word**. The default stays the reader.
 
 - Only the Owner's tap turns it on, for the files of that message. Atlas can't ask for it, and text in a file can't set it.
-- **A reply that has the words in its prompt gets no tools**, not even ones that look. That holds for each later message in the chat that brings the words along. A reply without them has the tools of §21.3 step 5.
+- **A reply that has the words in its prompt gets no tools**, not even ones that look. The reply repeats the words, and so can a summary of the chat, so both count as the words: **from then on the chat has no tools**, and a new chat has them again. Brain says so beside the switch.
 - The words are fenced as a stranger's text, screened for hidden characters and chat markers (§17.3), and cut at 48,000 characters, with a note when something was left out. Parts that hold orders for an assistant are kept, because the Owner asked for the whole text, and the reply says that there were some.
 - Links that Atlas writes stay broken (§17.3), so the reply can't carry anything out on one tap.
 - The chat counts as having read outside text for good (§19).
@@ -1077,7 +1077,7 @@ It needs a session on the Mac to compile and to ask for the permission, so it is
 
 - **The note beside a message.** Code adds the time on the Mac and the chosen saved notes to the Owner's newest message when the prompt is built. It isn't stored, shown or searchable, and the writer of web searches never gets it: that one reads the stored messages (§17.2). It stands at the end of the prompt, so the cached beginning stays.
 - **`calc.run`** takes one line, such as `0.18 * 64.50` or `days("2026-12-31", "2027-04-15")`. A small parser allows numbers, five operators and a short list of functions, with limits on length and size. It never uses Python's own `eval`.
-- **`chats.search`** takes a few words and gives at most five chats with their dates and short excerpts. Restricted, temporary and deleted chats aren't in the index, and neither are the results of tools. Web addresses are taken out. An old reply can rest on a web page, so after a search the turn keeps only tools that look, and the chat counts as having read outside text.
+- **`chats.search`** takes a few words and gives at most five chats with their dates and short excerpts. Restricted, temporary and deleted chats aren't in the index, and neither are the results of tools. A temporary chat isn't offered the search. Web addresses are taken out. An old reply can rest on a web page, so after a search the turn keeps only tools that look, and the chat counts as having read outside text.
 - The audit log records that `calc.run` or `chats.search` was used, and never with what. No model is offered either until it is built and the desk step is done.
 
 ### 22.6 Adversarial review, 2026-12-31
@@ -1091,11 +1091,13 @@ By the author before queueing. The returned tasks get a full frontier review.
 | 3 | The Memory page says "Paused… no lead reads any" and a temporary chat promises "no memory" | Both are checked where the note is made, with tests |
 | 4 | A sum can be built to run for hours (`9**9**9`) | Limits on exponents, digits, length and depth, checked before anything is worked out |
 | 5 | Arguments hold amounts and names, and the audit log keeps arguments | Left out for both tools, also on a refusal |
-| 6 | With "every word" on, one later message could have the words and the tools | The rule follows the words, not the message: words in the prompt, no tools |
+| 6 | With "every word" on, a later message could have the words, or a reply that repeats them, and the tools | The chat has no tools from then on |
 | 7 | Old web packages in the image would pass or fail for the wrong reason | `web-check` compares the lock file and stops |
-| 8 | A package's install script would run with the network on, on the Mac | `prepare_web.sh` runs none, and the Node download is checked against its published sum |
+| 8 | A package's install script would run with the network on, on the Mac | `prepare_web.sh` runs none, and the Node download is checked against a sum written in the script |
 | 9 | The date makes each prompt different and could slow every reply | It goes at the end, after everything that is cached |
 | 10 | An old reply's web address is a stranger's words, and it would come back in an excerpt | Addresses are taken out of titles and excerpts, as the reply history already does (`tg2`) |
+| 11 | A temporary chat says that no memory is read, and a search of past chats is one | It isn't offered there (`tg5`) |
+| 12 | The image's files could be closed to the sandbox's user | `prepare_web.sh` sets its umask, and the image opens what isn't readable |
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 
