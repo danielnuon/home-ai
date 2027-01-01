@@ -310,6 +310,7 @@ const POST: Record<string, Handler> = {
   "/idea-chats/:id/answer": (_w, c) => ideas.answerIdea(p(c, "id"), str(c.body.text)),
   "/idea-chats/:id/frame": (_w, c) => ideas.frameIdea(p(c, "id")),
   "/idea-chats/:id/revise": (_w, c) => ideas.reviseIdea(p(c, "id"), str(c.body.text)),
+  "/idea-chats/:id/check": (_w, c) => ideas.checkIdea(p(c, "id")),
   "/idea-chats/:id/confirm": (_w, c) => ideas.confirmIdea(p(c, "id")),
   "/requests/:id/approve": (_w, c) => {
     ideas.approveRequest(p(c, "id"), str(c.body.digest));

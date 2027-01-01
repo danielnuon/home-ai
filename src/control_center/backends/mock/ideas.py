@@ -88,6 +88,7 @@ class MockIdeas:
             update={
                 "turns": new_turns,
                 "framed": MOCK_FRAMED,
+                "check": idea.check and idea.check.model_copy(update={"earlier_plan": True}),
                 "rounds_left": rounds_left([_to_idea_turn(t) for t in new_turns]),
             }
         )

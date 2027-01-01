@@ -257,7 +257,7 @@ SOURCE_LABELS: dict[str, str] = {
     "gate.veto": "vetoing",
     "gate.write_ark_drive": "writing the ark drive",
     "ideas.answer": "answering the planner",
-    "ideas.check": "checking an idea on the web",
+    "ideas.check": "checking an idea online",
     "ideas.confirm": "sending ideas to the factory",
     "ideas.frame": "framing ideas",
     "ideas.get": "the idea chat",

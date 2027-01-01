@@ -226,6 +226,9 @@ class IdeaChecks:
 
         Args:
             idea_id: An id that `IdeaSessions` has already accepted.
+
+        Returns:
+            The check, or None.
         """
         try:
             return from_json((self.store / f"{idea_id}.json").read_text(encoding="utf-8"))

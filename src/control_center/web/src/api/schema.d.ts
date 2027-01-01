@@ -3935,6 +3935,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/idea-chats/{idea_id}/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Check Idea
+     * @description Look the idea up on the web and weigh the plan; 409 unless it is framed.
+     *
+     *     Sends search words off the Mac.
+     */
+    post: operations["check_idea_api_v1_idea_chats__idea_id__check_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/idea-chats/{idea_id}/confirm": {
     parameters: {
       query?: never;
@@ -6168,6 +6190,36 @@ export interface components {
       thread_id: string | null;
     };
     /**
+     * IdeaCheckView
+     * @description What the web says about an idea, and Spark's verdict.
+     *
+     *     For the Owner's eyes only: none of it goes into the plan or the request.
+     */
+    IdeaCheckView: {
+      /**
+       * Verdict
+       * @enum {string}
+       */
+      verdict: "build" | "change" | "use_existing" | "unsure";
+      /** Why */
+      why: string;
+      /** Answer */
+      answer: string;
+      /** Points */
+      points: components["schemas"]["IdeaPoint"][];
+      /** Sources */
+      sources: components["schemas"]["IdeaSource"][];
+      /** Searched */
+      searched: string[];
+      /** Ignored */
+      ignored: number;
+      /**
+       * Earlier Plan
+       * @default false
+       */
+      earlier_plan: boolean;
+    };
+    /**
      * IdeaDraft
      * @description A new idea, or an edit to one: its title and the Owner's description (spec 16.1).
      */
@@ -6189,6 +6241,16 @@ export interface components {
       ideas: components["schemas"]["IdeaRow"][];
     };
     /**
+     * IdeaPoint
+     * @description One thing found on the web, with the number of its source.
+     */
+    IdeaPoint: {
+      /** Text */
+      text: string;
+      /** Source */
+      source: number;
+    };
+    /**
      * IdeaRow
      * @description One conversation in the list: enough to recognise it and see what it waits for.
      */
@@ -6202,6 +6264,18 @@ export interface components {
        * @enum {string}
        */
       state: "asking" | "framed" | "confirmed";
+    };
+    /**
+     * IdeaSource
+     * @description Where points came from. The page's title is left out: its author chose it.
+     */
+    IdeaSource: {
+      /** Number */
+      number: number;
+      /** Site */
+      site: string;
+      /** Url */
+      url: string;
     };
     /**
      * IdeaText
@@ -6259,6 +6333,7 @@ export interface components {
        * @default
        */
       request_rel: string;
+      check: components["schemas"]["IdeaCheckView"] | null;
     };
     /**
      * ImpactLine
@@ -17308,6 +17383,42 @@ export interface operations {
         "application/json": components["schemas"]["IdeaText"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  check_idea_api_v1_idea_chats__idea_id__check_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        idea_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {

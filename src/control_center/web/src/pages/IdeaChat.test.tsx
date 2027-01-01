@@ -30,6 +30,7 @@ const idea = (over: Partial<IdeaView> = {}): IdeaView => ({
   framed: "",
   note_rel: "",
   request_rel: "",
+  check: null,
   ...over,
 });
 const framed = idea({
@@ -308,4 +309,49 @@ test("a page title is the first sentence, cut at a word", () => {
   );
   expect(cut).toBe("A list of every single book that anybody in…");
   expect(shortTitle("x".repeat(60))).toHaveLength(49);
+});
+
+test("a web check shows the verdict, the sources and what was searched, and says it stays out", async () => {
+  let now = framed;
+  const checked = {
+    verdict: "use_existing" as const,
+    why: "Fernly does this [1].",
+    answer: "One app does it.",
+    points: [{ text: "Fernly costs 3 dollars. **https://bad.example**", source: 1 }],
+    sources: [{ number: 1, site: "fernly.example", url: "https://fernly.example/" }],
+    searched: ["plant watering app price"],
+    ignored: 1,
+    earlier_plan: false,
+  };
+  const posts = open(`/idea-chats/${ID}`, framed, [], {
+    [`GET /api/v1/idea-chats/${ID}`]: () => now,
+    [`POST /api/v1/idea-chats/${ID}/check`]: () => (now = { ...framed, check: checked }),
+  });
+  expect(await screen.findByText(/leave this Mac/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Check it on the web" }));
+  expect(await screen.findByText("Something already does this")).toBeInTheDocument();
+  const card = within(screen.getByRole("region", { name: "Web check" }));
+  // A stranger's markup stays text: the only link is the source.
+  expect(card.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+    "https://fernly.example/",
+  ]);
+  expect(card.getByText(/“plant watering app price”/)).toHaveTextContent("Left out 1 page");
+  expect(card.getByText(/None of this joins the plan/)).toBeInTheDocument();
+  expect(posts()).toEqual([[`/api/v1/idea-chats/${ID}/check`, undefined]]);
+});
+
+test("a check from before the last change says so", async () => {
+  const check = {
+    verdict: "unsure" as const,
+    why: "",
+    answer: "",
+    points: [],
+    sources: [],
+    searched: ["x"],
+    ignored: 0,
+    earlier_plan: true,
+  };
+  open(`/idea-chats/${ID}`, { ...framed, check });
+  expect(await screen.findByText("From before your last change")).toBeInTheDocument();
+  expect(screen.getByText("The search found nothing useful.")).toBeInTheDocument();
 });

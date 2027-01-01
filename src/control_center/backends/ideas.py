@@ -256,7 +256,7 @@ class SessionIdeas:
             try:
                 self._checks.run(session)
             except NothingToLookUp:
-                raise RefusedError("Spark found nothing in this idea to search for.") from None
+                raise RefusedError("Spark couldn't turn this idea into a search.") from None
             except DaemonRefused as refused:
                 sent = f" It searched for: {'; '.join(refused.sent)}." if refused.sent else ""
                 raise RefusedError(service.MESSAGES.get(refused.code, DOWN) + sent) from None

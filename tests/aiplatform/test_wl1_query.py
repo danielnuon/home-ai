@@ -91,11 +91,20 @@ def test_each_form_passes(wrap: str, form: dict[str, Any], expected: Lookup | No
         ({"query": " a \n b "}, Lookup("search", query="a b")),
         ({"query": "x" * 120}, Lookup("search", query="x" * 120)),
         ({"query": "x"}, Lookup("search", query="x")),
+        ({"when": "recent"}, Lookup("search", query="tide times")),
+        ({"when": "https://x.example/?q=secret"}, Lookup("search", query="tide times")),
     ],
 )
 def test_search_values_that_pass(change: dict[str, Any], expected: Lookup) -> None:
     """Every age, both ends of the length, and blank space made one space."""
     assert query.parse(json.dumps(SEARCH | change)) == expected
+
+
+@pytest.mark.parametrize("left_out", [("when",), ("near_home",), ("when", "near_home")])
+def test_a_search_needs_only_its_words(left_out: tuple[str, ...]) -> None:
+    """What the local model leaves out is any age, and never the home town."""
+    form = {key: value for key, value in SEARCH.items() if key not in left_out}
+    assert query.parse(json.dumps(form)) == Lookup("search", query="tide times")
 
 
 @pytest.mark.parametrize(
@@ -108,13 +117,13 @@ def test_weather_values_that_pass(place: str, days: int) -> None:
 
 
 REFUSED = [
-    *[json.dumps({k: v for k, v in SEARCH.items() if k != key}) for key in SEARCH],
+    *[json.dumps({k: v for k, v in SEARCH.items() if k != key}) for key in ("kind", "query")],
     *[json.dumps({k: v for k, v in WEATHER.items() if k != key}) for key in WEATHER],
     *[json.dumps(form | {"note": 1}) for form in (SEARCH, WEATHER)],
     '{"kind": "page", "url": "x"}',
     '{"kind": "none", "why": "x"}',
     *[json.dumps(SEARCH | {"kind": kind}) for kind in ("weather", "other", None, ["search"])],
-    *[json.dumps(SEARCH | {"when": when}) for when in ("hour", None, ["any"], {})],
+    *[json.dumps(SEARCH | {"when": when}) for when in (5, None, ["any"], {})],
     *[json.dumps(SEARCH | {"near_home": near}) for near in (1, 0, "true", None)],
     *[json.dumps(WEATHER | {"days": days}) for days in (0, 8, -1, True, 1.0, "1", None)],
     '{"kind": "weather", "place": "", "days": NaN}',

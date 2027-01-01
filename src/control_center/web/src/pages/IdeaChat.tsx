@@ -12,6 +12,7 @@ import { useLayout } from "../design/useLayout";
 import { Follow, Sent } from "./ideas/Follow";
 import { Requests } from "./ideas/Requests";
 import { Ask, Framed, Start } from "./ideas/Talk";
+import { WebCheck } from "./ideas/WebCheck";
 import { shortTitle } from "./ideas/words";
 
 const STEPS = ["Idea", "Questions", "Check it", "Build"];
@@ -51,7 +52,7 @@ function Talk({ idea }: { idea: IdeaView }) {
     <>
       <Steps at={at} />
       {idea.state === "asking" && <Ask idea={idea} />}
-      {idea.state === "framed" && <Framed idea={idea} />}
+      {idea.state === "framed" && <Framed idea={idea} webCheck={<WebCheck idea={idea} />} />}
       {idea.state === "confirmed" && <Sent />}
     </>
   );
