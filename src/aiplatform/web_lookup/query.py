@@ -173,3 +173,32 @@ def parse(reply: str) -> Lookup | None:
         return _lookup(_form(reply))
     except (ValueError, RecursionError):
         raise QueryError("the lookup could not be read") from None
+
+
+def parse_written(reply: str) -> Lookup | None:
+    """The lookup in the local model's own reply: :func:`parse`, forgiving two small faults.
+
+    The local model often leaves out ``when`` and ``near_home`` or writes ``"recent"``. In a search,
+    a ``when`` that is missing or is text outside :data:`WHEN` counts as ``"any"``, and a missing
+    ``near_home`` as False, so nothing assumed here can put a word or the home town into a search.
+    The daemon uses :func:`parse`, which forgives nothing.
+
+    Args:
+        reply: Everything the model answered.
+
+    Returns:
+        The checked lookup, or None when there is nothing to look up.
+
+    Raises:
+        QueryError: As in :func:`parse`.
+    """
+    try:
+        form = _form(reply)
+        if form.get("kind") == "search":
+            form.setdefault("near_home", False)
+            when = form.setdefault("when", "any")
+            if isinstance(when, str) and when not in WHEN:
+                form["when"] = "any"
+        return _lookup(form)
+    except (ValueError, RecursionError):
+        raise QueryError("the lookup could not be read") from None

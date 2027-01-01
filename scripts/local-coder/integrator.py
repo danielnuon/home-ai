@@ -424,8 +424,21 @@ def _seeded(path: Path) -> list[bool]:
     One line that can't be read empties the list: it may hold a miss, and without figures the
     brake stays on.
     """
-    results, problems = seeded_review.parse_results(work_items.read_file(path) or "")
-    return [] if problems else seeded_review.brake_results(results)
+    # The browsing report keeps the last valid retry. At the merge boundary we
+    # must see all of them before any conflicting evidence can be discarded.
+    observations: dict[tuple[str, str, str], dict[str, Any]] = {}
+    text = work_items.read_file(path) or ""
+    for number, line in enumerate(text.split("\n"), 1):
+        if not line.strip():
+            continue
+        row, problem = seeded_review._validate_line(line, number)
+        if problem or row is None:
+            return []
+        key = (row["day"], row["seed"], row["model"])
+        first = observations.setdefault(key, row)
+        if first["caught"] != row["caught"] or first["sha"] != row["sha"]:
+            return []
+    return seeded_review.brake_results(sorted(observations.values(), key=lambda r: r["day"]))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

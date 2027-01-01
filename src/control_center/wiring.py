@@ -7,12 +7,15 @@ from typing import cast
 from aiplatform.approval_gate.client import GateClient
 from aiplatform.inference.client import RemoteWorker
 from aiplatform.inference.image_client import ImageClient
+from aiplatform.jobs.guide_docs import GuideLibrary
+from aiplatform.jobs.idea_ask import router_ask
 from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.lead_loop import LoopSettings
-from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_label
+from aiplatform.pipeline_engine.local import LocalOptions, build_local, model_label, web_rounds
 from aiplatform.pipeline_engine.standin import StandInOptions, build_standin
 from control_center.backends.build_report import build_report
 from control_center.backends.engine.chat import EngineLeadChat
+from control_center.backends.engine.guide import EngineGuide
 from control_center.backends.engine.maintenance import EngineMaintenance
 from control_center.backends.engine.memory import EngineMemory
 from control_center.backends.engine.status import EngineStatus
@@ -138,7 +141,9 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         endpoints = local.endpoints
         status = EngineStatus(world, local)
         if live:
-            ideas = live_ideas(local.router, live_vault, data_dir, outbox.request)
+            ideas = live_ideas(
+                local.router, live_vault, data_dir, outbox.request, web_rounds(local.router)
+            )
             worker = cast(RemoteWorker, local.router.worker)
             media = LiveMedia(ImageClient(worker.token, worker.port))
     pipeline: PipelineEngine = MockPipelineEngine(world)
@@ -155,6 +160,20 @@ def build_mock_backends(  # noqa: PLR0913 -- one switch for each part of the Mac
         # with __getattr__, which mypy cannot follow.
         pipeline = cast(PipelineEngine, EngineWork(pipeline, endpoints))
         pipeline = cast(PipelineEngine, EngineMaintenance(pipeline, endpoints))
+        if engine == "local":
+            _guide_root = (
+                Path("/opt/aiplatform/current/src")
+                if Path("/opt/aiplatform/current/src").is_dir()
+                else Path(__file__).resolve().parent.parent.parent
+            )
+            pipeline = cast(
+                PipelineEngine,
+                EngineGuide(
+                    pipeline,
+                    GuideLibrary(_guide_root),
+                    router_ask(local.router, "Wayfinder"),
+                ),
+            )
         memory = EngineMemory(endpoints, bus)
     backends = Backends(
         gate=gate,

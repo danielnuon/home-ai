@@ -2511,6 +2511,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/guide/page": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Guide Page Facts
+     * @description What the page on screen is for, whether it is built, and what waits for the Owner there.
+     */
+    get: operations["guide_page_facts_api_v1_guide_page_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/guide/ask": {
     parameters: {
       query?: never;
@@ -3929,6 +3949,28 @@ export interface paths {
      * @description Say what to change in a framed idea; the planner frames it again. 409 unless framed.
      */
     post: operations["revise_idea_api_v1_idea_chats__idea_id__revise_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/idea-chats/{idea_id}/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Check Idea
+     * @description Look the idea up on the web for what exists already; 409 unless it is framed.
+     *
+     *     Sends search words off the Mac.
+     */
+    post: operations["check_idea_api_v1_idea_chats__idea_id__check_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6050,6 +6092,41 @@ export interface components {
       sources: components["schemas"]["GuideSource"][];
     };
     /**
+     * GuidePage
+     * @description What is true about one page now, shown when Wayfinder opens over it (spec v2 §14).
+     *
+     *     `status` is the page's build state and `missing` names what a partly built one still lacks.
+     *     `waits` says how much waits for the Owner there; None when Brain keeps no count for the page.
+     *     `can_ask` is False while questions have no model behind them, so the panel shows only facts.
+     */
+    GuidePage: {
+      /** Page */
+      page: string;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "built" | "partial" | "not_built";
+      /** About */
+      about: string;
+      /**
+       * Missing
+       * @default
+       */
+      missing: string;
+      /** Can */
+      can: string[];
+      /** Waits */
+      waits: string | null;
+      /**
+       * Can Ask
+       * @default true
+       */
+      can_ask: boolean;
+    };
+    /**
      * GuideQuestion
      * @description A question for Wayfinder from the Guide panel, with the page it was asked on (spec 14.8).
      *
@@ -6168,6 +6245,32 @@ export interface components {
       thread_id: string | null;
     };
     /**
+     * IdeaCheckView
+     * @description What the web says about an idea. The Owner judges it: the local model can't yet (§24.3).
+     *
+     *     For the Owner's eyes only: none of it goes into the plan or the request.
+     */
+    IdeaCheckView: {
+      /** Points */
+      points: components["schemas"]["IdeaPoint"][];
+      /** Sources */
+      sources: components["schemas"]["IdeaSource"][];
+      /** Searched */
+      searched: string[];
+      /** Ignored */
+      ignored: number;
+      /**
+       * Unread
+       * @default false
+       */
+      unread: boolean;
+      /**
+       * Earlier Plan
+       * @default false
+       */
+      earlier_plan: boolean;
+    };
+    /**
      * IdeaDraft
      * @description A new idea, or an edit to one: its title and the Owner's description (spec 16.1).
      */
@@ -6189,6 +6292,16 @@ export interface components {
       ideas: components["schemas"]["IdeaRow"][];
     };
     /**
+     * IdeaPoint
+     * @description One thing found on the web, with the number of its source.
+     */
+    IdeaPoint: {
+      /** Text */
+      text: string;
+      /** Source */
+      source: number;
+    };
+    /**
      * IdeaRow
      * @description One conversation in the list: enough to recognise it and see what it waits for.
      */
@@ -6202,6 +6315,18 @@ export interface components {
        * @enum {string}
        */
       state: "asking" | "framed" | "confirmed";
+    };
+    /**
+     * IdeaSource
+     * @description Where points came from. The page's title is left out: its author chose it.
+     */
+    IdeaSource: {
+      /** Number */
+      number: number;
+      /** Site */
+      site: string;
+      /** Url */
+      url: string;
     };
     /**
      * IdeaText
@@ -6259,6 +6384,7 @@ export interface components {
        * @default
        */
       request_rel: string;
+      check: components["schemas"]["IdeaCheckView"] | null;
     };
     /**
      * ImpactLine
@@ -14741,6 +14867,42 @@ export interface operations {
       };
     };
   };
+  guide_page_facts_api_v1_guide_page_get: {
+    parameters: {
+      query?: {
+        path?: string;
+      };
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path?: never;
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GuidePage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   guide_ask_api_v1_guide_ask_post: {
     parameters: {
       query?: never;
@@ -17345,6 +17507,42 @@ export interface operations {
         "application/json": components["schemas"]["IdeaText"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdeaView"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  check_idea_api_v1_idea_chats__idea_id__check_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "Tailscale-User-Login"?: string | null;
+        "X-CSRF-Token"?: string | null;
+      };
+      path: {
+        idea_id: string;
+      };
+      cookie?: {
+        brain_session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {

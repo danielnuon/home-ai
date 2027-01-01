@@ -71,8 +71,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   hid it. The route bodies, page and SessionIdeas adapter are ready (ia1, ia2), including the list
   and revisions. On the installed Brain the chat now runs on the local model, saves its notes
   through the vault service and hands confirmed requests to the outbox (`rfi5`), one change at a
-  time. The page stays closed until a real run on the Mac has been read (`scripts/idea_trial.py`)
-  and a desk install has made the outbox folder.
+  time. The page is open in the installed Brain. Left: one small real idea, from New work to a
+  request.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
 - Nothing repairs `main` when its checks fail. The parts are in: reading `main`'s history and the
@@ -84,9 +84,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Today shows queue alerts that need the Owner. The queue publishes the rows (`at1`, `at2`, `at2t`).
   Brain reads them through `queue_alerts.py` and keeps acknowledgements and four-hour snoozes
   across restarts (`at3`, `at4`). These actions leave the queue unchanged.
-- The queue adds up its numbers for the tuning stage once a week (`wn1` to `wn3`,
-  `weekly_numbers.py`): attempts, time, waiting work, personas and repairs of `main`. A rolled-back install now names the check that failed (`ap1`).
-  `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
+- When the supervisor stops, `weekly_numbers.py` writes a JSON file and a short report at
+  most once per completed week (wn1 through wn4). The report includes how many known defects
+  the latest reviewer model caught. A rolled-back install names the check that failed (ap1).
 - Finance shows the filed months as monthly recaps, a full-screen story per month with the plain
   report behind its last card (`mr1` to `mr3`, `rc1` to `rc4`; `personal/recap.py`,
   `pages/finance/Recaps.tsx`). A card is left out when the statements can't back it. Neither
@@ -154,6 +154,7 @@ worker renews its offline copy of the app on every online visit.
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
   one to eight workers (two-worker default; the supervisor rereads `queue/workers` without
   restarting (ac1)). The queue pushes `local/<id>` branches for review.
+  Before a retry the sandbox keeps original copies of regular files under the allowed relative paths, skips symbolic links and leaves existing copies alone.
   Brain's Jobs page shows agent slots and what set them (Manual, Command line or Default) from a fresh report.
   Observed is when the supervisor first saw this combination.
   A stale report omits the setting.
@@ -311,7 +312,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
 - **Proactive Atlas** (decision 265, spec v2 §15): mostly not built, and it waits for the first
-  working version. Written, but not joined to anything yet: the candidate rules (ag5),
+  working version. Written, but not joined to anything yet:
+  the private suggestion store (ag1), the value and note text checks (ag2),
+  the candidate rules (ag5),
   the selection of up to 20 notes across rules per turn (ag6), the gate's
   `vault.apply` for the vault service only (ag7) and the times to look (ag15, ag15b).
   The job still needs wiring. Atlas may look and suggest; every change needs an approval
@@ -333,16 +336,38 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   menu for these, and until cl7 temporary chats are still not deleted after their 24 hours.
 - **Short messages on a phone** ("Archived", with Undo) had been landing below the screen since
   PR 301, on every page. They are above the bar again.
+- **Spark** (decision 276, spec v2 §24): speaks in chat from its own persona file and may look things
+  up on the web there, under the same rules as Atlas. A written-down idea has "Check it on the web":
+  what exists and what it costs, for the Owner to judge. What it finds is only shown, never put in
+  the plan. Searches that the local model words loosely are now read, for Atlas too. Left: install it,
+  then one live lookup by Spark and one live check.
 - **Files in chat** (decision 273, spec v2 §21): PDF, text, Markdown and CSV files attached to a
   message, read by a model call without tools. Taking the text out (`af1`), the reader (`af2`) and
   the store (`af3`, `file_box.py`) are in; nothing calls them yet. Queue tasks `af4` to `af7`
   connect them, and the "+" menu in Brain comes after those. Photos wait for a model that can see.
-- **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
+- **Tools compared with Claude, Codex and Gemini** (decision 274, spec v2 §22): every chat
+  turn now carries the date and the Owner's saved notes (pinned ones and those that fit the message;
+  none in a temporary chat or while memory is paused). The calculator and the search of past chats
+  are built and not yet offered: queue task `tg5` does that, and both then need the desk step that
+  copies `policy.yaml`. The coding sandbox gets Node and
+  `web-check`, so front-end tasks are checked where they are written; it works once the image is
+  rebuilt on the Mac. Reading a file word for word (§21.5) and the calendar have no tasks yet.
+- **Wayfinder on every page** (decision 275, spec v2 §23): its button is in the bar at the bottom on
+  a phone and in the corner at the desk, and an open chat has it in its header. The panel opens with
+  what the page is for, what can be done there, whether it is built and what waits for the Owner
+  (`GET /guide/page`, `guide_pages.py`), without the model. Typed questions go to
+  the resident model with passages from the platform's documents (`backends/engine/guide.py`, rfw3,
+  rfw5). Not yet tried in the installed Brain. `rfw6` and `rfw7` will give the answers the same
+  facts and Wayfinder's persona; until then they use the short built-in prompt.
+- **Foreman, Custodian and Wayfinder have personas** (decision 275, spec v2 §23): in chat they now
+  speak from `gov-3-foreman`, `mnt-1-custodian` and `gov-6-wayfinder`, tried on the resident model.
+  Their tools in chat didn't change. Not yet looked at in the installed Brain.
+- **An open chat** (decision 270): on a phone the tab bar and search step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.
   The page is built. The engine returns stored steps under the reply (cs1 to cs3), and Brain can
   read them.
-  Live progress as tools run still awaits cs4. "Save for after" stays hidden until `sa1` to `sa3`
+  Tool calls show while they run (cs4). "Save for after" stays hidden until `sa1` to `sa3`
   are in (`later.py`). Not yet looked at in the
   installed Brain.
 - **Numbers on the Jobs page**: checked against the queue's own records on 2026-12-24: "Per try"
@@ -362,6 +387,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   bug once a day and only for the newest model (se7). All 15 bugs were built with real Git; no
   night has run yet. Each integrator pass reads the figures for the brake from that file; without
   it, or with a line that can't be read, the brake stays on.
+  The merge check rejects duplicate JSON keys and conflicting outcomes or commits for the same
+  bug, day and model. The weekly report withholds a conflicting rate. This does not enable R1
+  merging.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the
@@ -371,8 +399,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The lookup loop (wl16) limits searches and opened pages and keeps page text out of later search requests.
   What may leave the Mac is decided by the lookup service (wl7), and Atlas's tool reads only what the
   Owner typed (wl9). The tool is connected to chat (`wl10` to `wl12`): one lookup a message, only
-  reading tools after it, sources under the reply and no link a page chose. Atlas isn't offered it on
-  the Mac until the desk step, because the installed policy doesn't name it yet.
+  reading tools after it, sources under the reply and no link a page chose. It has been switched on on
+  the Mac since 2026-12-31.
   The service that reaches the web is `com.aiplatform.web-lookup` (`wl13`), on the proxy's account.
   It searches up to three times and opens up to three pages per question, through Tavily without an
   account (the Owner's choice). Left: the desk step in the
@@ -456,9 +484,8 @@ answers "not built, and no phase of the plan builds it yet". Scheduling one move
 
 - Approvals: allowing a recipient from a card; showing a card's stored message.
 - System: running a health check, ending pool mode. The hardware card on System and the compact
-  Jobs view are ready for the Mac mini's watchdog sample, and say "Hardware readings unavailable"
-  until the watchdog change that takes it is merged. Overall CPU is measured between two samples.
-  GPU is device utilization when available. Unified memory is an estimate from active, wired and
+  Jobs view use the Mac mini's watchdog sample. Overall CPU is measured between two samples. GPU
+  is device utilization when available. Unified memory is an estimate from active, wired and
   compressed pages. Missing readings stay unknown and readings more than 90 seconds old are
   hidden. Memory zones, lanes, CPU shares and the model-time floor are not measured.
 - Services: the service log viewer (v1 R-53).

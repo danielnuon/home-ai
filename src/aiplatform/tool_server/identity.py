@@ -31,7 +31,7 @@ class Profile:
 
 _READ = frozenset({"fs.read", "fs.list", "fs.search", "git.status", "git.diff", "git.log"})
 _PLATFORM = frozenset(
-    {"platform.describe", "platform.status", "directory.search", "directory.profile"}
+    {"platform.describe", "platform.status", "directory.search", "directory.profile", "calc.run"}
 )
 _PERSONAL = frozenset(
     {
@@ -63,6 +63,7 @@ _LEAD = frozenset(
         "notify.owner",
         "gate.request",
         "cost.status",
+        "calc.run",
         "work.route",
         "work.handoff",
         "work.propose_resolution",
@@ -71,10 +72,12 @@ _LEAD = frozenset(
 )
 
 PROFILES: dict[str, Profile] = {
-    "P01": Profile("P01", _PERSONAL | _LEAD | _PLATFORM | {"calendar.invite", "web.lookup"}),
+    "P01": Profile(
+        "P01", _PERSONAL | _LEAD | _PLATFORM | {"calendar.invite", "web.lookup", "chats.search"}
+    ),
     "P02": Profile(
         "P02",
-        _READ | _WRITE | _LEAD | {"web.research", "docs.create"},
+        _READ | _WRITE | _LEAD | {"web.research", "web.lookup", "docs.create"},
         frozenset({"none", "research"}),
         ("**",),
     ),

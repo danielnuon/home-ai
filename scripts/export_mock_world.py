@@ -52,6 +52,7 @@ from control_center.backends.mock.fixtures import threads as thread_fixtures
 from control_center.backends.mock.threads import BLOCKED_WORDS, STATE_ORDER, WAITING_WORDS
 from control_center.backends.mock.world import build_world
 from control_center.events import EventBus
+from control_center.guide_pages import PAGES
 from control_center.routes.build_progress import load_build_progress
 from control_center.today import NEEDS_YOU_SHOWN, TEAM_SHOWN
 
@@ -219,6 +220,10 @@ def fixtures() -> dict[str, Any]:
         "intake_stage": {
             "stages": dump(work.stage_rail(0)),
             "label": work.phase_label(0, "D0 intake"),
+        },
+        "guide_about": {
+            path: {"name": page.name, "about": page.purpose, "can": list(page.can)}
+            for path, page in PAGES.items()
         },
         "guide_pages": {page: dump(list(said)) for page, said in shell.GUIDE_PAGES.items()},
         "guide_fallback": shell.GUIDE_FALLBACK,

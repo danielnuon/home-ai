@@ -23,12 +23,13 @@ from aiplatform.pipeline_engine.lead_loop import (
     CHAT_RULES,
     LoopSettings,
     TurnRequest,
+    lead_prompt,
     role_prompt,
 )
 from aiplatform.pipeline_engine.model import ModelReply, Prompt, StandInModel, template_problems
 from aiplatform.pipeline_engine.standin import POLICY_TEMPLATE, StandInEngine, StandInOptions
 from aiplatform.pipeline_engine.standin import build_standin as build
-from aiplatform.pipeline_engine.tools import LEAD_TOOLS, LEADS, identity_for
+from aiplatform.pipeline_engine.tools import LEAD_TOOLS, LEADS, Lead, identity_for
 from aiplatform.policy import load_policy
 
 UID = os.getuid()
@@ -493,14 +494,19 @@ def test_atlas_speaks_from_its_persona_file() -> None:
 
 
 def test_a_lead_without_a_persona_keeps_the_built_in_prompt() -> None:
-    """Only Atlas has moved to its file; the other leads are unchanged."""
-    e = engine()
-    chat(e, "Good morning", lead="spark")
-
-    assert isinstance(e.words, StandInModel)
-    prompt = e.words.prompts[-1].role_prompt
-    assert prompt == role_prompt("Spark", "Ideation Lead")
+    """A lead whose line names no file still gets the short prompt with the shared rules."""
+    prompt = lead_prompt(Lead("new", "New", "Trial Lead", "P05"))
+    assert prompt == role_prompt("New", "Trial Lead")
     assert prompt.endswith(QUALITY_RULES)
+
+
+def test_spark_speaks_from_its_persona() -> None:
+    """Its file, the shared rules and the chat rules, in that order."""
+    e = engine(settings=LoopSettings(persona_dir=REPO_DIR))
+    chat(e, "I have an idea", lead="spark")
+    persona = load_persona(REPO_DIR / "idea-1-spark.md")
+    assert e.words.prompts[-1].role_prompt == f"{persona.prompt}\n\n{CHAT_RULES}"
+    assert persona.prompt.endswith(QUALITY_RULES)
 
 
 @pytest.mark.parametrize("content", [None, "no front matter"])

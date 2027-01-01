@@ -77,6 +77,20 @@ def model_label(lock: lockfile.ModelsLock) -> str:
     return name
 
 
+def web_rounds(router: Router, socket: Path = SOCKET) -> Rounds:
+    """The steps of a web lookup, on the local model and the lookup daemon.
+
+    Args:
+        router: The engine's router; its role table must hold :data:`WEB_ROLES`.
+        socket: The daemon's socket.
+
+    Returns:
+        The steps. Nothing is asked of the daemon until they run.
+    """
+    write, read = router_ask(router, WRITER_ROLE), router_ask(router, READER_ROLE)
+    return Rounds(write, read, lambda request: ipc.call(socket, request, timeout=TIMEOUT_S))
+
+
 def lead_web(store: WorkStore, router: Router, socket: Path) -> LeadWeb:
     """The web lookup tool, on the local model and the lookup daemon.
 
@@ -86,11 +100,9 @@ def lead_web(store: WorkStore, router: Router, socket: Path) -> LeadWeb:
         socket: The daemon's socket.
 
     Returns:
-        The tool. Nothing is asked of the daemon until Atlas calls it.
+        The tool. Nothing is asked of the daemon until a lead calls it.
     """
-    write, read = router_ask(router, WRITER_ROLE), router_ask(router, READER_ROLE)
-    rounds = Rounds(write, read, lambda request: ipc.call(socket, request, timeout=TIMEOUT_S))
-    return LeadWeb(store, rounds, date.today)
+    return LeadWeb(store, web_rounds(router, socket), date.today)
 
 
 def build_local(opts: LocalOptions) -> EngineParts:

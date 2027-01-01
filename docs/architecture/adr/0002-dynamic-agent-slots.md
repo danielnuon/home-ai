@@ -46,7 +46,7 @@ stays there.
 | Quality | pass rate within 5 points of the 4-agent baseline (not of the step below, which would let it drift down) | `metrics.jsonl` result, first attempts only |
 | Speed per agent | median decode speed per stream at least 15 tokens/s | decode_ms and tokens_out per attempt |
 | Owner chat | first word of a reply within 3 s | not measured yet (to add: worker logs time to first token for interactive calls) |
-| Memory | no pressure warning, no swap growth, no sandbox killed for memory | `occupancy.jsonl` pressure_level and swap_used_mb (ms3, ms4); exit 137 not recorded yet |
+| Memory | no pressure warning, no swap growth of more than 256 MB in the window (changed 2026-12-31; it was any growth), no sandbox killed for memory | `occupancy.jsonl` pressure_level and swap_used_mb (ms3, ms4); exit 137 not recorded yet |
 
 Live pass rate and tasks per hour depend heavily on the task mix: on 2026-12-23 and 24 the pass
 rate ranged from 41% to 88% across windows at similar counts. So the quality and work targets

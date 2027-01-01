@@ -202,6 +202,7 @@ def assemble(core: Core, opts: StandInOptions) -> EngineParts:
         iso,
     )
     endpoints.serve(memory.ops())
+    loop.saved_notes = memory.for_chat
     work_items = WorkItems(store.conn, clock, store.lock)
     endpoints.serve(WorkItemOps(work_items, store.lock, audit).ops())
     register = sqlite3.connect(opts.db_path, check_same_thread=False, isolation_level=None)

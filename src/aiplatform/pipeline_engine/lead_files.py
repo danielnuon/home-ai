@@ -23,6 +23,8 @@ STEP = "files.read"
 READER_ROLE = "file-reader"
 """The model role, of the EXTRACT family, so it doesn't think out loud."""
 AFTER_FILES = (
+    "calc.run",
+    "chats.search",
     "cost.status",
     "directory.profile",
     "directory.search",

@@ -79,7 +79,8 @@ export function Start() {
         {start.busy ? "Spark is thinking…" : "Start"}
       </button>
       <p className="muted small">
-        <Lock size={13} aria-hidden="true" /> Stays on this Mac. Nothing is built until you say so.
+        <Lock size={13} aria-hidden="true" /> Stays on this Mac unless you ask Spark to check the
+        web. Nothing is built until you say so.
       </p>
     </form>
   );
@@ -242,7 +243,7 @@ function CheckIt({ idea }: { idea: IdeaView }) {
 }
 
 /** The idea as Spark wrote it down. */
-export function Framed({ idea }: { idea: IdeaView }) {
+export function Framed({ idea, webCheck }: { idea: IdeaView; webCheck: ReactNode }) {
   return (
     <>
       <article className="card idea-form">
@@ -254,6 +255,7 @@ export function Framed({ idea }: { idea: IdeaView }) {
           </Link>
         )}
       </article>
+      {webCheck}
       <CheckIt key={idea.turns.length} idea={idea} />
       <Earlier idea={idea} />
     </>

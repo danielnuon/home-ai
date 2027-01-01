@@ -30,6 +30,7 @@ import { Swap } from "../components/Reflow";
 import { StatusText } from "../design/status";
 import { useLayout } from "../design/useLayout";
 import { scroller } from "../shell/scroll";
+import { ChatWayfinder } from "../shell/Guide";
 import { useBack } from "../shell/trail";
 import { useAnswerAloud } from "../speech/answer";
 import { Composer, OnTheScreen } from "./chat/Composer";
@@ -213,6 +214,7 @@ function ChatHead({
       )}
       <ChatTitle thread={thread} />
       {thread && !phone && <StatusText value={THREAD_STATE[thread.state]} className="small" />}
+      {phone && <ChatWayfinder />}
       {thread && <ChatMenu thread={thread} control={control} actions={actions} />}
       {sheet}
     </header>

@@ -9,28 +9,61 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import cast
+from urllib.parse import urlsplit
 
 from aiplatform.jobs import idea_chat
+from aiplatform.jobs.idea_check import IdeaCheck, IdeaChecks, plan_digest
 from aiplatform.jobs.idea_sessions import IdeaSession, IdeaSessions, idea_title
+from aiplatform.pipeline_engine.lead_web import DOWN
+from aiplatform.web_lookup import service
+from aiplatform.web_lookup.rounds import DaemonRefused, NothingToLookUp
 from control_center.backends.errors import ConflictError, NotFoundError, RefusedError
 from control_center.contract import ideas as contract
 from control_center.contract.ideas import (
+    IdeaCheckView,
     IdeaList,
+    IdeaPoint,
     IdeaRole,
+    IdeaSource,
     IdeaState,
     IdeaTurnView,
     IdeaView,
 )
 
 
-def to_view(session: IdeaSession) -> IdeaView:
+def check_view(check: IdeaCheck, framed: str) -> IdeaCheckView:
+    """What the Owner sees of a check of the plan ``framed``, or of an earlier one.
+
+    Args:
+        check: The stored check.
+        framed: The present plan.
+
+    Returns:
+        The view.
+    """
+    sites = [(urlsplit(url).hostname or "").removeprefix("www.") for url in check.urls]
+    return IdeaCheckView(
+        points=[IdeaPoint(text=text, source=source) for text, source in check.points],
+        sources=[
+            IdeaSource(number=number, site=site, url=url)
+            for number, (site, url) in enumerate(zip(sites, check.urls, strict=True), start=1)
+        ],
+        searched=list(check.searched),
+        ignored=check.ignored,
+        unread=check.unread,
+        earlier_plan=check.plan != plan_digest(framed),
+    )
+
+
+def to_view(session: IdeaSession, check: IdeaCheck | None = None) -> IdeaView:
     """The view of one session.
 
     ``IdeaView(id, idea, state, turns=[IdeaTurnView(role, text) ...], rounds_left=
-    idea_chat.rounds_left(session.turns), framed, note_rel, request_rel)``.
+    idea_chat.rounds_left(session.turns), framed, note_rel, request_rel, check)``.
 
     Args:
         session: The stored session.
+        check: Its last web check.
 
     Returns:
         The view.
@@ -45,6 +78,7 @@ def to_view(session: IdeaSession) -> IdeaView:
         framed=session.framed,
         note_rel=session.note_rel,
         request_rel=session.request_rel,
+        check=check_view(check, session.framed) if check else None,
     )
 
 
@@ -65,13 +99,15 @@ class SessionIdeas:
     ``ConflictError``. Reading is never held up.
     """
 
-    def __init__(self, sessions: IdeaSessions) -> None:
+    def __init__(self, sessions: IdeaSessions, checks: IdeaChecks | None = None) -> None:
         """Keep the session store.
 
         Args:
             sessions: The wired state machine.
+            checks: The web checks; None where there is no web.
         """
         self._sessions = sessions
+        self._checks = checks
         self._changing = threading.Lock()
 
     @contextmanager
@@ -83,6 +119,10 @@ class SessionIdeas:
             yield
         finally:
             self._changing.release()
+
+    def _view(self, session: IdeaSession) -> IdeaView:
+        """The session with its last web check."""
+        return to_view(session, self._checks.get(session.id) if self._checks else None)
 
     def _stored(self, idea_id: str) -> IdeaSession:
         """The stored session; a damaged file is a plain message, not a crash.
@@ -129,7 +169,7 @@ class SessionIdeas:
                 session = self._sessions.revise(idea_id, text)
             except ValueError:
                 raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-            return to_view(session)
+            return self._view(session)
 
     def start(self, text: str) -> IdeaView:
         """Open a conversation."""
@@ -142,7 +182,7 @@ class SessionIdeas:
                 raise NotFoundError("No such idea.") from None
             except ValueError:
                 raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-            return to_view(session)
+            return self._view(session)
 
     def get(self, idea_id: str) -> IdeaView:
         """One conversation."""
@@ -150,7 +190,7 @@ class SessionIdeas:
             session = self._stored(idea_id)
         except KeyError:
             raise NotFoundError("No such idea.") from None
-        return to_view(session)
+        return self._view(session)
 
     def answer(self, idea_id: str, text: str) -> IdeaView:
         """Add an answer."""
@@ -167,7 +207,7 @@ class SessionIdeas:
                 session = self._sessions.answer(idea_id, text)
             except ValueError:
                 raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-            return to_view(session)
+            return self._view(session)
 
     def frame(self, idea_id: str) -> IdeaView:
         """Frame now."""
@@ -182,7 +222,7 @@ class SessionIdeas:
                 session = self._sessions.frame(idea_id)
             except ValueError:
                 raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-            return to_view(session)
+            return self._view(session)
 
     def confirm(self, idea_id: str) -> IdeaView:
         """Write the request."""
@@ -197,4 +237,26 @@ class SessionIdeas:
                 session = self._sessions.confirm(idea_id)
             except ValueError:
                 raise RefusedError("The planner's reply couldn't be read. Try again.") from None
-            return to_view(session)
+            return self._view(session)
+
+    def check(self, idea_id: str) -> IdeaView:
+        """Look the idea up on the web. A refusal says what was sent, if anything was."""
+        with self._one_change():
+            try:
+                session = self._stored(idea_id)
+            except KeyError:
+                raise NotFoundError("No such idea.") from None
+            if session.state != "framed":
+                raise ConflictError("session is not framed")
+            if self._checks is None:
+                raise ConflictError(service.MESSAGES["off"])
+            try:
+                self._checks.run(session)
+            except NothingToLookUp:
+                raise RefusedError("Spark couldn't turn this idea into a search.") from None
+            except DaemonRefused as refused:
+                sent = f" It searched for: {'; '.join(refused.sent)}." if refused.sent else ""
+                raise RefusedError(service.MESSAGES.get(refused.code, DOWN) + sent) from None
+            except Exception:  # noqa: BLE001 the local model stopped; its error may quote text
+                raise RefusedError("Spark couldn't finish the check. Try again.") from None
+            return self._view(session)

@@ -12,6 +12,7 @@ from aiplatform.inference.engine import Token
 from aiplatform.inference.router import Payload, Request, Router
 from aiplatform.tool_server.identity import DataClass
 from aiplatform.vault.layout import class_dir
+from aiplatform.web_lookup.rounds import Rounds
 from control_center import wiring
 from control_center.backends.errors import ConflictError
 from control_center.backends.ideas import SessionIdeas
@@ -169,7 +170,8 @@ def test_only_the_installed_local_engine_gets_the_real_chat(
     assert isinstance(backends.media, LiveMedia)
     assert (backends.media._client._token, backends.media._client._port) == ("made-up", 9)
     assert isinstance(backends.vault, AivaultVault) and backends.vault.path == socket
-    ((got_router, got_vault, got_dir, got_request),) = seen
+    ((got_router, got_vault, got_dir, got_request, got_rounds),) = seen
     assert (got_router, got_dir) == (router, tmp_path)
+    assert isinstance(got_rounds, Rounds)
     assert got_vault is backends.vault
     assert got_request.__self__ is backends.requests._outbox  # type: ignore[attr-defined]

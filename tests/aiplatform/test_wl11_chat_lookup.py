@@ -43,7 +43,7 @@ RESULT = {
 FOOT = (
     "\n\nLooked up: “tide times”"
     f"\n\nSources: [1 example.org]({SOURCE})"
-    "\n\nLeft out 1 page that tried to give Atlas orders."
+    "\n\nLeft out 1 page that tried to give orders."
 )
 READ = {
     "answer": "High at noon.",
@@ -116,7 +116,7 @@ def words(text: str, **more: Any) -> ModelReply:
 # Who has the tool
 
 
-def test_only_atlas_is_offered_it_and_only_when_it_is_there() -> None:
+def test_only_atlas_and_spark_are_offered_it_and_only_when_it_is_there() -> None:
     """The other leads never see it; without a handler nobody does."""
     engine = build_standin(StandInOptions())
     for lead, there in [(name, there) for there in (False, True) for name in LEADS]:
@@ -127,7 +127,7 @@ def test_only_atlas_is_offered_it_and_only_when_it_is_there() -> None:
         session = engine.store.session(engine.store.lead_session(thread["id"], "full", "web")["id"])
         assert session is not None
         offered = engine.tools.tools_for(identity_for(LEADS[lead], session, thread))
-        assert (TOOL in offered) == (there and lead == "atlas"), lead
+        assert (TOOL in offered) == (there and lead in ("atlas", "spark")), lead
 
 
 def test_the_policy_refuses_restricted_work_and_every_other_profile() -> None:
@@ -137,9 +137,13 @@ def test_the_policy_refuses_restricted_work_and_every_other_profile() -> None:
     def verdict(profile: str, **more: Any) -> str:
         return engine.decide(Identity("a", profile, "t", **more), TOOL, {}).verdict.value
 
-    assert {p: verdict(p) for p in PROFILES if verdict(p) != "deny"} == {"P01": "allow"}
-    assert verdict("P01", workspace_class=DataClass.RESTRICTED) == "deny"
-    assert verdict("P01", seen_restricted=True) == "deny"
+    assert {p: verdict(p) for p in PROFILES if verdict(p) != "deny"} == {
+        "P01": "allow",
+        "P02": "allow",
+    }
+    for profile in ("P01", "P02"):
+        assert verdict(profile, workspace_class=DataClass.RESTRICTED) == "deny"
+        assert verdict(profile, seen_restricted=True) == "deny"
 
 
 def test_the_lookup_profile_reaches_three_hosts_and_no_agent_has_it() -> None:

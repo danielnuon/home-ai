@@ -145,6 +145,14 @@ class MemoryOps:
             if now >= datetime.fromisoformat(self._undo_until(row)):
                 del self._forgotten[item_id]
 
+    def for_chat(self, thread: dict[str, Any]) -> list[dict[str, Any]]:
+        """Active owner memory items for a chat thread."""
+        with self._lock:
+            if self._paused or thread.get("temporary"):
+                return []
+            self._expire()
+            return self.memory.items(status="active", scope="owner")
+
     # Changes
 
     def _run(self, change: Callable[[], object]) -> Json:

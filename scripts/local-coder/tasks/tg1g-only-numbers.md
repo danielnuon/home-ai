@@ -112,3 +112,5 @@ Only the listed paths. Change nothing else in them.
 
 ## Done when
 All checks pass.
+
+Note: `src/aiplatform/pipeline_engine/calc.py` is already on your base branch (from tg1-calc and tg1-f1). Edit that file. Do not create a new one.

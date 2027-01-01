@@ -106,6 +106,7 @@ const GET: Record<string, Handler> = {
   "/finance/:who/sources/:figure": (w, c) => records.figureSources(w, p(c, "who"), p(c, "figure")),
   "/domains/:id": (w, c) => records.domainDetail(w, p(c, "id")),
   "/setup": (w) => Object.values(w.setup),
+  "/guide/page": (w, c) => shell.guidePage(w, c.query.get("path") ?? "/"),
   "/search": (w, c) => engine.search(w, c.query.get("q") ?? ""),
   "/chat/:id": (w, c) => chat.chatThread(w, p(c, "id"), c.query.get("thread")),
   "/memory": (w) => memory.memoryOverview(w),
@@ -310,6 +311,7 @@ const POST: Record<string, Handler> = {
   "/idea-chats/:id/answer": (_w, c) => ideas.answerIdea(p(c, "id"), str(c.body.text)),
   "/idea-chats/:id/frame": (_w, c) => ideas.frameIdea(p(c, "id")),
   "/idea-chats/:id/revise": (_w, c) => ideas.reviseIdea(p(c, "id"), str(c.body.text)),
+  "/idea-chats/:id/check": (_w, c) => ideas.checkIdea(p(c, "id")),
   "/idea-chats/:id/confirm": (_w, c) => ideas.confirmIdea(p(c, "id")),
   "/requests/:id/approve": (_w, c) => {
     ideas.approveRequest(p(c, "id"), str(c.body.digest));

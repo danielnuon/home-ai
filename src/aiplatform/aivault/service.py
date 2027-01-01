@@ -186,6 +186,11 @@ def _hidden_edit(root: Path, cls: DataClass, edit: changes.Edit) -> bool:
     return any(_hidden_text(cls, edit.rel, text) for text in (edit.before, edit.after, today))
 
 
+def _how(edit: changes.Edit) -> str:
+    """What an edit did to its note."""
+    return "added" if edit.before is None else "removed" if edit.after is None else "changed"
+
+
 def _changed_notes(root: Path, found: list[changes.Change]) -> list[list[Json]]:
     """For each change, newest first, which notes it touched and how, never their text.
 
@@ -202,11 +207,9 @@ def _changed_notes(root: Path, found: list[changes.Change]) -> list[list[Json]]:
         )
         if hide:
             hidden |= paths
-        rows: list[Json] = []
-        for edit in change.edits:
-            how = "added" if edit.before is None else "removed" if edit.after is None else "changed"
-            rows.append({"rel": "" if hide else edit.rel, "change": how})
-        answer.append(rows)
+        answer.append(
+            [{"rel": "" if hide else edit.rel, "change": _how(edit)} for edit in change.edits]
+        )
     return answer
 
 
@@ -413,6 +416,9 @@ class VaultService:
                 "brain.capture": self.brain_capture,
                 "brain.idea": self.brain_idea,
                 "brain.changes": self.brain_changes,
+                "brain.change": self.brain_change,
+                "brain.undo": self.brain_undo,
+                "brain.forget": self.brain_forget,
             },
             self.tools_uid: {
                 "job.read": self.job_read,
@@ -442,7 +448,12 @@ class VaultService:
     def _audit(self, uid: int, op: str, request: Json, answer: Json) -> None:
         """One audit line per job op and capture: class and path, never content or queries."""
         path = next(
-            (v for k in ("rel", "name", "folder") if isinstance(v := request.get(k), str)), ""
+            (
+                v
+                for k in ("rel", "name", "folder", "change")
+                if isinstance(v := request.get(k), str)
+            ),
+            "",
         )
         self.audit(
             {
@@ -671,6 +682,94 @@ class VaultService:
                 for change, touched in zip(found, _changed_notes(self.root, found), strict=True)
             ]
         }
+
+    def _load_change(self, request: Json, *, nameless_too: bool) -> changes.Change:
+        """The change a request names, after the passkey check for a restricted one.
+
+        ``nameless_too`` asks for the passkey also when ``brain.changes`` keeps the paths back.
+        """
+        change_id = _text(request, "change", 64)
+        try:
+            change = changes.load(self.root, change_id)
+        except changes.ChangeError as exc:
+            raise Refusal("refused", str(exc)) from None
+        guarded = change.cls not in BRAIN_CLASSES or (nameless_too and self._nameless(change))
+        if guarded and not self.stepped_up(request.get("proof")):
+            raise Refusal("step_up_required", "restricted notes need a passkey step-up")
+        return change
+
+    def _nameless(self, change: changes.Change) -> bool:
+        """Whether ``brain.changes`` shows no path for this change, or no longer lists it."""
+        found = changes.recent(self.root, BRAIN_CLASSES)
+        for listed, rows in zip(found, _changed_notes(self.root, found), strict=True):
+            if listed.id == change.id:
+                return any(not row["rel"] for row in rows)
+        return True  # Too old for the list: what hid it later may not be in there either.
+
+    def brain_change(self, request: Json) -> Json:
+        """One change with its notes' text before, after and today.
+
+        A change that ``brain.changes`` lists without paths, or no longer lists, needs the passkey.
+        """
+        change = self._load_change(request, nameless_too=True)
+        return {
+            "id": change.id,
+            "at": change.at,
+            "actor": change.actor,
+            "kind": change.kind,
+            "cls": change.cls.name.lower(),
+            "state": change.state,
+            "action": change.action,
+            "undoes": change.undoes,
+            "notes": [self._edit_with_text(change, edit) for edit in change.edits],
+        }
+
+    def _edit_with_text(self, change: changes.Change, edit: changes.Edit) -> Json:
+        """One edit with its texts, and whether the note is not what the change left."""
+        current: str | None = None
+        try:
+            current = changes.read_note(self.root, change.cls, edit.rel)
+        except (changes.ChangeError, OSError):
+            edited = True
+        else:
+            left = (edit.after,) if change.state == "done" else (edit.before, edit.after)
+            edited = current not in left
+        return {
+            "rel": edit.rel,
+            "change": _how(edit),
+            "before": edit.before,
+            "after": edit.after,
+            "current": current,
+            "edited": edited,
+        }
+
+    def brain_undo(self, request: Json) -> Json:
+        """Take back one change to notes, which is itself a change that can be undone."""
+        change = self._load_change(request, nameless_too=False)
+        try:
+            new = changes.undo(self.root, change.id, actor="owner", now=datetime.now(UTC))
+        except changes.ChangeError as exc:
+            raise Refusal("refused", str(exc)) from None
+        except OSError:
+            raise Refusal("refused", "The Mac couldn't write the note. Try again.") from None
+        return {
+            "change": new.id,
+            "cls": new.cls.name.lower(),
+            "notes": _changed_notes(self.root, [new])[0],
+        }
+
+    def brain_forget(self, request: Json) -> Json:
+        """Remove one change's record and the text in it; the notes stay as they are.
+
+        Older changes to the same note may show their paths again, because this record was what
+        told that the note was in a restricted area. So that needs the passkey.
+        """
+        change = self._load_change(request, nameless_too=True)
+        try:
+            changes.forget(self.root, change.id)
+        except changes.ChangeError as exc:
+            raise Refusal("refused", str(exc)) from None
+        return {"change": change.id}
 
     def brief_notes(self, _request: Json) -> Json:
         """Open notes for the daily brief, with restricted areas hidden."""
