@@ -122,7 +122,9 @@ def _python_mod(a: Decimal, b: Decimal) -> Decimal:
 
 
 def _eval_binop(left: Decimal, op: ast.operator, right: Decimal, ctx: Any) -> Decimal:
-    """Evaluate a binary operation."""
+    """Evaluate a binary operation; text and dates have none."""
+    if not isinstance(left, Decimal) or not isinstance(right, Decimal):
+        raise CalcError(CANT)
     if isinstance(op, (ast.Add, ast.Sub, ast.Mult)):
         return _eval_simple_binop(left, op, right)
     if isinstance(op, (ast.Div, ast.FloorDiv, ast.Mod)):
@@ -172,7 +174,7 @@ def _check_result(val: Decimal) -> Decimal:
             raise CalcError(TOO_BIG)
         try:
             adjusted = val.adjusted()
-            if abs(adjusted) > 30:
+            if adjusted > 27 or adjusted < -30:  # 28 digits is what the sums keep exactly
                 raise CalcError(TOO_BIG)
         except (decimal.Overflow, decimal.InvalidOperation):
             raise CalcError(TOO_BIG) from None
