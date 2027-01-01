@@ -379,10 +379,18 @@ def _check_bool_and_refs(data: dict[str, Any], lineno: int) -> str | None:
     return None
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A repeated JSON name must not silently turn a miss into a catch."""
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError("ambiguous review result")
+    return row
+
+
 def _validate_line(line: str, lineno: int) -> tuple[dict[str, Any] | None, str | None]:
     """Parse and validate one line. Returns (data, error)."""
     try:
-        data = json.loads(line)
+        data = json.loads(line, object_pairs_hook=_unique_keys)
     except (ValueError, RecursionError):
         return None, f"line {lineno}: not JSON"
     if not isinstance(data, dict):
