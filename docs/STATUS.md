@@ -71,8 +71,8 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
   hid it. The route bodies, page and SessionIdeas adapter are ready (ia1, ia2), including the list
   and revisions. On the installed Brain the chat now runs on the local model, saves its notes
   through the vault service and hands confirmed requests to the outbox (`rfi5`), one change at a
-  time. The page stays closed until a real run on the Mac has been read (`scripts/idea_trial.py`)
-  and a desk install has made the outbox folder.
+  time. The page is open in the installed Brain. Left: one small real idea, from New work to a
+  request.
 - Search finds past chats but not the vault's notes. `vq1` to `vq3` add public and internal notes;
   restricted notes stay out.
 - Nothing repairs `main` when its checks fail. The parts are in: reading `main`'s history and the
@@ -330,6 +330,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   menu for these, and until cl7 temporary chats are still not deleted after their 24 hours.
 - **Short messages on a phone** ("Archived", with Undo) had been landing below the screen since
   PR 301, on every page. They are above the bar again.
+- **Spark** (decision 276, spec v2 §24): speaks in chat from its own persona file and may look things
+  up on the web there, under the same rules as Atlas. A written-down idea has "Check it on the web":
+  what exists, what it costs, and whether to go on. What it finds is only shown, never put in the
+  plan. Searches that the local model words loosely are now read, for Atlas too. Left: install it,
+  then one live lookup by Spark and one live check.
 - **Files in chat** (decision 273, spec v2 §21): PDF, text, Markdown and CSV files attached to a
   message, read by a model call without tools. Taking the text out (`af1`), the reader (`af2`) and
   the store (`af3`, `file_box.py`) are in; nothing calls them yet. Queue tasks `af4` to `af7`
@@ -368,8 +373,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The lookup loop (wl16) limits searches and opened pages and keeps page text out of later search requests.
   What may leave the Mac is decided by the lookup service (wl7), and Atlas's tool reads only what the
   Owner typed (wl9). The tool is connected to chat (`wl10` to `wl12`): one lookup a message, only
-  reading tools after it, sources under the reply and no link a page chose. Atlas isn't offered it on
-  the Mac until the desk step, because the installed policy doesn't name it yet.
+  reading tools after it, sources under the reply and no link a page chose. It has been switched on on
+  the Mac since 2026-12-31.
   The service that reaches the web is `com.aiplatform.web-lookup` (`wl13`), on the proxy's account.
   It searches up to three times and opens up to three pages per question, through Tavily without an
   account (the Owner's choice). Left: the desk step in the

@@ -228,3 +228,17 @@ def test_a_search_that_finds_nothing_asks_no_verdict(tmp_path: Path) -> None:
     stored = checks.get("idea-1")
     assert stored is not None and stored.searched == ("q",)
     assert (tmp_path / "idea-1.json").stat().st_mode & 0o077 == 0
+
+
+def test_an_answer_without_a_fact_asks_no_verdict(tmp_path: Path) -> None:
+    """The reader's own summary is not a find: on the Mac the model made "build" out of it."""
+    reading = json.dumps(json.loads(READING) | {"points": [], "answer": "Nothing fits."})
+    web = Web()
+
+    def never(_messages: list[dict[str, str]]) -> str:
+        raise AssertionError
+
+    rounds = Rounds(web.write, lambda _messages: reading, web.call)
+    checks = idea_check.IdeaChecks(tmp_path, rounds, never, lambda: date(2026, 1, 2))
+    check = checks.run(IdeaSession("idea-1", "Plants", state="framed", framed="Plan"))
+    assert (check.verdict, check.why, check.answers) == ("unsure", "", ("Nothing fits.",))

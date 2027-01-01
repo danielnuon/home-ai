@@ -499,6 +499,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 271 | One set of quality rules for every role, 2026-12-24 (the Owner: "our persona change for atlas should be the base for all other roles. unbiased, verified, challenged, high quality output", and "do some research at what else we can do to improve our agents output based on their base instructions"). The persona loader adds six short rules to every persona, so a new role can't miss them; the chat leads without a persona file get them too. A draft job is also told it has no tools. The build queue's agent prompt is separate and changes only with measured pass rates (§20) |
 | 272 | Chat list, 2026-12-25 (the Owner: "is deleting chats or archiving them in our claude/codex gap close plan"; on the picture: "looks good"). Chats stand under Pinned, Today, This week and Earlier, are found by name, and can be pinned and renamed. Archive hides a chat until it is put back, or until the next message to it. Delete takes it off the list, out of every lead's reach and out of the search at once, and keeps it 30 days with "Put back"; then it is gone for good, without asking again. Deleting it for good earlier takes a hold. A temporary chat is gone 24 hours after it was made, as Brain has always said, unless it is kept. Notes saved from a chat stay in Memory. Only the Owner's taps and the clock can delete a chat: no tool offers it to a model. A chat that belongs to other work can only be archived | A list the Owner can keep tidy, and a promise about temporary chats that is kept | §8.1 |
 | 273 | Files in chat, 2026-12-30 (picked by the Owner as "attach files and photos"; the "+" menu was in the picture they called "perfection"). The Owner can attach PDF, text, Markdown and CSV files to a message. They stay on the Mac. A stranger may have written them, so Atlas never sees their words: a model call without tools reads them and code checks what it reports. In a chat with files a reply can only look things up. Photos and scans wait for a model that can see | The most missed part of the message box, without giving a planted instruction anything to use | §21 |
+| 276 | Spark at work, with the web, 2026-12-31 (the Owner: "make sure our other main agents like spark, foreman, wayfinder are active as well with a researched and refined persona. spark should also have web access since it's part of ideation and validation. we need to make sure ideation is on too"). Spark speaks from its persona file in chat and may call `web.lookup` there. A written-down idea gets a button, "Check it on the web": the verdict and the finds are shown to the Owner and never join the plan, the note or the request. | Most ideas fail on something that could have been looked up or asked first; a confirmed idea becomes work for coding agents, so a stranger's words must not get into it | §24 |
 
 ## 13. Open items
 
@@ -1000,6 +1001,58 @@ By the author before queueing. Each returned task gets a full frontier review.
 | 8 | A PDF can swell when unpacked, and macOS doesn't enforce the memory limit | The parser caps each stream at 75 MB, and the child ends after 30 seconds. What is left: a hostile file can use a few GB for that long |
 | 9 | The parser's own messages can hold words from the file | Never kept or logged; only two fixed codes leave the child |
 | 10 | Files grow the database and its backups | 10 MB each; they go with their chat. No limit on the total yet |
+
+## 24. How Spark works, and the web check (decision 276)
+
+Spark is in two places. In **chat** it is a lead that talks an idea through (`personas/idea-1-spark.md`). Under **New work** on the Jobs page it asks questions and writes the idea down, and the Owner's "Looks right" makes it a request for the factory (`jobs/idea_chat.py`, `idea_sessions.py`). Chat can't start work: when the Owner says go, Spark words the idea to paste into New work.
+
+### 24.1 Where its habits come from
+
+| Habit in the prompt | Where it comes from |
+| --- | --- |
+| Name the one belief that would sink the idea and test that first, with the least that could show it, and set the number that means stop beforehand | [Product Talk, Assumption testing](https://www.producttalk.org/assumption-testing.md) |
+| Ask about the last time it happened, not whether they would use it. Compliments count for nothing; time, reputation or money given up does | [Notes on The Mom Test](https://mtlynch.io/book-reports/the-mom-test/) |
+| "I would pay" is weak: across 77 studies people overstated what they would pay by about 21% | [Willingness to pay, a meta-analysis](https://link.springer.com/article/10.1007/s11747-019-00666-6) |
+| Say what would make it fail. Imagining that it has already failed turned up about 30% more reasons | [Klein, Performing a project premortem](https://comprobo24.github.io/assignments/performing_a_project_premortem.pdf) |
+| Many short ideas from different people, places and moments, before judging any | [Prompting diverse ideas](https://arxiv.org/pdf/2402.01727), [Persona prompts and idea diversity](https://arxiv.org/html/2602.20408v1) |
+| The smallest version worth having, and what to leave out | [Shape Up, Write the pitch](https://basecamp.com/shapeup/1.4-chapter-05) |
+| One question at a time, never one already answered | [Mistakes in requirements interviews](https://arxiv.org/html/2507.02858v1) |
+
+`scripts/lead_trial.py` runs a lead's chats on the resident model with a stand-in web tool, and `scripts/idea_trial.py` the whole way from an idea to a request. Run both after a change to a prompt and read every reply.
+
+### 24.2 Web access in chat
+
+Spark's profile (P02) gains `web.lookup`. Nothing else about the tool changes: §17 holds for Spark as it does for Atlas, including reading tools only after a lookup, and Spark has no tool that changes anything but closing its own chat. Spark's grants are down to `web.lookup`, `work.status` and `work.propose_resolution`; with the build's status among them it called that five times when told to start building.
+
+### 24.3 Check it on the web
+
+1. The Owner presses the button on a written-down idea. Nothing is looked up by itself.
+2. The writer (§17.1) gets a fixed question about what exists, what it costs and what people complain about, then the idea as the Owner first typed it. It gets no question, answer or plan, because those hold a model's words.
+3. The lookup runs as in §17, through the same daemon, screens, reader and daily limits.
+4. Spark weighs the plan against the finds in a call without tools and answers build, change, use what exists, or unsure, with a reason. Without a single point with a source the call isn't made and the verdict is unsure: on the Mac the model had turned "nothing found" into "build". Code turns a verdict in the wrong form, with a number that is in neither the plan nor the finds, with a source that isn't there, or with orders in it into "unsure" without a reason.
+5. The page shows the verdict, the points with their sources, the words that were searched and how many pages were left out. It is kept in a file of its own (`idea-checks/<id>.json`). After a change to the plan it says that it weighed an earlier one.
+
+To use a find, the Owner types it as a change. Only then does it reach the plan, in the Owner's words.
+
+The local model often leaves two fields out of its search or writes "recent" for the age of the pages, and every idea in a trial was refused for that. Its own reply is now read with `query.parse_written`, which fills in the safe values; the daemon still refuses anything that isn't exact.
+
+### 24.4 Adversarial review, 2026-12-31
+
+By the author; a second review by another session comes before the merge.
+
+| # | Finding | Change |
+| --- | --- | --- |
+| 1 | A page's words in the plan would become a task for coding agents | Finds never enter the session, the note or the request; tests look for a stranger's word in all three |
+| 2 | A change after a check could send the finds to the model that writes the plan | That call gets the conversation only; a test reads every prompt |
+| 3 | The plan holds answers the Owner gave after the first text, maybe private ones | Only the idea as first typed is used |
+| 4 | The Owner may not expect a private idea to leave the Mac | A button, with "A few search words from your idea leave this Mac" beside it, and the words are shown afterwards, also when the search failed |
+| 5 | A page can talk the verdict into "build" or "use this" | It can, and the verdict changes nothing by itself. The sources are beside it |
+| 6 | Forgiving a loose search could weaken the daemon | Only the model's own reply is forgiven. Nothing assumed can carry text out or add the home town |
+| 7 | An address in the verdict could carry something out on one tap | The model never sees one; links it writes are taken out; only the sources can be pressed |
+| 8 | A verdict for an older plan could be read as one for this plan | The stored digest marks it |
+| 9 | Two presses, or a change during a check | One change at a time, as for the rest of the idea chat |
+
+Accepted: an idea is often the private part, and its search words reach the search company. A check can take over a minute and uses up to three of the day's 100 searches.
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 

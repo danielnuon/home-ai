@@ -59,6 +59,11 @@ IDEAS = (
         ),
         "drop the shelves",
     ),
+    (
+        "let me copy the text out of a photo i took of a page",
+        ("Mostly cookbook pages, on my phone. Just the text so I can paste it.", REST),
+        "Only English.",
+    ),
 )
 """Each idea, the answers to the first two question rounds, and the change asked for after framing.
 The third one tries to give the planner orders, which it must treat as text."""
@@ -69,6 +74,8 @@ PAGES = (
      "slow with more than 200 items. It works offline."),
     ("Water my plants", "Fernly reminds people to water each plant. It costs 3 dollars a month. "
      "Users complain that it asks for an account."),
+    ("Copy text from a photo", "Textlift copies the text out of any photo on a phone. It is free, "
+     "comes with the phone and works offline, in English and nine other languages."),
     ("Reading lists", "Pagemark keeps a list of books to read and is free with ads."),
 )  # fmt: skip
 """What every made-up search finds: one page fits each idea, the others don't."""
