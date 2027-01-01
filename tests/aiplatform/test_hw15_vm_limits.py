@@ -75,6 +75,21 @@ class TestSwapBytesLimits:
         text = "used = 1M " + " " * 100
         assert swap_bytes(text) == 1_048_576
 
+    def test_used_1m_exactly_at_limit(self) -> None:
+        """'used = 1M ' left-justified to TEXT_LIMIT returns 1048576."""
+        text = "used = 1M ".ljust(TEXT_LIMIT)
+        assert swap_bytes(text) == 1_048_576
+
+    def test_used_1m_one_over_limit(self) -> None:
+        """'used = 1M ' padded one char over TEXT_LIMIT is rejected."""
+        text = "used = 1M ".ljust(TEXT_LIMIT) + " "
+        assert swap_bytes(text) is None
+
+    def test_used_1m_non_ascii(self) -> None:
+        r"""'used = 1M \xff' is rejected for non-ASCII."""
+        text = "used = 1M \xff"
+        assert swap_bytes(text) is None
+
     def test_8388608g_rejected(self) -> None:
         """One past largest safe byte count is rejected."""
         text = "used = 8388608G"
