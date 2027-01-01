@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import planner_replay
 import spec_check
 import work_items
 import work_plan
@@ -125,88 +126,35 @@ def outcome(folder: Path, by_id: Mapping[str, Mapping[str, Any]]) -> Outcome | N
 
 
 def report(
-    cases: Sequence[Mapping[str, Any]],
-    found: Mapping[str, Outcome | None],
+    cases: Sequence[Mapping[str, Any]], found: Mapping[str, Outcome | None]
 ) -> tuple[str, int]:
-    """Report the result of ten planner replays.
+    """Word the result of the ten planner replays.
 
     Args:
-        cases: The replay cases from replay_cases.load.
-        found: A mapping of case id to Outcome or None.
+        cases: The cases from ``planner_cases.load``.
+        found: The outcome of each item by case ``id``; None or missing means not finished.
 
     Returns:
-        A tuple of (text, exit_code).
+        The text, and the exit code: 0 passed, 1 not passed, 2 not finished.
     """
-    # Check for None or missing outcomes
-    unfinished = 0
-    for case in cases:
-        cid = case["past"]
-        outcome = found.get(cid)
-        if outcome is None:
-            unfinished += 1
-
-    if unfinished > 0:
-        text = f"Not finished: {unfinished} of 10 items have ended."
-        return (text, 2)
-
-    # Build rows for planner_result
-    rows: list[tuple[str, bool, bool, bool]] = []
-    outcomes: list[Outcome] = []
-    for case in cases:
-        cid = case["past"]
-        one = found[cid]
-        assert one is not None
-        rows.append((case["past"], one.plan_valid, one.first_try, case["reference_first_pass"]))
-        outcomes.append(one)
-
-    import planner_replay
-
-    result = planner_replay.planner_result(rows)
-
-    valid = result["valid"]
-    planner_count = result["planner"]
-    reference = result["reference"]
-    passed = result["passed"]
-
-    # Calculate bar: -(-reference * 4 // 5)
-    bar = -(-reference * 4 // 5)
-    bar_pct = bar * 100 // reference
-
-    # total_passed is sum of one.passed, total_ended is sum of one.ended
-    total_passed = sum(o.passed for o in outcomes)
-    total_ended = sum(o.ended for o in outcomes)
-
-    # Build case lines
-    case_lines: list[str] = []
-    for idx, case in enumerate(cases):
-        cid = case["past"]
-        one = outcomes[idx]
-        if not one.plan_valid:
-            case_lines.append(f"{cid}: no valid plan")
-        elif one.first_try:
-            case_lines.append(f"{cid}: first try")
-        else:
-            case_lines.append(f"{cid}: needed more tries or got stuck")
-
-    # Build the text
-    lines: list[str] = []
-    if passed:
-        lines.append("Passed.")
-    else:
-        lines.append("Not passed.")
-    lines.append(f"Valid plans: {valid} of 10.")
-    lines.append(
-        f"Passed at the first try: {planner_count} items; the old specs: {reference}. "
-        f"The bar is {bar_pct}%: {bar} items."
+    ended = [(case, one) for case in cases if (one := found.get(case["id"])) is not None]
+    if len(ended) < len(cases):
+        return f"Not finished: {len(ended)} of {len(cases)} items have ended.", 2
+    result = planner_replay.planner_result(
+        (case["past"], one.plan_valid, one.first_try, case["reference_first_pass"])
+        for case, one in ended
     )
-    lines.append(
-        "Both sides count checks passed at attempt 1; faults found in review count on neither."
-    )
-    lines.append(f"Tasks that passed at the first try: {total_passed} of {total_ended}.")
-    lines.append("replay-bills: first try")
-    lines.extend(case_lines)
-
-    text = "\n".join(lines)
-    exit_code = 0 if passed else 1
-
-    return (text, exit_code)
+    bar = -(-result["reference"] * 4 // 5)
+    lines = [
+        "Passed." if result["passed"] else "Not passed.",
+        f"Valid plans: {result['valid']} of {len(cases)}.",
+        f"Passed at the first try: {result['planner']} items; the old specs: "
+        f"{result['reference']}. The bar is 80%: {bar} items.",
+        "Both sides count checks passed at attempt 1; faults found in review count on neither.",
+        f"Tasks that passed at the first try: {sum(one.passed for _case, one in ended)} "
+        f"of {sum(one.ended for _case, one in ended)}.",
+    ]
+    for case, one in ended:
+        how = "first try" if one.first_try else "needed more tries or got stuck"
+        lines.append(f"{case['id']}: {how if one.plan_valid else 'no valid plan'}")
+    return "\n".join(lines), 0 if result["passed"] else 1
