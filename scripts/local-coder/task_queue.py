@@ -844,6 +844,9 @@ class Queue:
                 task.update(state="cancelled", note="the result could not be saved")
                 self.save(task, "cancelled", task["note"])
                 return True
+            else:
+                # Its own key: known-bug reviews stay out of the frontier comparison.
+                task["seed_review"] = record
         task.update(state="done" if outcome.get("ok") else "cancelled", note=note[:300])
         self.save(task, task["state"], task["note"])
         return True
