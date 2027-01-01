@@ -125,6 +125,44 @@ def test_2500_link_path():
     assert lineage_root("t2500", links) == "t0"
 
 
+def test_invalid_container_none():
+    """Invalid container None raises ValueError with exact text."""
+    with pytest.raises(ValueError, match="invalid repair chain"):
+        lineage_root("a", None)
+
+
+def test_invalid_container_int():
+    """Invalid container int raises ValueError with exact text."""
+    with pytest.raises(ValueError, match="invalid repair chain"):
+        lineage_root("a", 42)
+
+
+def test_invalid_container_empty_str():
+    """Invalid container empty str raises ValueError with exact text."""
+    with pytest.raises(ValueError, match="invalid repair chain"):
+        lineage_root("a", "")
+
+
+def test_invalid_container_bytes():
+    """Invalid container bytes raises ValueError with exact text."""
+    with pytest.raises(ValueError, match="invalid repair chain"):
+        lineage_root("a", b"")
+
+
+def test_invalid_container_mapping():
+    """Invalid container mapping raises ValueError with exact text."""
+    with pytest.raises(ValueError, match="invalid repair chain"):
+        lineage_root("a", {})
+
+
+def test_synthetic_marker_invalid_id():
+    """Passing a synthetic marker string as invalid id raises ValueError with exact text."""
+    marker = "SYNTHETIC_SECRET_MARKER_XYZ"
+    with pytest.raises(ValueError, match="invalid repair chain") as exc_info:
+        lineage_root(marker, [])
+    assert str(exc_info.value) == "invalid repair chain"
+
+
 def test_error_no_secret_marker():
     """Error message does not contain synthetic secret markers."""
     secret_marker = "SYNTHETIC_SECRET_MARKER_XYZ"
