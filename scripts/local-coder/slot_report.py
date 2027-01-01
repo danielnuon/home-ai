@@ -158,9 +158,16 @@ def _windows_valid(previous: Summary, trial: Summary) -> bool:
     Returns:
         True when windows are valid.
     """
-    prev_duration = (previous.end - previous.start).total_seconds()
-    trial_duration = (trial.end - trial.start).total_seconds()
-    return prev_duration == trial_duration and previous.end <= trial.start
+    try:
+        prev_start = _to_utc(previous.start)
+        prev_end = _to_utc(previous.end)
+        trial_start = _to_utc(trial.start)
+        trial_end = _to_utc(trial.end)
+    except ValueError:
+        return False
+    prev_duration = (prev_end - prev_start).total_seconds()
+    trial_duration = (trial_end - trial_start).total_seconds()
+    return prev_duration == trial_duration and prev_duration > 0 and prev_end <= trial_start
 
 
 def _ratios_ok(trial: Summary, previous: Summary) -> bool:
@@ -179,25 +186,6 @@ def _ratios_ok(trial: Summary, previous: Summary) -> bool:
     proxy_ok = trial.proxy is not None and previous.proxy is not None and previous.proxy > 0
     hourly_ok = trial.hourly is not None and previous.hourly is not None and previous.hourly > 0
     return proxy_ok and hourly_ok
-
-
-def _windows_invalid(previous: Summary, trial: Summary) -> bool:
-    """Check whether previous and trial windows are invalid.
-
-    Returns True if the windows are invalid (meaning we should return
-    "more-data").  Returns False when they are valid (equal duration,
-    chronological order).
-
-    Args:
-        previous: The reference window summary.
-        trial: The trial window summary.
-
-    Returns:
-        True when windows are invalid, False when valid.
-    """
-    prev_duration = (previous.end - previous.start).total_seconds()
-    trial_duration = (trial.end - trial.start).total_seconds()
-    return prev_duration != trial_duration or previous.end > trial.start
 
 
 def advise(  # noqa: PLR0913
