@@ -28,6 +28,7 @@ Spec v2 §22.5. `turn_note.py`, `Prompt.note` and `MemoryOps.for_chat` are there
 ```python
 from pathlib import Path
 
+
 def sub(name, pairs):
     path = Path("src/aiplatform/pipeline_engine") / name
     text = path.read_text()
@@ -36,19 +37,32 @@ def sub(name, pairs):
         text = text.replace(old, new)
     path.write_text(text)
 
-sub("lead_loop.py", [
-    ("from aiplatform.tool_server.server import ToolServer\n",
-     "from aiplatform.pipeline_engine.turn_note import chosen, turn_note\nfrom aiplatform.tool_server.server import ToolServer\n"),
-    ("you, you can't see the time, the Owner's calendar", "you, you can't see the Owner's calendar"),
-    ('earlier conversations, and you can\'t fetch them: ask the Owner to paste what you need. You "\n',
-     'earlier conversations, and you can\'t fetch them: ask the Owner to paste what you need. "\n'
-     '    "Brain adds a note to the newest message with the time and what the Owner asked you to "\n'
-     '    "remember: use it when it matters, and don\'t mention the note. You "\n'),
-    ("        self.listeners: list[Listener] = []\n",
-     "        self.listeners: list[Listener] = []\n"
-     "        self.saved_notes: Callable[[dict[str, Any]], list[dict[str, Any]]] = lambda _thread: []\n"),
-    ("    def _prompt(self, thread",
-     '''    def _note(self, thread: dict[str, Any], question: str) -> str:
+
+sub(
+    "lead_loop.py",
+    [
+        (
+            "from aiplatform.tool_server.server import ToolServer\n",
+            "from aiplatform.pipeline_engine.turn_note import chosen, turn_note\nfrom aiplatform.tool_server.server import ToolServer\n",
+        ),
+        (
+            "you, you can't see the time, the Owner's calendar",
+            "you, you can't see the Owner's calendar",
+        ),
+        (
+            "earlier conversations, and you can't fetch them: ask the Owner to paste what you need. You \"\n",
+            "earlier conversations, and you can't fetch them: ask the Owner to paste what you need. \"\n"
+            '    "Brain adds a note to the newest message with the time and what the Owner asked you to "\n'
+            '    "remember: use it when it matters, and don\'t mention the note. You "\n',
+        ),
+        (
+            "        self.listeners: list[Listener] = []\n",
+            "        self.listeners: list[Listener] = []\n"
+            "        self.saved_notes: Callable[[dict[str, Any]], list[dict[str, Any]]] = lambda _thread: []\n",
+        ),
+        (
+            "    def _prompt(self, thread",
+            '''    def _note(self, thread: dict[str, Any], question: str) -> str:
         """Code's note beside the newest message: the time, and the saved notes that fit it."""
         try:
             notes = chosen(self.saved_notes(thread), question)
@@ -56,12 +70,24 @@ sub("lead_loop.py", [
             notes = []
         return turn_note(self.store.clock().astimezone(), notes)
 
-    def _prompt(self, thread'''),
-    ("            last_shown=self._last_shown(thread[\"id\"], branch, level, tools),\n",
-     "            last_shown=self._last_shown(thread[\"id\"], branch, level, tools),\n"
-     "            note=self._note(thread, next((t.text for t in reversed(branch) if t.author == \"owner\"), \"\")),\n"),
-])
-sub("standin.py", [("    endpoints.serve(memory.ops())\n", "    endpoints.serve(memory.ops())\n    loop.saved_notes = memory.for_chat\n")])
+    def _prompt(self, thread''',
+        ),
+        (
+            '            last_shown=self._last_shown(thread["id"], branch, level, tools),\n',
+            '            last_shown=self._last_shown(thread["id"], branch, level, tools),\n'
+            '            note=self._note(thread, next((t.text for t in reversed(branch) if t.author == "owner"), "")),\n',
+        ),
+    ],
+)
+sub(
+    "standin.py",
+    [
+        (
+            "    endpoints.serve(memory.ops())\n",
+            "    endpoints.serve(memory.ops())\n    loop.saved_notes = memory.for_chat\n",
+        )
+    ],
+)
 ```
 2. Run `ruff format` on both files, then `ruff check` on them.
 

@@ -26,7 +26,9 @@ Save a note with this helper; `engine.memory` is the `MemoryOps`:
 def keep(engine: StandInEngine, text: str, pinned: bool) -> None:
     """Save one note as the Owner."""
     store = engine.memory.memory
-    store.save(text, scope="owner", kind="fact", source="owner_said", principal="owner", actor="owner")
+    store.save(
+        text, scope="owner", kind="fact", source="owner_said", principal="owner", actor="owner"
+    )
     store.conn.execute("UPDATE memories SET pinned = ? WHERE text = ?", (int(pinned), text))
 ```
 

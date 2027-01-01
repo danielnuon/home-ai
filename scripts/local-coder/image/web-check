@@ -101,7 +101,13 @@ case "$what" in
     cp "$RUN/src/api/schema.d.ts" "$SRC/src/api/schema.d.ts"
     echo "web-check: wrote src/api/schema.d.ts"
     ;;
-  all) schema && types && lint . && tests ;;
+  all)
+    # One a line: in an && list the shell would go on after a fault inside a step.
+    schema
+    types
+    lint .
+    tests
+    ;;
   lint) [ $# -ge 1 ] || usage; lint "$@" ;;
   test) [ $# -ge 1 ] || usage; tests "$@" ;;
   write-format)
