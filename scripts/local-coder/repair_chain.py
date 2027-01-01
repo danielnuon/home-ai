@@ -1,7 +1,7 @@
 """Follow a repair or split chain back to its original task root."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from repair_path import proposal as _repair_path_proposal
 
@@ -24,13 +24,7 @@ def _materialize_links(links: Iterable[tuple[str, str]], error_msg: str) -> list
     Raises:
         ValueError: If *links* is not a valid iterable container.
     """
-    if links is None:
-        raise ValueError(error_msg) from None
-    if isinstance(links, (str, bytes)):
-        raise ValueError(error_msg) from None
-    if isinstance(links, dict):
-        raise ValueError(error_msg) from None
-    if isinstance(links, int):
+    if isinstance(links, (str, bytes, Mapping)):
         raise ValueError(error_msg) from None
     try:
         return list(links)
@@ -223,6 +217,7 @@ def _family_action_impl(
             raise ValueError("invalid repair history") from None
         if not isinstance(kind, str):
             raise ValueError("invalid repair history") from None
+        _validate_id(task_id)
         event_root = root_lookup.get(task_id, task_id)
         event_key = (event_root, action_id, kind)
         if event_key not in seen:
