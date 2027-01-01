@@ -3,14 +3,16 @@
 import argparse
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from aiplatform.approval_gate.client import GateClient
 from aiplatform.audit_logger.client import DEFAULT_SOCKET as AUDIT_SOCKET
 from aiplatform.audit_logger.client import AuditClient
 from aiplatform.operations.heartbeat import Heartbeat
+from aiplatform.operations.mini_macos import sample_host
 from aiplatform.operations.monitor import Monitor, MonitorConfig
-from aiplatform.operations.sensors import read_all
+from aiplatform.operations.sensors import Readings, read_all
 from aiplatform.secrets_broker.client import SecretUnavailableError, get_secret
 from aiplatform.watchdog.control import LaunchctlControl
 from aiplatform.watchdog.records import RecordInbox
@@ -31,6 +33,16 @@ def _switch_on(gate: GateClient, key: str) -> bool:
         return str(gate.call("settings").get(key, "on")) == "on"
     except (OSError, RuntimeError, ValueError, AttributeError):
         return True
+
+
+def _read_host(owner: str, gate_socket: Path, docker_socket: Path) -> Readings:
+    """Keep optional Mac statistics separate from safety decisions and incident logs."""
+    readings = read_all(owner, gate_socket, docker_socket)
+    try:
+        sample = sample_host()
+    except Exception:  # noqa: BLE001 -- optional sensors must never interrupt watchdog checks
+        return readings
+    return replace(readings, hardware=sample)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -65,9 +77,10 @@ def main(argv: list[str] | None = None) -> int:
         MonitorConfig(
             expect_drive=args.expect_drive,
             heartbeat_enabled=lambda: _switch_on(gate, "heartbeat.enabled"),
+            interval_s=args.interval,
         ),
     )
-    parts.readings = lambda: read_all(args.owner, args.gate_socket, args.docker_socket)
+    parts.readings = lambda: _read_host(args.owner, args.gate_socket, args.docker_socket)
     parts.drills_path = args.status.with_name("degraded-drills.json")
     watchdog = Watchdog(load_services(args.config), parts)
     while True:

@@ -14,6 +14,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aiplatform.operations.mini_usage import HostSample
+
 DATA = Path("/Volumes/Data")
 PRESSURE_LEVELS = {1: "normal", 2: "warning", 4: "critical"}
 """``kern.memorystatus_vm_pressure_level`` values."""
@@ -45,6 +47,7 @@ class Readings:
     gate_up: bool | None = None
     internet_up: bool | None = None
     extra: dict[str, str] = field(default_factory=dict)
+    hardware: HostSample | None = None
 
 
 def _run(*command: str) -> str:
