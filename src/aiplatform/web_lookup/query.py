@@ -140,16 +140,11 @@ def _lookup(form: dict[str, Any]) -> Lookup | None:
         if type(form["days"]) is not int or not 1 <= form["days"] <= MAX_DAYS:
             raise ValueError
         return Lookup("weather", place=_words(form["place"], 0, MAX_PLACE), days=form["days"])
-    if kind == "search" and "query" in keys <= {"query", "when", "near_home"}:
-        # The local model often leaves these two out or writes "recent". Neither can carry text
-        # out, and what is assumed instead never adds the home town.
-        when, near_home = form.get("when", "any"), form.get("near_home", False)
-        if not isinstance(when, str) or not isinstance(near_home, bool):
+    if kind == "search" and keys == {"query", "when", "near_home"}:
+        if form["when"] not in WHEN or not isinstance(form["near_home"], bool):
             raise ValueError
         query = _words(form["query"], 1, MAX_QUERY)
-        return Lookup(
-            "search", query=query, when=when if when in WHEN else "any", near_home=near_home
-        )
+        return Lookup("search", query=query, when=form["when"], near_home=form["near_home"])
     raise ValueError
 
 
@@ -157,13 +152,12 @@ def parse(reply: str) -> Lookup | None:
     """The lookup in the model's reply, or None for ``{"kind": "none"}``.
 
     The reply, stripped, is one JSON object, alone or inside one fenced code block (with or
-    without ``json`` after the first fence), with only the keys of its form. ``query`` is text
+    without ``json`` after the first fence), with exactly the keys of its form. ``query`` is text
     of 1 to :data:`MAX_QUERY` characters and ``place`` text of 0 to :data:`MAX_PLACE`; runs of
     blank space become one space and the ends are stripped before the length is checked. Both are
     refused when any character is not ``str.isprintable()``, or when they contain ``"://"`` or
     ``"@"``. ``days`` is a whole number from 1 to :data:`MAX_DAYS`; a bool or a float is refused.
-    ``near_home`` is a bool, and False when left out. ``when`` is text: left out or not one of
-    :data:`WHEN` it counts as ``"any"``.
+    ``when`` is one of :data:`WHEN` and ``near_home`` a bool.
 
     Args:
         reply: Everything the model answered.
@@ -177,5 +171,34 @@ def parse(reply: str) -> Lookup | None:
     """
     try:
         return _lookup(_form(reply))
+    except (ValueError, RecursionError):
+        raise QueryError("the lookup could not be read") from None
+
+
+def parse_written(reply: str) -> Lookup | None:
+    """The lookup in the local model's own reply: :func:`parse`, forgiving two small faults.
+
+    The local model often leaves out ``when`` and ``near_home`` or writes ``"recent"``. In a search,
+    a ``when`` that is missing or is text outside :data:`WHEN` counts as ``"any"``, and a missing
+    ``near_home`` as False, so nothing assumed here can put a word or the home town into a search.
+    The daemon uses :func:`parse`, which forgives nothing.
+
+    Args:
+        reply: Everything the model answered.
+
+    Returns:
+        The checked lookup, or None when there is nothing to look up.
+
+    Raises:
+        QueryError: As in :func:`parse`.
+    """
+    try:
+        form = _form(reply)
+        if form.get("kind") == "search":
+            form.setdefault("near_home", False)
+            when = form.setdefault("when", "any")
+            if isinstance(when, str) and when not in WHEN:
+                form["when"] = "any"
+        return _lookup(form)
     except (ValueError, RecursionError):
         raise QueryError("the lookup could not be read") from None

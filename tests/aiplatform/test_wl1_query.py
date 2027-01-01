@@ -91,20 +91,11 @@ def test_each_form_passes(wrap: str, form: dict[str, Any], expected: Lookup | No
         ({"query": " a \n b "}, Lookup("search", query="a b")),
         ({"query": "x" * 120}, Lookup("search", query="x" * 120)),
         ({"query": "x"}, Lookup("search", query="x")),
-        ({"when": "recent"}, Lookup("search", query="tide times")),
-        ({"when": "https://x.example/?q=secret"}, Lookup("search", query="tide times")),
     ],
 )
 def test_search_values_that_pass(change: dict[str, Any], expected: Lookup) -> None:
     """Every age, both ends of the length, and blank space made one space."""
     assert query.parse(json.dumps(SEARCH | change)) == expected
-
-
-@pytest.mark.parametrize("left_out", [("when",), ("near_home",), ("when", "near_home")])
-def test_a_search_needs_only_its_words(left_out: tuple[str, ...]) -> None:
-    """What the local model leaves out is any age, and never the home town."""
-    form = {key: value for key, value in SEARCH.items() if key not in left_out}
-    assert query.parse(json.dumps(form)) == Lookup("search", query="tide times")
 
 
 @pytest.mark.parametrize(
@@ -117,13 +108,13 @@ def test_weather_values_that_pass(place: str, days: int) -> None:
 
 
 REFUSED = [
-    *[json.dumps({k: v for k, v in SEARCH.items() if k != key}) for key in ("kind", "query")],
+    *[json.dumps({k: v for k, v in SEARCH.items() if k != key}) for key in SEARCH],
     *[json.dumps({k: v for k, v in WEATHER.items() if k != key}) for key in WEATHER],
     *[json.dumps(form | {"note": 1}) for form in (SEARCH, WEATHER)],
     '{"kind": "page", "url": "x"}',
     '{"kind": "none", "why": "x"}',
     *[json.dumps(SEARCH | {"kind": kind}) for kind in ("weather", "other", None, ["search"])],
-    *[json.dumps(SEARCH | {"when": when}) for when in (5, None, ["any"], {})],
+    *[json.dumps(SEARCH | {"when": when}) for when in ("hour", None, ["any"], {})],
     *[json.dumps(SEARCH | {"near_home": near}) for near in (1, 0, "true", None)],
     *[json.dumps(WEATHER | {"days": days}) for days in (0, 8, -1, True, 1.0, "1", None)],
     '{"kind": "weather", "place": "", "days": NaN}',
@@ -172,3 +163,40 @@ def test_what_passes_is_one_short_printable_line(reply: str) -> None:
     if found is not None and found.kind == "search":
         assert found.query.isprintable()
         assert 1 <= len(found.query) <= query.MAX_QUERY
+
+
+LOOSE = [
+    *[{k: v for k, v in SEARCH.items() if k not in out} for out in (["when"], ["near_home"])],
+    {"kind": "search", "query": "tide times"},
+    *[SEARCH | {"when": when} for when in ("recent", "", "https://x.example/?q=secret")],
+]
+
+
+@pytest.mark.parametrize("form", LOOSE, ids=range(len(LOOSE)))
+def test_the_models_own_reply_needs_only_its_words(form: dict[str, Any]) -> None:
+    """What it left out is any age and never the home town; the daemon still refuses it."""
+    reply = json.dumps(form)
+    assert query.parse_written(reply) == Lookup("search", query="tide times")
+    with pytest.raises(QueryError):
+        query.parse(reply)
+
+
+STILL_REFUSED = [
+    reply
+    for reply in REFUSED
+    if reply not in {json.dumps(form) for form in LOOSE} and '"when": "hour"' not in reply
+]
+
+
+@pytest.mark.parametrize("reply", STILL_REFUSED, ids=range(len(STILL_REFUSED)))
+def test_nothing_else_is_forgiven(reply: str) -> None:
+    """Another key, an age that isn't text, words that may not leave, or no form at all."""
+    with pytest.raises(QueryError, match=r"^the lookup could not be read$") as caught:
+        query.parse_written(reply)
+    assert caught.value.__suppress_context__ is True
+
+
+@pytest.mark.parametrize("form", [SEARCH | {"when": "week", "near_home": True}, WEATHER])
+def test_a_right_reply_keeps_what_it_says(form: dict[str, Any]) -> None:
+    """Forgiving changes nothing that was already right."""
+    assert query.parse_written(json.dumps(form)) == query.parse(json.dumps(form))
