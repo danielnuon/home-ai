@@ -1077,7 +1077,7 @@ It needs a session on the Mac to compile and to ask for the permission, so it is
 
 - **The note beside a message.** Code adds the time on the Mac and the chosen saved notes to the Owner's newest message when the prompt is built. It isn't stored, shown or searchable, and the writer of web searches never gets it: that one reads the stored messages (§17.2). It stands at the end of the prompt, so the cached beginning stays.
 - **`calc.run`** takes one line, such as `0.18 * 64.50` or `days("2026-12-31", "2027-04-15")`. A small parser allows numbers, five operators and a short list of functions, with limits on length and size. It never uses Python's own `eval`.
-- **`chats.search`** takes a few words and gives at most five chats with their dates and short excerpts. Restricted, temporary and deleted chats aren't in the index. An old reply can rest on a web page, so after a search the turn keeps only tools that look, and the chat counts as having read outside text.
+- **`chats.search`** takes a few words and gives at most five chats with their dates and short excerpts. Restricted, temporary and deleted chats aren't in the index, and neither are the results of tools. Web addresses are taken out. An old reply can rest on a web page, so after a search the turn keeps only tools that look, and the chat counts as having read outside text.
 - The audit log records that `calc.run` or `chats.search` was used, and never with what. No model is offered either until it is built and the desk step is done.
 
 ### 22.6 Adversarial review, 2026-12-31
@@ -1095,6 +1095,7 @@ By the author before queueing. The returned tasks get a full frontier review.
 | 7 | Old web packages in the image would pass or fail for the wrong reason | `web-check` compares the lock file and stops |
 | 8 | A package's install script would run with the network on, on the Mac | `prepare_web.sh` runs none, and the Node download is checked against its published sum |
 | 9 | The date makes each prompt different and could slow every reply | It goes at the end, after everything that is cached |
+| 10 | An old reply's web address is a stranger's words, and it would come back in an excerpt | Addresses are taken out of titles and excerpts, as the reply history already does (`tg2`) |
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 
