@@ -243,11 +243,8 @@ class TestTailNoLeakedDescriptors:
             _patched_tail(path)
         assert len(close_calls) == 1
 
-    def test_close_raises_OSError_then_AssertionError(self, tmp_path: Path) -> None:
-        """First close with saved original then raises OSError; second raises AssertionError.
-
-        C2: Close once - the second close must not happen.
-        """
+    def test_read_failure_one_close(self, tmp_path: Path) -> None:
+        """Read failure path: close called exactly once."""
         close_count = [0]
 
         _orig_close = os.close
@@ -282,6 +279,29 @@ class TestTailNoLeakedDescriptors:
         with patch("os.close", recording_close):
             _patched_tail(subdir)
         assert len(close_calls) == 1
+
+    def test_close_raises_OSError_then_AssertionError(self, tmp_path: Path) -> None:
+        """First close really closes the fd then raises OSError; second raises AssertionError.
+
+        C2: Close once - the second close must not happen.
+        """
+        close_count = [0]
+
+        _orig_close = os.close
+
+        def failing_close(fd):
+            close_count[0] += 1
+            if close_count[0] == 1:
+                _orig_close(fd)
+                raise OSError("close failed")
+            raise AssertionError("second close")
+
+        path = tmp_path / "close_err.jsonl"
+        _write_file(path, b"x" * 100)
+        with patch("os.close", failing_close):
+            result = _patched_tail(path)
+        assert result == b""
+        assert close_count[0] == 1
 
 
 class TestTailRowsIntegration:
