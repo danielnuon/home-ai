@@ -1,5 +1,6 @@
 """EngineGuide: Wayfinder answers from the Guide panel (spec 14.8)."""
 
+import json
 from typing import Any
 
 import pytest
@@ -58,6 +59,7 @@ class FakeAsk:
             raise_exc: Exception class to raise instead of returning.
         """
         self.called = False
+        self.messages: list[dict[str, str]] = []
         self._answer = answer
         self._raise_exc = raise_exc
 
@@ -71,6 +73,7 @@ class FakeAsk:
             The configured answer text.
         """
         self.called = True
+        self.messages = messages
         if self._raise_exc:
             raise self._raise_exc("model error")
         return self._answer
@@ -145,8 +148,8 @@ class TestGuideAsk:
     def test_answer_with_two_labels_two_sources(self) -> None:
         """Two labels produce two sources."""
         hits = [
-            {"path": "Status", "title": "Status", "content": "build info"},
-            {"path": "Infrastructure", "title": "Infrastructure", "content": "infra info"},
+            {"path": "Status", "title": "Status #1", "content": "build info"},
+            {"path": "Infrastructure", "title": "Infrastructure #2", "content": "infra info"},
         ]
         engine, _library, _ask = _make_engine(hits=hits)
         q = GuideQuestion(question="how does it work", page="/test", context=None)
@@ -158,11 +161,11 @@ class TestGuideAsk:
     def test_two_labels_one_href_one_source(self) -> None:
         """Two labels with the same href produce one source."""
         hits = [
-            {"path": "Status", "title": "Status", "content": "build info"},
+            {"path": "Status", "title": "Status #1", "content": "build info"},
             {
-                "title": "Build spec",
+                "path": "Build spec",
+                "title": "Build spec #2",
                 "content": "build spec info",
-                "path": "docs/spec/build-spec.md",
             },
         ]
         engine, _library, _ask = _make_engine(hits=hits)
@@ -175,7 +178,7 @@ class TestGuideAsk:
     def test_label_without_entry_has_no_source(self) -> None:
         """A label without an HREF entry produces no source for it."""
         hits = [
-            {"path": "Unknown doc", "title": "Unknown doc", "content": "unknown info"},
+            {"path": "Unknown doc", "title": "Status", "content": "unknown info"},
         ]
         engine, _library, _ask = _make_engine(hits=hits)
         q = GuideQuestion(question="what is this", page="/test", context=None)
@@ -184,7 +187,7 @@ class TestGuideAsk:
 
     def test_answer_cut_to_4000_chars(self) -> None:
         """The answer is cut to 4,000 characters."""
-        hits = [{"path": "Status", "title": "Status", "content": "info"}]
+        hits = [{"path": "Status", "title": "Status #1", "content": "info"}]
         engine, _library, _ask = _make_engine(hits=hits, ask_answer="x" * 5000)
         q = GuideQuestion(question="what", page="/test", context=None)
         answer = engine.guide_ask(q)
@@ -193,7 +196,7 @@ class TestGuideAsk:
     def test_model_stopped_becomes_conflict(self) -> None:
         """ModelStopped becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status #1", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=ModelStopped)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -202,7 +205,7 @@ class TestGuideAsk:
     def test_deferred_becomes_conflict(self) -> None:
         """Deferred becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status #1", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=Deferred)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -211,7 +214,7 @@ class TestGuideAsk:
     def test_engine_unavailable_becomes_conflict(self) -> None:
         """EngineUnavailable becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status #1", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=EngineUnavailable)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -220,7 +223,7 @@ class TestGuideAsk:
     def test_engine_failed_becomes_conflict(self) -> None:
         """EngineFailed becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status #1", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=EngineFailed)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -229,7 +232,7 @@ class TestGuideAsk:
     def test_not_loaded_becomes_conflict(self) -> None:
         """NotLoaded becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status #1", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=NotLoaded)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -238,7 +241,7 @@ class TestGuideAsk:
     def test_switch_refused_becomes_conflict(self) -> None:
         """SwitchRefused becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status #1", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=SwitchRefused)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -247,7 +250,7 @@ class TestGuideAsk:
     def test_context_too_long_becomes_conflict(self) -> None:
         """ContextTooLong becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status #1", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=ContextTooLong)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -278,6 +281,21 @@ class TestGuideAsk:
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(RuntimeError):
             engine.guide_ask(q)
+
+    def test_ask_gets_the_question_and_passages(self) -> None:
+        """Ask receives the messages with question and passages from hits."""
+        engine, _library, _ask = _make_engine(
+            hits=[{"path": "Status", "title": "Status #1", "content": "blue lamp"}]
+        )
+        q = GuideQuestion(question="what is the gate", page="/jobs", context="Status")
+        engine.guide_ask(q)
+        assert _ask.called
+        messages = _ask.messages
+        assert len(messages) == 2
+        assert messages[0]["role"] == "system"
+        assert messages[1]["role"] == "user"
+        user_data = json.loads(messages[1]["content"])
+        assert "blue lamp" in user_data["passages"]
 
     def test_maintenance_falls_through(self) -> None:
         """Another method (maintenance) still reaches the inner backend."""
