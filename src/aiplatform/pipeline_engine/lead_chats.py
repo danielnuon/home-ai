@@ -5,6 +5,7 @@ memory service (``memory_ops.MemoryOps._search``), which never return restricted
 chats without a passkey, and no passkey proof is ever sent from here.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -19,6 +20,8 @@ ABOUT = (
 CHATS_MAX = 5
 QUERY_MAX = 200
 
+_CODE = re.compile(r"%[0-9A-Fa-f]{2}")
+
 
 class ChatSearchError(ValueError):
     """Error raised when chat search fails."""
@@ -28,9 +31,10 @@ def _plain(text: str) -> str:
     """Clean a title or excerpt for display.
 
     Remove the index's marks ``[` and `]``, turn each word (split on spaces) that
-    holds ``/``, ``%`` or ``www.``, or that starts or ends with the index's ``…``
-    and isn't otherwise letters and digits only, into ``(link)``, then run
-    ``without_addresses``.
+    holds ``/``, an HTML percent-encoding code (matched by ``_CODE``), or ``www.``,
+    or that starts or ends with the index's ``…`` and isn't otherwise letters and
+    digits only, into ``(link)``, then run ``without_addresses``. A word consisting
+    only of ``…`` stays as it is.
 
     Args:
         text: The raw text from the index.
@@ -42,9 +46,11 @@ def _plain(text: str) -> str:
     words = text.split()
     cleaned = []
     for word in words:
-        if (
+        if word == "…":
+            cleaned.append(word)
+        elif (
             "/" in word
-            or "%" in word
+            or _CODE.search(word)
             or "www." in word
             or ((word.startswith("…") or word.endswith("…")) and not word.strip("…").isalnum())
         ):
