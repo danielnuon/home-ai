@@ -154,6 +154,7 @@ worker renews its offline copy of the app on every online visit.
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
   one to eight workers (two-worker default; the supervisor rereads `queue/workers` without
   restarting (ac1)). The queue pushes `local/<id>` branches for review.
+  Before a retry the sandbox keeps original copies of regular files under the allowed relative paths, skips symbolic links and leaves existing copies alone.
   Brain's Jobs page shows agent slots and what set them (Manual, Command line or Default) from a fresh report.
   Observed is when the supervisor first saw this combination.
   A stale report omits the setting.
