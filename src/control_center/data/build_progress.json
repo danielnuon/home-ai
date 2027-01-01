@@ -4,12 +4,12 @@
     "phase": "2",
     "slice": "2.1",
     "title": "Make the local factory build and check its own work",
-    "note": "The mini drafts changes and runs checks. Its reviewer is advisory. Unattended merges still need approval and a recovery trial."
+    "note": "The factory merged ten low-risk changes without help. It still has to refuse a broken change and undo a bad merge."
   },
   "next": [
+    "Refuse a broken change",
     "Local review calibration",
     "Safe rollback",
-    "Ten unaided low-risk merges",
     "Planner replay",
     "The 72-hour trial with five requests",
     "Phase 2 validation before cleanup",
@@ -742,8 +742,8 @@
         "group": "Independent development",
         "scope": "full",
         "title": "Prepare protected automatic merges",
-        "state": "waiting",
-        "detail": "Required PRs and CI on main are already configured. Scoped access, Owner enablement and a supervised trial remain.",
+        "state": "verify",
+        "detail": "Required checks are active and ten merges passed. Verify that the integrator still has access only to this repository.",
         "evidence": "Factory F1 · P-6"
       },
       {
@@ -752,8 +752,8 @@
         "scope": "full",
         "title": "Prove low-risk changes can merge safely",
         "state": "waiting",
-        "detail": "The factory must merge ten low-risk items unaided, refuse a broken one and revert a forced failure.",
-        "evidence": "Factory F1 · exit trial",
+        "detail": "Ten low-risk changes merged unaided. Refusing a broken change and undoing a forced failure still need live checks.",
+        "evidence": "Factory F1 · PRs 472–481",
         "tasks": [
           "df1e-recovery-evidence",
           "df1f-recovery-request",
@@ -779,7 +779,14 @@
           "df1r2t-checkout-guards-f1-f1",
           "df1s3t-approval-evidence-f1",
           "df1w2t-local-verdict",
-          "df1y-recovery-baseline-f1"
+          "df1y-recovery-baseline-f1",
+          "f1ev1-eligible-receipts",
+          "f1ev2-verified-progress",
+          "f1ev3-receipt-snapshot",
+          "f1ev4-counts-command",
+          "f1ev5-counts-guide",
+          "f1ev6-strict-receipts",
+          "f1ev7-checks-guide"
         ]
       },
       {
