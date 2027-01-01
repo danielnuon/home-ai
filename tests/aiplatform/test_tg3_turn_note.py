@@ -1,6 +1,5 @@
 """Tests for aiplatform.pipeline_engine.turn_note helpers."""
 
-import calendar
 from datetime import UTC, datetime
 
 import pytest
@@ -30,7 +29,7 @@ def test_turn_note_without_notes_format() -> None:
     """Without notes it is the first line alone, closed with ]."""
     now = datetime(2027, 1, 1, 0, 5, tzinfo=UTC)
     result = turn_note(now, [])
-    expected = "[From Brain, not typed by the Owner. It is Friday, 1 January 2027, 00:05.\n]"
+    expected = "[From Brain, not typed by the Owner. It is Friday, 1 January 2027, 00:05.]"
     assert result == expected
 
 
@@ -200,12 +199,21 @@ def _make_aware(dt: datetime) -> datetime:
 @settings(max_examples=1000)
 def test_weekday_matches_calendar(year: int, month: int, day: int) -> None:
     """Dates from 2000 to 2100: the weekday equals
-    calendar.day_name[now.weekday()].
+    a fixed English tuple of day names.
     """
     try:
         now = _make_aware(datetime(year, month, day, 12, 0))
     except ValueError:
         return  # skip invalid dates
     result = turn_note(now, [])
-    expected_weekday = calendar.day_name[now.weekday()]
+    DAYS = (
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    )
+    expected_weekday = DAYS[now.weekday()]
     assert expected_weekday in result

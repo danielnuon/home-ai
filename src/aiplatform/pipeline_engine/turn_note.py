@@ -7,20 +7,45 @@ readable block for the Owner.
 from __future__ import annotations
 
 import re
-from calendar import day_name, month_name
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+DAYS = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
+
+MONTHS = (
+    "",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
 NOTES_MAX = 8
 CHARS_MAX = 2400
 
-_WORD_RE = re.compile(r"[A-Za-z0-9]+")
+_WORD_RE = re.compile(r"[^\W_]+")
 
 
 def _words(text: str) -> set[str]:
     """Return the set of case-folded words (4+ alphanum chars) in *text*."""
-    return {w.lower() for w in _WORD_RE.findall(text) if len(w) >= 4}
+    return {w.casefold() for w in _WORD_RE.findall(text) if len(w) >= 4}
 
 
 def chosen(items: Sequence[Mapping[str, Any]], question: str) -> list[str]:
@@ -47,7 +72,7 @@ def chosen(items: Sequence[Mapping[str, Any]], question: str) -> list[str]:
     result: list[str] = []
     total_chars = 0
     for item in ordered:
-        text = item["text"].replace("\n", " ")
+        text = " ".join(item["text"].split())
         if total_chars + len(text) > CHARS_MAX:
             break
         if len(result) >= NOTES_MAX:
@@ -66,8 +91,8 @@ def turn_note(now: datetime, notes: Sequence[str]) -> str:
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
 
-    weekday = day_name[now.weekday()]
-    month = month_name[now.month]
+    weekday = DAYS[now.weekday()]
+    month = MONTHS[now.month]
     day = now.day
     year = now.year
     hour = now.hour
@@ -80,8 +105,8 @@ def turn_note(now: datetime, notes: Sequence[str]) -> str:
     )
 
     if not notes:
-        return header + "\n]"
+        return header + "]"
 
-    escaped_notes = [n.replace("[", "(").replace("]", ")") for n in notes]
+    escaped_notes = [" ".join(n.split()).replace("[", "(").replace("]", ")") for n in notes]
     body = "\n- ".join(escaped_notes)
     return header + "\nThe Owner asked you to remember:\n- " + body + "]"
