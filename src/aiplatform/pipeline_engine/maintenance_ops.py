@@ -96,6 +96,7 @@ class MaintenanceOps:
             return
         except OSError:
             self._unreadable = True
+            self._stamp = None
             return
 
         try:
@@ -142,31 +143,23 @@ class MaintenanceOps:
         with self._lock:
             self._import()
 
-            if self._scan_file is None or self._header is None:
+            if self._scan_file is None:
                 return {
                     "findings": self._findings_list(),
                     "scan": None,
                 }
 
-            if self._unreadable:
+            if self._header is None and not self._unreadable:
                 return {
                     "findings": self._findings_list(),
-                    "scan": {
-                        "scanned": self._header["scanned"],
-                        "commit": self._header["commit"],
-                        "incomplete": self._header["incomplete"],
-                        "problem": "unreadable",
-                    },
+                    "scan": None,
                 }
 
+            last = self._header or {"scanned": "", "commit": "", "incomplete": []}
+            scan = last | {"problem": "unreadable" if self._unreadable else ""}
             return {
                 "findings": self._findings_list(),
-                "scan": {
-                    "scanned": self._header["scanned"],
-                    "commit": self._header["commit"],
-                    "incomplete": self._header["incomplete"],
-                    "problem": "",
-                },
+                "scan": scan,
             }
 
     def _findings_list(self) -> list[Json]:

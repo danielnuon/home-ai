@@ -122,3 +122,65 @@ def test_brain_maps_the_register_and_refusals(engine: StandInEngine) -> None:
     with pytest.raises(NotFoundError):
         brain.reopen_finding("F-000000")
     assert brain.reopen_finding(fid).state == "open"
+
+
+def test_bad_file_before_good_returns_scan_not_none(tmp_path: Path) -> None:
+    """A bad scan file before any good one shows scan with defaults, not None."""
+    from aiplatform.maintenance.findings import Findings
+    from aiplatform.pipeline_engine.maintenance_ops import MaintenanceOps
+
+    db_path = tmp_path / "tasks.db"
+    conn = sqlite3.connect(str(db_path))
+    findings = Findings(conn)
+
+    scan_file = tmp_path / "scan.jsonl"
+    # Create a symlink so os.open with O_NOFOLLOW fails with OSError
+    os.symlink("/nonexistent", str(scan_file))
+
+    ops = MaintenanceOps(findings, scan_file=scan_file)
+    result = ops._list({})
+    assert result["scan"] is not None
+    assert result["scan"]["problem"] == "unreadable"
+    assert result["scan"]["scanned"] == ""
+    assert result["scan"]["commit"] == ""
+    assert result["scan"]["incomplete"] == []
+
+
+def test_failed_open_clears_stamp(tmp_path: Path) -> None:
+    """After an OSError on open, the stamp is cleared so a good file can be re-imported."""
+    from unittest.mock import patch
+
+    from aiplatform.maintenance.findings import Findings
+    from aiplatform.pipeline_engine.maintenance_ops import MaintenanceOps
+
+    db_path = tmp_path / "tasks.db"
+    conn = sqlite3.connect(str(db_path))
+    findings = Findings(conn)
+
+    scan_file = tmp_path / "scan.jsonl"
+    commit = "a" * 40
+    export_text = (
+        '{"version":1,"repo":"home-ai","commit":"'
+        + commit
+        + '","scanned":"2025-01-01T00:00:00+00:00",'
+        '"incomplete":[],"count":0}\n'
+    )
+    scan_file.write_text(export_text)
+
+    ops = MaintenanceOps(findings, scan_file=scan_file)
+    ops._import()
+    assert ops._stamp is not None
+    assert ops._header is not None
+    assert ops._unreadable is False
+
+    # Simulate an OSError on open (e.g., permission denied)
+    with patch("os.open", side_effect=OSError("permission denied")):
+        ops._import()
+        assert ops._unreadable is True
+        assert ops._stamp is None
+
+    # The good file should now be re-imported since the stamp was cleared
+    ops._import()
+    assert ops._stamp is not None
+    assert ops._header is not None
+    assert ops._unreadable is False
