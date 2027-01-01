@@ -1336,12 +1336,19 @@
         "scope": "full",
         "title": "Make and save an image locally",
         "state": "building",
-        "detail": "Connect the renderer to the local jobs and check a saved result in Brain.",
-        "evidence": "M1 · image jobs",
+        "detail": "The library and routes are built. Run a local image job and check the saved picture in Brain before opening Media.",
+        "evidence": "M1 · PRs 457 and 460",
         "tasks": [
           "mi1-image-invocation",
           "mi2-image-note",
-          "mi4-media-list",
+          "mi3-media-summary",
+          "md1-picture-library",
+          "md2-picture-desk",
+          "md2b-picture-files",
+          "md3-picture-routes",
+          "md4-picture-client",
+          "md5-live-media",
+          "md5b-media-real-answer",
           "rfg1-mflux-render",
           "rfg5-render-process"
         ]
