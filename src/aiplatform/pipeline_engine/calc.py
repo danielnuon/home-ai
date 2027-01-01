@@ -94,8 +94,8 @@ def _parse_date_string(val: str) -> date:
     """Parse a date string in YYYY-MM-DD format."""
     try:
         return date.fromisoformat(val)
-    except (ValueError, AttributeError) as e:
-        raise CalcError(BAD_DATE) from e
+    except (ValueError, AttributeError):
+        raise CalcError(BAD_DATE) from None
 
 
 def _eval_unary(op: ast.unaryop, operand: Decimal, ctx: Any) -> Decimal:
@@ -109,16 +109,27 @@ def _eval_unary(op: ast.unaryop, operand: Decimal, ctx: Any) -> Decimal:
     raise CalcError(CANT)
 
 
+def _floor_and_rest(a: Decimal, b: Decimal) -> tuple[Decimal, Decimal]:
+    """Floor and rest as Python gives them, exact; refused when 28 digits can't hold them."""
+    with localcontext() as exact:
+        exact.traps[decimal.Inexact] = True
+        try:
+            quotient, rest = a // b, a % b
+            if rest and (rest < 0) != (b < 0):
+                quotient, rest = quotient - 1, rest + b
+        except (decimal.Inexact, decimal.InvalidOperation):
+            raise CalcError(TOO_BIG) from None
+    return quotient, rest
+
+
 def _python_floor_div(a: Decimal, b: Decimal) -> Decimal:
     """Python-style floor division (towards negative infinity)."""
-    result = a / b
-    truncated = result.to_integral_value(rounding=decimal.ROUND_FLOOR)
-    return truncated
+    return _floor_and_rest(a, b)[0]
 
 
 def _python_mod(a: Decimal, b: Decimal) -> Decimal:
     """Python-style modulo (same sign as divisor)."""
-    return a - _python_floor_div(a, b) * b
+    return _floor_and_rest(a, b)[1]
 
 
 def _eval_binop(left: Decimal, op: ast.operator, right: Decimal, ctx: Any) -> Decimal:
@@ -172,6 +183,8 @@ def _check_result(val: Decimal) -> Decimal:
     if isinstance(val, Decimal):
         if not val.is_finite():
             raise CalcError(TOO_BIG)
+        if not val:
+            return Decimal(0)
         try:
             adjusted = val.adjusted()
             if adjusted > 27 or adjusted < -30:  # 28 digits is what the sums keep exactly
@@ -312,6 +325,8 @@ def _call_round(args: list[Any]) -> Decimal:
     n = 0
     if len(args) == 2:
         n = _whole(args[1])
+    if not 0 <= n <= 10:
+        raise CalcError(CANT)
     return x.quantize(Decimal(10) ** -n, rounding=ROUND_HALF_UP)
 
 
@@ -416,8 +431,8 @@ def work_out(line: str) -> str:
     # Parse
     try:
         tree = ast.parse(stripped, mode="eval")
-    except (SyntaxError, ValueError, RecursionError, MemoryError) as e:
-        raise CalcError(CANT) from e
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        raise CalcError(CANT) from None  # a chained error would show the line in a log
 
     # Check node count
     node_count = _count_nodes(tree)
@@ -435,8 +450,8 @@ def work_out(line: str) -> str:
             result = _eval_node(tree.body, stripped, ctx)
         except CalcError:
             raise
-        except (ValueError, TypeError, RecursionError, MemoryError, OverflowError) as e:
-            raise CalcError(CANT) from e
+        except (ValueError, TypeError, RecursionError, MemoryError, OverflowError):
+            raise CalcError(CANT) from None
         except decimal.DecimalException:
             raise CalcError(CANT) from None
 
