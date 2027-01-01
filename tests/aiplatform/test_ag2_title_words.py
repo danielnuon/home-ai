@@ -16,12 +16,12 @@ EXPECTED = {
 }
 
 
-def test_titles_keys_match():
+def test_titles_keys_match() -> None:
     """The set of TITLES keys is exactly the expected set."""
     assert set(TITLES.keys()) == set(EXPECTED.keys())
 
 
-def test_titles_format_before_and_after():
+def test_titles_format_before_and_after() -> None:
     """Each TITLES pair formats to the expected before/after sentences."""
     for key, (before_tpl, after_tpl) in TITLES.items():
         before = before_tpl.format(note="Gutter", type="task", day="January 9", status="active")
