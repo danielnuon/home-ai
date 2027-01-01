@@ -28,6 +28,45 @@ MAX_BYTES = 8_000_000
 """How much of the end of each file is read; two weeks of attempts are far below it."""
 
 
+def _tail(path: Path) -> bytes:
+    """The last ``MAX_BYTES`` of the file, or ``b""`` on error.
+
+    Opens the file with ``O_RDONLY | O_NOFOLLOW | O_NONBLOCK``. Rejects non-regular
+    files. Guarantees exactly one ``os.close`` on every open-success path.
+    Drops the first line when the file exceeds :data:`MAX_BYTES`.
+    Returns ``b""`` on ``OSError``.
+
+    Args:
+        path: The file.
+
+    Returns:
+        The last :data:`MAX_BYTES` bytes with the first line dropped if the file
+        was larger than :data:`MAX_BYTES`, or ``b""`` on error.
+    """
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return b""
+    try:
+        facts = os.fstat(handle)
+        if not stat.S_ISREG(facts.st_mode):
+            return b""
+        cut = facts.st_size > MAX_BYTES
+        os.lseek(handle, max(0, facts.st_size - MAX_BYTES), os.SEEK_SET)
+        data = os.read(handle, MAX_BYTES)
+        if cut:
+            idx = data.find(b"\n")
+            data = data[idx + 1 :] if idx != -1 else b""
+        return data
+    except OSError:
+        return b""
+    finally:
+        try:
+            os.close(handle)
+        except OSError:
+            return b""
+
+
 def tail_rows(path: Path) -> list[dict[str, Any]]:
     """The JSON objects at the end of a JSON-lines file.
 
@@ -39,18 +78,9 @@ def tail_rows(path: Path) -> list[dict[str, Any]]:
         dropped, since it may be half a line. Lines that are not JSON objects are skipped. A
         missing, unreadable or linked file gives an empty list.
     """
-    try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(handle, "rb") as file:
-            facts = os.fstat(handle)
-            if not stat.S_ISREG(facts.st_mode):
-                return []
-            cut = facts.st_size > MAX_BYTES
-            file.seek(max(0, facts.st_size - MAX_BYTES))
-            lines = file.read(MAX_BYTES).split(b"\n")
-    except OSError:
-        return []
-    found = (_object(line) for line in (lines[1:] if cut else lines))
+    data = _tail(path)
+    lines = data.split(b"\n")
+    found = (_object(line) for line in lines)
     return [row for row in found if row is not None]
 
 
@@ -86,9 +116,14 @@ def _moment(value: object) -> datetime | None:
     """An ISO 8601 time with its zone, or None."""
     try:
         time = datetime.fromisoformat(value) if isinstance(value, str) else None
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
-    return time if time is not None and time.utcoffset() is not None else None
+    if time is None or time.utcoffset() is None:
+        return None
+    try:
+        return time.astimezone(dt.UTC)
+    except OverflowError:
+        return None
 
 
 def numbers(
@@ -122,11 +157,23 @@ def numbers(
     before = week_rows(attempts, "time", start - timedelta(days=7), start)
     wall = [row["wall_s"] for row in week if _seconds(row.get("wall_s"))]
     ends = [row.get("state") for row in week_rows(closed, "closed", start, end)]
+    week_clean: list[Mapping[str, Any]] = []
+    for row in week:
+        if _seconds(row.get("wall_s")):
+            week_clean.append(row)
+        else:
+            week_clean.append({**row, "wall_s": None})
+    before_clean: list[Mapping[str, Any]] = []
+    for row in before:
+        if _seconds(row.get("wall_s")):
+            before_clean.append(row)
+        else:
+            before_clean.append({**row, "wall_s": None})
     return {
         "version": 1,
         "end": end.isoformat(),
-        "totals": metrics_report.attempt_totals(week),
-        "totals_before": metrics_report.attempt_totals(before),
+        "totals": metrics_report.attempt_totals(week_clean),
+        "totals_before": metrics_report.attempt_totals(before_clean),
         "wall": metrics_report.wall_summary(wall) if wall else None,
         "occupancy": _occupancy(samples, end),
         "personas": tuning.compare_windows(before, week),
@@ -138,19 +185,28 @@ def _seconds(value: object) -> bool:
     """Whether a value is a length of time."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
-    return math.isfinite(value) and value >= 0
+    if value < 0 or value > 2**63 - 1:
+        return False
+    return math.isfinite(value)
 
 
 def _occupancy(samples: Sequence[Mapping[str, Any]], end: datetime) -> dict[str, object] | None:
     """How busy the queue was in the week before ``end``, or None when that isn't known."""
     import metrics_report
 
-    times = [time for time in (_moment(row.get("time")) for row in samples) if time is not None]
+    filtered = []
+    for row in samples:
+        time = _moment(row.get("time"))
+        if time is not None:
+            filtered.append(row)
+        else:
+            filtered.append({**row, "time": None})
+    times = [time for time in (_moment(row.get("time")) for row in filtered) if time is not None]
     if not times:
         return None
     try:
-        return metrics_report.week_report(samples, started=min(times), now=end)
-    except ValueError:
+        return metrics_report.week_report(filtered, started=min(times), now=end)
+    except (ValueError, OverflowError):
         return None
 
 
@@ -254,6 +310,8 @@ def write(root: Path, now: datetime) -> bool:
         OSError: A write failed, or :data:`FOLDER` is a symbolic link.
     """
     import main_heal
+    import reviewer_rate
+    import seeded_review
     import work_items
 
     today = now.astimezone(dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -268,8 +326,12 @@ def write(root: Path, now: datetime) -> bool:
         tail_rows(root / name) for name in ("metrics.jsonl", "occupancy.jsonl", main_heal.CLOSED)
     )
     figures = numbers(attempts, samples, closed, end)
+    text = _tail(root / seeded_review.RESULTS_FILE).decode("utf-8", errors="replace")
+    figures["reviewer"] = reviewer_rate.figures(text, end.date())
     text = json.dumps(figures, indent=2, allow_nan=False) + "\n"
     folder.mkdir(exist_ok=True)
-    work_items.write_file(root / PAGE, page(figures))
+    work_items.write_file(
+        root / PAGE, page(figures) + "\n" + reviewer_rate.section(figures["reviewer"])
+    )
     work_items.write_file(file, text)
     return True

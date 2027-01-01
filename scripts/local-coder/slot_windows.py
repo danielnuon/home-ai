@@ -4,6 +4,7 @@ Provides :func:`busy_window` which checks whether a sequence of occupancy
 samples proves that exactly *n* workers were busy throughout a time window.
 """
 
+import math
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 
@@ -13,13 +14,18 @@ def busy_window(
     start: datetime,
     end: datetime,
     n: int,
+    *,
+    min_share: float = 1.0,
 ) -> bool:
     """Check that samples prove *n* workers were busy over ``[start, end)``.
 
     The function validates all arguments, converts times to UTC, and verifies
-    that every sample has ``running == n``, times are strictly increasing,
+    that every sample has ``running == n`` (or allows a dip where the count is
+    below n, i.e. any value from 0 to n-1), times are strictly increasing,
     gaps between consecutive samples (and between start/first and last/end)
-    do not exceed 90 seconds, and at least two samples exist.
+    do not exceed 90 seconds, at least
+    two samples exist, the first and last sample have ``running == n``, no two
+    consecutive dips occur, and the share of full samples meets ``min_share``.
 
     Args:
         samples: Iterable of row dicts with ``time`` (ISO-aware datetime string)
@@ -27,6 +33,8 @@ def busy_window(
         start: Aware datetime marking the window start (inclusive).
         end: Aware datetime marking the window end (exclusive).
         n: Expected number of busy workers; must be an int in 1..8.
+        min_share: Minimum fraction of samples that must have ``running == n``.
+            Must be a number in (0, 1]; defaults to 1.0.
 
     Returns:
         True if the samples prove exactly *n* workers were busy throughout
@@ -37,8 +45,15 @@ def busy_window(
     """
     if not _valid_args(start, end, n):
         return False
+    if not _valid_min_share(min_share):
+        return False
     parsed = _collect_samples(samples, start, end, n)
     if parsed is None or len(parsed) < 2:
+        return False
+    running_counts = [r[1] for r in parsed]
+    if not _check_dips(running_counts, n):
+        return False
+    if not _check_share(running_counts, n, min_share):
         return False
     return _check_gaps(parsed, start, end)
 
@@ -61,6 +76,17 @@ def _valid_args(start: datetime, end: datetime, n: int) -> bool:
     return start_utc < end_utc
 
 
+def _valid_min_share(min_share: float) -> bool:
+    """Return True when min_share is a valid number in (0, 1]."""
+    if isinstance(min_share, bool):
+        return False
+    if not isinstance(min_share, (int, float)):
+        return False
+    if min_share <= 0 or min_share > 1:
+        return False
+    return not (isinstance(min_share, float) and math.isnan(min_share))
+
+
 def _try_parse(row: object, start: datetime, end: datetime, n: int) -> tuple[datetime, int] | None:
     """Try to parse one row; return (utc_time, running) or None."""
     if not isinstance(row, Mapping) or "time" not in row or "running" not in row:
@@ -80,10 +106,9 @@ def _try_parse(row: object, start: datetime, end: datetime, n: int) -> tuple[dat
         dt_utc = dt.astimezone(UTC)
     except (ValueError, TypeError, OverflowError):
         return None
-    in_range = start <= dt_utc < end
-    if running_val == n and in_range:
-        return (dt_utc, running_val)
-    return None
+    if not (start <= dt_utc < end and 0 <= running_val <= n):
+        return None
+    return (dt_utc, running_val)
 
 
 def _collect_samples(
@@ -100,6 +125,23 @@ def _collect_samples(
             return None
         parsed.append(result)
     return parsed
+
+
+def _check_dips(running_counts: list[int], n: int) -> bool:
+    """Return True when dip rules are satisfied for the running counts."""
+    if running_counts[0] != n or running_counts[-1] != n:
+        return False
+    for i in range(1, len(running_counts)):
+        if running_counts[i] < n and running_counts[i - 1] < n:
+            return False
+    return True
+
+
+def _check_share(running_counts: list[int], n: int, min_share: float) -> bool:
+    """Return True when the share of full samples meets min_share."""
+    full = sum(1 for r in running_counts if r == n)
+    total = len(running_counts)
+    return not (full < min_share * total)
 
 
 def _check_gaps(parsed: list[tuple[datetime, int]], start: datetime, end: datetime) -> bool:

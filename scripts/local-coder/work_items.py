@@ -14,8 +14,10 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import stat
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -97,9 +99,30 @@ def write_file(path: Path, text: str) -> None:
         path: The file.
         text: Its new text.
     """
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        _write_beside(folder, path.name, text)
+    finally:
+        os.close(folder)
+
+
+def _write_beside(folder: int, name: str, text: str) -> None:
+    """Create a private file exclusively and rename it within the same pinned directory."""
+    tmp = ".work-" + secrets.token_hex(16)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    fd = os.open(tmp, flags, 0o600, dir_fd=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+            original = os.fstat(fd)
+        current = os.stat(tmp, dir_fd=folder, follow_symlinks=False)
+        if current.st_nlink != 1 or not os.path.samestat(current, original):
+            raise OSError("work file changed")
+        os.replace(tmp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except BaseException:
+        with suppress(FileNotFoundError):
+            os.unlink(tmp, dir_fd=folder)
+        raise
 
 
 def items(root: Path) -> list[Path]:

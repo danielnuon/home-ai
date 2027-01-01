@@ -84,9 +84,9 @@ missing. Task specs are in `scripts/local-coder/tasks/`.
 - Today shows queue alerts that need the Owner. The queue publishes the rows (`at1`, `at2`, `at2t`).
   Brain reads them through `queue_alerts.py` and keeps acknowledgements and four-hour snoozes
   across restarts (`at3`, `at4`). These actions leave the queue unchanged.
-- The queue adds up its numbers for the tuning stage once a week (`wn1` to `wn3`,
-  `weekly_numbers.py`): attempts, time, waiting work, personas and repairs of `main`. A rolled-back install now names the check that failed (`ap1`).
-  `wn4` adds how many known bugs the local reviewer caught, once `se2` is in.
+- When the supervisor stops, `weekly_numbers.py` writes a JSON file and a short report at
+  most once per completed week (wn1 through wn4). The report includes how many known defects
+  the latest reviewer model caught. A rolled-back install names the check that failed (ap1).
 - Finance shows the filed months as monthly recaps, a full-screen story per month with the plain
   report behind its last card (`mr1` to `mr3`, `rc1` to `rc4`; `personal/recap.py`,
   `pages/finance/Recaps.tsx`). A card is left out when the statements can't back it. Neither
@@ -154,6 +154,7 @@ worker renews its offline copy of the app on every online visit.
 - Local task queue (decision 230): a LaunchAgent runs coding specs in the no-network sandbox with
   one to eight workers (two-worker default; the supervisor rereads `queue/workers` without
   restarting (ac1)). The queue pushes `local/<id>` branches for review.
+  Before a retry the sandbox keeps original copies of regular files under the allowed relative paths, skips symbolic links and leaves existing copies alone.
   Brain's Jobs page shows agent slots and what set them (Manual, Command line or Default) from a fresh report.
   Observed is when the supervisor first saw this combination.
   A stale report omits the setting.
@@ -311,7 +312,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
 - **Proactive Atlas** (decision 265, spec v2 §15): mostly not built, and it waits for the first
-  working version. Written, but not joined to anything yet: the candidate rules (ag5),
+  working version. Written, but not joined to anything yet:
+  the private suggestion store (ag1), the value and note text checks (ag2),
+  the candidate rules (ag5),
   the selection of up to 20 notes across rules per turn (ag6), the gate's
   `vault.apply` for the vault service only (ag7) and the times to look (ag15, ag15b).
   The job still needs wiring. Atlas may look and suggest; every change needs an approval
@@ -378,6 +381,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   bug once a day and only for the newest model (se7). All 15 bugs were built with real Git; no
   night has run yet. Each integrator pass reads the figures for the brake from that file; without
   it, or with a line that can't be read, the brake stays on.
+  The merge check rejects duplicate JSON keys and conflicting outcomes or commits for the same
+  bug, day and model. The weekly report withholds a conflicting rate. This does not enable R1
+  merging.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the

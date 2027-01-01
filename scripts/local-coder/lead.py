@@ -46,13 +46,24 @@ def keep_originals(allowed: Iterable[str]) -> str:
     Returns:
         The command, which prints ``kept`` for each file it copied, or ``""`` without paths.
     """
-    files = " ".join(shlex.quote(path) for path in allowed)
+    # Validate before adding ./ to keep leading dashes and zsh's =command
+    # expansion literal. Check both trees for links before copying anything.
+    files = " ".join(
+        shlex.quote("./" + path)
+        for path in allowed
+        if isinstance(path, str)
+        and "\x00" not in path
+        and not {"", ".", ".."}.intersection(path.split("/"))
+    )
     if not files:
         return ""
     return (
-        f"cd /work && mkdir -p {ORIGINALS} && for f in {files}; do "
-        f'dst="{ORIGINALS}/$f"; [ -f "$f" ] && mkdir -p "${{dst%/*}}" && '
-        f'cp "./$f" "$dst" && echo kept; done; true'
+        f"cd /work && [ ! -L {ORIGINALS} ] && mkdir -p {ORIGINALS} && for f in {files}; do "
+        'part="$f"; while :; do '
+        f'[ ! -L "$part" ] && [ ! -L "{ORIGINALS}/$part" ] || continue 2; '
+        'case "$part" in */*) part="${part%/*}" ;; *) break ;; esac; done; '
+        f'dst="{ORIGINALS}/$f"; [ -f "$f" ] && [ ! -e "$dst" ] && mkdir -p "${{dst%/*}}" && '
+        'cp "$f" "$dst" && echo kept; done; true'
     )
 
 

@@ -125,7 +125,10 @@ def _check_attempts(
 
 
 def memory_signal(
-    samples: Iterable[Mapping[str, object]], attempts: Iterable[Mapping[str, object]]
+    samples: Iterable[Mapping[str, object]],
+    attempts: Iterable[Mapping[str, object]],
+    *,
+    swap_limit_mb: float = 0.0,
 ) -> str:
     """Return a memory-trial status from *samples* and *attempts*.
 
@@ -140,16 +143,26 @@ def memory_signal(
             sample in chronological order within the trial window.
         attempts: An iterable of mappings, each representing one attempt
             record within the trial window.
+        swap_limit_mb: A finite non-negative number. Only growth of more
+            than this many MB above the lowest valid ``swap_used_mb``
+            triggers a ``'swap'`` alarm. Defaults to 0.0 (any rise).
 
     Returns:
         ``'pressure'`` if any sample has pressure_level 2 or 4.
         ``'kill'`` if any attempt has a positive oom_kills or exit_137.
-        ``'swap'`` if any valid swap_used_mb exceeds the preceding valid
-            swap sample (even after a decrease).
+        ``'swap'`` if any valid swap_used_mb exceeds the lowest valid
+            swap_used_mb by more than *swap_limit_mb*.
         ``'unknown'`` if fewer than two valid samples, no attempts, any
             missing/invalid field or malformed row.
         ``'ok'`` otherwise.
+
+    Raises:
+        ValueError: If *swap_limit_mb* is a bool, not a number, negative,
+            NaN, or infinite.
     """
+    if not _is_valid_number(swap_limit_mb):
+        raise ValueError("swap_limit_mb must be a finite non-negative number")
+
     sample_list = list(samples)
     attempt_list = list(attempts)
 
@@ -162,13 +175,14 @@ def memory_signal(
 
     valid_samples, has_invalid_sample = _validate_samples(sample_list)
 
-    prev_swap: int | float | None = None
+    min_swap: int | float | None = None
     for row in valid_samples:
         su_val = row["swap_used_mb"]
         assert _is_valid_number(su_val)
-        if prev_swap is not None and su_val > prev_swap:
+        if min_swap is not None and su_val - min_swap > swap_limit_mb:
             return "swap"
-        prev_swap = su_val
+        if min_swap is None or su_val < min_swap:
+            min_swap = su_val
 
     if len(valid_samples) < 2:
         return "unknown"
