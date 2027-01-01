@@ -209,8 +209,9 @@ Use finish set to done only for a verified code deliverable, otherwise leave the
 verify until a person checks the real outcome and updates the plan. References to a release
 snapshot need to remain valid.
 
-The low-risk factory milestone tracks recovery checks and still needs a live trial.
-Ten unaided merges, refusing a broken change and reverting a forced failure must all be verified.
+The low-risk factory merged ten changes unaided (PRs 472–481).
+The live trial still needs to refuse a broken change and undo a forced failure.
+The milestone remains open.
 
 Codex and Claude send review findings back to the mini for bounded fixes and regression
 tests. Keep the original task open and record each follow-up id in the private handoff.
