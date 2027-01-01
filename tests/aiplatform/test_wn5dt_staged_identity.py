@@ -28,7 +28,9 @@ def _make_proxy(real_os, case, tmp_path):
 
         def stat(self, path, *args, dir_fd=None, **kwargs):
             if dir_fd is not None:
+                assert os.path.samestat(real_os.fstat(dir_fd), tmp_path.stat())
                 rel = Path(path)
+                assert not rel.is_absolute()
                 full = tmp_path / rel
                 if full.exists():
                     _intercept(real_os, case, full, tmp_path)
@@ -39,18 +41,14 @@ def _make_proxy(real_os, case, tmp_path):
 
 def _intercept(real_os, case, full, tmp_path):
     """Apply the injected change to the staged file."""
-    fd = os.open(str(tmp_path), os.O_RDONLY)
-    try:
-        if case == 1:
-            real_os.link(str(full), str(tmp_path / "extra"))
-        elif case == 2:
-            real_os.rename(str(full), str(tmp_path / "saved"))
-            (tmp_path / "saved").write_text("replaced", encoding="utf-8")
-        elif case == 3:
-            real_os.rename(str(full), str(tmp_path / "saved"))
-            real_os.symlink("saved", str(full))
-    finally:
-        real_os.close(fd)
+    if case == 1:
+        real_os.link(str(full), str(tmp_path / "extra"))
+    elif case == 2:
+        real_os.rename(str(full), str(tmp_path / "saved"))
+        full.write_text("replaced", encoding="utf-8")
+    elif case == 3:
+        real_os.rename(str(full), str(tmp_path / "saved"))
+        real_os.symlink("saved", str(full))
 
 
 @pytest.mark.parametrize("case", [1, 2, 3])
@@ -74,3 +72,8 @@ def test_changed_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: in
         assert extra.read_text(encoding="utf-8") == new
     else:
         assert saved.read_text(encoding="utf-8") == new
+    items = set(tmp_path.iterdir())
+    if case == 1:
+        assert items == {report, extra}
+    else:
+        assert items == {report, saved}
