@@ -124,10 +124,10 @@ function Glance({ overview }: { overview: LocalQueueOverview }) {
 /** Private component showing a hardware glance when the system page is open. */
 function HardwareGlance() {
   const query = useSystem();
-  if (query.error) return null;
+  if (query.error || !query.data) return null;
   return (
     <Link to="/system" className="mini-hw-link">
-      <MiniHardware sample={query.data?.hardware ?? null} compact />
+      <MiniHardware sample={query.data.hardware} compact />
       <span>System details</span>
     </Link>
   );
