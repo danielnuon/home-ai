@@ -145,5 +145,21 @@ def test_pending_501_review_100_done_1_visible_valid() -> None:
 def test_pending_501_review_100_obsolete_shown_rejected() -> None:
     """Obsolete shown (500 pending, 100 review) is rejected with same reported totals."""
     reported = _make_reported(pending=501, review=100, done=1)
-    shown = _make_shown(pending=500, review=100, done=1)
+    shown = _make_shown(pending=500, review=100, done=0)
+    assert build_counts(reported, shown) is None
+
+
+def test_reported_review_600_done_1_accepted() -> None:
+    """A 600-review window with 1 done is accepted."""
+    reported = _make_reported(review=600, done=1)
+    shown = _make_shown(review=600, done=0)
+    result = build_counts(reported, shown)
+    assert result is not None
+    assert result["review"] == 600
+
+
+def test_reported_review_599_done_1_returns_none() -> None:
+    """A 599-review and 1-done window returns None."""
+    reported = _make_reported(review=599, done=1)
+    shown = _make_shown(review=599, done=0)
     assert build_counts(reported, shown) is None
