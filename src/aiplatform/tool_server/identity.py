@@ -77,7 +77,7 @@ PROFILES: dict[str, Profile] = {
     ),
     "P02": Profile(
         "P02",
-        _READ | _WRITE | _LEAD | {"web.research", "docs.create"},
+        _READ | _WRITE | _LEAD | {"web.research", "web.lookup", "docs.create"},
         frozenset({"none", "research"}),
         ("**",),
     ),

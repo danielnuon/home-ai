@@ -163,3 +163,40 @@ def test_what_passes_is_one_short_printable_line(reply: str) -> None:
     if found is not None and found.kind == "search":
         assert found.query.isprintable()
         assert 1 <= len(found.query) <= query.MAX_QUERY
+
+
+LOOSE = [
+    *[{k: v for k, v in SEARCH.items() if k not in out} for out in (["when"], ["near_home"])],
+    {"kind": "search", "query": "tide times"},
+    *[SEARCH | {"when": when} for when in ("recent", "", "https://x.example/?q=secret")],
+]
+
+
+@pytest.mark.parametrize("form", LOOSE, ids=range(len(LOOSE)))
+def test_the_models_own_reply_needs_only_its_words(form: dict[str, Any]) -> None:
+    """What it left out is any age and never the home town; the daemon still refuses it."""
+    reply = json.dumps(form)
+    assert query.parse_written(reply) == Lookup("search", query="tide times")
+    with pytest.raises(QueryError):
+        query.parse(reply)
+
+
+STILL_REFUSED = [
+    reply
+    for reply in REFUSED
+    if reply not in {json.dumps(form) for form in LOOSE} and '"when": "hour"' not in reply
+]
+
+
+@pytest.mark.parametrize("reply", STILL_REFUSED, ids=range(len(STILL_REFUSED)))
+def test_nothing_else_is_forgiven(reply: str) -> None:
+    """Another key, an age that isn't text, words that may not leave, or no form at all."""
+    with pytest.raises(QueryError, match=r"^the lookup could not be read$") as caught:
+        query.parse_written(reply)
+    assert caught.value.__suppress_context__ is True
+
+
+@pytest.mark.parametrize("form", [SEARCH | {"when": "week", "near_home": True}, WEATHER])
+def test_a_right_reply_keeps_what_it_says(form: dict[str, Any]) -> None:
+    """Forgiving changes nothing that was already right."""
+    assert query.parse_written(json.dumps(form)) == query.parse(json.dumps(form))

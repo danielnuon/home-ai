@@ -9,8 +9,11 @@ from aiplatform.jobs.idea_sessions import idea_title
 from control_center.backends.errors import ConflictError, NotFoundError
 from control_center.contract.ideas import (
     IDEAS_SHOWN,
+    IdeaCheckView,
     IdeaList,
+    IdeaPoint,
     IdeaRow,
+    IdeaSource,
     IdeaTurnView,
     IdeaView,
 )
@@ -22,6 +25,19 @@ MOCK_FRAMED = (
     "   Test: a made-up test.\n\n## Recommendation\n\nTry it.\n"
 )
 """The canned framed body."""
+MOCK_CHECK = IdeaCheckView(
+    points=[
+        IdeaPoint(text="Made-up Pantry is free for one home.", source=1),
+        IdeaPoint(text="Its users ask for a view by shelf.", source=2),
+    ],
+    sources=[
+        IdeaSource(number=1, site="pantry.example", url="https://pantry.example/"),
+        IdeaSource(number=2, site="reviews.example", url="https://reviews.example/pantry"),
+    ],
+    searched=["home pantry list app price complaints"],
+    ignored=0,
+)
+"""The canned web check."""
 
 
 def _to_idea_turn(t: IdeaTurnView) -> IdeaTurn:
@@ -68,6 +84,7 @@ class MockIdeas:
             update={
                 "turns": new_turns,
                 "framed": MOCK_FRAMED,
+                "check": idea.check and idea.check.model_copy(update={"earlier_plan": True}),
                 "rounds_left": rounds_left([_to_idea_turn(t) for t in new_turns]),
             }
         )
@@ -164,3 +181,11 @@ class MockIdeas:
         )
         self._ideas[idea_id] = confirmed_view
         return confirmed_view
+
+    def check(self, idea_id: str) -> IdeaView:
+        """Attach the canned web check; a later change marks it as being about an earlier plan."""
+        idea = self.get(idea_id)
+        if idea.state != "framed":
+            raise ConflictError(f"idea {idea_id} is not framed")
+        self._ideas[idea_id] = idea.model_copy(update={"check": MOCK_CHECK})
+        return self._ideas[idea_id]

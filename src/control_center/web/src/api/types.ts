@@ -108,6 +108,7 @@ export type Transcript = Schemas["Transcript"];
 export type FinderRow = Schemas["FinderRow"];
 export type IdeaList = Schemas["IdeaList"];
 export type IdeaView = Schemas["IdeaView"];
+export type IdeaCheckView = Schemas["IdeaCheckView"];
 export type RequestList = Schemas["RequestList"];
 export type RequestRow = Schemas["RequestRow"];
 export type RequestView = Schemas["RequestView"];

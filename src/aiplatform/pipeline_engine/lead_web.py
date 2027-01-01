@@ -1,4 +1,4 @@
-"""``web.lookup``: Atlas's one web tool in chat (spec v2 section 17.1).
+"""``web.lookup``: the one web tool in chat, for Atlas and Spark (spec v2 section 17.1).
 
 Security-critical. The tool takes no arguments, and anything the model passes is ignored: the
 lookup is written from the Owner's typed messages by a model call of its own. What comes back to

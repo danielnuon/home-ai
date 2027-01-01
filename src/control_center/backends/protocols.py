@@ -1082,6 +1082,10 @@ class Ideas(Protocol):
         """Frame a framed idea again with the Owner's change; the change joins the turns."""
         ...
 
+    def check(self, idea_id: str) -> IdeaView:
+        """Look up what exists of a framed idea; nothing found joins the plan."""
+        ...
+
 
 class Speech(Protocol):
     """Speaking to Atlas and hearing replies (spec v2 14), on this Mac only.

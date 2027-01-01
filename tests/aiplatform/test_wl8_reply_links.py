@@ -146,14 +146,14 @@ def test_the_whole_footer() -> None:
         "\n\nLooked up: “tide times”, then “high tide today”"
         "\n\nSources: [1 example.com](https://example.com/a)"
         " · [2 example.org](https://www.example.org/b)"
-        "\n\nLeft out 1 page that tried to give Atlas orders."
+        "\n\nLeft out 1 page that tried to give orders."
     )
 
 
 def test_a_footer_names_only_what_there_is() -> None:
     """One search, no sources, nothing left out."""
     assert footer(["tide times"], []) == "\n\nLooked up: “tide times”"
-    assert footer(["x"], [], 2).endswith("\n\nLeft out 2 pages that tried to give Atlas orders.")
+    assert footer(["x"], [], 2).endswith("\n\nLeft out 2 pages that tried to give orders.")
 
 
 def test_a_footer_has_eight_sources_at_most() -> None:

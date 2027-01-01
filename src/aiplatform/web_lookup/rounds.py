@@ -88,7 +88,7 @@ class Rounds:
     ) -> Found:
         """Look up what the newest of ``texts`` asks.
 
-        **Write.** ``query.parse(write(query.messages(texts, today, secrets.token_hex(8),
+        **Write.** ``query.parse_written(write(query.messages(texts, today, secrets.token_hex(8),
         tried)))``. A ``QueryError`` gets one more try with a new code. On the first search a
         second ``QueryError``, or None, is ``NothingToLookUp``.
 
@@ -248,7 +248,7 @@ class _Run:
         for _ in range(2):
             try:
                 prompts = query.messages(self.texts, self.today, secrets.token_hex(8), self.tried)
-                return query.parse(self._ask(self.model.write, prompts))
+                return query.parse_written(self._ask(self.model.write, prompts))
             except query.QueryError:
                 continue
         return None
