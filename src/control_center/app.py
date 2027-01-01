@@ -22,11 +22,13 @@ from control_center.backends.errors import (
     StepUpRequiredError,
 )
 from control_center.backends.mock.activity import simulate_activity
+from control_center.backends.ops.status import OpsStatus
 from control_center.backends.protocols import Backends
 from control_center.build import BuildStatus, PageStates, build_status, derive
 from control_center.build_export import publish_build
 from control_center.config import Config
 from control_center.contract.version import API_PREFIX
+from control_center.hardware_watch import watch_hardware
 from control_center.routes import (
     accounts,
     build_progress,
@@ -136,6 +138,16 @@ def export_page_states(config: Config, states: PageStates) -> None:
             config.build_export.unlink(missing_ok=True)
 
 
+def _start_hardware(backends: Backends, tasks: list[asyncio.Task[None]]) -> None:
+    """Start hardware watching on the bus if the status supports it."""
+    if not isinstance(backends.status, OpsStatus):
+        return
+    read = getattr(backends.status, "hardware_stamp", None)
+    if not callable(read):
+        return
+    tasks.append(asyncio.create_task(watch_hardware(read, backends.bus.changed)))
+
+
 def create_app(config: Config) -> FastAPI:
     """Assemble Brain for `config`, with its backends and the activity simulator."""
     gate_socket = config.gate_socket if config.backends == "gate" else None
@@ -165,6 +177,7 @@ def create_app(config: Config) -> FastAPI:
                 tasks.append(asyncio.create_task(watch_vault(backends)))
                 schedule = watch_schedule(backends.engine.schedule, backends.bus.changed)
                 tasks.append(asyncio.create_task(schedule))
+                _start_hardware(backends, tasks)
             else:
                 tasks.append(asyncio.create_task(simulate_activity(world)))
             yield

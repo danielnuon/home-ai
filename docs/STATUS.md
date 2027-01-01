@@ -452,8 +452,12 @@ answers "not built, and no phase of the plan builds it yet". Scheduling one move
 `no_phase`.
 
 - Approvals: allowing a recipient from a card; showing a card's stored message.
-- System: running a health check, ending pool mode; memory zones, lanes, CPU shares and the
-  model-time floor are not measured.
+- System: running a health check, ending pool mode. The hardware card on System and the compact
+  Jobs view are ready for the Mac mini's watchdog sample, and say "Hardware readings unavailable"
+  until the watchdog change that takes it is merged. Overall CPU is measured between two samples.
+  GPU is device utilization when available. Unified memory is an estimate from active, wired and
+  compressed pages. Missing readings stay unknown and readings more than 90 seconds old are
+  hidden. Memory zones, lanes, CPU shares and the model-time floor are not measured.
 - Services: the service log viewer (v1 R-53).
 - Backups: pruning and restore requests from Brain (v1 R-53).
 - Security: audit export, signing out a device.
