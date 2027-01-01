@@ -323,6 +323,40 @@ class TestEditRepeatedKey:
             _load(tmp_path)
         assert _every(tmp_path) == []
 
+    def test_repeated_key_with_a_real_edit(self, tmp_path: Path) -> None:
+        """A repeated key with a real edit causes load to raise SuggestionError."""
+        raw = textwrap.dedent(
+            """\
+            {
+              "version": 1,
+              "id": "sug-20250102-030405-abcdef",
+              "at": "2025-01-02T03:04:05+00:00",
+              "cls": "internal",
+              "kind": "note.edit",
+              "rel": "notes/a.md",
+              "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "title": "Edit note",
+              "did": "Edited note",
+              "why": "One correction",
+              "edits": [{"rel": "notes/a.md", "before": "first", "before": "old", "after": "new"}],
+              "state": "open",
+              "moved": "",
+              "approval": "",
+              "change": "",
+              "problem": ""
+            }"""
+        )
+        # Verify valid record loads before malformed case
+        sug = _make_suggestion()
+        _save(tmp_path, sug)
+        _load(tmp_path)
+        folder = tmp_path / "_system" / s.FOLDER
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (folder / (GOOD_ID + ".json")).write_text(raw, encoding="utf-8")
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
+
 
 class TestEditNonstringPath:
     """The edit rel field is not a string."""
@@ -609,5 +643,19 @@ class TestNoteFileMoveRejected:
     def test_rejected(self, tmp_path: Path, edits: tuple[Edit, ...], kind: str, rel: str) -> None:
         """Each malformed note.file move is rejected by save."""
         sug = _make_suggestion(edits=edits, kind=kind, rel=rel)
+        with pytest.raises(SuggestionError, match=r"The suggestion couldn't be saved\."):
+            _save(tmp_path, sug)
+
+    def test_second_edit_must_remove_the_capture(self, tmp_path: Path) -> None:
+        """A second edit that does not remove the capture raises on save."""
+        edits = (Edit("notes/a.md", None, "new"), Edit("captures/a.md", "old", "changed"))
+        sug = _make_suggestion(edits=edits, kind="note.file", rel="captures/a.md")
+        with pytest.raises(SuggestionError, match=r"The suggestion couldn't be saved\."):
+            _save(tmp_path, sug)
+
+    def test_move_of_another_capture(self, tmp_path: Path) -> None:
+        """A move of another capture file raises on save."""
+        edits = (Edit("notes/a.md", None, "new"), Edit("captures/b.md", "old", None))
+        sug = _make_suggestion(edits=edits, kind="note.file", rel="captures/a.md")
         with pytest.raises(SuggestionError, match=r"The suggestion couldn't be saved\."):
             _save(tmp_path, sug)
