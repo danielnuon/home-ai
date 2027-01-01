@@ -334,7 +334,16 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   message, read by a model call without tools. Taking the text out (`af1`), the reader (`af2`) and
   the store (`af3`, `file_box.py`) are in; nothing calls them yet. Queue tasks `af4` to `af7`
   connect them, and the "+" menu in Brain comes after those. Photos wait for a model that can see.
-- **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
+- **Wayfinder on every page** (decision 274, spec v2 §22): its button is in the bar at the bottom on
+  a phone and in the corner at the desk, and an open chat has it in its header. The panel opens with
+  what the page is for, what can be done there, whether it is built and what waits for the Owner
+  (`GET /guide/page`, `guide_pages.py`), without the model. Typed questions stay closed in the
+  installed Brain until `rfw3` and `rfw5` are merged; `rfw6` and `rfw7` then give Wayfinder the same
+  facts and its own persona.
+- **Foreman, Custodian and Wayfinder have personas** (decision 274, spec v2 §22): in chat they now
+  speak from `gov-3-foreman`, `mnt-1-custodian` and `gov-6-wayfinder`, tried on the resident model.
+  Their tools in chat didn't change. Not yet looked at in the installed Brain.
+- **An open chat** (decision 270): on a phone the tab bar and search step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.
   The page is built. The engine returns stored steps under the reply (cs1 to cs3), and Brain can
