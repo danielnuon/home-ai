@@ -4451,12 +4451,12 @@
     "phase": "2",
     "slice": "2.1",
     "title": "Make the local factory build and check its own work",
-    "note": "The mini drafts changes and runs checks. Its reviewer is advisory. Unattended merges still need approval and a recovery trial."
+    "note": "The factory merged ten low-risk changes without help. It still has to refuse a broken change and undo a bad merge."
    },
    "next": [
-    "Local review calibration",
+    "Refuse a broken change",
     "Safe rollback",
-    "Ten unaided low-risk merges",
+    "Local review calibration",
     "Planner replay",
     "The 72-hour trial with five requests",
     "Phase 2 validation before cleanup",
@@ -5101,8 +5101,8 @@
       "group": "Independent development",
       "scope": "full",
       "title": "Prepare protected automatic merges",
-      "state": "waiting",
-      "detail": "Required PRs and CI on main are already configured. Scoped access, Owner enablement and a supervised trial remain.",
+      "state": "verify",
+      "detail": "Required checks are active and ten merges passed. Verify that the integrator still has access only to this repository.",
       "evidence": "Factory F1 · P-6",
       "activity": ""
      },
@@ -5112,8 +5112,8 @@
       "scope": "full",
       "title": "Prove low-risk changes can merge safely",
       "state": "waiting",
-      "detail": "The factory must merge ten low-risk items unaided, refuse a broken one and revert a forced failure.",
-      "evidence": "Factory F1 · exit trial",
+      "detail": "Ten low-risk changes merged unaided. Refusing a broken change and undoing a forced failure still need live checks.",
+      "evidence": "Factory F1 · PRs 472–481",
       "activity": ""
      },
      {
@@ -5512,8 +5512,8 @@
       "scope": "full",
       "title": "Make and save an image locally",
       "state": "building",
-      "detail": "Connect the renderer to the local jobs and check a saved result in Brain.",
-      "evidence": "M1 · image jobs",
+      "detail": "The library and routes are built. Run a local image job and check the saved picture in Brain before opening Media.",
+      "evidence": "M1 · PRs 457 and 460",
       "activity": ""
      },
      {
