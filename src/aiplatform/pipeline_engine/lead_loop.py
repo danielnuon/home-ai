@@ -37,6 +37,7 @@ from aiplatform.pipeline_engine.reply_links import (
 )
 from aiplatform.pipeline_engine.store import Turn, WorkStore
 from aiplatform.pipeline_engine.tools import LEADS, Lead, identity_for
+from aiplatform.pipeline_engine.turn_note import chosen, turn_note
 from aiplatform.tool_server.server import ToolServer
 
 type Listener = Callable[[Turn], None]
@@ -72,8 +73,10 @@ CHAT_RULES = (
     "your role covers. Call one only when the Owner asks about something it shows; a greeting or "
     "small talk never needs one. If you have tools for the Owner's notes, look there before you "
     "answer what is due, waiting or planned, or what they wrote down. Unless a tool shows it to "
-    "you, you can't see the time, the Owner's calendar, contacts, notes, mail or files, or "
-    "earlier conversations, and you can't fetch them: ask the Owner to paste what you need. You "
+    "you, you can't see the Owner's calendar, contacts, notes, mail or files, or "
+    "earlier conversations, and you can't fetch them: ask the Owner to paste what you need. "
+    "Brain adds a note to the newest message with the time and what the Owner asked you to "
+    "remember: use it when it matters, and don't mention the note. You "
     "can always think, plan, explain and write.\n\n"
     "Before you send a reply, check three things. If it says you checked or looked at something "
     "and no tool result here shows it, take that out. If it says you will watch, remember or flag "
@@ -218,6 +221,7 @@ class LeadLoop:
         self.audit = audit
         self.settings = settings or LoopSettings()
         self.listeners: list[Listener] = []
+        self.saved_notes: Callable[[dict[str, Any]], list[dict[str, Any]]] = lambda _thread: []
         self._pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lead")
         self._thread_locks: dict[str, threading.Lock] = {}
         self._running: dict[str, _Running] = {}
@@ -362,6 +366,17 @@ class LeadLoop:
         turns = self.store.path(reply.thread_id, reply.parent_id)
         return frozenset().union(*(links_in(t.text) for t in turns if t.author != "tool"))
 
+    def _note(self, thread: dict[str, Any], level: str, question: str) -> str:
+        """Code's note beside the newest message: the time, and the saved notes that fit it.
+
+        Only a session that may see everything gets saved notes, as with past chats.
+        """
+        try:
+            notes = chosen(self.saved_notes(thread), question) if level == "full" else []
+        except Exception:  # noqa: BLE001 -- a reply without saved notes beats no reply
+            notes = []
+        return turn_note(self.store.clock().astimezone(), notes)
+
     def _prompt(self, thread: dict[str, Any], session: dict[str, Any], reply: Turn) -> Prompt:
         """The lead prompt from this thread's branch only, at the session's level (15.8.8)."""
         lead = LEADS[thread["lead"]]
@@ -389,6 +404,9 @@ class LeadLoop:
                 for t in branch
             ],
             last_shown=self._last_shown(thread["id"], branch, level, tools),
+            note=self._note(
+                thread, level, next((t.text for t in reversed(branch) if t.author == "owner"), "")
+            ),
         )
 
     def _last_shown(
