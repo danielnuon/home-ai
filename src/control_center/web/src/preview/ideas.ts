@@ -29,6 +29,7 @@ const CHECK: NonNullable<Idea["check"]> = {
   ],
   searched: ["house plant watering reminder app price complaints"],
   ignored: 0,
+  unread: false,
   earlier_plan: false,
 };
 const REQUIREMENTS =

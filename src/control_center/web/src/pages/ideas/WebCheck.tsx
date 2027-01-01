@@ -23,7 +23,11 @@ function Found({ check }: { check: IdeaCheckView }) {
           ))}
         </ul>
       ) : (
-        <p>{check.answer || "The search found nothing useful."}</p>
+        <p>
+          {check.unread
+            ? "Spark couldn't read the pages, so this says nothing about what exists. Check again, or open the sources."
+            : check.answer || "The search found nothing useful."}
+        </p>
       )}
       {check.sources.length > 0 && (
         <p className="idea-sources" aria-label="Sources">

@@ -1083,7 +1083,7 @@ class Ideas(Protocol):
         ...
 
     def check(self, idea_id: str) -> IdeaView:
-        """Look a framed idea up on the web and weigh its plan; nothing found joins the plan."""
+        """Look a framed idea up on the web for what exists already; nothing found joins the plan."""
         ...
 
 

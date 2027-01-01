@@ -51,6 +51,7 @@ def check_view(check: IdeaCheck, framed: str) -> IdeaCheckView:
         ],
         searched=list(check.searched),
         ignored=check.ignored,
+        unread=check.unread,
         earlier_plan=check.plan != plan_digest(framed),
     )
 

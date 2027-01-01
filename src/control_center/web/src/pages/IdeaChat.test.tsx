@@ -319,6 +319,7 @@ test("a web check shows what was found, the sources and what was searched, and s
     sources: [{ number: 1, site: "fernly.example", url: "https://fernly.example/" }],
     searched: ["plant watering app price"],
     ignored: 1,
+    unread: false,
     earlier_plan: false,
   };
   const posts = open(`/idea-chats/${ID}`, framed, [], {
@@ -345,9 +346,26 @@ test("a check from before the last change says so", async () => {
     sources: [],
     searched: ["x"],
     ignored: 0,
+    unread: false,
     earlier_plan: true,
   };
   open(`/idea-chats/${ID}`, { ...framed, check });
   expect(await screen.findByText("From before your last change")).toBeInTheDocument();
   expect(screen.getByText("The search found nothing useful.")).toBeInTheDocument();
+});
+
+test("pages nobody could read never look like an empty search", async () => {
+  const check = {
+    answer: "",
+    points: [],
+    sources: [{ number: 1, site: "fernly.example", url: "https://fernly.example/" }],
+    searched: ["x"],
+    ignored: 0,
+    unread: true,
+    earlier_plan: false,
+  };
+  open(`/idea-chats/${ID}`, { ...framed, check });
+  expect(await screen.findByText(/couldn't read the pages/)).toBeInTheDocument();
+  expect(screen.queryByText("The search found nothing useful.")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "1 fernly.example" })).toBeInTheDocument();
 });

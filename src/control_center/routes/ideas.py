@@ -50,7 +50,7 @@ def revise_idea(idea_id: str, body: IdeaText, backends: BackendsDep) -> IdeaView
 
 @router.post("/idea-chats/{idea_id}/check")
 def check_idea(idea_id: str, backends: BackendsDep) -> IdeaView:
-    """Look the idea up on the web and weigh the plan; 409 unless it is framed.
+    """Look the idea up on the web for what exists already; 409 unless it is framed.
 
     Sends search words off the Mac.
     """

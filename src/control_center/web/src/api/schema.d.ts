@@ -3946,7 +3946,7 @@ export interface paths {
     put?: never;
     /**
      * Check Idea
-     * @description Look the idea up on the web and weigh the plan; 409 unless it is framed.
+     * @description Look the idea up on the web for what exists already; 409 unless it is framed.
      *
      *     Sends search words off the Mac.
      */
@@ -6206,6 +6206,11 @@ export interface components {
       searched: string[];
       /** Ignored */
       ignored: number;
+      /**
+       * Unread
+       * @default false
+       */
+      unread: boolean;
       /**
        * Earlier Plan
        * @default false

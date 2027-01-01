@@ -64,6 +64,8 @@ class IdeaCheckView(ContractModel):
     """What was sent to the search company."""
     ignored: int = Field(ge=0)
     """Pages left out because they tried to give orders."""
+    unread: bool = False
+    """Whether nobody could read the pages, so nothing is known about what exists."""
     earlier_plan: bool = False
     """Whether the plan has changed since the check."""
 

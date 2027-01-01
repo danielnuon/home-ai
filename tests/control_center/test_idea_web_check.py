@@ -206,11 +206,12 @@ def test_a_model_that_stops_after_the_search_hides_no_search(tmp_path: Path) -> 
     ideas.answer(idea, "frame it")
     check = ideas.check(idea).check
     assert check is not None and check.searched == ["plant app price"] and check.points == []
+    assert check.unread and [s.site for s in check.sources] == ["plants.example"]
 
 
 def test_a_stored_check_reads_back_and_a_damaged_one_does_not() -> None:
     """Any other shape is refused with a message that quotes nothing."""
-    check = IdeaCheck(("a",), (("p", 1),), ("u",), ("s",), 0, "d")
+    check = IdeaCheck(("a",), (("p", 1),), ("u",), ("s",), 0, False, "d")
     assert from_json(to_json(check)) == check
     for bad in ("", "[]", "{}", to_json(check).replace('"version": 1', '"version": 2')):
         with pytest.raises(ValueError, match="the stored check can't be read"):
@@ -227,7 +228,12 @@ def test_a_search_that_finds_nothing_is_kept_for_this_account_only(tmp_path: Pat
     checks = idea_check.IdeaChecks(tmp_path, rounds, lambda: date(2026, 1, 2))
     checks.run(IdeaSession("idea-1", "Plants", state="framed", framed="Plan"))
     stored = checks.get("idea-1")
-    assert stored is not None and stored.searched == ("q",) and stored.points == ()
+    assert (
+        stored is not None
+        and stored.searched == ("q",)
+        and stored.points == ()
+        and not stored.unread
+    )
     assert (tmp_path / "idea-1.json").stat().st_mode & 0o077 == 0
 
 

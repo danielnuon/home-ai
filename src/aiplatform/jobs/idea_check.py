@@ -42,6 +42,7 @@ class IdeaCheck:
         urls: The sources' addresses, which no model has seen.
         searched: What was sent to the search company, in order.
         ignored: How many pages were left out because they held orders.
+        unread: Whether pages came back that the reader could not read.
         plan: The digest of the plan at the time (:func:`plan_digest`).
     """
 
@@ -50,6 +51,7 @@ class IdeaCheck:
     urls: tuple[str, ...]
     searched: tuple[str, ...]
     ignored: int
+    unread: bool
     plan: str
 
 
@@ -86,6 +88,7 @@ def from_json(text: str) -> IdeaCheck:
             urls=tuple(map(str, data["urls"])),
             searched=tuple(map(str, data["searched"])),
             ignored=int(data["ignored"]),
+            unread=bool(data["unread"]),
             plan=str(data["plan"]),
         )
     except (ValueError, KeyError, TypeError, AttributeError):
@@ -121,6 +124,7 @@ class IdeaChecks:
             urls=found.urls,
             searched=found.searched,
             ignored=found.ignored,
+            unread=found.unread,
             plan=plan_digest(session.framed),
         )
         self._write(session.id, check)
