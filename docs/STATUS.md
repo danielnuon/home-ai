@@ -209,7 +209,7 @@ Use finish set to done only for a verified code deliverable, otherwise leave the
 verify until a person checks the real outcome and updates the plan. References to a release
 snapshot need to remain valid.
 
-The low-risk factory merged ten changes unaided (PRs 472–481).
+The factory merged ten low-risk changes unaided (PRs 472–481).
 The live trial still needs to refuse a broken change and undo a forced failure.
 The milestone remains open.
 
