@@ -33,13 +33,10 @@ Spec v2 §22.5. The grants, the policy and `AFTER_LOOKUP` already name both tool
 5. lead_loop.py, `_think`: now `if answer.tool == TOOL and TOOL in offered:` cuts the tools to AFTER_LOOKUP and sets `text`. Make the cut its own step before it: `if answer.tool in (TOOL, "chats.search") and answer.tool in offered:` with the two lines `offered &= ...` and `prompt.tools = ...`, and keep `text = json.dumps(ask.web.keep(told))` under `if answer.tool == TOOL and ...`. Test `TOOL in offered` before the cut: AFTER_LOOKUP doesn't hold TOOL.
 
 ## Tests (`tests/aiplatform/test_tg5_tools_in_chat.py`)
-With `build_standin` and a scripted model:
-- Atlas is offered both; Foreman gets `calc.run` and not `chats.search`, and a call by Foreman is "no such tool".
-- `calc.run` with `0.18 * 64.50` puts `11.61` in the next prompt; `9**9**9` gives a refusal, and the turn still ends with a reply.
-- After `chats.search`, `work.propose_resolution` in the same turn is "no such tool"; `calc.run` still works.
-- A made-up chat about "zebrafish" is found from another chat, and not after it is deleted from the index.
-- In a temporary chat Atlas is offered `calc.run` and not `chats.search`, and a call to it is "no such tool".
-- The audit events hold neither "zebrafish" nor "64.50".
+Four short ones, with `build_standin` and the `Script` and `standin` of `tests/aiplatform/test_wl11_chat_lookup.py`; `tg5t` writes the rest:
+- Atlas's first prompt offers both tools.
+- `calc.run` with `0.18 * 64.50` puts `11.61` in the next prompt's `tool_results`.
+- In a temporary chat (`open_thread("atlas", "t", temporary=True)`) `chats.search` isn't offered and `calc.run` is.
 - Every tool in LEAD_TOOLS has an entry in `steps.WORDS`.
 
 ## Read only these
