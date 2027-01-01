@@ -26,6 +26,7 @@ from aiplatform.audit_logger.client import AuditSink
 from aiplatform.inference.router import Deferred
 from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable
 from aiplatform.pipeline_engine.detail import DISCORD_DEFAULT, thread_label, visible
+from aiplatform.pipeline_engine.later import LaterBox
 from aiplatform.pipeline_engine.lead_web import AFTER_LOOKUP, FOR_OWNER, TOOL, owner_stopped
 from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt, Stream
 from aiplatform.pipeline_engine.reply_links import (
@@ -220,11 +221,13 @@ class LeadLoop:
         self.audit = audit
         self.settings = settings or LoopSettings()
         self.listeners: list[Listener] = []
+        self.later = LaterBox(store.conn, store.lock, store.clock)
         self.saved_notes: Callable[[dict[str, Any]], list[dict[str, Any]]] = lambda _thread: []
         self._pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lead")
         self._thread_locks: dict[str, threading.Lock] = {}
         self._running: dict[str, _Running] = {}
         self._guard = threading.Lock()
+        self._closing = False
 
     # The front ends' calls
 
@@ -297,6 +300,12 @@ class LeadLoop:
         with self._guard:
             return thread_id in self._running
 
+    def answering(self, thread_id: str) -> str | None:
+        """The reply being written in the thread, unless it has been stopped."""
+        with self._guard:
+            running = self._running.get(thread_id)
+            return None if running is None or running.cancel.is_set() else running.reply_id
+
     def sweep(self) -> list[str]:
         """Hibernate lead sessions idle or waiting past the hibernation time (15.8.2)."""
         limit = timedelta(minutes=self.settings.hibernate_after_minutes)
@@ -330,6 +339,20 @@ class LeadLoop:
                 self._answer(session_id, reply, cancel)
             finally:
                 self._finished(reply)
+        self._send_next(reply)
+
+    def _send_next(self, reply: Turn) -> None:
+        """Send the thread's oldest saved message, once a reply has ended by itself."""
+        thread, ended = self.store.thread(reply.thread_id), self.store.turn(reply.id)
+        if thread is None or thread["resolved_at"] or ended is None or ended.state != "done":
+            return
+        # A closing loop takes no more work: the message waits for the next start.
+        if self._closing or self.busy(reply.thread_id):
+            return
+        saved = self.later.take(reply.thread_id)
+        if saved is not None:
+            owner, _, _ = self.submit(TurnRequest(reply.thread_id, saved.text))
+            self._emit(owner.id)
 
     def _finished(self, reply: Turn) -> None:
         with self._guard:
@@ -577,4 +600,5 @@ class LeadLoop:
 
     def close(self) -> None:
         """Finish running turns and stop the pool."""
+        self._closing = True
         self._pool.shutdown(wait=True)
