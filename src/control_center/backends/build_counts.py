@@ -10,7 +10,7 @@ from typing import cast
 _MAX_STATE = 2**31 - 1
 _EXPORT_LIMIT = 600
 _ALLOWED = ("running", "blocked", "review", "pending", "done", "superseded", "cancelled")
-_PRIORITY = ("running", "blocked", "review", "pending")
+_PRIORITY = ("running", "blocked", "pending", "review")
 _RESULT_KEYS = ("done", "review", "running", "pending", "blocked")
 _CLOSED_STATES = ("done", "superseded", "cancelled")
 

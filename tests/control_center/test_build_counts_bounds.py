@@ -4,13 +4,13 @@ from control_center.backends.build_counts import build_counts
 
 
 def _make_reported(
-    running=0,
-    blocked=0,
-    review=0,
-    pending=0,
-    done=0,
-    superseded=0,
-    cancelled=0,
+    running: int = 0,
+    blocked: int = 0,
+    review: int = 0,
+    pending: int = 0,
+    done: int = 0,
+    superseded: int = 0,
+    cancelled: int = 0,
 ) -> dict[str, int]:
     """Return a full reported dict with the given state counts."""
     return {
@@ -25,13 +25,13 @@ def _make_reported(
 
 
 def _make_shown(
-    running=0,
-    blocked=0,
-    review=0,
-    pending=0,
-    done=0,
-    superseded=0,
-    cancelled=0,
+    running: int = 0,
+    blocked: int = 0,
+    review: int = 0,
+    pending: int = 0,
+    done: int = 0,
+    superseded: int = 0,
+    cancelled: int = 0,
 ) -> dict[str, int]:
     """Return a full shown dict with the given state counts."""
     return {
@@ -134,9 +134,16 @@ def test_pending_501_review_100_done_1_visible_invalid() -> None:
 
 
 def test_pending_501_review_100_done_1_visible_valid() -> None:
-    """pending=501 and review=100 and done=1 with 100/500/0 visible is valid."""
+    """pending=501 and review=100 and done=1 with 501/99/0 visible is valid."""
     reported = _make_reported(pending=501, review=100, done=1)
-    shown = _make_shown(review=100, pending=500, done=0)
+    shown = _make_shown(pending=501, review=99, done=0)
     result = build_counts(reported, shown)
     assert result is not None
     assert result["pending"] == 501
+
+
+def test_pending_501_review_100_obsolete_shown_rejected() -> None:
+    """Obsolete shown (500 pending, 100 review) is rejected with same reported totals."""
+    reported = _make_reported(pending=501, review=100, done=1)
+    shown = _make_shown(pending=500, review=100, done=1)
+    assert build_counts(reported, shown) is None

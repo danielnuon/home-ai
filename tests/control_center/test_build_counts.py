@@ -4,14 +4,14 @@ from control_center.backends.build_counts import build_counts
 
 
 def _make_reported(
-    running=0,
-    blocked=0,
-    review=0,
-    pending=0,
-    done=0,
-    superseded=0,
-    cancelled=0,
-) -> dict[str, int]:
+    running: float = 0,
+    blocked: float = 0,
+    review: float = 0,
+    pending: float = 0,
+    done: float = 0,
+    superseded: float = 0,
+    cancelled: float = 0,
+) -> dict[str, float]:
     """Return a full reported dict with the given state counts."""
     return {
         "running": running,
@@ -25,14 +25,14 @@ def _make_reported(
 
 
 def _make_shown(
-    running=0,
-    blocked=0,
-    review=0,
-    pending=0,
-    done=0,
-    superseded=0,
-    cancelled=0,
-) -> dict[str, int]:
+    running: float = 0,
+    blocked: float = 0,
+    review: float = 0,
+    pending: float = 0,
+    done: float = 0,
+    superseded: float = 0,
+    cancelled: float = 0,
+) -> dict[str, float]:
     """Return a full shown dict with the given state counts."""
     return {
         "running": running,
@@ -70,7 +70,7 @@ def test_export_with_more_than_600_open_and_zero_done_shown() -> None:
         running=200, blocked=200, review=150, pending=100, done=0, superseded=0, cancelled=0
     )
     shown = _make_shown(
-        running=200, blocked=200, review=150, pending=50, done=0, superseded=0, cancelled=0
+        running=200, blocked=200, review=100, pending=100, done=0, superseded=0, cancelled=0
     )
     result = build_counts(reported, shown)
     assert result is not None
@@ -81,6 +81,17 @@ def test_export_with_more_than_600_open_and_zero_done_shown() -> None:
         "pending": 100,
         "blocked": 200,
     }
+
+
+def test_export_with_more_than_600_open_obsolete_shown_rejected() -> None:
+    """Obsolete shown histogram (200/200/50 pending/150 review) is rejected."""
+    reported = _make_reported(
+        running=200, blocked=200, review=150, pending=100, done=0, superseded=0, cancelled=0
+    )
+    shown = _make_shown(
+        running=200, blocked=200, review=150, pending=50, done=0, superseded=0, cancelled=0
+    )
+    assert build_counts(reported, shown) is None
 
 
 def test_malformed_input_not_mapping() -> None:
