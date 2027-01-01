@@ -91,7 +91,7 @@ def test_add_days(a: date, b: date):
     """add_days(a, days(a, b)) == b."""
     d = (b - a).days
     result = work_out(f'add_days("{a}", {d})')
-    assert result == b.strftime("%Y-%m-%d")
+    assert result == b.isoformat()
 
 
 # --- Integer arithmetic tests ---
@@ -139,4 +139,6 @@ def test_random_text(line: str):
         assert isinstance(result, str)
     except CalcError as e:
         msg = str(e)
-        assert len(msg) < 6, f"Error message too long: {msg}"
+        from aiplatform.pipeline_engine.calc import BAD_DATE, CANT, TOO_BIG
+
+        assert msg in (CANT, TOO_BIG, BAD_DATE), f"Unexpected error message: {msg}"
