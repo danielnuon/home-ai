@@ -101,13 +101,22 @@ def _all_prereqs_ok(
         True when all preconditions are satisfied.
     """
     prereqs_ok = (
-        matched
+        matched is True
+        and type(baseline.n) is int
+        and type(previous.n) is int
+        and type(trial.n) is int
+        and 1 <= baseline.n <= 8
+        and 1 <= previous.n <= 8
+        and 1 <= trial.n <= 8
         and baseline.n == 4
         and 1 <= previous.n <= 7
         and trial.n == previous.n + 1
-        and baseline.comparable
-        and previous.comparable
-        and trial.comparable
+        and baseline.comparable is True
+        and previous.comparable is True
+        and trial.comparable is True
+        and type(baseline.completed) is int
+        and type(previous.completed) is int
+        and type(trial.completed) is int
         and baseline.completed >= 20
         and previous.completed >= 20
         and trial.completed >= 20
