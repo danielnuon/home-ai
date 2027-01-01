@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
 
-import replay_cases
+import planner_cases
 
 TOP = Path(__file__).resolve().parents[2]
 
@@ -58,7 +58,7 @@ class TestLoadRealFile:
 
     def test_load_gives_10_cases(self) -> None:
         """Loading the real file returns exactly 10 cases."""
-        cases = replay_cases.load(TOP)
+        cases = planner_cases.load(TOP)
         assert len(cases) == 10
         for case in cases:
             assert set(case.keys()) == {
@@ -94,6 +94,8 @@ class TestInvalidCases:
             lambda tmp_path: _requirements_no_criteria(tmp_path),
             lambda tmp_path: _version_2(tmp_path),
             lambda tmp_path: _cases_as_dict(tmp_path),
+            lambda tmp_path: _spaces_request(tmp_path),
+            lambda tmp_path: _number_case(tmp_path),
         ],
         ids=[
             "9 cases",
@@ -112,6 +114,8 @@ class TestInvalidCases:
             "requirements without criteria",
             "version 2",
             "cases as dict",
+            "request of spaces",
+            "a number as case",
         ],
     )
     def test_invalid_cases_raise_value_error(
@@ -120,9 +124,9 @@ class TestInvalidCases:
         """Each invalid variation raises ValueError."""
         _copy_real_file(tmp_path)
         build_fn(tmp_path)
-        monkeypatch.setattr(replay_cases, "FILE", "planner_replays.json")
+        monkeypatch.setattr(planner_cases, "FILE", "planner_replays.json")
         with pytest.raises(ValueError):
-            replay_cases.load(tmp_path)
+            planner_cases.load(tmp_path)
 
 
 def _invalid_count(tmp_path: Path, count: int) -> None:
@@ -214,6 +218,22 @@ def _blank_request(tmp_path: Path) -> None:
     real = TOP / "config" / "factory" / "planner_replays.json"
     data = json.loads(real.read_text(encoding="utf-8"))
     data["cases"][0]["request"] = ""
+    (tmp_path / "planner_replays.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def _spaces_request(tmp_path: Path) -> None:
+    """Make the first request only spaces."""
+    real = TOP / "config" / "factory" / "planner_replays.json"
+    data = json.loads(real.read_text(encoding="utf-8"))
+    data["cases"][0]["request"] = "  "
+    (tmp_path / "planner_replays.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def _number_case(tmp_path: Path) -> None:
+    """Make the first case a number."""
+    real = TOP / "config" / "factory" / "planner_replays.json"
+    data = json.loads(real.read_text(encoding="utf-8"))
+    data["cases"][0] = 5
     (tmp_path / "planner_replays.json").write_text(json.dumps(data), encoding="utf-8")
 
 

@@ -1,145 +1,76 @@
-"""Read the ten planner replay cases and check them.
+"""Replay build-replay manifest cases into paired engine runs."""
 
-This module loads a JSON file of replay cases, validates their structure,
-and returns the parsed cases with requirements processed.
-"""
+from __future__ import annotations
 
-import json
 import re
-from pathlib import Path
-from typing import Any
+from collections.abc import Sequence
 
-import work_plan
+_HEX40 = re.compile(r"[0-9a-f]{40}")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
 
-FILE = "config/factory/planner_replays.json"
-
-_BASE_RE = re.compile(r"[0-9a-f]{40}$")
-
-
-def _check_id(case: dict[str, Any]) -> None:
-    """Validate the id field of a replay case."""
-    if not isinstance(case["id"], str):
-        raise ValueError("id must be a string")
-    if not case["id"].startswith("replay-"):
-        raise ValueError(f"id must start with replay-: {case['id']}")
-    if not re.fullmatch(work_plan.ITEM_ID, case["id"]):
-        raise ValueError(f"id does not match ITEM_ID: {case['id']}")
+_ENGINES_FIRST = ("mini-swe-agent", "opencode")
+_ENGINES_REVERSED = ("opencode", "mini-swe-agent")
 
 
-def _check_past(case: dict[str, Any]) -> None:
-    """Validate the past field of a replay case."""
-    if not isinstance(case["past"], str):
-        raise ValueError("past must be a string")
-    if not case["past"]:
-        raise ValueError("past must not be blank")
-
-
-def _check_base(case: dict[str, Any]) -> None:
-    """Validate the base field of a replay case."""
-    if not isinstance(case["base"], str):
-        raise ValueError("base must be a string")
-    if not _BASE_RE.fullmatch(case["base"]):
-        raise ValueError(f"base must match [0-9a-f]{{40}}: {case['base']}")
-
-
-def _check_request(case: dict[str, Any]) -> None:
-    """Validate the request field of a replay case."""
-    if not isinstance(case["request"], str):
-        raise ValueError("request must be a string")
-    if not case["request"]:
-        raise ValueError("request must not be blank")
-
-
-def _check_reference(case: dict[str, Any]) -> None:
-    """Validate the reference_first_pass field of a replay case."""
-    if type(case["reference_first_pass"]) is not bool:
-        raise ValueError("reference_first_pass must be a bool")
-
-
-def _check_requirements(case: dict[str, Any]) -> None:
-    """Validate the requirements field of a replay case."""
-    if not isinstance(case["requirements"], dict):
-        raise ValueError("requirements must be a dict")
-
-
-def _checked(case: dict[str, Any]) -> None:
-    """Validate a single replay case dict.
-
-    Args:
-        case: A case dictionary with keys id, past, base, request,
-            reference_first_pass, requirements.
+def _validate_case(case: tuple[str, str, str, str]) -> None:
+    """Validate a single case tuple.
 
     Raises:
         ValueError: If any field is invalid.
     """
-    expected_keys = {"id", "past", "base", "request", "reference_first_pass", "requirements"}
-    if set(case) != expected_keys:
-        missing = expected_keys - set(case)
-        extra = set(case) - expected_keys
-        parts = []
-        if missing:
-            parts.append(f"missing {missing}")
-        if extra:
-            parts.append(f"extra {extra}")
-        raise ValueError("; ".join(parts))
-    _check_id(case)
-    _check_past(case)
-    _check_base(case)
-    _check_request(case)
-    _check_reference(case)
-    _check_requirements(case)
+    task_id, base_sha, reference_sha, spec_digest = case
+    if not task_id or not task_id.strip():
+        raise ValueError("task_id must be nonblank")
+    if not _HEX40.fullmatch(base_sha):
+        raise ValueError(f"invalid base_sha: {base_sha}")
+    if not _HEX40.fullmatch(reference_sha):
+        raise ValueError(f"invalid reference_sha: {reference_sha}")
+    if base_sha == reference_sha:
+        raise ValueError("base_sha and reference_sha must differ")
+    if not _HEX64.fullmatch(spec_digest):
+        raise ValueError(f"invalid spec_digest: {spec_digest}")
 
 
-def load(top: Path) -> list[dict[str, Any]]:
-    """Load and validate the planner replay cases.
-
-    Reads the JSON file at top / FILE, validates its structure and each case,
-    then returns the cases with requirements parsed.
+def paired_runs(
+    cases: Sequence[tuple[str, str, str, str]],
+    *,
+    reverse_first: bool = False,
+) -> tuple[tuple[str, str, str, str], ...]:
+    """Build paired engine runs from approved build-replay cases.
 
     Args:
-        top: The repository root path.
+        cases: Ten unique nonblank task_id, full lowercase 40-hex base_sha,
+            full lowercase 40-hex reference_sha (different from base_sha),
+            and 64-hex spec_digest tuples.
+        reverse_first: When True, *opencode* runs before *mini-swe-agent*
+            for every case.  Defaults to False.
 
     Returns:
-        A list of case dicts in file order, with requirements parsed.
+        Ten flat (task_id, engine, base_sha, digest) entries derived from
+        the first five cases, two consecutive engines per item.
 
     Raises:
-        ValueError: If the file structure or any case is invalid.
+        ValueError: If *cases* is not exactly ten items, contains duplicate
+            task ids, blank task ids, malformed hex values, identical base
+            and reference shas, or *reverse_first* is not a bool.
     """
-    path = top / FILE
-    text = path.read_text(encoding="utf-8")
-    data = work_plan.read_object(text, ("version", "cases"))
-
-    cases = data["cases"]
-    if not isinstance(cases, list):
-        raise ValueError("cases must be a list")
+    if not isinstance(reverse_first, bool):
+        raise ValueError("reverse_first must be a bool")
     if len(cases) != 10:
-        raise ValueError(f"cases must have exactly 10 items, got {len(cases)}")
+        raise ValueError("exactly 10 cases required")
 
     seen_ids: set[str] = set()
-    seen_pasts: set[str] = set()
-    result: list[dict[str, Any]] = []
-
     for case in cases:
-        _checked(case)
+        _validate_case(case)
+        if case[0] in seen_ids:
+            raise ValueError(f"duplicate task_id: {case[0]}")
+        seen_ids.add(case[0])
 
-        if case["id"] in seen_ids:
-            raise ValueError(f"duplicate id: {case['id']}")
-        seen_ids.add(case["id"])
+    engines = _ENGINES_REVERSED if reverse_first else _ENGINES_FIRST
+    result: list[tuple[str, str, str, str]] = []
+    for case in cases[:5]:
+        task_id, base_sha, _reference_sha, spec_digest = case
+        for engine in engines:
+            result.append((task_id, engine, base_sha, spec_digest))
 
-        if case["past"] in seen_pasts:
-            raise ValueError(f"duplicate past: {case['past']}")
-        seen_pasts.add(case["past"])
-
-        parsed_req = work_plan.parse_requirements(json.dumps(case["requirements"]), lambda _t: True)
-        result.append(
-            {
-                "id": case["id"],
-                "past": case["past"],
-                "base": case["base"],
-                "request": case["request"],
-                "reference_first_pass": case["reference_first_pass"],
-                "requirements": parsed_req,
-            }
-        )
-
-    return result
+    return tuple(result)
