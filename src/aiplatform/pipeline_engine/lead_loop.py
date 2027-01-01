@@ -336,10 +336,11 @@ class LeadLoop:
     def _turn(self, session_id: str, reply: Turn, cancel: threading.Event) -> None:
         with self._lock(reply.thread_id):
             try:
-                self._answer(session_id, reply, cancel)
+                answered = self._answer(session_id, reply, cancel)
             finally:
                 self._finished(reply)
-        self._send_next(reply)
+        if answered:
+            self._send_next(reply)
 
     def _send_next(self, reply: Turn) -> None:
         """Send the thread's oldest saved message, once a reply has ended by itself."""
@@ -364,11 +365,12 @@ class LeadLoop:
         with self._guard:
             return self._thread_locks.setdefault(thread_id, threading.Lock())
 
-    def _answer(self, session_id: str, reply: Turn, cancel: threading.Event) -> None:
+    def _answer(self, session_id: str, reply: Turn, cancel: threading.Event) -> bool:
+        """Write the reply. Whether the model answered; its faults are told in the reply."""
         session = self.store.session(session_id)
         thread = self.store.thread(reply.thread_id)
         if session is None or thread is None:
-            return
+            return False
         cause = "wake" if session["state"] == "hibernated" else "turn"
         self.store.set_session(session_id, "running", cause=cause)
         self._make_room(session_id)
@@ -379,6 +381,7 @@ class LeadLoop:
         answer = replace(answer, text=web.words(answer.text))
         self._stream(reply, answer, cancel, web.foot())
         self._after(thread, session, proposed)
+        return not answer.failed
 
     def _typed_links(self, reply: Turn) -> frozenset[str]:
         """The addresses the Owner typed or an earlier reply showed on this branch.
@@ -482,11 +485,11 @@ class LeadLoop:
             try:
                 answer = self.model.reply(prompt, stream)
             except (ContextTooLong, Deferred) as exc:
-                return ModelReply(f"I couldn't answer just now: {exc}."), None
+                return ModelReply(f"I couldn't answer just now: {exc}.", failed=True), None
             except EngineUnavailable as exc:
-                return ModelReply(UNAVAILABLE.format(reason=exc)), None
+                return ModelReply(UNAVAILABLE.format(reason=exc), failed=True), None
             except EngineFailed as exc:
-                return ModelReply(FAILED.format(reason=exc)), None
+                return ModelReply(FAILED.format(reason=exc), failed=True), None
             if answer.tool is None or stream.cancel.is_set():
                 return answer, proposed
             stop = owner_stopped.set(stream.cancel.is_set)

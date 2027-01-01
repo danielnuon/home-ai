@@ -66,7 +66,8 @@ class ModelReply:
     """The model's answer: words for the Owner, or one tool call.
 
     ``streamed`` says the words already reached the reply turn as they were written, and
-    ``stopped`` that the Owner's Stop ended them.
+    ``stopped`` that the Owner's Stop ended them. ``failed`` says the model gave no answer, and
+    the words only tell the Owner why.
     """
 
     text: str = ""
@@ -74,6 +75,7 @@ class ModelReply:
     args: dict[str, Any] = field(default_factory=dict)
     streamed: bool = False
     stopped: bool = False
+    failed: bool = False
 
 
 @dataclass
