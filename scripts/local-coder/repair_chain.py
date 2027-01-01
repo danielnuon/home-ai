@@ -15,7 +15,7 @@ def _validate_id(value: str) -> str:
     return value
 
 
-def _materialize_links(links: Iterable[tuple[str, str]], error_msg: str) -> list[tuple[str, str]]:
+def _materialize_links[T](links: Iterable[T], error_msg: str) -> list[T]:
     """Materialize links and reject invalid containers.
 
     Rejects None, int, str, bytes, and mapping types.  Accepts
