@@ -92,22 +92,14 @@ def _creates_existing(
     for path in paths:
         if not exists(path):
             continue
-        name = path.rstrip("/").rsplit("/", 1)[-1].lower()
-        if _body_mentions_create(path, name, lowered):
+        pattern = re.compile(
+            r"(?<!not )(?<!n't )\bcreate (?:the |a )?(?:new )?(?:file )?[`\"']?"
+            + re.escape(path.lower())
+            + r"(?![\w/-])"
+        )
+        if any(pattern.search(line) for line in lowered):
             found.append(f"{path} already exists; say edit, not create")
     return found
-
-
-def _body_mentions_create(path: str, name: str, lowered: list[str]) -> bool:
-    """True when a lowered body line mentions the path name with create."""
-    for line in lowered:
-        if (
-            name in line
-            and "create" in line
-            and not any(neg in line for neg in ("do not create", "don't create", "not create"))
-        ):
-            return True
-    return False
 
 
 def problems(text: str, exists: Callable[[str], bool]) -> list[str]:

@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 _DIR = Path(__file__).resolve().parents[2] / "scripts" / "local-coder"
 _SPEC = importlib.util.spec_from_file_location("task_queue", _DIR / "task_queue.py")
 assert _SPEC is not None and _SPEC.loader is not None
@@ -51,4 +53,19 @@ def test_add_no_create_keyword_no_problem():
     """Body says add a function, no create keyword -> no problem."""
     spec = _make_spec("Add a function to x.py.")
     problems = sc.problems(spec, exists=lambda p: True)
+    assert not any("scripts/local-coder/x.py already exists" in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Create tests/aiplatform/test_x.py for x.py.",
+        "Create tests/a/test_y.py. Import scripts/local-coder/x.py in it.",
+        "Don't create scripts/local-coder/x.py.",
+    ],
+)
+def test_no_false_positives(body: str) -> None:
+    """These bodies should not trigger the 'already exists' problem for x.py."""
+    spec = _make_spec(body)
+    problems = sc.problems(spec, exists=lambda p: p == "scripts/local-coder/x.py")
     assert not any("scripts/local-coder/x.py already exists" in p for p in problems)
