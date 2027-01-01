@@ -337,6 +337,12 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   message, read by a model call without tools. Taking the text out (`af1`), the reader (`af2`) and
   the store (`af3`, `file_box.py`) are in; nothing calls them yet. Queue tasks `af4` to `af7`
   connect them, and the "+" menu in Brain comes after those. Photos wait for a model that can see.
+- **Tools compared with Claude, Codex and Gemini** (decision 274, spec v2 §22): Atlas gets the date,
+  the Owner's saved notes (no reply reads them today), a calculator and a search of past chats. The
+  grants and the policy entries are in; queue tasks `tg1` to `tg5` build them, and the calculator and
+  the search also need the desk step that copies `policy.yaml`. The coding sandbox gets Node and
+  `web-check`, so front-end tasks are checked where they are written; it works once the image is
+  rebuilt on the Mac. Reading a file word for word (§21.5) and the calendar have no tasks yet.
 - **Wayfinder on every page** (decision 275, spec v2 §23): its button is in the bar at the bottom on
   a phone and in the corner at the desk, and an open chat has it in its header. The panel opens with
   what the page is for, what can be done there, whether it is built and what waits for the Owner
