@@ -419,6 +419,8 @@ class LeadLoop:
         # Only now, so a summary that ends at an empty reply still finds its place above.
         branch = [t for t in branch if t.author != "lead" or t.text]
         tools = self.tools.tools_for(identity_for(lead, session, thread))
+        if thread["temporary"]:
+            tools = [t for t in tools if t != "chats.search"]
         return Prompt(
             lead=lead.name,
             session_id=session["id"],
@@ -509,10 +511,12 @@ class LeadLoop:
                 proposed = str(result["result"]["proposed"])
             told = result.get("result", result.get("reason", ""))
             text = json.dumps(told)
-            if answer.tool == TOOL and TOOL in offered:
+            is_tool = answer.tool == TOOL and TOOL in offered
+            if answer.tool in (TOOL, "chats.search") and answer.tool in offered:
                 # Words from a page are in the prompt from here on: only tools that read are left.
                 offered &= set(AFTER_LOOKUP)
                 prompt.tools = [name for name in prompt.tools if name in offered]
+            if is_tool:
                 text = json.dumps(ask.web.keep(told))
             prompt.tool_results.append((answer.tool, text))
             prompt.tool_args.append(dict(answer.args))

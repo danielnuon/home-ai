@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from aiplatform.pipeline_engine.build_view import BuildReport, answer
+from aiplatform.pipeline_engine.calc import work_out
 from aiplatform.pipeline_engine.detail import render_threads, thread_label
 from aiplatform.pipeline_engine.store import WorkStore
 from aiplatform.tool_server.identity import DataClass, Identity
@@ -34,6 +35,8 @@ LEAD_TOOLS = frozenset(
         "notes.list",
         "notes.read",
         "notes.search",
+        "calc.run",
+        "chats.search",
     }
 )
 """Everything a lead may call. File, Git, exec and other personal tools are absent. The notes tools
@@ -111,6 +114,17 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     ),
     "notes.read": _schema(
         "Read one of the Owner's notes.", path="The path that notes.list or notes.search gave."
+    ),
+    "calc.run": _schema(
+        "Work out a sum or a date exactly. Use it for every calculation, also an easy one. "
+        "It knows + - * / // % **, round, abs, min, max, sqrt, days(from, to), add_days(date, "
+        "n) and weekday(date). Write 15% of 80 as 0.15 * 80.",
+        line='One line, such as 0.18 * 64.50 or days("2026-12-31", "2027-04-15").',
+    ),
+    "chats.search": _schema(
+        "Find what you and the Owner said in earlier chats. Use it when they refer to "
+        "something from before that isn't in this chat.",
+        words="One to three words to look for.",
     ),
 }
 """What the model is told about each lead tool (R-42); the tool server still decides each call."""
@@ -216,6 +230,7 @@ class PlatformTools:
                 "pipeline.status": self._build_status,
                 "cost.status": self._cost,
                 "work.propose_resolution": self._propose,
+                "calc.run": self._calc,
             }
         )
 
@@ -280,3 +295,6 @@ class PlatformTools:
         if outcome not in ("answered", "lapsed", "promoted"):
             raise ValueError(f"{outcome} is not an outcome of a conversation thread")
         return {"proposed": outcome, "thread": thread_label(thread, self._level(who))}
+
+    def _calc(self, _who: Identity, args: dict[str, Any]) -> dict[str, Any]:
+        return {"result": work_out(str(args.get("line", "")))}

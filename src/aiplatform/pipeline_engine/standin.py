@@ -29,6 +29,7 @@ from aiplatform.personal.store import utc_now
 from aiplatform.pipeline_engine.build_view import BuildReport
 from aiplatform.pipeline_engine.endpoints import Callers, ChatEndpoints
 from aiplatform.pipeline_engine.front_door import FrontDoor
+from aiplatform.pipeline_engine.lead_chats import LeadChats
 from aiplatform.pipeline_engine.lead_loop import LeadLoop, LoopSettings
 from aiplatform.pipeline_engine.lead_notes import LeadNotes
 from aiplatform.pipeline_engine.lead_web import LeadWeb
@@ -202,6 +203,7 @@ def assemble(core: Core, opts: StandInOptions) -> EngineParts:
         iso,
     )
     endpoints.serve(memory.ops())
+    tools.handlers.update(LeadChats(memory.ops()["history.search"]).handlers())
     loop.saved_notes = memory.for_chat
     work_items = WorkItems(store.conn, clock, store.lock)
     endpoints.serve(WorkItemOps(work_items, store.lock, audit).ops())

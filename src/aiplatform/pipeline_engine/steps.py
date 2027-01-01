@@ -24,6 +24,8 @@ WORDS: dict[str, tuple[str, str]] = {
     "web.lookup": ("Looking on the web", "Looked on the web"),
     "work.propose_resolution": ("Closing this chat", "Closed this chat"),
     "work.status": ("Checking your chats", "Checked your chats"),
+    "calc.run": ("Working it out", "Worked it out"),
+    "chats.search": ("Searching your past chats", "Searched your past chats"),
 }
 """Tool name to what it says while it runs and once it has ended."""
 OTHER = ("Using a tool", "Used a tool")
