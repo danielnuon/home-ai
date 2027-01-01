@@ -85,6 +85,7 @@ def build_local(opts: LocalOptions) -> EngineParts:
         memory_paused_flag=opts.data_dir / "memory-paused",
         settings=opts.settings,
         build=opts.build,
+        scan_file=Path("/var/aiplatform/localqueue/scans/home-ai.jsonl"),
     )
     core = Core(router, ledger, model, model, opts.policy_path, worker.name)
     parts = assemble(core, store_opts)

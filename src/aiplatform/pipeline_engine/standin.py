@@ -143,6 +143,7 @@ class StandInOptions:
     words: LeadModel | None = None
     clock: Callable[[], datetime] | None = None
     build: Callable[[], BuildReport] | None = None
+    scan_file: Path | None = None
 
 
 LEAD_ROLES = {lead.name: Family.CONVERSE for lead in LEADS.values()}
@@ -195,7 +196,7 @@ def assemble(core: Core, opts: StandInOptions) -> EngineParts:
     work_items = WorkItems(store.conn, clock, store.lock)
     endpoints.serve(WorkItemOps(work_items, store.lock, audit).ops())
     register = sqlite3.connect(opts.db_path, check_same_thread=False, isolation_level=None)
-    endpoints.serve(MaintenanceOps(Findings(register, clock)).ops())
+    endpoints.serve(MaintenanceOps(Findings(register, clock), scan_file=opts.scan_file).ops())
     loop.listeners.append(memory.index)
     return EngineParts(
         store, loop, endpoints, core.router, pool, core.ledger, tools, audit, core.words,

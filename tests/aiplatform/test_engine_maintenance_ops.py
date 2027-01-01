@@ -46,7 +46,7 @@ def call(e: StandInEngine, op: str, uid: int = UID, **fields: Any) -> dict[str, 
 
 def test_an_empty_register_lists_nothing(engine: StandInEngine) -> None:
     """No scans yet: the list is empty, not an error."""
-    assert call(engine, "maintenance.findings") == {"ok": True, "findings": []}
+    assert call(engine, "maintenance.findings") == {"ok": True, "findings": [], "scan": None}
 
 
 def test_findings_are_listed_by_priority_and_fixed_ones_leave(engine: StandInEngine) -> None:
