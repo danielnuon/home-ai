@@ -1,11 +1,12 @@
 """End-to-end trial flow: synthetic queue, chat rows, and three-step reports.
 
-Tests the full pipeline from data construction through slot_
+Tests the full pipeline from data construction through slot_summary and slot_report.
 """
 
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 # Import via sys.path + importlib as the spec requires
 _scripts = str(Path(__file__).resolve().parent.parent.parent / "scripts" / "local-coder")
@@ -15,7 +16,7 @@ import importlib
 
 slot_summary = importlib.import_module("slot_summary")
 slot_report = importlib.import_module("slot_report")
-from slot_summary import Summary
+from slot_summary import Summary, summarize
 
 NOW = datetime(2026, 1, 1, 3, 10, 0, tzinfo=UTC)
 BASE = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
@@ -29,9 +30,9 @@ TRIAL_END = TRIAL_START + timedelta(hours=1)
 DEFAULT_MIX: dict[str, tuple[int, int]] = {"R0": (7, 7), "R1": (7, 7), "R2": (6, 6)}
 
 
-def _attempts(n: int, start: datetime, max_streams: int = 4) -> list[dict]:
+def _attempts(n: int, start: datetime, max_streams: int = 4) -> list[dict[str, Any]]:
     """Build *n* accepted first-attempt local code completions."""
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     for ix in range(n):
         ts = start + timedelta(minutes=ix)
         rows.append(
@@ -53,9 +54,9 @@ def _attempts(n: int, start: datetime, max_streams: int = 4) -> list[dict]:
     return rows
 
 
-def _samples(n: int, start: datetime, running: int) -> list[dict]:
+def _samples(n: int, start: datetime, running: int) -> list[dict[str, Any]]:
     """Build *n* occupancy samples with 1-min spacing and *running* workers."""
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     for ix in range(n):
         ts = start + timedelta(minutes=ix)
         rows.append(
@@ -69,16 +70,16 @@ def _samples(n: int, start: datetime, running: int) -> list[dict]:
     return rows
 
 
-def _chats(n: int, start: datetime) -> list[dict]:
+def _chats(n: int, start: datetime) -> list[dict[str, Any]]:
     """Build *n* chat rows with low latency."""
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     for ix in range(n):
         ts = start + timedelta(minutes=ix)
         rows.append({"time": ts.isoformat(), "first_word_ms": 500})
     return rows
 
 
-def _risks(rows: list[dict]) -> dict[str, str]:
+def _risks(rows: list[dict[str, Any]]) -> dict[str, str]:
     """Return a risk map keyed by attempt id."""
     return {r["id"]: f"R{int(r['id'][1:]) % 3}" for r in rows}
 
@@ -94,14 +95,14 @@ def _healthy_summary(
     samples = _samples(60, start, n)
     chats = _chats(20, start)
     risks = _risks(attempts)
-    return slot_summary.summarize(
+    return summarize(
         n=n,
         start=start,
         end=end,
         stable_since=stable_since,
-        attempts=attempts,
-        samples=samples,
-        chats=chats,
+        attempts=iter(attempts),
+        samples=iter(samples),
+        chats=iter(chats),
         risks=risks,
     )
 
@@ -374,7 +375,7 @@ class TestPromotionPrevention:
         """A gap in occupancy prevents promotion."""
         baseline, previous, _ = _healthy_baseline()
         # Build samples with a gap > 90s
-        samples: list[dict] = []
+        samples: list[dict[str, Any]] = []
         for ix in range(30):
             ts = TRIAL_START + timedelta(minutes=ix)
             samples.append(
