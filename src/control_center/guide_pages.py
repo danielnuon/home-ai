@@ -175,12 +175,36 @@ def _requests(backends: Backends) -> str:
 
 
 def _update(backends: Backends) -> str:
-    """Whether a new version waits."""
-    return "A new version is ready to install." if backends.releases.overview().available else ""
+    """Whether a new version waits. A watcher that failed or never ran is not "none waits"."""
+    found = backends.releases.overview()
+    if found.available:
+        if found.available.needs_desk:
+            return "A new version waits. It has to be installed at the desk."
+        return "A new version is ready to install."
+    if found.check_error or found.checked_at is None:
+        raise BackendError(found.check_error or "never checked")
+    return ""
 
 
 NOTHING = "Nothing here waits for you."
 UNKNOWN = "Brain couldn't check what waits for you here."
+IN_PART = "Brain couldn't check everything, so more may wait."
+
+
+def _all_waits(backends: Backends) -> str:
+    """Every count for Today. One source that fails is said and doesn't hide the others."""
+    found: list[str] = []
+    failed = 0
+    sources = (_approvals, _requests, _update)
+    for source in sources:
+        try:
+            found.append(source(backends))
+        except (BackendError, OSError):
+            failed += 1
+    known = " ".join(part for part in found if part)
+    if failed:
+        return f"{known} {IN_PART}" if known else UNKNOWN
+    return known or NOTHING
 
 
 def _waits(page: str, backends: Backends) -> str | None:
@@ -193,8 +217,7 @@ def _waits(page: str, backends: Backends) -> str | None:
         if page == "/updates":
             return _update(backends) or NOTHING
         if page == "/":
-            found = [_approvals(backends), _requests(backends), _update(backends)]
-            return " ".join(part for part in found if part) or NOTHING
+            return _all_waits(backends)
     except (BackendError, OSError):
         return UNKNOWN
     return None

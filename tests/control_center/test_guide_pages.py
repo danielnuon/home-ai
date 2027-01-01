@@ -2,7 +2,9 @@
 
 import re
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +12,7 @@ from fastapi.testclient import TestClient
 from control_center import build
 from control_center.backends.errors import BackendError
 from control_center.backends.protocols import Backends
-from control_center.guide_pages import NOTHING, PAGES, UNKNOWN, guide_page
+from control_center.guide_pages import IN_PART, NOTHING, PAGES, UNKNOWN, guide_page
 from control_center.wiring import build_mock_backends
 
 API = "/api/v1"
@@ -85,9 +87,50 @@ def test_an_unreachable_source_is_unknown_and_not_nothing(mock: Backends) -> Non
         def list_approvals(self) -> None:
             raise BackendError("down")
 
+        def overview(self) -> None:
+            raise BackendError("down")
+
     broken = replace(mock, gate=Down())  # type: ignore[arg-type]
     assert guide_page("/approvals", None, broken).waits == UNKNOWN
-    assert guide_page("/", None, broken).waits == UNKNOWN
+    everything = replace(broken, requests=Down(), releases=Down())  # type: ignore[arg-type]
+    assert guide_page("/", None, everything).waits == UNKNOWN
+
+
+def test_one_failed_source_does_not_hide_the_others_on_today(mock: Backends) -> None:
+    """Approvals still show when the request report is missing, with a line that says so."""
+
+    class Down:
+        def overview(self) -> None:
+            raise BackendError("no report yet")
+
+    waits = guide_page("/", None, replace(mock, requests=Down())).waits  # type: ignore[arg-type]
+    approvals = guide_page("/approvals", None, mock).waits
+    assert waits is not None
+    assert approvals is not None
+    assert waits.startswith(approvals)
+    assert waits.endswith(IN_PART)
+
+
+def _updates(mock: Backends, **changes: object) -> str | None:
+    """What the Updates page says waits, with the watcher's report changed."""
+    report = mock.releases.overview().model_copy(update=changes)
+    releases = SimpleNamespace(overview=lambda: report)
+    return guide_page("/updates", None, replace(mock, releases=releases)).waits  # type: ignore[arg-type]
+
+
+def test_an_update_says_whether_brain_can_install_it(mock: Backends) -> None:
+    """Brain refuses an update that needs the desk, so it is never "ready to install"."""
+    at_desk, here = SimpleNamespace(needs_desk=True), SimpleNamespace(needs_desk=False)
+    assert "at the desk" in str(_updates(mock, available=at_desk))
+    assert _updates(mock, available=here) == "A new version is ready to install."
+
+
+def test_a_failed_update_check_is_unknown(mock: Backends) -> None:
+    """A watcher that failed or never ran can't say that nothing waits."""
+    now = datetime.now(UTC)
+    assert _updates(mock, available=None, check_error="offline", checked_at=now) == UNKNOWN
+    assert _updates(mock, available=None, check_error=None, checked_at=None) == UNKNOWN
+    assert _updates(mock, available=None, check_error=None, checked_at=now) == NOTHING
 
 
 def test_an_unbuilt_page_offers_nothing_to_do(installed: Backends) -> None:

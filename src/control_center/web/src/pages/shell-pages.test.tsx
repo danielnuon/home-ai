@@ -35,6 +35,16 @@ function reader() {
 test("the Guide panel asks Wayfinder about the document on screen", async () => {
   const sent = fakeServer({
     "GET /api/v1/docs/infra": () => DOC,
+    "GET /api/v1/guide/page": () => ({
+      page: "/docs/infra",
+      name: "Docs",
+      status: "built",
+      about: "",
+      missing: "",
+      can: [],
+      waits: null,
+      can_ask: true,
+    }),
     "POST /api/v1/guide/ask": () => ({
       id: "GA-1",
       question: "How do I use this page?",
@@ -48,7 +58,7 @@ test("the Guide panel asks Wayfinder about the document on screen", async () => 
   await userEvent.click(
     await screen.findByRole("button", { name: "Ask Wayfinder about this page" }),
   );
-  await userEvent.click(screen.getByRole("button", { name: "How do I use this page?" }));
+  await userEvent.click(await screen.findByRole("button", { name: "How do I use this page?" }));
 
   expect(
     await screen.findByText("About INFRASTRUCTURE.md: how this Mac is set up."),

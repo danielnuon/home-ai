@@ -36,8 +36,20 @@ function Page() {
   );
 }
 
+const FACTS = {
+  page: "/rental",
+  name: "Rental",
+  status: "partial",
+  about: "Leases and rent.",
+  missing: "Not built yet: the rent roll.",
+  can: ["Open a lease to read it."],
+  waits: "2 leases wait for you.",
+  can_ask: false,
+};
+
 function setup() {
   const sent = fakeServer({
+    "GET /api/v1/guide/page": () => ({ ...FACTS, can_ask: true }),
     "POST /api/v1/guide/ask": (request) => {
       const body = request.body as { question: string; context: string | null };
       return answer(body.question, body.context);
@@ -58,7 +70,9 @@ test("the floating button asks Wayfinder about the page on screen", async () => 
   await userEvent.click(screen.getByRole("button", { name: "Ask Wayfinder" }));
   const panel = await screen.findByRole("dialog", { name: "Ask Wayfinder" });
   expect(within(panel).getByText(/About Rental\./)).toBeInTheDocument();
-  await userEvent.click(within(panel).getByRole("button", { name: "How do I use this page?" }));
+  await userEvent.click(
+    await within(panel).findByRole("button", { name: "How do I use this page?" }),
+  );
 
   expect(await within(panel).findByText("About Rental: here.")).toBeInTheDocument();
   expect(sent.find((r) => r.path === "/api/v1/guide/ask")?.body).toEqual({
@@ -81,7 +95,7 @@ test("a sheet's Wayfinder button asks about that sheet, and only for that openin
   expect(
     within(panel).queryByRole("button", { name: /Ask Wayfinder about/ }),
   ).not.toBeInTheDocument();
-  await userEvent.click(within(panel).getByRole("button", { name: "Who handles this?" }));
+  await userEvent.click(await within(panel).findByRole("button", { name: "Who handles this?" }));
   expect(await within(panel).findByText("About Unit B lease: here.")).toBeInTheDocument();
   expect(sent.find((r) => r.path === "/api/v1/guide/ask")?.body).toMatchObject({
     context: "Unit B lease",
@@ -93,17 +107,6 @@ test("a sheet's Wayfinder button asks about that sheet, and only for that openin
   const again = await screen.findByRole("dialog", { name: "Ask Wayfinder" });
   expect(within(again).getByText(/About Rental\./)).toBeInTheDocument();
 });
-
-const FACTS = {
-  page: "/rental",
-  name: "Rental",
-  status: "partial",
-  about: "Leases and rent.",
-  missing: "Not built yet: the rent roll.",
-  can: ["Open a lease to read it."],
-  waits: "2 leases wait for you.",
-  can_ask: false,
-};
 
 test("the panel opens with what is true about the page, also when no question can be asked", async () => {
   const sent = fakeServer({ "GET /api/v1/guide/page": () => FACTS });
@@ -127,6 +130,39 @@ test("the panel opens with what is true about the page, also when no question ca
     expect(within(facts).getByText(words)).toBeInTheDocument();
   expect(sent.find((r) => r.path === "/api/v1/guide/page")?.query.get("path")).toBe("/rental");
   expect(screen.queryByRole("textbox", { name: "Your question" })).not.toBeInTheDocument();
+});
+
+test("the count is asked for again at each opening", async () => {
+  let left = 2;
+  fakeServer({ "GET /api/v1/guide/page": () => ({ ...FACTS, waits: `${left} wait.` }) });
+  renderPage(
+    <GuideProvider>
+      <Page />
+    </GuideProvider>,
+    "/rental",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Ask Wayfinder" }));
+  expect(await screen.findByText("2 wait.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  left = 1;
+  await userEvent.click(screen.getByRole("button", { name: "Ask Wayfinder" }));
+  expect(await screen.findByText("1 wait.")).toBeInTheDocument();
+});
+
+test("without the facts the panel offers no questions, and a long address is cut", async () => {
+  const sent = fakeServer({});
+  renderPage(
+    <GuideProvider>
+      <Page />
+    </GuideProvider>,
+    `/notes/${"a".repeat(300)}`,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Ask Wayfinder" }));
+  expect(
+    await screen.findByText(/couldn't look this page up/, {}, { timeout: 4000 }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Your question" })).not.toBeInTheDocument();
+  expect(sent.find((r) => r.path === "/api/v1/guide/page")?.query.get("path")).toHaveLength(200);
 });
 
 test("the button in an open chat's header opens the same panel", async () => {

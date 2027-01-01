@@ -190,7 +190,7 @@ function GuidePanel({ open, context, onClose }: PanelProps) {
   const [answers, setAnswers] = useState<GuideAnswer[]>([]);
   const { run, busy } = useAction<GuideAnswer>();
   const about = context ?? pageName(pathname);
-  const facts = useGuidePage(pathname, open).data;
+  const { data: facts, isError } = useGuidePage(pathname, open);
   const ask = async (question: string) => {
     if (!question.trim()) return;
     const answer = await run(() =>
@@ -208,9 +208,15 @@ function GuidePanel({ open, context, onClose }: PanelProps) {
           About {about}. Wayfinder explains; it never changes anything.
         </p>
         {facts && <PageFacts facts={facts} />}
-        {facts?.can_ask === false ? (
+        {isError && !facts && (
+          <p className="muted small">
+            Brain couldn&apos;t look this page up. Try again in a moment.
+          </p>
+        )}
+        {facts && !facts.can_ask && (
           <p className="muted small">Questions open once Wayfinder&apos;s model is connected.</p>
-        ) : (
+        )}
+        {facts?.can_ask && (
           <AskForm
             busy={busy}
             text={text}
