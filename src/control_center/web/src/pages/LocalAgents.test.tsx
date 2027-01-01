@@ -740,7 +740,7 @@ test("useSystem with undefined data hides both unavailable text and System detai
   const systemSpy = vi.spyOn(queries, "useSystem").mockReturnValue({
     data: undefined,
     error: null,
-    isLoading: false,
+    isLoading: true,
   } as ReturnType<typeof queries.useSystem>);
   try {
     queueAnd();
