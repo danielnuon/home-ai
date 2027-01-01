@@ -2,7 +2,10 @@
 # Checks Brain's front end inside the coding sandbox: types, lint, format and tests, offline.
 # The web packages are in the image (/opt/web, made by prepare_web.sh). /work holds only sources
 # and its mount can't take a node_modules, so each run copies the sources to /tmp and links them.
-# Usage: web-check all|types|schema | web-check lint|format|test <file under src/control_center/web>...
+# Checks change nothing under /work, because the queue runs them on a clone it never pushes:
+#   web-check all|types|schema | web-check lint|test <file under src/control_center/web>...
+# Repairs write to /work, for use while working and never as a check:
+#   web-check write-schema | web-check write-format <file>...
 set -eu
 
 REPO=${WEB_CHECK_REPO:-/work}
@@ -10,9 +13,12 @@ SRC="$REPO/src/control_center/web"
 RUN=/tmp/web-check
 PATH="/opt/web/node/bin:$PATH"
 export PATH
+# As on GitHub: a test left on `it.only` and a snapshot nobody committed fail instead of passing.
+export CI=1
 
 usage() {
-  echo "usage: web-check all|types|schema, or web-check lint|format|test FILE..." >&2
+  echo "usage: web-check all|types|schema, or web-check lint|test FILE..." >&2
+  echo "repairs: web-check write-schema, or web-check write-format FILE..." >&2
   exit 2
 }
 
@@ -51,16 +57,26 @@ bin() {
 }
 
 types() { bin tsc --noEmit -p .; }
-lint() { bin eslint --max-warnings 0 "$@" && bin prettier --check "$@"; }
+# ESLint has no rules for style sheets and would count its own note about that as a fault.
+lint() { bin eslint --max-warnings 0 --no-warn-ignored "$@" && bin prettier --check "$@"; }
 # Two processors are slower than CI, so a test gets 20 seconds instead of 5.
 tests() { bin vitest run --configLoader runner --testTimeout 20000 "$@"; }
 
-schema() {
+# Writes the schema for the API as it is now into the copy.
+make_schema() {
   (cd "$REPO" && python scripts/export_openapi.py "$RUN/openapi.json") >/dev/null
   bin openapi-typescript openapi.json -o src/api/schema.d.ts >/dev/null
   bin prettier --write src/api/schema.d.ts >/dev/null
-  cp "$RUN/src/api/schema.d.ts" "$SRC/src/api/schema.d.ts"
-  echo "web-check: wrote src/api/schema.d.ts"
+  rm "$RUN/openapi.json"
+}
+
+schema() {
+  make_schema
+  if ! cmp -s "$RUN/src/api/schema.d.ts" "$SRC/src/api/schema.d.ts"; then
+    echo "web-check: src/api/schema.d.ts is out of date. Run web-check write-schema." >&2
+    return 1
+  fi
+  echo "web-check: src/api/schema.d.ts matches the API"
 }
 
 [ $# -ge 1 ] || usage
@@ -80,10 +96,15 @@ set -- $files
 case "$what" in
   types) types ;;
   schema) schema ;;
-  all) types && lint . && tests ;;
+  write-schema)
+    make_schema
+    cp "$RUN/src/api/schema.d.ts" "$SRC/src/api/schema.d.ts"
+    echo "web-check: wrote src/api/schema.d.ts"
+    ;;
+  all) schema && types && lint . && tests ;;
   lint) [ $# -ge 1 ] || usage; lint "$@" ;;
   test) [ $# -ge 1 ] || usage; tests "$@" ;;
-  format)
+  write-format)
     [ $# -ge 1 ] || usage
     bin prettier --write "$@"
     for name in "$@"; do cp "$RUN/$name" "$SRC/$name"; done

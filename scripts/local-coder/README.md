@@ -40,13 +40,17 @@ python3 <repo>/scripts/local-coder/image/write_cli_config.py image/cli-config.js
 docker build --network none -t aip-coder:py312 image
 ```
 
-**Front-end tasks.** In the sandbox, `web-check` checks Brain's front end offline: `web-check types`,
-`web-check lint FILE...`, `web-check test FILE...` (test files), `web-check format FILE...` and
-`web-check schema`, which writes `src/api/schema.d.ts` again after an API change. Name them under a
-spec's `checks`, with the files the task touches. `web-check all` takes about two minutes. When
-`pnpm-lock.yaml` changes on main, the image's packages are out of date: every `web-check` stops with
-exit 3 until `prepare_web.sh` and `docker build` have run again. Running tasks
-keep the image they started with, so the queue can go on meanwhile.
+**Front-end tasks.** In the sandbox, `web-check` checks Brain's front end offline. Under a spec's
+`checks`, name `web-check types`, `web-check lint FILE...`, `web-check test FILE...` (test files) and,
+after an API change, `web-check schema`. `web-check all` takes two to three minutes. Two commands
+repair files and belong in the task's text, never under `checks`: `web-check write-schema` and
+`web-check write-format FILE...`. A reviewer still looks for `it.skip`, which passes here and in ci,
+and for unused exports, which only ci finds.
+
+When `pnpm-lock.yaml` changes on main, the image's packages are out of date: every `web-check` stops
+with exit 3 until `prepare_web.sh` and `docker build` have run again. Rebuild while no task is
+running, because the queue checks a finished task in a new container. A branch from before the
+change needs main merged into it.
 
 The model weights are already in `~/hf` from Phase 0a; `~/hw` is the Phase 0a venv with mlx-lm.
 

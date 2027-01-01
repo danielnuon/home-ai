@@ -1098,6 +1098,7 @@ By the author before queueing. The returned tasks get a full frontier review.
 | 10 | An old reply's web address is a stranger's words, and it would come back in an excerpt | Addresses are taken out of titles and excerpts, as the reply history already does (`tg2`) |
 | 11 | A temporary chat says that no memory is read, and a search of past chats is one | It isn't offered there (`tg5`) |
 | 12 | The image's files could be closed to the sandbox's user | `prepare_web.sh` sets its umask, and the image opens what isn't readable |
+| 13 | A check that repairs the file passes while the branch stays wrong; `it.only` and unsaved snapshots pass | Checks and repairs are separate `web-check` commands, and it runs with `CI=1` |
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 
