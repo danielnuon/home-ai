@@ -343,7 +343,16 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   the search also need the desk step that copies `policy.yaml`. The coding sandbox gets Node and
   `web-check`, so front-end tasks are checked where they are written; it works once the image is
   rebuilt on the Mac. Reading a file word for word (§21.5) and the calendar have no tasks yet.
-- **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
+- **Wayfinder on every page** (decision 275, spec v2 §23): its button is in the bar at the bottom on
+  a phone and in the corner at the desk, and an open chat has it in its header. The panel opens with
+  what the page is for, what can be done there, whether it is built and what waits for the Owner
+  (`GET /guide/page`, `guide_pages.py`), without the model. Typed questions stay closed in the
+  installed Brain until `rfw3` and `rfw5` are merged; `rfw6` and `rfw7` then give Wayfinder the same
+  facts and its own persona.
+- **Foreman, Custodian and Wayfinder have personas** (decision 275, spec v2 §23): in chat they now
+  speak from `gov-3-foreman`, `mnt-1-custodian` and `gov-6-wayfinder`, tried on the resident model.
+  Their tools in chat didn't change. Not yet looked at in the installed Brain.
+- **An open chat** (decision 270): on a phone the tab bar and search step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.
   The page is built. The engine returns stored steps under the reply (cs1 to cs3), and Brain can

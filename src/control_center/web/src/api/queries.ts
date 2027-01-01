@@ -27,6 +27,20 @@ function useResource<Data>(key: readonly unknown[], path: string, enabled = true
 export const usePlatform = () => useResource<T.PlatformState>(["platform"], "/platform");
 /** Which pages are built on the installed Brain (decision 222); never changes while it runs. */
 export const useBuild = () => useResource<T.BuildStatus>(["build"], "/build");
+/**
+ * What Wayfinder knows about the page on screen. Asked again at every opening: its counts come from
+ * several resources, so no single `changed` event covers them. Only the start of a long address is
+ * sent, which is enough to know the page.
+ */
+export const useGuidePage = (path: string, open: boolean) => {
+  const page = path.slice(0, 200);
+  return useQuery({
+    queryKey: ["guide", page],
+    queryFn: () => getJson<T.GuidePage>(`/guide/page?path=${encodeURIComponent(page)}`),
+    enabled: open,
+    staleTime: 0,
+  });
+};
 /** Platform updates: what is waiting on main and how the last install went (decision 225). */
 export const useUpdates = () => useResource<T.UpdatesOverview>(["updates"], "/updates");
 /** Everything on Today. */

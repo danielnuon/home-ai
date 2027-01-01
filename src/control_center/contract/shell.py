@@ -24,6 +24,24 @@ class GuideQuestion(ContractModel):
     context: str | None = None
 
 
+class GuidePage(ContractModel):
+    """What is true about one page now, shown when Wayfinder opens over it (spec v2 §14).
+
+    `status` is the page's build state and `missing` names what a partly built one still lacks.
+    `waits` says how much waits for the Owner there; None when Brain keeps no count for the page.
+    `can_ask` is False while questions have no model behind them, so the panel shows only facts.
+    """
+
+    page: str
+    name: str
+    status: Literal["built", "partial", "not_built"]
+    about: str
+    missing: str = ""
+    can: list[str]
+    waits: str | None = None
+    can_ask: bool = True
+
+
 class GuideSource(ContractModel):
     """Where an answer came from, as a page the Owner can open."""
 

@@ -22,6 +22,7 @@ export type ArkDriveStarted = Schemas["ArkDriveStarted"];
 export type DocChangeRequested = Schemas["DocChangeRequested"];
 export type DocPage = Schemas["DocPage"];
 export type GuideAnswer = Schemas["GuideAnswer"];
+export type GuidePage = Schemas["GuidePage"];
 export type LibraryAnswer = Schemas["LibraryAnswer"];
 export type LibraryOverview = Schemas["LibraryOverview"];
 export type LibrarySearchResults = Schemas["LibrarySearchResults"];

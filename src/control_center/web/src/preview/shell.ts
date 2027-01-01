@@ -8,7 +8,8 @@
  */
 import type { components } from "../api/schema";
 import { conflict, notFound } from "./errors";
-import { requireStepUp } from "./gate";
+import { listApprovals, requireStepUp } from "./gate";
+import { requestList } from "./ideas";
 import { isOn, type MockWorld } from "./world";
 
 type Schemas = components["schemas"];
@@ -55,6 +56,50 @@ function pageAnswer(world: MockWorld, page: string): [string, Schemas["GuideSour
     if (page === path || (path !== "/" && page.startsWith(`${path}/`))) return said;
   }
   return [world.fixtures.guide_fallback, []];
+}
+
+const waiting = (count: number, one: string, many: string) =>
+  count === 0 ? "" : count === 1 ? `1 ${one}` : `${count} ${many}`;
+
+/** What waits for the Owner on a page, or null when Brain keeps no count for it. */
+function pageWaits(world: MockWorld, page: string): string | null {
+  const approvals = waiting(
+    listApprovals(world).filter((card) => card.state === "pending").length,
+    "approval waits for you.",
+    "approvals wait for you.",
+  );
+  const requests = waiting(
+    requestList().requests.filter((row) => row.state === "wait_owner").length,
+    "request waits for you to approve its requirements.",
+    "requests wait for you to approve their requirements.",
+  );
+  const counts: Record<string, string> = {
+    "/": [approvals, requests].filter(Boolean).join(" "),
+    "/approvals": approvals,
+    "/agents": requests,
+    "/idea-chats": requests,
+    "/updates": "",
+  };
+  const found = counts[page];
+  return found === undefined ? null : found || "Nothing here waits for you.";
+}
+
+/** What is true about the page on screen (`guide_pages.py`); every page counts as built here. */
+export function guidePage(world: MockWorld, path: string): Schemas["GuidePage"] {
+  const known = Object.keys(world.fixtures.guide_about)
+    .filter((page) => path === page || (page !== "/" && path.startsWith(`${page}/`)))
+    .sort((a, b) => b.length - a.length)[0];
+  const about = known === undefined ? undefined : world.fixtures.guide_about[known];
+  return {
+    page: path,
+    name: about?.name ?? "This page",
+    status: "built",
+    about: about?.about ?? "",
+    missing: "",
+    can: about?.can ?? [],
+    waits: known === undefined ? null : pageWaits(world, known),
+    can_ask: true,
+  };
 }
 
 /** Wayfinder's read-only answer about the page on screen. */

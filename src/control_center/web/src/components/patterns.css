@@ -556,6 +556,27 @@ kbd {
   margin: 0;
 }
 
+.guide-facts {
+  --gap: var(--space-2);
+}
+
+.guide-facts > .tag {
+  align-self: flex-start;
+}
+
+.guide-facts > p,
+.guide-can {
+  margin: 0;
+}
+
+.guide-waits {
+  font-weight: var(--weight-medium);
+}
+
+.guide-can {
+  padding-left: var(--space-5);
+}
+
 .guide-panel > form {
   margin: 0;
 }
