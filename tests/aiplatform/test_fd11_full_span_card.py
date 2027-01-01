@@ -48,7 +48,7 @@ def test_full_span_card_across_30_change_limit() -> None:
 
     # One-shot generator over the full SHA list
     commits_gen = (sha for sha in SHAS)
-    factory_rows = release_scope.factory_items(commits_gen, merges, audit_set)
+    factory_rows = release_scope.factory_items(commits_gen, iter(merges), audit_set)
 
     # Pass factory_items output to available_update
     data: dict[str, Any] = {
