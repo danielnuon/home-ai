@@ -9,6 +9,12 @@ import secrets
 from collections.abc import Callable
 from typing import Any
 
+from aiplatform.inference.arbiter import SwitchRefused
+from aiplatform.inference.router import Deferred
+from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable, NotLoaded
+from aiplatform.jobs.guide_ask import guide_messages, labels
+from aiplatform.jobs.guide_docs import GuideLibrary
+from aiplatform.jobs.idea_ask import ModelStopped
 from control_center.backends.errors import ConflictError
 from control_center.backends.protocols import PipelineEngine
 from control_center.contract.shell import GuideAnswer, GuideQuestion, GuideSource
@@ -25,6 +31,16 @@ HREFS: dict[str, str] = {
     "Infrastructure": "/system",
 }
 
+MODEL_ERRORS = (
+    ModelStopped,
+    Deferred,
+    EngineUnavailable,
+    EngineFailed,
+    NotLoaded,
+    SwitchRefused,
+    ContextTooLong,
+)
+
 
 class EngineGuide:
     """The Guide panel answers from the document library.
@@ -35,7 +51,7 @@ class EngineGuide:
     def __init__(
         self,
         inner: PipelineEngine,
-        library: Any,
+        library: GuideLibrary,
         ask: Callable[[list[dict[str, str]]], str],
     ) -> None:
         """Serve guide answers from *library* via *ask*.
@@ -65,9 +81,6 @@ class EngineGuide:
         Raises:
             ConflictError: If the question is blank, too long, or the model
                 is unavailable.
-            RuntimeError: If the model raises an unexpected error.
-            ConnectionError: If a network error occurs.
-            ValueError: If a value error occurs.
         """
         stripped = question.question.strip()
         if not stripped:
@@ -75,8 +88,7 @@ class EngineGuide:
         if len(stripped) > MAX_QUESTION:
             raise ConflictError("Keep the question under 1,000 characters.")
 
-        context = question.context or ""
-        hits = self._library.hits(stripped + question.page + context, k=6)
+        hits = self._library.hits(f"{stripped} {question.context or ''}".strip(), k=6)
 
         if not hits:
             return GuideAnswer(
@@ -88,8 +100,6 @@ class EngineGuide:
             )
 
         try:
-            from aiplatform.jobs.guide_ask import guide_messages
-
             messages = guide_messages(
                 question=stripped,
                 page=question.page,
@@ -98,24 +108,10 @@ class EngineGuide:
             )
             raw = self._ask(messages)
             answer_text = raw[:MAX_ANSWER]
-        except (
-            RuntimeError,
-            ConnectionError,
-            ValueError,
-        ) as exc:
-            if type(exc).__name__ in (
-                "ModelStopped",
-                "Deferred",
-                "EngineUnavailable",
-                "EngineFailed",
-                "NotLoaded",
-                "SwitchRefused",
-                "ContextTooLong",
-            ):
-                raise ConflictError(
-                    "Wayfinder isn't available right now. Try again in a minute."
-                ) from exc
-            raise
+        except MODEL_ERRORS as exc:
+            raise ConflictError(
+                "Wayfinder isn't available right now. Try again in a minute."
+            ) from exc
 
         answer_id = "GA-" + secrets.token_hex(3)
         sources = _build_sources(hits)
@@ -142,8 +138,7 @@ def _build_sources(hits: list[dict[str, str]]) -> list[GuideSource]:
     """
     seen_hrefs: set[str] = set()
     sources: list[GuideSource] = []
-    for hit in hits:
-        label = hit.get("title", "")
+    for label in labels(hits):
         if label not in HREFS:
             continue
         href = HREFS[label]

@@ -145,8 +145,8 @@ class TestGuideAsk:
     def test_answer_with_two_labels_two_sources(self) -> None:
         """Two labels produce two sources."""
         hits = [
-            {"title": "Status", "content": "build info", "path": "docs/STATUS.md"},
-            {"title": "Infrastructure", "content": "infra info", "path": "docs/INFRASTRUCTURE.md"},
+            {"path": "Status", "title": "Status", "content": "build info"},
+            {"path": "Infrastructure", "title": "Infrastructure", "content": "infra info"},
         ]
         engine, _library, _ask = _make_engine(hits=hits)
         q = GuideQuestion(question="how does it work", page="/test", context=None)
@@ -158,7 +158,7 @@ class TestGuideAsk:
     def test_two_labels_one_href_one_source(self) -> None:
         """Two labels with the same href produce one source."""
         hits = [
-            {"title": "Status", "content": "build info", "path": "docs/STATUS.md"},
+            {"path": "Status", "title": "Status", "content": "build info"},
             {
                 "title": "Build spec",
                 "content": "build spec info",
@@ -175,7 +175,7 @@ class TestGuideAsk:
     def test_label_without_entry_has_no_source(self) -> None:
         """A label without an HREF entry produces no source for it."""
         hits = [
-            {"title": "Unknown doc", "content": "unknown info", "path": "docs/unknown.md"},
+            {"path": "Unknown doc", "title": "Unknown doc", "content": "unknown info"},
         ]
         engine, _library, _ask = _make_engine(hits=hits)
         q = GuideQuestion(question="what is this", page="/test", context=None)
@@ -184,7 +184,7 @@ class TestGuideAsk:
 
     def test_answer_cut_to_4000_chars(self) -> None:
         """The answer is cut to 4,000 characters."""
-        hits = [{"title": "Status", "content": "info", "path": "docs/STATUS.md"}]
+        hits = [{"path": "Status", "title": "Status", "content": "info"}]
         engine, _library, _ask = _make_engine(hits=hits, ask_answer="x" * 5000)
         q = GuideQuestion(question="what", page="/test", context=None)
         answer = engine.guide_ask(q)
@@ -193,7 +193,7 @@ class TestGuideAsk:
     def test_model_stopped_becomes_conflict(self) -> None:
         """ModelStopped becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"title": "Status", "content": "info", "path": "d.md"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=ModelStopped)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -202,7 +202,7 @@ class TestGuideAsk:
     def test_deferred_becomes_conflict(self) -> None:
         """Deferred becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"title": "Status", "content": "info", "path": "d.md"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=Deferred)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -211,7 +211,7 @@ class TestGuideAsk:
     def test_engine_unavailable_becomes_conflict(self) -> None:
         """EngineUnavailable becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"title": "Status", "content": "info", "path": "d.md"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=EngineUnavailable)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -220,7 +220,7 @@ class TestGuideAsk:
     def test_engine_failed_becomes_conflict(self) -> None:
         """EngineFailed becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"title": "Status", "content": "info", "path": "d.md"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=EngineFailed)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -229,7 +229,7 @@ class TestGuideAsk:
     def test_not_loaded_becomes_conflict(self) -> None:
         """NotLoaded becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"title": "Status", "content": "info", "path": "d.md"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=NotLoaded)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -238,7 +238,7 @@ class TestGuideAsk:
     def test_switch_refused_becomes_conflict(self) -> None:
         """SwitchRefused becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"title": "Status", "content": "info", "path": "d.md"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=SwitchRefused)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
@@ -247,10 +247,36 @@ class TestGuideAsk:
     def test_context_too_long_becomes_conflict(self) -> None:
         """ContextTooLong becomes ConflictError."""
         engine, _library, _ask = _make_engine()
-        engine._library = FakeLibrary([{"title": "Status", "content": "info", "path": "d.md"}])
+        engine._library = FakeLibrary([{"path": "Status", "title": "Status", "content": "info"}])
         engine._ask = FakeAsk(raise_exc=ContextTooLong)
         q = GuideQuestion(question="what", page="/test", context=None)
         with pytest.raises(ConflictError, match="Wayfinder isn't available"):
+            engine.guide_ask(q)
+
+    def test_hits_query_includes_context(self) -> None:
+        """Hits query includes context when present, omits it when None."""
+        engine, library, _ask = _make_engine(
+            hits=[{"path": "Status", "title": "Status #1", "content": "info"}]
+        )
+        q = GuideQuestion(question="what is the gate", page="/jobs", context="Status")
+        engine.guide_ask(q)
+        assert library.hits_calls == ["what is the gate Status"]
+
+        # With context None
+        engine2, library2, _ask2 = _make_engine(
+            hits=[{"path": "Status", "title": "Status #1", "content": "info"}]
+        )
+        q2 = GuideQuestion(question="what is the gate", page="/jobs", context=None)
+        engine2.guide_ask(q2)
+        assert library2.hits_calls == ["what is the gate"]
+
+    def test_runtime_error_passthrough(self) -> None:
+        """A RuntimeError is raised as-is, not wrapped in ConflictError."""
+        engine, _library, _ask = _make_engine()
+        engine._library = FakeLibrary([{"path": "Status", "title": "T", "content": "x"}])
+        engine._ask = FakeAsk(raise_exc=RuntimeError)
+        q = GuideQuestion(question="what", page="/test", context=None)
+        with pytest.raises(RuntimeError):
             engine.guide_ask(q)
 
     def test_maintenance_falls_through(self) -> None:
@@ -300,7 +326,9 @@ class TestDefiningClass:
 
     def test_is_real_maintenance_false(self) -> None:
         """is_real is False for engine.maintenance (MockPipelineEngine)."""
-        inner = FakeInner()
+        from control_center.backends.mock.engine import MockPipelineEngine
+
+        inner = object.__new__(MockPipelineEngine)
         library = FakeLibrary()
         ask = FakeAsk()
         engine = EngineGuide(inner, library, ask)
@@ -310,8 +338,5 @@ class TestDefiningClass:
                 self.engine = eng
 
         backends = FakeBackends(engine)
-        # FakeInner has __module__ = this module's name which doesn't start
-        # with MOCK_PACKAGE, so is_real would be True for it.
-        # The test just verifies the behavior is consistent.
         result = is_real(backends, "engine.maintenance")
-        assert isinstance(result, bool)
+        assert result is False
