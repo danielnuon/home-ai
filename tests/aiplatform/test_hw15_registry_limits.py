@@ -35,6 +35,7 @@ def test_same_data_plus_space_parses_identically() -> None:
     padded = data.ljust(2097152, b" ") + b" "
     devices = plistlib.loads(padded, fmt=plistlib.FMT_XML)
     assert devices == [{"PerformanceStatistics": {"Device Utilization %": 7}}]
+    assert plistlib.loads(data.ljust(2097152, b" "), fmt=plistlib.FMT_XML) == devices
 
 
 def test_small_unpadded_accepts_99_75_and_100_0() -> None:
