@@ -34,13 +34,19 @@ class Summary:
 
 
 def _to_utc(dt: datetime) -> datetime:
-    """Convert *dt* to UTC, raising ValueError if naive."""
-    if dt.tzinfo is None or dt.utcoffset() is None:
-        raise ValueError(f"{dt!r} must be timezone-aware")
+    """Convert *dt* to UTC, raising ValueError if naive or invalid."""
+    if not isinstance(dt, datetime):
+        raise ValueError("dt must be a datetime instance")
     try:
+        if dt.tzinfo is None or dt.utcoffset() is None:
+            raise ValueError("must be timezone-aware")
         return dt.astimezone(UTC)
-    except (OverflowError, ValueError, TypeError) as exc:
-        raise ValueError(f"cannot convert {dt!r} to UTC") from exc
+    except (TypeError, AttributeError, OverflowError) as exc:
+        raise ValueError("cannot convert dt to UTC") from exc
+    except ValueError as exc:
+        if str(exc) == "must be timezone-aware":
+            raise
+        raise ValueError("cannot convert dt to UTC") from exc
 
 
 def summarize(  # noqa: PLR0913, PLR0917
@@ -72,7 +78,7 @@ def summarize(  # noqa: PLR0913, PLR0917
         ValueError: If n is not a plain int in 1..8, or if any datetime
             is naive, or if stable_since > start, or if start >= end.
     """
-    if isinstance(n, bool) or not isinstance(n, int) or n < 1 or n > 8:
+    if type(n) is not int or not 1 <= n <= 8:
         raise ValueError("n must be a plain int in 1..8")
 
     start_utc = _to_utc(start)
