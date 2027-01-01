@@ -6,7 +6,6 @@ priority: 23
 steps: 60
 minutes: 40
 data_class: public
-depends_on: [tg1-f1, tg2-f1, tg4c-note-edges, ad5a-outside-mark]
 allowed_paths:
   - src/aiplatform/pipeline_engine/tools.py
   - src/aiplatform/pipeline_engine/steps.py
@@ -24,13 +23,14 @@ checks:
 
 ## Goal
 Spec v2 §22.5. The grants, the policy and `AFTER_LOOKUP` already name both tools.
-1. tools.py: add `"calc.run"` and `"chats.search"` to LEAD_TOOLS, `"chats.search"` to OUTSIDE_TOOLS, and to TOOL_SCHEMAS:
+1. tools.py: add `"calc.run"` and `"chats.search"` to LEAD_TOOLS and to TOOL_SCHEMAS (OUTSIDE_TOOLS has `"chats.search"` already):
    - `calc.run`, argument `line` ("One line, such as 0.18 * 64.50 or days(\"2026-12-31\", \"2027-04-15\")."): "Work out a sum or a date exactly. Use it for every calculation, also an easy one. It knows + - * / // % **, round, abs, min, max, sqrt, days(from, to), add_days(date, n) and weekday(date). Write 15% of 80 as 0.15 * 80."
    - `chats.search`, argument `words` ("One to three words to look for."): "Find what you and the Owner said in earlier chats. Use it when they refer to something from before that isn't in this chat."
    `PlatformTools.register` adds `"calc.run"`: it returns `{"result": work_out(str(args.get("line", "")))}`.
 2. steps.py, WORDS: `"calc.run": ("Working it out", "Worked it out")` and `"chats.search": ("Searching your past chats", "Searched your past chats")`.
 3. standin.py, `assemble`: after `memory` is made, `tools.handlers.update(LeadChats(memory.ops()["history.search"]).handlers())`.
-4. lead_loop.py, `_think`: where the tools are cut to AFTER_LOOKUP after TOOL, do the same after an offered `"chats.search"`, whatever it returned. In a temporary chat (`thread["temporary"]`) `chats.search` is never offered: Brain says there that no memory is read.
+4. lead_loop.py, `_prompt`: after `tools = self.tools.tools_for(...)` add `if thread["temporary"]: tools = [t for t in tools if t != "chats.search"]` (Brain says there that no memory is read).
+5. lead_loop.py, `_think`: now `if answer.tool == TOOL and TOOL in offered:` cuts the tools to AFTER_LOOKUP and sets `text`. Make the cut its own step before it: `if answer.tool in (TOOL, "chats.search") and answer.tool in offered:` with the two lines `offered &= ...` and `prompt.tools = ...`, and keep `text = json.dumps(ask.web.keep(told))` under `if answer.tool == TOOL and ...`. Test `TOOL in offered` before the cut: AFTER_LOOKUP doesn't hold TOOL.
 
 ## Tests (`tests/aiplatform/test_tg5_tools_in_chat.py`)
 With `build_standin` and a scripted model:
