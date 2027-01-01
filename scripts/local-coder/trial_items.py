@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 import diffcheck
+import planner_cases
+import replay_items
 import work_items
 import work_plan
 
@@ -42,11 +44,19 @@ def load(top: Path, name: str, there: Callable[[str], bool]) -> list[dict[str, A
 
     Returns:
         Per item its ``id``, ``requirements`` and ``slices``, as ``work_plan`` accepts them.
+        For the ``replay`` set, each item has ``id``, ``requirements`` and ``base``, and no
+        plan: it starts at an old commit and never merges.
 
     Raises:
         ValueError: No such set, an id that is not ``work_plan.ITEM_ID``, a text or plan that
             ``work_plan`` refuses, or a slice that changes code.
     """
+    if name == "replay":
+        return [
+            {k: one[k] for k in ("id", "requirements", "base")}
+            for one in planner_cases.load(top)
+            if not there(one["id"])
+        ]
     sets = work_plan.read_object((top / ITEMS).read_text(encoding="utf-8"), ("version", "sets"))
     if name not in sets["sets"]:
         raise ValueError("no such set")
@@ -74,7 +84,8 @@ def start(queue: Path, items: Sequence[Mapping[str, Any]]) -> list[str]:
     """Write each item as an approved work item, unless its folder is there already.
 
     A folder is filled beside the others under a name the queue ignores and then renamed, so the
-    queue never sees half an item.
+    queue never sees half an item. Replays have no plan: they start at an old commit and never
+    merge.
 
     Args:
         queue: The queue folder.
@@ -101,11 +112,20 @@ def start(queue: Path, items: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def _fill(folder: Path, one: Mapping[str, Any]) -> None:
-    """The five files of an item whose requirements the Owner approved."""
+    """The five files of an item whose requirements the Owner approved.
+
+    Replays have no plan: they start at an old commit and never merge.
+    """
     shown = work_plan.requirements_text(one["requirements"])
     work_items.write_file(folder / work_items.REQUEST, shown)
     work_items.store_answer(folder, "requirements", one["requirements"])
-    work_items.store_answer(folder, "plan", {"version": 1, "slices": one["slices"]})
+    if "base" in one:
+        work_items.write_file(
+            folder / replay_items.FILE,
+            json.dumps({"version": 1, "base": one["base"]}) + "\n",
+        )
+    else:
+        work_items.store_answer(folder, "plan", {"version": 1, "slices": one["slices"]})
     digest = hashlib.sha256(shown.encode()).hexdigest()
     approval = json.dumps({"version": 1, "digest": digest}) + "\n"
     work_items.write_file(folder / work_items.APPROVED, approval)
@@ -129,7 +149,7 @@ def main(argv: Sequence[str] | None = None, ask: Callable[[str], str] | None = N
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--queue", type=Path, required=True)
-    parser.add_argument("--set", default="first", choices=("first", "spare", "revert"))
+    parser.add_argument("--set", default="first", choices=("first", "spare", "revert", "replay"))
     args = parser.parse_args(argv)
     if not (args.queue / "tasks").is_dir():
         _say("That is not the queue's folder.")
