@@ -62,10 +62,13 @@ sub(
         ),
         (
             "    def _prompt(self, thread",
-            '''    def _note(self, thread: dict[str, Any], question: str) -> str:
-        """Code's note beside the newest message: the time, and the saved notes that fit it."""
+            '''    def _note(self, thread: dict[str, Any], level: str, question: str) -> str:
+        """Code's note beside the newest message: the time, and the saved notes that fit it.
+
+        Only a session that may see everything gets saved notes, as with past chats.
+        """
         try:
-            notes = chosen(self.saved_notes(thread), question)
+            notes = chosen(self.saved_notes(thread), question) if level == "full" else []
         except Exception:  # noqa: BLE001 -- a reply without saved notes beats no reply
             notes = []
         return turn_note(self.store.clock().astimezone(), notes)
@@ -75,7 +78,7 @@ sub(
         (
             '            last_shown=self._last_shown(thread["id"], branch, level, tools),\n',
             '            last_shown=self._last_shown(thread["id"], branch, level, tools),\n'
-            '            note=self._note(thread, next((t.text for t in reversed(branch) if t.author == "owner"), "")),\n',
+            '            note=self._note(thread, level, next((t.text for t in reversed(branch) if t.author == "owner"), "")),\n',
         ),
     ],
 )
@@ -148,6 +151,17 @@ def test_a_failing_memory_still_gives_the_date() -> None:
     prompt, _ = say(engine, "hello")
     assert "2031" in prompt.note
     assert "zebra" not in prompt.note
+
+
+def test_a_lower_detail_level_gets_no_saved_notes() -> None:
+    """Saved notes are for Brain, never for a front end that may show less."""
+    engine = build_standin(StandInOptions(clock=lambda: NOW))
+    engine.loop.saved_notes = lambda _thread: [
+        {"text": "Likes window seats", "status": "active", "pinned": 1}
+    ]
+    thread = {"id": "t"}
+    assert "window seats" in engine.loop._note(thread, "full", "hello")
+    assert "window seats" not in engine.loop._note(thread, "summary", "hello")
 ```
 
 ## Boundaries

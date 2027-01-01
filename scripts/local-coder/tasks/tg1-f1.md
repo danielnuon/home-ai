@@ -32,7 +32,7 @@ checks:
 ## Tests
 In test_tg1_calc.py, change only the last assertion: the error is one of the three constants. New file test_tg1f_calc_faults.py:
 - `2**3` is 8, `2**-2` is 0.25, `1.05**10 * 100` is `162.889462677744140625`; `2**0.5`, `2**65`, `9**9**9` are refused.
-- Refused: `round(1, 1e9999999)`, `add_days("2026-12-31", 1e9999999)`, `add_days("2026-12-31", 1.7)`, `round(1.234, 1.5)`, `"abc"`, a date minus a date.
+- Refused: `round(1, 1e9999999)`, `add_days("2026-12-31", 1e9999999)`, `add_days("2026-12-31", 1.7)`, `round(1.234, 1.5)`, `"abc"`, a date minus a date, `"a" * days("2026-01-01", "2026-01-04")`.
 - With `D = days("0001-01-01", "9999-12-31")`: `D**9` is refused.
 - `days("2026-12-31", "2027-04-15") / 7` is 15; `round(days("2026-12-31", "2027-04-16") / 7, 1)` is 15.1; `abs(days("2027-04-15", "2026-12-31"))` is 105.
 - `add_days("0099-12-31", 1)` is `0100-01-01`.

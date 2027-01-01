@@ -337,10 +337,11 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   message, read by a model call without tools. Taking the text out (`af1`), the reader (`af2`) and
   the store (`af3`, `file_box.py`) are in; nothing calls them yet. Queue tasks `af4` to `af7`
   connect them, and the "+" menu in Brain comes after those. Photos wait for a model that can see.
-- **Tools compared with Claude, Codex and Gemini** (decision 274, spec v2 §22): Atlas gets the date,
-  the Owner's saved notes (no reply reads them today), a calculator and a search of past chats. The
-  grants and the policy entries are in; queue tasks `tg1` to `tg5` build them, and the calculator and
-  the search also need the desk step that copies `policy.yaml`. The coding sandbox gets Node and
+- **Tools compared with Claude, Codex and Gemini** (decision 274, spec v2 §22): every chat
+  turn now carries the date and the Owner's saved notes (pinned ones and those that fit the message;
+  none in a temporary chat or while memory is paused). The calculator and the search of past chats
+  are built and not yet offered: queue task `tg5` does that, and both then need the desk step that
+  copies `policy.yaml`. The coding sandbox gets Node and
   `web-check`, so front-end tasks are checked where they are written; it works once the image is
   rebuilt on the Mac. Reading a file word for word (§21.5) and the calendar have no tasks yet.
 - **Wayfinder on every page** (decision 275, spec v2 §23): its button is in the bar at the bottom on
@@ -357,7 +358,7 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   line that opens into its steps, and a message sent while the lead works can be saved for after.
   The page is built. The engine returns stored steps under the reply (cs1 to cs3), and Brain can
   read them.
-  Live progress as tools run still awaits cs4. "Save for after" stays hidden until `sa1` to `sa3`
+  Tool calls show while they run (cs4). "Save for after" stays hidden until `sa1` to `sa3`
   are in (`later.py`). Not yet looked at in the
   installed Brain.
 - **Numbers on the Jobs page**: checked against the queue's own records on 2026-12-24: "Per try"
