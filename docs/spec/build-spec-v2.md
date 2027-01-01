@@ -1029,7 +1029,7 @@ Spark's profile (P02) gains `web.lookup`. Nothing else about the tool changes: �
 1. The Owner presses the button on a written-down idea. Nothing is looked up by itself.
 2. The writer (§17.1) gets a fixed question about what exists, what it costs and what people complain about, then the idea as the Owner first typed it. It gets no question, answer or plan, because those hold a model's words.
 3. The lookup runs as in §17, through the same daemon, screens, reader and daily limits.
-4. The page shows what was found, each point with its source, the words that were searched and how many pages were left out. It is kept in a file of its own (`idea-checks/<id>.json`). After a change to the plan it says that it is from before.
+4. The page shows what was found, each point with its source, the words that were searched and how many pages were left out. Without a point it says so in fixed words and still lists the sources; the reader's own summary isn't used, because on the Mac it once denied what was in the results. Pages that couldn't be read are named as such. It is kept in a file of its own (`idea-checks/<id>.json`). After a change to the plan it says that it is from before.
 
 **No verdict from Spark, on purpose.** Three forms were tried on the resident model, on made-up pages: a verdict with a reason said "build" to everything; with examples it flipped and made up what a product lacks; and marking each thing the plan needs as found or not, with code drawing the verdict, was wrong for 3 of 6 plans, once by saying that an app did something no page mentions. A wrong "this exists already" can end a good idea, so the Owner judges. Try again with a stronger local model.
 

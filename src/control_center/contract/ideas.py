@@ -56,8 +56,6 @@ class IdeaCheckView(ContractModel):
     For the Owner's eyes only: none of it goes into the plan or the request.
     """
 
-    answer: str
-    """The reader's last short answer."""
     points: list[IdeaPoint]
     sources: list[IdeaSource]
     searched: list[str]

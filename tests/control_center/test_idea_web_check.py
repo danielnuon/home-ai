@@ -211,7 +211,7 @@ def test_a_model_that_stops_after_the_search_hides_no_search(tmp_path: Path) -> 
 
 def test_a_stored_check_reads_back_and_a_damaged_one_does_not() -> None:
     """Any other shape is refused with a message that quotes nothing."""
-    check = IdeaCheck(("a",), (("p", 1),), ("u",), ("s",), 0, False, "d")
+    check = IdeaCheck((("p", 1),), ("u",), ("s",), 0, False, "d")
     assert from_json(to_json(check)) == check
     for bad in ("", "[]", "{}", to_json(check).replace('"version": 1', '"version": 2')):
         with pytest.raises(ValueError, match="the stored check can't be read"):
@@ -259,3 +259,14 @@ def test_a_search_worded_loosely_by_the_model_is_still_made(tmp_path: Path) -> N
         {"op": "search", "query": "plant app price", "when": "any", "near_home": False}
     ]
     assert (tmp_path / CHECKS_FOLDER).stat().st_mode & 0o077 == 0
+
+
+def test_the_readers_summary_is_not_kept(tmp_path: Path) -> None:
+    """Without a fact it is wrong too often: on the Mac it denied what was in the results."""
+    reading = json.dumps(json.loads(READING) | {"points": [], "answer": "Nothing exists."})
+    web = Web()
+    rounds = Rounds(web.write, lambda _messages: reading, web.call)
+    checks = idea_check.IdeaChecks(tmp_path, rounds, lambda: date(2026, 1, 2))
+    check = checks.run(IdeaSession("idea-1", "Plants", state="framed", framed="Plan"))
+    assert check.points == () and check.urls == (PAGE["url"],)
+    assert "Nothing exists" not in to_json(check)

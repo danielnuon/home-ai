@@ -143,7 +143,7 @@ def run_one(ideas: SessionIdeas, idea: str, answers: tuple[str, ...], change: st
         check = ideas.check(view.id).check
         if check is not None:
             found = "\n".join(f"[{point.source}] {point.text}" for point in check.points)
-            _say("web check", found or check.answer, start)
+            _say("web check", found or "no clear finds", start)
         return ideas.confirm(view.id).state == "confirmed"
     except BackendError as exc:
         sys.stdout.write(f"\nstopped: {exc.reason}\n")

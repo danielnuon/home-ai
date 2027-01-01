@@ -6196,8 +6196,6 @@ export interface components {
      *     For the Owner's eyes only: none of it goes into the plan or the request.
      */
     IdeaCheckView: {
-      /** Answer */
-      answer: string;
       /** Points */
       points: components["schemas"]["IdeaPoint"][];
       /** Sources */

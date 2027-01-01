@@ -26,7 +26,7 @@ function Found({ check }: { check: IdeaCheckView }) {
         <p>
           {check.unread
             ? "Spark couldn't read the pages, so this says nothing about what exists. Check again, or open the sources."
-            : check.answer || "The search found nothing useful."}
+            : "No clear finds. Something may still exist: look through the sources."}
         </p>
       )}
       {check.sources.length > 0 && (

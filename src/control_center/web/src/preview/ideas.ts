@@ -16,7 +16,6 @@ const FRAMED =
   "   Test: follow it for two weeks and note any dry plant.\n\n" +
   "## Recommendation\n\nBuild it small: a list of plants and one line in the morning brief.\n";
 const CHECK: NonNullable<Idea["check"]> = {
-  answer: "Several apps remind people to water plants.",
   points: [
     { text: "Fernly costs $3 a month and reminds you plant by plant.", source: 1 },
     { text: "Reviewers complain that it asks for an account before the first plant.", source: 2 },

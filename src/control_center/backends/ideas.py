@@ -43,7 +43,6 @@ def check_view(check: IdeaCheck, framed: str) -> IdeaCheckView:
     """
     sites = [(urlsplit(url).hostname or "").removeprefix("www.") for url in check.urls]
     return IdeaCheckView(
-        answer=check.answers[-1] if check.answers else "",
         points=[IdeaPoint(text=text, source=source) for text, source in check.points],
         sources=[
             IdeaSource(number=number, site=site, url=url)

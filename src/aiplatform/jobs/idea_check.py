@@ -37,7 +37,6 @@ class IdeaCheck:
     """One check, as stored and shown.
 
     Attributes:
-        answers: What the reader said in short, oldest first.
         points: ``(text, source)``; a source counts from 1 in ``urls``.
         urls: The sources' addresses, which no model has seen.
         searched: What was sent to the search company, in order.
@@ -46,7 +45,6 @@ class IdeaCheck:
         plan: The digest of the plan at the time (:func:`plan_digest`).
     """
 
-    answers: tuple[str, ...]
     points: tuple[tuple[str, int], ...]
     urls: tuple[str, ...]
     searched: tuple[str, ...]
@@ -83,7 +81,6 @@ def from_json(text: str) -> IdeaCheck:
             raise ValueError
         points = tuple((str(words), int(source)) for words, source in data["points"])
         return IdeaCheck(
-            answers=tuple(map(str, data["answers"])),
             points=points,
             urls=tuple(map(str, data["urls"])),
             searched=tuple(map(str, data["searched"])),
@@ -119,7 +116,6 @@ class IdeaChecks:
         """  # noqa: DOC502 `Rounds.run` raises both
         found = self.rounds.run((f"{QUESTION}\n\n{session.idea}",), (), self.today())
         check = IdeaCheck(
-            answers=found.answers,
             points=tuple((point.text, point.source) for point in found.points),
             urls=found.urls,
             searched=found.searched,

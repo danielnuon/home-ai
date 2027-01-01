@@ -314,7 +314,6 @@ test("a page title is the first sentence, cut at a word", () => {
 test("a web check shows what was found, the sources and what was searched, and says it stays out", async () => {
   let now = framed;
   const checked = {
-    answer: "One app does it.",
     points: [{ text: "Fernly costs 3 dollars. **https://bad.example**", source: 1 }],
     sources: [{ number: 1, site: "fernly.example", url: "https://fernly.example/" }],
     searched: ["plant watering app price"],
@@ -341,7 +340,6 @@ test("a web check shows what was found, the sources and what was searched, and s
 
 test("a check from before the last change says so", async () => {
   const check = {
-    answer: "",
     points: [],
     sources: [],
     searched: ["x"],
@@ -351,12 +349,11 @@ test("a check from before the last change says so", async () => {
   };
   open(`/idea-chats/${ID}`, { ...framed, check });
   expect(await screen.findByText("From before your last change")).toBeInTheDocument();
-  expect(screen.getByText("The search found nothing useful.")).toBeInTheDocument();
+  expect(screen.getByText(/^No clear finds/)).toBeInTheDocument();
 });
 
 test("pages nobody could read never look like an empty search", async () => {
   const check = {
-    answer: "",
     points: [],
     sources: [{ number: 1, site: "fernly.example", url: "https://fernly.example/" }],
     searched: ["x"],
@@ -366,6 +363,6 @@ test("pages nobody could read never look like an empty search", async () => {
   };
   open(`/idea-chats/${ID}`, { ...framed, check });
   expect(await screen.findByText(/couldn't read the pages/)).toBeInTheDocument();
-  expect(screen.queryByText("The search found nothing useful.")).not.toBeInTheDocument();
+  expect(screen.queryByText(/^No clear finds/)).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "1 fernly.example" })).toBeInTheDocument();
 });

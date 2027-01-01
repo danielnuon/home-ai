@@ -26,7 +26,6 @@ MOCK_FRAMED = (
 )
 """The canned framed body."""
 MOCK_CHECK = IdeaCheckView(
-    answer="Two made-up tools keep such a list.",
     points=[
         IdeaPoint(text="Made-up Pantry is free for one home.", source=1),
         IdeaPoint(text="Its users ask for a view by shelf.", source=2),
