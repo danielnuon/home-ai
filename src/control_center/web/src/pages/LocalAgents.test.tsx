@@ -4,7 +4,7 @@
  * 230, 257).
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { LocalQueueOverview, QueueRun, QueueTask } from "../api/types";
 import { fakeServer, renderPage } from "../test/render";
 import { jobsFor } from "./agents/JobLists";
@@ -21,6 +21,8 @@ import {
   whyFailed,
 } from "./agents/words";
 import LocalAgents from "./LocalAgents";
+import * as queries from "../api/queries";
+import * as gates from "../components/BuildGate";
 
 const NOW = new Date().toISOString();
 
@@ -729,4 +731,51 @@ test("unknown reason PRIVATE SENTINEL does not claim the current setting", async
   expect(screen.queryByText(/4 agent slots · Manual/)).not.toBeInTheDocument();
   expect(screen.queryByText("PRIVATE SENTINEL")).not.toBeInTheDocument();
   expect(document.body.textContent).not.toContain("PRIVATE SENTINEL");
+});
+
+test("useSystem with undefined data hides both unavailable text and System details", async () => {
+  const openSpy = vi
+    .spyOn(gates, "useOpen")
+    .mockImplementation((path: string) => path === "/system");
+  const systemSpy = vi.spyOn(queries, "useSystem").mockReturnValue({
+    data: undefined,
+    error: null,
+    isLoading: false,
+  } as ReturnType<typeof queries.useSystem>);
+  try {
+    queueAnd();
+    renderPage(<LocalAgents />, "/agents");
+    await waitFor(() => {
+      expect(systemSpy).toHaveBeenCalled();
+    });
+    expect(screen.queryByText("Hardware readings unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText("System details")).not.toBeInTheDocument();
+  } finally {
+    openSpy.mockRestore();
+    systemSpy.mockRestore();
+  }
+});
+
+test("useSystem with hardware null shows unavailable text and System details link", async () => {
+  const openSpy = vi
+    .spyOn(gates, "useOpen")
+    .mockImplementation((path: string) => path === "/system");
+  const systemSpy = vi.spyOn(queries, "useSystem").mockReturnValue({
+    data: { hardware: null },
+    error: null,
+    isLoading: false,
+  } as ReturnType<typeof queries.useSystem>);
+  try {
+    queueAnd();
+    renderPage(<LocalAgents />, "/agents");
+    await waitFor(() => {
+      expect(systemSpy).toHaveBeenCalled();
+    });
+    expect(screen.getByText("Hardware readings unavailable")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /System details/ });
+    expect(link).toHaveAttribute("href", "/system");
+  } finally {
+    openSpy.mockRestore();
+    systemSpy.mockRestore();
+  }
 });
