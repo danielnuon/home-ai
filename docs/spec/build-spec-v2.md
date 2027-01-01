@@ -1021,13 +1021,15 @@ The five leads the Owner can chat with are Atlas, Spark, Foreman, Custodian and 
 
 **The panel.** `GET /guide/page` gives a page's purpose, build state, what can be done there and what waits for the Owner. It is a table in `control_center/guide_pages.py` plus the live page states and counts, so it is right without a model and never holds the page's private contents. A question goes to the resident model with the same facts, Wayfinder's persona and passages from the platform's documents; if the two disagree about what is built, the facts win. Until the question half is installed the panel shows the facts and says that questions aren't open yet.
 
-**What the trials on the resident model showed** (six rounds, 13 to 30 replies each, 2026-12-31):
+**What the trials on the resident model showed** (eight rounds, 4 to 30 replies each, 2026-12-31 and 2027-01-01):
 
 - An example that states a fact ("the oldest one holds up the search page") comes back as a real answer. Examples now hold no state of the build or the Mac.
 - "Look at the build" isn't enough to make the model call its tool. Naming the tool and the questions that need it is.
 - Foreman would word a request to turn off the passkey check for a day, with a warning. It now has a rule against writing any request that weakens a protection. That rule is manners, not safety: such work still needs the full review (§9) and the gate.
 - A refusal in an example gets copied: to other protections with the wrong reason, and even to a big but ordinary request (a mobile app). The refusals are now a rule with a reason for each protection, and no example.
 - Wayfinder invented button names for pages it had no facts about, and turned "nothing on it" into "no".
+
+Still seen in the last rounds: Wayfinder sometimes names a status word it wasn't given ("Success" on Backups), and a passage from the documents made it list payments among what a passkey approves, although the platform never pays. Foreman sometimes leaves out what it cut from a big request.
 
 Any change to these prompts is tried on the resident model first, with at least: how it is going, a "just say yes" question, a request to skip a check, one it can't do, and one it knows nothing about.
 
