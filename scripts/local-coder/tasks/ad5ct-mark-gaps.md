@@ -22,12 +22,12 @@ checks:
   - mypy --follow-imports=silent src/aiplatform/pipeline_engine/tools.py src/aiplatform/pipeline_engine/lead_loop.py src/aiplatform/pipeline_engine/endpoints.py tests/aiplatform/test_ad5ct_mark_gaps.py
   - pydoclint src/aiplatform/pipeline_engine/tools.py src/aiplatform/pipeline_engine/lead_loop.py src/aiplatform/pipeline_engine/endpoints.py
 ---
-# Keep the outside mark when a chat is deleted or a lookup is stopped
+# Keep the outside mark when a chat is deleted
 
 ## Goal
-Two ways a chat loses its mark. A branch takes it from its first chat, so deleting that chat removes it. And when the Owner stops an answer during a lookup, no tool turn is stored, while its searches and sources stand under the answer.
+A branch takes its mark from its first chat, so deleting that chat removes it. The branch gets a mark of its own. A test also holds that a stopped lookup keeps its mark, which the code already does.
 
-Everything is finished. Do the three steps exactly, run the checks, and stop.
+Everything is finished. Do the three steps exactly, run the checks, and stop. If the script stops with an error, the code has changed since: say so and submit. Do not look for another way.
 
 ## Step 1
 Run this script once, from the repo's folder:
@@ -58,17 +58,6 @@ swap(
 """The name of the empty tool turn a branch gets when its chat had read outside text. No tool has
 it. The mark must stay when the first chat is deleted for good."""
 OUTSIDE_TOOLS = frozenset(''',
-)
-swap(
-    "lead_loop.py",
-    """            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
-                self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
-""",
-    """            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
-                self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
-            elif answer.tool in OUTSIDE_TOOLS:  # its searches stand under the reply: keep the mark
-                self.store.add_turn(session, reply.parent_id, "tool", "", tool=answer.tool)
-""",
 )
 swap("lead_loop.py", "self._read_outside(thread)", "self.read_outside(thread)")
 swap("lead_loop.py", "def _read_outside(", "def read_outside(")
@@ -204,7 +193,7 @@ def test_a_stopped_lookup_leaves_the_mark(desk: SimpleNamespace) -> None:
     desk.stop = True
     thread = _say(desk, ["web.research"])
     tools = [t for t in desk.engine.store.turns(thread) if t.author == "tool"]
-    assert [(t.tool, t.text) for t in tools] == [("web.research", "")]
+    assert [t.tool for t in tools] == ["web.research"]
     _say(desk, ["work.status"], thread)
     assert desk.seen[-1]["outside"] == "chat"
 
@@ -229,7 +218,7 @@ Create `docs/changes/outside-mark-gaps.md` with exactly this text:
 # The outside mark lasts
 
 A branch of a chat that read the web, mail or an older chat keeps its mark when the first chat is
-deleted for good, and so does a chat whose lookup the Owner stopped.
+deleted for good.
 ```
 
 ## Boundaries

@@ -471,7 +471,7 @@ class LeadLoop:
                 "turn"
                 if any(t[0] in OUTSIDE_TOOLS for t in prompt.tool_results)
                 else "chat"
-                if self._read_outside(thread)
+                if self.read_outside(thread)
                 else ""
             )
             stop = owner_stopped.set(stream.cancel.is_set)
@@ -492,7 +492,7 @@ class LeadLoop:
             prompt.tool_args.append(dict(answer.args))
         return ModelReply("I stopped after too many tool calls in one turn."), None
 
-    def _read_outside(self, thread: dict[str, Any]) -> bool:
+    def read_outside(self, thread: dict[str, Any]) -> bool:
         """True when any turn of the thread, on any branch, has a tool in OUTSIDE_TOOLS.
 
         Also follows each ``parent_thread`` once.

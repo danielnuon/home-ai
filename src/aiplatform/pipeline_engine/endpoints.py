@@ -19,7 +19,7 @@ from aiplatform.pipeline_engine.front_door import DiscordMessage, FrontDoor
 from aiplatform.pipeline_engine.lead_loop import LeadLoop, TurnRequest
 from aiplatform.pipeline_engine.steps import step_view
 from aiplatform.pipeline_engine.store import Turn, WorkStore
-from aiplatform.pipeline_engine.tools import LEADS
+from aiplatform.pipeline_engine.tools import BRANCH_MARK, LEADS
 
 type Json = dict[str, Any]
 
@@ -324,6 +324,8 @@ class ChatEndpoints:
             data_class=source["data_class"],
         )
         session = self.store.lead_session(new_id, "full", "web")
+        if self.loop.read_outside(source):
+            self.store.add_turn(session, None, "tool", "", tool=BRANCH_MARK)
         parent = None
         for turn in path[-CARRIED_TURNS:]:
             parent = self.store.add_turn(session, parent, turn.author, turn.text).id

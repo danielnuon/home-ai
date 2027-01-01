@@ -40,6 +40,9 @@ LEAD_TOOLS = frozenset(
 only read, and only Atlas's profile has them.
 ``web.lookup`` is the only web tool, for Atlas and Spark, and takes no arguments."""
 
+BRANCH_MARK = "branch.outside"
+"""The name of the empty tool turn a branch gets when its chat had read outside text. No tool has
+it. The mark must stay when the first chat is deleted for good."""
 OUTSIDE_TOOLS = frozenset(
     {
         "web.lookup",
@@ -48,6 +51,7 @@ OUTSIDE_TOOLS = frozenset(
         "mail.read",
         "mail.search",
         "chats.search",
+        BRANCH_MARK,
     }
 )
 """Tools whose results come from outside; what they return must never start build work.
