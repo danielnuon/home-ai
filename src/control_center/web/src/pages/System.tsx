@@ -21,6 +21,7 @@ import { Sheet } from "../components/Sheet";
 import { Trends } from "../components/Trends";
 import { StatusText } from "../design/status";
 import { clockTime } from "../design/time";
+import { MiniHardware } from "./MiniHardware";
 
 /**
  * One color per memory zone, in the order of spec 8.3 (macOS, containers, services, model pool,
@@ -376,14 +377,19 @@ export default function System() {
           subtitle={<StatusText value={system.summary} />}
           actions={<PageMenu system={system} />}
         >
-          <Section title="Memory" aside={system.machine}>
-            <div className="card stack">
-              <MemoryBar zones={system.zones} />
-              <p className="small">
-                Pressure <StatusText value={system.pressure} /> · swap {system.swap}
-              </p>
-            </div>
-          </Section>
+          <MiniHardware sample={system.hardware} />
+          {system.zones.length > 0 || system.hardware == null ? (
+            <Section title="Memory" aside={system.machine}>
+              <div className="card stack">
+                {system.zones.length > 0 && <MemoryBar zones={system.zones} />}
+                {system.hardware == null && (
+                  <p className="small">
+                    Pressure <StatusText value={system.pressure} /> · swap {system.swap}
+                  </p>
+                )}
+              </div>
+            </Section>
+          ) : null}
           <Section title="Model pool">
             <Pool pool={system.pool} />
             <DeskMode />

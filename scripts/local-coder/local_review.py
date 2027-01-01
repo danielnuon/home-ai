@@ -25,7 +25,9 @@ lr4 write the bodies; the docstrings, signatures and constants are the contract 
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from itertools import zip_longest
@@ -339,6 +341,96 @@ def read_review(patch: str, meta: Mapping[str, Any]) -> dict[str, Any]:
     return record
 
 
+def _verdict_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Never let a later key silently replace the reviewer, decision or commit."""
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("repeated verdict field")
+    return result
+
+
+_MAX_VERDICTS_BYTES = 8 * 1024 * 1024
+
+
+def _verdict_bytes(root: Path) -> bytes:
+    """Read one bounded regular file, treating a replaced file or read failure as absent."""
+    path = root / FRONTIER_FILE
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return b""
+            if info.st_size > _MAX_VERDICTS_BYTES:
+                return b""
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                raw = stream.read(_MAX_VERDICTS_BYTES + 1)
+            after = path.lstat()
+            if (
+                len(raw) != info.st_size
+                or not os.path.samestat(info, after)
+                or after.st_ctime_ns != info.st_ctime_ns
+                or after.st_nlink != 1
+            ):
+                return b""
+            return raw
+        finally:
+            os.close(fd)
+    except OSError:
+        return b""
+
+
+def _damaged_ids(line: str) -> set[str]:
+    """Identify complete id fields even in truncated or duplicate-key JSON.
+
+    A damaged row can only withdraw authority. Decode JSON strings separately to handle
+    escaped identifiers, without confusing a substring or another task's name with an id.
+    """
+    decoder = json.JSONDecoder()
+    cursor = 0
+    ids: set[str] = set()
+    while (start := line.find('"', cursor)) >= 0:
+        try:
+            field, cursor = decoder.raw_decode(line, start)
+        except ValueError:
+            break
+        if field != "id":
+            continue
+        match = re.compile(r'\s*:\s*(?=")').match(line, cursor)
+        if match is None:
+            continue
+        try:
+            name, cursor = decoder.raw_decode(line, match.end())
+        except ValueError:
+            return set()
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
+            ids.add(name)
+    return ids
+
+
+def _trusted_frontier(root: Path) -> dict[str, dict[str, Any]]:
+    """Use a stricter rule for permission than for the advisory comparison report."""
+    try:
+        text = _verdict_bytes(root).decode("utf-8")
+    except UnicodeError:
+        return {}
+    trusted: dict[str, dict[str, Any]] = {}
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        records, errors = frontier_records(line)
+        if not errors:
+            trusted.update(records)
+            continue
+        # An unreadable later decision must never leave an earlier approval in force.
+        damaged = _damaged_ids(line)
+        if not damaged:
+            trusted.clear()
+        for key in damaged:
+            trusted.pop(key, None)
+    return trusted
+
+
 def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """Parse :data:`FRONTIER_FILE`. Never raises.
 
@@ -365,7 +457,7 @@ def frontier_records(text: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
         if not line.strip():
             continue
         try:
-            data = json.loads(line)
+            data = json.loads(line, object_pairs_hook=_verdict_fields)
         except (ValueError, RecursionError):
             problems.append(f"line {lineno}: not JSON")
             continue

@@ -20,6 +20,7 @@ from control_center.backends.errors import ConflictError
 from control_center.backends.mock.status import MockStatusAggregator
 from control_center.backends.mock.world import MockWorld
 from control_center.backends.ops.client import OpsClient
+from control_center.backends.ops.hardware import measured_hardware
 from control_center.backends.protocols import StatusAggregator
 from control_center.contract.common import Metric, Row, StatusLabel
 from control_center.contract.status import (
@@ -133,6 +134,11 @@ class OpsStatus(MockStatusAggregator):
     def _ops(self) -> dict[str, Any]:
         return _dict(self._client.call("operations.status"))
 
+    def hardware_stamp(self) -> str | None:
+        """Give the watcher just the time of the last valid sample, never the payload."""
+        sample = measured_hardware(self._ops())
+        return sample.sampled_at.isoformat() if sample is not None else None
+
     def banners(self) -> list[str]:
         """One banner per degraded mode in force, for every page (7.16 rule 6)."""
         try:
@@ -175,6 +181,7 @@ class OpsStatus(MockStatusAggregator):
         return SystemOverview(
             summary=summary,
             machine="Mac mini M5 Pro · 64 GB",
+            hardware=measured_hardware(ops),
             zones=[],
             pressure=pressure,
             pressure_level=level,  # type: ignore[arg-type]

@@ -7137,6 +7137,42 @@ export interface components {
       groups: components["schemas"]["TrendGroup"][];
     };
     /**
+     * MiniHardware
+     * @description A snapshot of measured hardware metrics.
+     */
+    MiniHardware: {
+      /**
+       * Sampled At
+       * Format: date-time
+       */
+      sampled_at: string;
+      /** Cpu Percent */
+      cpu_percent: number | null;
+      /** Gpu Percent */
+      gpu_percent: number | null;
+      /** Core Count */
+      core_count: number | null;
+      /** Memory Used Bytes */
+      memory_used_bytes: number | null;
+      /** Memory Total Bytes */
+      memory_total_bytes: number | null;
+      /** Swap Used Bytes */
+      swap_used_bytes: number | null;
+      /** Disk Free Bytes */
+      disk_free_bytes: number | null;
+      /** Disk Total Bytes */
+      disk_total_bytes: number | null;
+      /** Pressure */
+      pressure: ("normal" | "warning" | "critical") | null;
+      /** Thermal */
+      thermal: ("nominal" | "fair" | "serious" | "critical") | null;
+      /**
+       * Simulated
+       * @default false
+       */
+      simulated: boolean;
+    };
+    /**
      * ModelFinder
      * @description The last run's result.
      *
@@ -9181,6 +9217,7 @@ export interface components {
       drives: components["schemas"]["DriveUse"][];
       model_time: components["schemas"]["ModelTimeShare"];
       health_check: components["schemas"]["HealthCheck"] | null;
+      hardware: components["schemas"]["MiniHardware"] | null;
     };
     /**
      * TaskDetail

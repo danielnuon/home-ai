@@ -36,7 +36,7 @@ from aiplatform.pipeline_engine.reply_links import (
     without_links,
 )
 from aiplatform.pipeline_engine.store import Turn, WorkStore
-from aiplatform.pipeline_engine.tools import LEADS, Lead, identity_for
+from aiplatform.pipeline_engine.tools import LEADS, OUTSIDE_TOOLS, Lead, identity_for
 from aiplatform.tool_server.server import ToolServer
 
 type Listener = Callable[[Turn], None]
@@ -451,6 +451,14 @@ class LeadLoop:
                 return ModelReply(FAILED.format(reason=exc)), None
             if answer.tool is None or stream.cancel.is_set():
                 return answer, proposed
+            who.extra["reply"] = reply.id
+            who.extra["outside"] = (
+                "turn"
+                if any(t[0] in OUTSIDE_TOOLS for t in prompt.tool_results)
+                else "chat"
+                if self._read_outside(thread)
+                else ""
+            )
             stop = owner_stopped.set(stream.cancel.is_set)
             try:
                 result = self._tool(who, answer, offered)
@@ -470,6 +478,28 @@ class LeadLoop:
             prompt.tool_results.append((answer.tool, text))
             prompt.tool_args.append(dict(answer.args))
         return ModelReply("I stopped after too many tool calls in one turn."), None
+
+    def _read_outside(self, thread: dict[str, Any]) -> bool:
+        """True when any turn of the thread, on any branch, has a tool in OUTSIDE_TOOLS.
+
+        Also follows each ``parent_thread`` once.
+        """
+        visited: set[str] = set()
+
+        def _check(tid: str) -> bool:
+            if tid in visited:
+                return False
+            visited.add(tid)
+            for turn in self.store.turns(tid):
+                if turn.tool in OUTSIDE_TOOLS:
+                    return True
+            t = self.store.thread(tid)
+            pt = t.get("parent_thread") if t else None
+            if pt:
+                return _check(pt)
+            return False
+
+        return _check(thread["id"])
 
     def _tool(self, who: Any, answer: ModelReply, offered: set[str]) -> dict[str, Any]:
         """One tool call: through the tool server if it is offered, else "no such tool"."""

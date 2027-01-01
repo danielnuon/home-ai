@@ -118,6 +118,28 @@ spare jobs replace it, or a job that parked: run step 5 again with `--set spare`
 Clean up the drill's test and page afterwards. Record the ids, commits and times of all three in
 the private handoff before anyone calls stage F1 done.
 
+## Independent checks for the ten factory merges
+
+This optional command counts the trial's merges. Run it as the owner, in a checkout that has it:
+
+```bash
+~/home-ai/local-coder/.venv/bin/python scripts/local-coder/trial_evidence.py ~/home-ai/queue/ledger.json
+```
+
+It prints `candidates` (low-risk trial merges in the ledger), `confirmed` (those somebody checked)
+and `remaining` (ten less the confirmed ones). The ledger alone confirms nothing. After checking a
+merge on GitHub, add it to a private JSON file and give that file as the second argument. It holds
+a list with one object per pull request:
+
+- `pr`: its number.
+- `sha`: the commit it became on `main`, all 40 characters. Not the branch's last commit.
+- `ci`: `true` when the pull request's CI passed on the commit that was merged.
+- `unassisted`: `true` when no frontier model built, reviewed, fixed or merged it.
+
+Keep that file out of the repository. The command reads the two files and nothing else: it uses no
+credentials and never asks GitHub. A missing or unclear file gives an error and no count. The count
+says nothing about the refusal and the undo, which need their own proof.
+
 ## Known limits of this trial
 
 - The factory undoes only its own merges, and only when the failed checks ran a second time and
