@@ -37,7 +37,8 @@ MAX_WHY = 500
 WEIGH_PROMPT = (
     "You are Spark. The Owner wants to know whether a plan is still worth building now that the "
     "web was searched for what exists already. Reply with exactly two lines and nothing else:\n"
-    "WHY: <one to three short sentences to the Owner: write 'you' and 'your plan', never 'the Owner'>\n"
+    "WHY: <one to three short sentences to the Owner: write 'you' and 'your plan', never 'the "
+    "Owner'>\n"
     "VERDICT: <build, change, use_existing or unsure>\n"
     "Judge in this order. unsure: the points don't say enough about anything that does this job. "
     "use_existing: one thing in the points already does what the plan asks, free or for less than "
