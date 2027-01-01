@@ -478,7 +478,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 26–27 (decisions, sources) | Kept; decisions 251 and 256 added |
 | 28 (out of scope) | Plus: OpenClaw core, marketplace skills, Discord, multi-front-end parity |
 
-## 12. Decisions 251, 256–267 (also in v1 §26)
+## 12. Decisions 251, 256–274 (also in v1 §26)
 
 | 251 | Lean pivot, 2026-12-16/17 (the Owner delegated the call). After an adversarial review (OpenClaw record: 211 advisories by 2026-11, gateway RCE CVE-2026-25593, one trust boundary per gateway, ClawHub infostealers per Unit 42; OpenCode CVE-2026-22812 showing that thin CLIs need containment too), the platform keeps its built security glue and runs on mlx-lm, mini-swe-agent in Colima, a class-split Markdown vault and a slimmed Brain. OpenClaw is not adopted (quarantined messaging lane only on request). Pipelines A–D, the roster and gates G1–G7 are superseded: frozen now, removed in Phase 3. External free models see `public` data only by default; `internal` needs zero-retention enforcement and the scrubber; `restricted` never. | Fits 1–2 sequential jobs and one Owner; keeps everything built for security; stops review cost on unused process | v2 §1–12 |
 | 256 | Parallel burst lane, 2026-12-17 (the Owner's 2026-12-12 request; approved on the decision card "Write it as proposed"). Adds up to 2 free-model cloud slots beside the 2 local workers for `public` code jobs only, opted in per spec, behind a path denylist, pre-flight scrub, review-backlog cap, per-endpoint daily budget and breaker, one attempt then local, model-id and diff checks. `internal` stays off for the lane. Built only if a week of queue data shows ≥ 3 runnable eligible jobs ≥ 20% of active time. | Adds capacity where the local model is saturated without sending anything private out; daily caps and Claude review, not the model, limit it | v2 §4.4.1, §9.1, §9.2, Appendix A.8 |
@@ -499,6 +499,7 @@ A task lineage (the task, its repairs and its split halves) gets at most 2 autom
 | 271 | One set of quality rules for every role, 2026-12-24 (the Owner: "our persona change for atlas should be the base for all other roles. unbiased, verified, challenged, high quality output", and "do some research at what else we can do to improve our agents output based on their base instructions"). The persona loader adds six short rules to every persona, so a new role can't miss them; the chat leads without a persona file get them too. A draft job is also told it has no tools. The build queue's agent prompt is separate and changes only with measured pass rates (§20) |
 | 272 | Chat list, 2026-12-25 (the Owner: "is deleting chats or archiving them in our claude/codex gap close plan"; on the picture: "looks good"). Chats stand under Pinned, Today, This week and Earlier, are found by name, and can be pinned and renamed. Archive hides a chat until it is put back, or until the next message to it. Delete takes it off the list, out of every lead's reach and out of the search at once, and keeps it 30 days with "Put back"; then it is gone for good, without asking again. Deleting it for good earlier takes a hold. A temporary chat is gone 24 hours after it was made, as Brain has always said, unless it is kept. Notes saved from a chat stay in Memory. Only the Owner's taps and the clock can delete a chat: no tool offers it to a model. A chat that belongs to other work can only be archived | A list the Owner can keep tidy, and a promise about temporary chats that is kept | §8.1 |
 | 273 | Files in chat, 2026-12-30 (picked by the Owner as "attach files and photos"; the "+" menu was in the picture they called "perfection"). The Owner can attach PDF, text, Markdown and CSV files to a message. They stay on the Mac. A stranger may have written them, so Atlas never sees their words: a model call without tools reads them and code checks what it reports. In a chat with files a reply can only look things up. Photos and scans wait for a model that can see | The most missed part of the message box, without giving a planted instruction anything to use | §21 |
+| 274 | Tools compared with the frontier products, 2026-12-31 (the Owner: "let's identify what frontier models have tool access to and try to bridge the gap between our system and that while maintaining our policies. however also identify if it's worth it to modify our policy and if it's worth it, make the revisions as necessary"). Added: the date and the Owner's saved notes in every chat turn, a calculator, a search of past chats, and Node in the coding sandbox so front-end work is checked where it is written. One rule changes: the Owner can let Atlas read a file word for word, and that reply then has no tools at all (§21.5). Calendar and mail reading come next, through the Mac bridge. Left as they are: no plugins or outside tool servers, no control of the Mac's screen, no network for the coding agents, a passkey for each thing that can't be undone | Closes the gaps that cost the Owner most without giving any one model private data, outside text and a way to act at the same time | §22 |
 
 ## 13. Open items
 
@@ -982,7 +983,7 @@ Code decides what a file is from its bytes and its ending, and both must agree (
 4. Atlas gets the answers, facts with file and page, and notes such as "only part was read". It never gets the text.
 5. For that reply, and every later one in a chat with files, Atlas keeps only tools that look (`lead_files.AFTER_FILES`). A web search is still written from the Owner's typed words alone.
 
-**What this can't do.** Atlas can't quote a passage word for word or rewrite a document, since it never sees one. A table's layout is lost in a PDF. Both are the price of the rule, and a "work on my own file" mode would be a decision of its own.
+**What this can't do.** Atlas can't quote a passage word for word or rewrite a document, since it never sees one; §21.5 is the way to ask for that. A table's layout is lost in a PDF.
 
 ### 21.4 Adversarial review, 2026-12-30
 
@@ -1000,6 +1001,104 @@ By the author before queueing. Each returned task gets a full frontier review.
 | 8 | A PDF can swell when unpacked, and macOS doesn't enforce the memory limit | The parser caps each stream at 75 MB, and the child ends after 30 seconds. What is left: a hostile file can use a few GB for that long |
 | 9 | The parser's own messages can hold words from the file | Never kept or logged; only two fixed codes leave the child |
 | 10 | Files grow the database and its backups | 10 MB each; they go with their chat. No limit on the total yet |
+
+### 21.5 A file read word for word (decision 274)
+
+§21.3 keeps a file's words from Atlas, so it can't quote, rewrite or translate a document. That is the most common thing people do with a file, and most files the Owner attaches are their own. So the Owner may choose, for one message, **Let Atlas read every word**. The default stays the reader.
+
+- Only the Owner's tap turns it on, for the files of that message. Atlas can't ask for it, and text in a file can't set it.
+- **A reply that has the words in its prompt gets no tools**, not even ones that look. The reply repeats the words, and so can a summary of the chat, so both count as the words: **from then on the chat has no tools**, and a new chat has them again. Brain says so beside the switch.
+- The words are fenced as a stranger's text, screened for hidden characters and chat markers (§17.3), and cut at 48,000 characters, with a note when something was left out. Parts that hold orders for an assistant are kept, because the Owner asked for the whole text, and the reply says that there were some.
+- Links that Atlas writes stay broken (§17.3), so the reply can't carry anything out on one tap.
+- The chat counts as having read outside text for good (§19).
+- A `restricted` chat may use it too: nothing leaves the Mac.
+
+**Why this is safe enough.** Meta's [Agents Rule of Two](https://ai.meta.com/blog/practical-ai-agent-security/) says that one session should have at most two of three things: outside text, private data, and a way to change something or send it out. Here the third is missing altogether. What is left is that a file can make Atlas say something false, and the Owner has the file to compare.
+
+Built after `af6b`: the switch belongs to the "+" menu, and the loop's file step has to exist first.
+
+## 22. Tools compared with the frontier products (decision 274)
+
+Looked up on 2026-12-31: [Claude Code's tools](https://code.claude.com/docs/en/tools-reference), [Claude's API tools](https://platform.claude.com/docs/en/build-with-claude/overview), [OpenAI's API tools](https://developers.openai.com/api/docs/guides/tools), [the Codex app](https://openai.com/index/codex-for-almost-everything/), [Codex's safety settings](https://learn.chatgpt.com/docs/agent-approvals-security.md) and [Gemini's tools](https://ai.google.dev/gemini-api/docs/tools).
+
+### 22.1 Atlas
+
+| They have | Atlas today | Decision |
+| --- | --- | --- |
+| Today's date and time | None: the prompt tells Atlas it can't see the time | **Add** (`tg3` to `tg4c`): code writes it beside the Owner's newest message |
+| Memory of what the person told it | The Owner can save notes, and no reply reads them | **Add** (`tg3` to `tg4c`): the pinned notes and those that match the question, at most 8. Not in a temporary chat, and not while memory is paused |
+| Search of past chats | Brain's search box only | **Add** (`tg2`, `tg5`): `chats.search`, for Atlas alone |
+| Running code to work something out | Sums in its head | **Add a calculator** (`tg1`, `tg5`): `calc.run` works out sums and dates exactly, with no code from a model run anywhere. Running Python (`analysis.run`) waits until a question needs it |
+| Web search and opening pages | Built, off until the desk step | §17. Nothing to add |
+| Reading attached files | Being connected | §21, and word for word with §21.5 |
+| Calendar, mail, contacts, reminders | Names in the policy; the Mac bridge isn't written | **Next** (§22.3) |
+| Documents beside the chat, schedules, notifications, pictures, voice | Planned or partly built | Owned by decisions 260, 261 and 270 |
+| Long research with many sources | Not built | §16.5, with the ideation work |
+| Helpers it can hand work to | Build work only, on the Owner's tap | §19 |
+| Plugins and outside tool servers | None | **Keep out** (§22.4) |
+| Using a browser or the whole computer | Relay built, off | **Keep off** (§22.4) |
+
+### 22.2 The coding agents
+
+| They have | The mini's coders today | Decision |
+| --- | --- | --- |
+| A shell | Yes | Nothing to add |
+| Whatever the project needs to check itself | Python only. In 96 reviewed front-end tasks, 62 needed a fix (65%), against 461 of 1,298 others (36%), and no agent could run a type check or a test on them | **Add** Node and the web packages to the image, with one command, `web-check`. No network needed, so no rule changes |
+| Tools of their own for editing and searching files | Shell commands | **Leave.** A [study](https://arxiv.org/pdf/2609.20804) found that such tools helped a 30B model, mostly because without them it made calls that could not be run. Ours doesn't: in the last 250 runs, 9 of 1,360 commands that write a file or run a script failed, and 3% of steps had no command |
+| Web search and documentation | None | **Leave.** Codex also has the network off by default. The packages' own source is in the sandbox |
+| Installing packages | None | **Leave.** A new package is a decision, not a step |
+| Git history | The files as they were, in `/tmp/original` | **Leave.** 4 of the last 250 runs tried a Git command |
+| Seeing a screenshot | No local model that sees yet | Waits for `mlx-vlm` to be measured (§21) |
+| Helpers side by side | The queue runs several | Nothing to add |
+
+### 22.3 Calendar and mail, through the Mac bridge
+
+`personal/bridge.py` fixes the operations, and a made-up bridge answers in tests. The real one is a small Swift program that runs as the Owner's own service and needs the Owner's permission in macOS. Order: read the calendar and reminders; read mail headers; mail bodies through the reader; then changes, with undo (§15.3).
+
+- **An invitation is outside text.** Anyone can put words in the Owner's calendar by inviting them. Atlas gets times and places of the Owner's own events as they are. For an event that somebody else made, code gives the time, "invited by someone", and the title only after the screen of §17.3. The notes field is never shown.
+- After a look at the calendar or mail, a turn keeps only tools that look, as after a web lookup. The chat counts as having read outside text.
+- The bridge has no operation that sends.
+
+It needs a session on the Mac to compile and to ask for the permission, so it isn't work for the queue. It starts once the factory's first trial is over.
+
+### 22.4 Rules looked at
+
+| Rule | Change it? | Why |
+| --- | --- | --- |
+| Atlas never sees a file's words | **Yes, on the Owner's tap** (§21.5) | It blocks everyday work, and a reply without tools can't act on what it reads |
+| Outside text goes through a reader without tools | No | It is what makes web pages, mail and invitations usable at all |
+| No plugins, marketplaces or outside tool servers | No | Each would run a stranger's code beside private data. The useful ones (calendar, mail, files) come as our own small tools |
+| No control of the screen or of a signed-in browser | No | It has all three parts of the Rule of Two at once, and there is no local model that sees |
+| No network and no installs for coding agents | No | Node was the real need, and it works without |
+| Each thing that can't be undone needs the passkey | No | The Owner's rule of 2026-12-23. Nothing in this comparison is worth weakening it for |
+| New tools need a decision and the desk | No | The desk step is one copy of a file, and tools can be collected for it |
+
+### 22.5 The new tools
+
+- **The note beside a message.** Code adds the time on the Mac and the chosen saved notes to the Owner's newest message when the prompt is built. It isn't stored, shown or searchable, and the writer of web searches never gets it: that one reads the stored messages (§17.2). It stands at the end of the prompt, so the cached beginning stays.
+- **`calc.run`** takes one line, such as `0.18 * 64.50` or `days("2026-12-31", "2027-04-15")`. A small parser allows numbers, five operators and a short list of functions, with limits on length and size. It never uses Python's own `eval`.
+- **`chats.search`** takes a few words and gives at most five chats with their dates and short excerpts. Restricted, temporary and deleted chats aren't in the index, and neither are the results of tools. A temporary chat isn't offered the search. Web addresses are taken out. An old reply can rest on a web page, so after a search the turn keeps only tools that look, and the chat counts as having read outside text.
+- The audit log records that `calc.run` or `chats.search` was used, and never with what. No model is offered either until it is built and the desk step is done.
+
+### 22.6 Adversarial review, 2026-12-31
+
+By the author before queueing. The returned tasks get a full frontier review.
+
+| # | Finding | Change |
+| --- | --- | --- |
+| 1 | A search of past chats brings a page's words from an old chat into one that has all its tools | Only tools that look are left, and the chat is marked |
+| 2 | Saved notes in the prompt could reach a web search | The writer reads stored messages, and the note is never stored |
+| 3 | The Memory page says "Paused… no lead reads any" and a temporary chat promises "no memory" | Both are checked where the note is made, with tests |
+| 4 | A sum can be built to run for hours (`9**9**9`) | Limits on exponents, digits, length and depth, checked before anything is worked out |
+| 5 | Arguments hold amounts and names, and the audit log keeps arguments | Left out for both tools, also on a refusal |
+| 6 | With "every word" on, a later message could have the words, or a reply that repeats them, and the tools | The chat has no tools from then on |
+| 7 | Old web packages in the image would pass or fail for the wrong reason | `web-check` compares the lock file and stops |
+| 8 | A package's install script would run with the network on, on the Mac | `prepare_web.sh` runs none, and the Node download is checked against a sum written in the script |
+| 9 | The date makes each prompt different and could slow every reply | It goes at the end, after everything that is cached |
+| 10 | An old reply's web address is a stranger's words, and it would come back in an excerpt | Addresses are taken out of titles and excerpts, as the reply history already does (`tg2`) |
+| 11 | A temporary chat says that no memory is read, and a search of past chats is one | It isn't offered there (`tg5`) |
+| 12 | The image's files could be closed to the sandbox's user | `prepare_web.sh` sets its umask, and the image opens what isn't readable |
+| 13 | A check that repairs the file passes while the branch stays wrong; `it.only` and unsaved snapshots pass | Checks and repairs are separate `web-check` commands, and it runs with `CI=1` |
 
 ## Appendix A. Adversarial review, 2026-12-16 (decision 251)
 

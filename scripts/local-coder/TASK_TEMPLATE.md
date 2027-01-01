@@ -7,6 +7,7 @@ checks:            # commands that must pass, run offline in /work
   - python -m pytest -q path/to/test_file.py
   - ruff check path/to/file.py
   - ruff format --check path/to/file.py
+  # Front end: web-check types; web-check lint <files>; web-check test <test files>
 ---
 # One-line imperative title
 

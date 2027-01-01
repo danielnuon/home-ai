@@ -50,7 +50,7 @@ lint:  ## Every style, type, docstring, dead-code and duplication check, and she
 	uv run lint-imports
 	uv run pydoclint src
 	uv run vulture
-	uv run shellcheck -x -S warning scripts/phase0/*.sh scripts/phase3/*.sh scripts/install/*.sh scripts/hardware-acceptance/*.sh
+	uv run shellcheck -x -S warning scripts/phase0/*.sh scripts/phase3/*.sh scripts/install/*.sh scripts/hardware-acceptance/*.sh scripts/local-coder/image/*.sh scripts/local-coder/image/web-check
 	cd $(WEB) && pnpm lint && pnpm exec tsc -b
 
 test:  ## Server and front-end tests.

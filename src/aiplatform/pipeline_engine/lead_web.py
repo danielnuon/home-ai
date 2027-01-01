@@ -27,6 +27,8 @@ READER_ROLE = "web-reader"
 TIMEOUT_S = 45.0
 """For one request to the daemon; a forecast is two requests of up to 20 seconds."""
 AFTER_LOOKUP = (
+    "calc.run",
+    "chats.search",
     "cost.status",
     "directory.profile",
     "directory.search",
