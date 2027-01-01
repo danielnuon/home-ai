@@ -1,25 +1,15 @@
 """Test a saturated queue window: 620 review, 1 pending, 1 blocked, 1 done."""
 
+import importlib
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
-import task_queue as tq  # type: ignore[import-not-found]
+tq = importlib.import_module("task_queue")
 
-
-def _public_code_task(
-    task_id: str,
-    depends_on: list[str] | None = None,
-    data_class: str = "public",
-) -> dict[str, Any]:
-    """A small helper for public code tasks."""
-    return tq.new_task(  # type: ignore[no-any-return]
-        task_id,
-        {"data_class": data_class, "depends_on": depends_on or []},
-        None,
-    )
+from tests.aiplatform.test_map_queue_integration import _public_code_task
 
 
 def test_saturated_queue_window(tmp_path: Path) -> None:
