@@ -1,10 +1,16 @@
-"""Tally which tasks of a replayed item passed at the first try."""
+"""Print the replay result from the queue folder.
 
+Exit codes: 0 passed, 1 not passed or no queue, 2 not finished.
+"""
+
+import argparse
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import planner_cases
 import planner_replay
 import spec_check
 import work_items
@@ -158,3 +164,53 @@ def report(
         how = "first try" if one.first_try else "needed more tries or got stuck"
         lines.append(f"{case['id']}: {how if one.plan_valid else 'no valid plan'}")
     return "\n".join(lines), 0 if result["passed"] else 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Print the replay result from the queue folder.
+
+    Args:
+        argv: Command-line arguments; uses sys.argv when None.
+
+    Returns:
+        Exit code: 0 passed, 1 not passed or no queue, 2 not finished.
+    """
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--queue", type=Path, required=True)
+    args = parser.parse_args(argv)
+    queue = args.queue
+
+    try:
+        text = (queue / "status.json").read_text(encoding="utf-8")
+    except (FileNotFoundError, UnicodeDecodeError):
+        print("That is not the queue's folder.")  # noqa: T201
+        return 1
+
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        print("That is not the queue's folder.")  # noqa: T201
+        return 1
+
+    if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
+        print("That is not the queue's folder.")  # noqa: T201
+        return 1
+
+    for task in data["tasks"]:
+        if not isinstance(task, dict) or "id" not in task:
+            print("That is not the queue's folder.")  # noqa: T201
+            return 1
+
+    cases = planner_cases.load(Path(__file__).resolve().parents[2])
+
+    found: dict[str, Outcome | None] = {}
+    for case in cases:
+        found[case["id"]] = outcome(queue / "work" / case["id"], {})
+
+    text_out, code = report(cases, found)
+    print(text_out)  # noqa: T201
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
