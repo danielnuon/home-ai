@@ -10,14 +10,17 @@ so internal text can't reach a public note. Queue tasks ag2 to ag4 write the bod
 docstrings and constants are the contract (pinned in ``test_pivot_contracts.py``).
 """
 
+import re
+import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import NoReturn
 
 from aiplatform.aivault.changes import Edit
 from aiplatform.tool_server.identity import DataClass
+from aiplatform.vault import migrate, notes
 
 WATCH_NOTE = "notes/atlas-watch.md"
 """The Owner's watch list, in the internal class. No suggestion may touch it, in any letter case:
@@ -53,6 +56,11 @@ TITLES = {
 """What a suggestion would do and what it did. ``note.edit`` uses the row of its only value, or
 ``several``. ``{day}`` is written like ``January 9``, with the year when it isn't this year's."""
 
+_INVALID = "That isn't a change Atlas can suggest."
+_UNREADABLE = "That note can't be changed here."
+_DUE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_FRONT_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):")
+
 
 class EditError(ValueError):
     """This change can't be made; the message is a fixed sentence without any note text."""
@@ -81,6 +89,38 @@ def _not_written(task: str) -> NoReturn:
     raise NotImplementedError(f"written by queue task {task}")
 
 
+def _unsafe(value: str) -> bool:
+    """Reject control, formatting, reserved, private and line-separator code points."""
+    return any(unicodedata.category(c).startswith("C") or c in "\u2028\u2029" for c in value)
+
+
+def _check_value(key: str, val: str, areas: Collection[str]) -> None:
+    """Reject model input that is not a literal value of its declared type."""
+    if not val or val.strip() != val or (key in LIMITS and len(val) > LIMITS[key]):
+        raise EditError(_INVALID)
+    if key in ("text", "add"):
+        lines = val.split("\n")
+        if len(lines) > MAX_LINES or "---" in lines or any(map(_unsafe, lines)):
+            raise EditError(_INVALID)
+    elif _unsafe(val):
+        raise EditError(_INVALID)
+    _check_choice(key, val, areas)
+
+
+def _check_choice(key: str, val: str, areas: Collection[str]) -> None:
+    """Require a known option, an area of this class, or an exact calendar day."""
+    choices = {"type": CREATE_TYPES, "status": EDIT_STATUSES, "area": areas}
+    if key in choices and val not in choices[key]:
+        raise EditError(_INVALID)
+    if key == "due":
+        if not _DUE_RE.fullmatch(val):
+            raise EditError(_INVALID)
+        try:
+            date.fromisoformat(val)
+        except ValueError:
+            raise EditError(_INVALID) from None
+
+
 def check_values(kind: str, values: object, areas: Collection[str]) -> dict[str, str]:
     r"""The values of a suggestion, or an error. The model wrote them, so nothing is guessed.
 
@@ -103,9 +143,23 @@ def check_values(kind: str, values: object, areas: Collection[str]) -> dict[str,
 
     Raises:
         EditError: "That isn't a change Atlas can suggest." for anything above.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = kind, values, areas
-    _not_written("ag2-suggested-text")
+    """
+    if not isinstance(kind, str) or kind not in VALUES or type(values) is not dict:
+        raise EditError(_INVALID)
+    required, optional = VALUES[kind]
+    if not set(required) <= values.keys() <= set(required + optional):
+        raise EditError(_INVALID)
+    if kind == "note.edit" and not values:
+        raise EditError(_INVALID)
+    result: dict[str, str] = {}
+    for key, value in values.items():
+        if type(key) is not str or type(value) is not str:
+            raise EditError(_INVALID)
+        _check_value(key, value, areas)
+        result[key] = value
+    if result.get("type") == "note" and ("due" in result or "next_action" in result):
+        raise EditError(_INVALID)
+    return result
 
 
 def changed_text(text: str, front: Mapping[str, str], add: str) -> str:
@@ -133,9 +187,67 @@ def changed_text(text: str, front: Mapping[str, str], add: str) -> str:
     Raises:
         EditError: "That note can't be changed here." when the note has a ``\r``, its front matter
             can't be read, or the result fails a check above.
-    """  # noqa: DOC502 the queue task writing the body raises it
-    _ = text, front, add
-    _not_written("ag2-suggested-text")
+    """
+    if not isinstance(front, Mapping) or not isinstance(add, str) or not isinstance(text, str):
+        raise EditError(_UNREADABLE)
+    try:
+        return _checked_text(text, dict(front), add)
+    except (TypeError, ValueError, OverflowError):
+        raise EditError(_UNREADABLE) from None
+
+
+def _checked_text(text: str, front: dict[str, str], add: str) -> str:
+    """Read the result back and reject any write outside the intended fields and suffix."""
+    if "\r" in text or len(text.encode()) > notes.MAX_NOTE_BYTES:
+        raise EditError(_UNREADABLE)
+    if any(
+        key not in notes.FIELDS or not isinstance(v, str) or _unsafe(v) for key, v in front.items()
+    ):
+        raise EditError(_UNREADABLE)
+    if add:
+        _check_value("add", add, ())
+    known, original, first = notes.split_front_matter(text)
+    if first == 1:
+        header = migrate.front_matter(front) if front else ""
+        body = "\n" + original if header else original
+    else:
+        header = _rewrite_header(text, first, front)
+        body = original
+        if add and not header.endswith("\n"):
+            header += "\n"
+    if add:
+        if original:
+            gap = max(0, 2 - (len(body) - len(body.rstrip("\n"))))
+        else:
+            gap = int(bool(header) and not body)
+        body += "\n" * gap + add + "\n"
+    result = header + body
+    notes.parse_note(result, rel="notes/check.md", cls=DataClass.INTERNAL)
+    after, result_body, _ = notes.split_front_matter(result)
+    if after != known | front or result_body != body:
+        raise EditError(_UNREADABLE)
+    return result
+
+
+def _rewrite_header(text: str, first: int, front: dict[str, str]) -> str:
+    """Keep unknown markup verbatim and reject duplicate known keys, including empty ones."""
+    lines = text.split("\n", first - 1)
+    end = first - 2
+    seen: set[str] = set()
+    for index in range(1, end):
+        match = _FRONT_KEY_RE.match(lines[index])
+        if not match or match[1] not in notes.FIELDS:
+            continue
+        key = match[1]
+        if key in seen:
+            raise EditError(_UNREADABLE)
+        seen.add(key)
+        if key in front:
+            lines[index] = migrate.front_matter({key: front[key]}).split("\n")[1]
+    new = {key: value for key, value in front.items() if key not in seen}
+    extra = migrate.front_matter(new).split("\n")[1:-2] if new else []
+    header = "\n".join([*lines[:end], *extra, "---"])
+    return header + ("\n" if len(lines) == first else "")
 
 
 def build(  # noqa: PLR0913 -- one change, all of it checked
