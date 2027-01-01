@@ -1,6 +1,6 @@
 """Tests for OpsStatus.hardware_stamp() returning the hardware sample timestamp."""
 
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from control_center.backends.mock.world import build_world
 from control_center.backends.ops.status import OpsStatus
@@ -25,12 +25,20 @@ def test_later_sample_returns_its_own_time() -> None:
     client.call.return_value = {"hardware": {"sampled_at": "2026-12-30T05:00:00Z"}}
     ops = OpsStatus(build_world(EventBus(), live=True), client)
     first = ops.hardware_stamp()
-    client.call.reset_mock()
+    client.call.assert_called_once_with("operations.status")
     client.call.return_value = {"hardware": {"sampled_at": "2026-12-30T06:00:00Z"}}
     second = ops.hardware_stamp()
     assert first == "2026-12-30T05:00:00+00:00"
     assert second == "2026-12-30T06:00:00+00:00"
     assert client.call.call_count == 2
+    client.call.return_value = {"other": "MARKER"}
+    third = ops.hardware_stamp()
+    assert third is None
+    assert client.call.call_args_list == [
+        call("operations.status"),
+        call("operations.status"),
+        call("operations.status"),
+    ]
 
 
 def test_missing_hardware_returns_none() -> None:
