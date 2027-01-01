@@ -40,8 +40,8 @@ class ThermalLadder:
     """The applied thermal step: ``nominal`` (no action), ``serious`` or ``critical``."""
 
     step: str = "nominal"
-    _seen: str = "nominal"
-    _seen_since: datetime | None = None
+    _since: dict[str, datetime] = field(default_factory=dict)
+    """Since when the readings are at ``serious`` or above, and at ``critical``."""
     _calm_since: datetime | None = None
     serious_minutes: dict[str, float] = field(default_factory=dict)
     """Minutes at serious or above per local day, for the System page and Gauge (8.11.4)."""
@@ -50,15 +50,17 @@ class ThermalLadder:
         """Feed one reading (every 30 seconds); returns the step now applied."""
         if state not in THERMAL_ORDER:
             return self.step
-        if state != self._seen:
-            self._seen, self._seen_since = state, now
+        for level in ("serious", "critical"):
+            if _rank(state) < _rank(level):
+                self._since.pop(level, None)
+            elif now - self._since.setdefault(level, now) >= STEP_HOLD and _rank(level) > _rank(
+                self.step
+            ):
+                self.step, self._calm_since = level, None
         if THERMAL_ORDER.index(state) >= 2:
             day = now.date().isoformat()
             self.serious_minutes[day] = self.serious_minutes.get(day, 0.0) + interval_s / 60
-        since = self._seen_since or now
-        if _rank(state) > _rank(self.step) and now - since >= STEP_HOLD:
-            self.step, self._calm_since = state, None
-        elif state in ("nominal", "fair") and self.step != "nominal":
+        if state in ("nominal", "fair") and self.step != "nominal":
             self._calm_since = self._calm_since or now
             if now - self._calm_since >= CALM_HOLD:
                 self.step = "serious" if self.step == "critical" else "nominal"
