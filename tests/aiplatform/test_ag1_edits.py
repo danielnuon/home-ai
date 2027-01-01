@@ -419,7 +419,38 @@ class TestEditDuplicateUnicodePath:
         assert _every(tmp_path) == []
 
     def test_equal_before_after_succeeds(self, tmp_path: Path) -> None:
-        """Two edits with equal before and after are not duplicates."""
+        """Two distinct paths with the same content before and after filing succeed."""
+        data = _make_json(
+            kind="note.file",
+            rel="captures/a.md",
+            edits=[
+                {"rel": "notes/a.md", "before": None, "after": "same"},
+                {"rel": "captures/a.md", "before": "same", "after": None},
+            ],
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        loaded = _load(tmp_path)
+        assert len(loaded.edits) == 2
+        assert loaded.edits[0].rel == "notes/a.md"
+        assert loaded.edits[0].before is None
+        assert loaded.edits[0].after == "same"
+        assert loaded.edits[1].rel == "captures/a.md"
+        assert loaded.edits[1].before == "same"
+        assert loaded.edits[1].after is None
+
+    def test_single_composed_succeeds(self, tmp_path: Path) -> None:
+        """A single edit with composed name as parent rel succeeds."""
+        data = _make_json(
+            rel="notes/Caf\u00e9.md",
+            edits=[{"rel": "notes/Caf\u00e9.md", "before": "old", "after": "new"}],
+        )
+        _write_json(tmp_path, GOOD_ID, data)
+        loaded = _load(tmp_path)
+        assert len(loaded.edits) == 1
+        assert loaded.edits[0].rel == "notes/Caf\u00e9.md"
+
+    def test_noop_pair_raises(self, tmp_path: Path) -> None:
+        """No-op pair at notes/Caf\u00e9.md and notes/a.md raises SuggestionError."""
         data = _make_json(
             edits=[
                 {"rel": "notes/Caf\u00e9.md", "before": "same", "after": "same"},
@@ -427,16 +458,17 @@ class TestEditDuplicateUnicodePath:
             ]
         )
         _write_json(tmp_path, GOOD_ID, data)
-        loaded = _load(tmp_path)
-        assert len(loaded.edits) == 2
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
 
-    def test_single_composed_succeeds(self, tmp_path: Path) -> None:
-        """A single edit with composed name succeeds."""
-        data = _make_json(edits=[{"rel": "notes/Caf\u00e9.md", "before": "old", "after": "new"}])
+    def test_single_noop_raises(self, tmp_path: Path) -> None:
+        """Single no-op edit at notes/a.md raises SuggestionError."""
+        data = _make_json(edits=[{"rel": "notes/a.md", "before": "same", "after": "same"}])
         _write_json(tmp_path, GOOD_ID, data)
-        loaded = _load(tmp_path)
-        assert len(loaded.edits) == 1
-        assert loaded.edits[0].rel == "notes/Caf\u00e9.md"
+        with pytest.raises(SuggestionError, match=r"That suggestion can't be read\."):
+            _load(tmp_path)
+        assert _every(tmp_path) == []
 
 
 class TestValidNoteCreate:
