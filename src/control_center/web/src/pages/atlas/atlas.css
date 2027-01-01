@@ -1,0 +1,42 @@
+/* Atlas suggestion rows, differences and local version comparison styles. */
+
+.at-row {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border-inline: 0;
+  border-bottom: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.at-row:first-child {
+  border-top: 0;
+}
+
+.at-sheet {
+  --gap: var(--space-4);
+}
+
+.at-diff {
+  --gap: var(--space-3);
+}
+
+.at-diff p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.at-after {
+  border-left: 3px solid var(--accent-fill);
+  padding-left: var(--space-3);
+}
+
+.at-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+  margin: 0;
+}
