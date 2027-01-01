@@ -28,6 +28,7 @@ class MonitorConfig:
     expect_drive: bool = False
     """A working drive is in use, so its absence is a degraded mode (decision 210: none yet)."""
     heartbeat_enabled: Callable[[], bool] = lambda: True
+    interval_s: float = 20.0
 
 
 @dataclass
@@ -58,7 +59,7 @@ class Monitor:
         """Act on one set of readings and return the status section."""
         now = now or datetime.now(UTC)
         self._last = readings
-        step = self.ladder.observe(readings.thermal, now)
+        step = self.ladder.observe(readings.thermal, now, interval_s=self.config.interval_s)
         self.degraded.sync(self._detect(readings, step, now))
         used = [d.used_pct for d in readings.drives]
         self.prune_wanted = resources.needs_prune(used)

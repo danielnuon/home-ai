@@ -65,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         MonitorConfig(
             expect_drive=args.expect_drive,
             heartbeat_enabled=lambda: _switch_on(gate, "heartbeat.enabled"),
+            interval_s=args.interval,
         ),
     )
     parts.readings = lambda: read_all(args.owner, args.gate_socket, args.docker_socket)
