@@ -311,7 +311,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   The parallel burst lane (decision 256) is built only if a week of queue data passes its gate.
 
 - **Proactive Atlas** (decision 265, spec v2 §15): mostly not built, and it waits for the first
-  working version. Written, but not joined to anything yet: the candidate rules (ag5),
+  working version. Written, but not joined to anything yet:
+  the private suggestion store (ag1), the value and note text checks (ag2),
+  the candidate rules (ag5),
   the selection of up to 20 notes across rules per turn (ag6), the gate's
   `vault.apply` for the vault service only (ag7) and the times to look (ag15, ag15b).
   The job still needs wiring. Atlas may look and suggest; every change needs an approval
@@ -342,18 +344,28 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   message, read by a model call without tools. Taking the text out (`af1`), the reader (`af2`) and
   the store (`af3`, `file_box.py`) are in; nothing calls them yet. Queue tasks `af4` to `af7`
   connect them, and the "+" menu in Brain comes after those. Photos wait for a model that can see.
-- **Tools compared with Claude, Codex and Gemini** (decision 274, spec v2 §22): Atlas gets the date,
-  the Owner's saved notes (no reply reads them today), a calculator and a search of past chats. The
-  grants and the policy entries are in; queue tasks `tg1` to `tg5` build them, and the calculator and
-  the search also need the desk step that copies `policy.yaml`. The coding sandbox gets Node and
+- **Tools compared with Claude, Codex and Gemini** (decision 274, spec v2 §22): every chat
+  turn now carries the date and the Owner's saved notes (pinned ones and those that fit the message;
+  none in a temporary chat or while memory is paused). The calculator and the search of past chats
+  are built and not yet offered: queue task `tg5` does that, and both then need the desk step that
+  copies `policy.yaml`. The coding sandbox gets Node and
   `web-check`, so front-end tasks are checked where they are written; it works once the image is
   rebuilt on the Mac. Reading a file word for word (§21.5) and the calendar have no tasks yet.
-- **An open chat** (decision 270): on a phone the tab bar, search and Wayfinder step away, and the
+- **Wayfinder on every page** (decision 275, spec v2 §23): its button is in the bar at the bottom on
+  a phone and in the corner at the desk, and an open chat has it in its header. The panel opens with
+  what the page is for, what can be done there, whether it is built and what waits for the Owner
+  (`GET /guide/page`, `guide_pages.py`), without the model. Typed questions stay closed in the
+  installed Brain until `rfw3` and `rfw5` are merged; `rfw6` and `rfw7` then give Wayfinder the same
+  facts and its own persona.
+- **Foreman, Custodian and Wayfinder have personas** (decision 275, spec v2 §23): in chat they now
+  speak from `gov-3-foreman`, `mnt-1-custodian` and `gov-6-wayfinder`, tried on the resident model.
+  Their tools in chat didn't change. Not yet looked at in the installed Brain.
+- **An open chat** (decision 270): on a phone the tab bar and search step away, and the
   message box is one slim pill with one button at most. A reply can show what the lead did as one
   line that opens into its steps, and a message sent while the lead works can be saved for after.
   The page is built. The engine returns stored steps under the reply (cs1 to cs3), and Brain can
   read them.
-  Live progress as tools run still awaits cs4. "Save for after" stays hidden until `sa1` to `sa3`
+  Tool calls show while they run (cs4). "Save for after" stays hidden until `sa1` to `sa3`
   are in (`later.py`). Not yet looked at in the
   installed Brain.
 - **Numbers on the Jobs page**: checked against the queue's own records on 2026-12-24: "Per try"
@@ -467,9 +479,8 @@ answers "not built, and no phase of the plan builds it yet". Scheduling one move
 
 - Approvals: allowing a recipient from a card; showing a card's stored message.
 - System: running a health check, ending pool mode. The hardware card on System and the compact
-  Jobs view are ready for the Mac mini's watchdog sample, and say "Hardware readings unavailable"
-  until the watchdog change that takes it is merged. Overall CPU is measured between two samples.
-  GPU is device utilization when available. Unified memory is an estimate from active, wired and
+  Jobs view use the Mac mini's watchdog sample. Overall CPU is measured between two samples. GPU
+  is device utilization when available. Unified memory is an estimate from active, wired and
   compressed pages. Missing readings stay unknown and readings more than 90 seconds old are
   hidden. Memory zones, lanes, CPU shares and the model-time floor are not measured.
 - Services: the service log viewer (v1 R-53).

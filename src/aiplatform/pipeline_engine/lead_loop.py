@@ -11,7 +11,6 @@ different threads run side by side and never share a context. Idle sessions hibe
 summary and recent turns (15.8.2).
 """
 
-import itertools
 import json
 import threading
 import time
@@ -37,6 +36,7 @@ from aiplatform.pipeline_engine.reply_links import (
 )
 from aiplatform.pipeline_engine.store import Turn, WorkStore
 from aiplatform.pipeline_engine.tools import LEADS, OUTSIDE_TOOLS, Lead, identity_for
+from aiplatform.pipeline_engine.turn_note import chosen, turn_note
 from aiplatform.tool_server.server import ToolServer
 
 type Listener = Callable[[Turn], None]
@@ -72,8 +72,10 @@ CHAT_RULES = (
     "your role covers. Call one only when the Owner asks about something it shows; a greeting or "
     "small talk never needs one. If you have tools for the Owner's notes, look there before you "
     "answer what is due, waiting or planned, or what they wrote down. Unless a tool shows it to "
-    "you, you can't see the time, the Owner's calendar, contacts, notes, mail or files, or "
-    "earlier conversations, and you can't fetch them: ask the Owner to paste what you need. You "
+    "you, you can't see the Owner's calendar, contacts, notes, mail or files, or "
+    "earlier conversations, and you can't fetch them: ask the Owner to paste what you need. "
+    "Brain adds a note to the newest message with the time and what the Owner asked you to "
+    "remember: use it when it matters, and don't mention the note. You "
     "can always think, plan, explain and write.\n\n"
     "Before you send a reply, check three things. If it says you checked or looked at something "
     "and no tool result here shows it, take that out. If it says you will watch, remember or flag "
@@ -218,6 +220,7 @@ class LeadLoop:
         self.audit = audit
         self.settings = settings or LoopSettings()
         self.listeners: list[Listener] = []
+        self.saved_notes: Callable[[dict[str, Any]], list[dict[str, Any]]] = lambda _thread: []
         self._pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lead")
         self._thread_locks: dict[str, threading.Lock] = {}
         self._running: dict[str, _Running] = {}
@@ -362,6 +365,17 @@ class LeadLoop:
         turns = self.store.path(reply.thread_id, reply.parent_id)
         return frozenset().union(*(links_in(t.text) for t in turns if t.author != "tool"))
 
+    def _note(self, thread: dict[str, Any], level: str, question: str) -> str:
+        """Code's note beside the newest message: the time, and the saved notes that fit it.
+
+        Only a session that may see everything gets saved notes, as with past chats.
+        """
+        try:
+            notes = chosen(self.saved_notes(thread), question) if level == "full" else []
+        except Exception:  # noqa: BLE001 -- a reply without saved notes beats no reply
+            notes = []
+        return turn_note(self.store.clock().astimezone(), notes)
+
     def _prompt(self, thread: dict[str, Any], session: dict[str, Any], reply: Turn) -> Prompt:
         """The lead prompt from this thread's branch only, at the session's level (15.8.8)."""
         lead = LEADS[thread["lead"]]
@@ -376,6 +390,8 @@ class LeadLoop:
             ids = [t.id for t in branch]
             after = ids.index(summary["upto_turn"]) + 1 if summary["upto_turn"] in ids else 0
             branch = branch[min(after, max(0, len(branch) - self.settings.recent_turns)) :]
+        # Only now, so a summary that ends at an empty reply still finds its place above.
+        branch = [t for t in branch if t.author != "lead" or t.text]
         tools = self.tools.tools_for(identity_for(lead, session, thread))
         return Prompt(
             lead=lead.name,
@@ -388,30 +404,29 @@ class LeadLoop:
                 (t.author, without_addresses(t.text) if t.author == "lead" else t.text)
                 for t in branch
             ],
-            last_shown=self._last_shown(thread["id"], branch, level, tools),
+            last_shown=self._last_shown(branch, level, tools),
+            note=self._note(
+                thread, level, next((t.text for t in reversed(branch) if t.author == "owner"), "")
+            ),
         )
 
     def _last_shown(
-        self, thread_id: str, branch: list[Turn], level: str, offered: list[str]
+        self, branch: list[Turn], level: str, offered: list[str]
     ) -> list[tuple[str, dict[str, Any], str]]:
         """What :data:`FOLLOW_UP_TOOLS` showed for the branch's last reply, oldest first.
 
-        Tool turns hang under the Owner's turn, next to the reply, which is stored first. A
-        regenerated reply is another sibling, so the ones after it are not this reply's. Only a
-        tool that this turn may use counts (the thread may have moved to another lead), and only
-        for a few minutes: the model has no clock to see that a result is old. Of the same call
-        the newest result is kept, and older ones go first when there is too much.
+        Tool turns hang under the reply they were made for, so a regenerated reply has its own.
+        Only a tool that this turn may use counts (the thread may have moved to another lead),
+        and only for a few minutes: the model has no clock to see that a result is old. Of the
+        same call the newest result is kept, and older ones go first when there is too much.
         """
         reply = next((t for t in reversed(branch) if t.author not in ("owner", "tool")), None)
         if reply is None:
             return []
-        siblings = [t for t in self.store.turns(thread_id) if t.parent_id == reply.parent_id]
-        after = siblings[[t.id for t in siblings].index(reply.id) + 1 :]
-        own = list(itertools.takewhile(lambda t: t.author == "tool", after))
         since = self.store.clock() - timedelta(minutes=FOLLOW_UP_MINUTES)
         kept: list[tuple[str, dict[str, Any], str]] = []
         room = FOLLOW_UP_CHARS
-        for turn in reversed(own):
+        for turn in reversed(self.store.steps(reply.id)):
             tool = turn.tool or ""
             if tool not in FOLLOW_UP_TOOLS or tool not in offered:
                 continue
@@ -461,15 +476,13 @@ class LeadLoop:
             )
             stop = owner_stopped.set(stream.cancel.is_set)
             try:
-                result = self._tool(who, answer, offered)
+                result = self._step(session, reply, who, answer, offered)
             finally:
                 owner_stopped.reset(stop)
             if answer.tool == "work.propose_resolution" and result.get("status") == "ok":
                 proposed = str(result["result"]["proposed"])
             told = result.get("result", result.get("reason", ""))
             text = json.dumps(told)
-            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
-                self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
             if answer.tool == TOOL and TOOL in offered:
                 # Words from a page are in the prompt from here on: only tools that read are left.
                 offered &= set(AFTER_LOOKUP)
@@ -510,6 +523,23 @@ class LeadLoop:
             )
             return {"status": "no_such_tool", "reason": f"there is no {tool} tool here"}
         return self.tools.call(who, tool, answer.args)
+
+    def _step(self, session: dict[str, Any], reply: Turn, who: Any, answer: ModelReply,
+              offered: set[str]) -> dict[str, Any]:  # fmt: skip
+        """One tool call, kept under the reply from its start, so Brain can show it running."""
+        step = self.store.add_turn(
+            session, reply.id, "tool", "", tool=answer.tool or "", state="streaming"
+        )
+        text, state = "", "stopped"
+        try:
+            self._emit(reply.id)
+            result = self._tool(who, answer, offered)
+            text = json.dumps(result.get("result", result.get("reason", "")))
+            state = "done" if result.get("status") == "ok" else "stopped"
+        finally:
+            self.store.update_turn(step.id, text, state)
+        self._emit(reply.id)
+        return result
 
     def _partial(self, reply_id: str, text: str) -> None:
         """The model's words so far, written into the reply turn while it streams."""

@@ -55,13 +55,20 @@ def messages_for(prompt: Prompt) -> list[dict[str, Any]]:
         system += f"\n\nWhere this conversation stands: {prompt.summary}"
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
     last = max((i for i, (a, _) in enumerate(prompt.recent_turns) if a != "owner"), default=-1)
+    # Find the index of the last owner turn
+    last_owner = max(
+        (i for i, (a, _) in enumerate(prompt.recent_turns) if a == "owner"), default=-1
+    )
     for i, (author, text) in enumerate(prompt.recent_turns):
         role = "user" if author == "owner" else "assistant"
         if i == last:
             for tool, args, result in prompt.last_shown:
                 messages += _tool_messages(tool, args, result)
         if text or role == "user":
-            messages.append({"role": role, "content": text})
+            content = text
+            if i == last_owner and prompt.note:
+                content = f"{text}\n\n{prompt.note}"
+            messages.append({"role": role, "content": content})
     for i, (tool, result) in enumerate(prompt.tool_results):
         args = prompt.tool_args[i] if i < len(prompt.tool_args) else {}
         messages += _tool_messages(tool, args, result)

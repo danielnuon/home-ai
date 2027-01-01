@@ -14,6 +14,7 @@ from aiplatform.audit_logger.chain import Json
 from aiplatform.audit_logger.client import AuditSink
 from aiplatform.operations import resources
 from aiplatform.operations.heartbeat import Heartbeat
+from aiplatform.operations.mini_usage import snapshot
 from aiplatform.operations.modes import DegradedModes
 from aiplatform.operations.sensors import Readings
 
@@ -28,6 +29,7 @@ class MonitorConfig:
     expect_drive: bool = False
     """A working drive is in use, so its absence is a degraded mode (decision 210: none yet)."""
     heartbeat_enabled: Callable[[], bool] = lambda: True
+    interval_s: float = 20.0
 
 
 @dataclass
@@ -41,6 +43,7 @@ class Monitor:
     modes: DegradedModes | None = None
     _offline_since: datetime | None = None
     _last: Readings | None = None
+    _hardware: dict[str, object] | None = None
     prune_wanted: bool = False
 
     def __post_init__(self) -> None:
@@ -57,8 +60,16 @@ class Monitor:
     def tick(self, readings: Readings, now: datetime | None = None) -> Json:
         """Act on one set of readings and return the status section."""
         now = now or datetime.now(UTC)
+        try:
+            self._hardware = (
+                snapshot(self._last.hardware if self._last else None, readings.hardware, now)
+                if readings.hardware is not None
+                else None
+            )
+        except (TypeError, ValueError, OverflowError):
+            self._hardware = None  # counter resets cannot stop the safety checks
         self._last = readings
-        step = self.ladder.observe(readings.thermal, now)
+        step = self.ladder.observe(readings.thermal, now, interval_s=self.config.interval_s)
         self.degraded.sync(self._detect(readings, step, now))
         used = [d.used_pct for d in readings.drives]
         self.prune_wanted = resources.needs_prune(used)
@@ -90,8 +101,9 @@ class Monitor:
             )
         return detected
 
-    def status(self, now: datetime) -> Json:
+    def status(self, now: datetime | None = None) -> Json:
         """The ``operations`` section of the watchdog's status file."""
+        now = now or datetime.now(UTC)
         readings = self._last or Readings()
         today = now.date().isoformat()
         return {
@@ -117,4 +129,5 @@ class Monitor:
             ],
             "owner_session": readings.owner_session,
             "heartbeat": self.heartbeat.to_json(),
+            "hardware": self._hardware.copy() if self._hardware is not None else None,
         }

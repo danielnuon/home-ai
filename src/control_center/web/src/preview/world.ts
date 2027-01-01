@@ -220,6 +220,7 @@ interface Fixtures {
   thread_leads: Record<string, [string, Schemas["Thread"]["lead_department"], string]>;
   doc_bodies: Record<string, Schemas["DocBlock"][]>;
   intake_stage: { stages: Schemas["Stage"][]; label: string };
+  guide_about: Record<string, { name: string; about: string; can: string[] }>;
   guide_pages: Record<string, [string, Schemas["GuideSource"][]]>;
   guide_fallback: string;
   offline_pack: Schemas["RowGroup"][];

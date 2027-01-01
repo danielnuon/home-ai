@@ -1,0 +1,233 @@
+"""Tests for aiplatform.operations.mini_macos.sample_host().
+
+Tests darwin and non-darwin paths with synthetic inputs; verifies every
+HostSample field, broken-xml handling, and that non-darwin returns None
+with zero host calls.
+"""
+
+import importlib.util
+import plistlib
+import types
+from pathlib import Path
+from unittest.mock import call, patch
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+# Where to find the (as-yet-unwritten) production module.
+_PROD_PATH = (
+    Path(__file__).resolve().parents[2] / "src" / "aiplatform" / "operations" / "mini_macos.py"
+)
+
+
+def _load_module(name: str, path: Path) -> types.ModuleType:
+    """Load ``path`` as module ``name`` and return it."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _synthetic_sys(platform: str) -> types.ModuleType:
+    """Return a module-like object with *platform* as ``sys.platform``."""
+    m = types.ModuleType("mac_sys")
+    m.platform = platform
+    return m
+
+
+def _synthetic_os() -> types.ModuleType:
+    """Return a module-like object mimicking ``os.cpu_count``."""
+    m = types.ModuleType("mac_os")
+    m.cpu_count = lambda: 8
+    return m
+
+
+# ---------------------------------------------------------------------------
+# Test: darwin with valid inputs
+# ---------------------------------------------------------------------------
+
+
+class TestDarwinValid:
+    """sample_host on darwin with fully valid synthetic inputs."""
+
+    def test_all_fields_populated(self, tmp_path: Path) -> None:
+        """Every HostSample field is populated on darwin with valid inputs."""
+        mod = _load_module("mini_macos", _PROD_PATH)
+        sample_host = mod.sample_host
+
+        # Synthetic sys with darwin platform
+        mac_sys = _synthetic_sys("darwin")
+        mac_os = _synthetic_os()
+
+        # Synthetic outputs keyed by command tuples
+        vm_bytes = (
+            b"Mach Virtual Memory Statistics: (page size of 4096 bytes)\n"
+            b"Pages active: 2097152.\n"
+            b"Pages wired down: 1048576.\n"
+            b"Pages occupied by compressor: 1048576.\n"
+        )
+        gpu_bytes = plistlib.dumps([{"PerformanceStatistics": {"Device Utilization %": 0}}])
+        swap_bytes = b"total = 1.00M used = 0.00M free = 1.00M"
+
+        outputs = {
+            mod._VM: vm_bytes,
+            mod._GPU: gpu_bytes,
+            mod._SWAP: swap_bytes,
+        }
+
+        storage_free = 100 * 1024**3  # 100 GB free
+        storage_total = 500 * 1024**3  # 500 GB total
+
+        cpu_ticks = (12, 34, 56, 78)
+
+        with (
+            patch.object(mod, "_output", side_effect=lambda cmd: outputs[cmd]),
+            patch.object(mod, "_cpu_ticks") as mock_ticks,
+            patch.object(mod, "_physical_memory") as mock_mem,
+            patch.object(mod, "_storage") as mock_storage,
+            patch.object(mod, "sys", mac_sys),
+            patch.object(mod, "os", mac_os),
+        ):
+            mock_ticks.return_value = cpu_ticks
+            mock_mem.return_value = 16 * 1024**3  # 16 GB physical
+            mock_storage.return_value = (storage_free, storage_total)
+
+            result = sample_host()
+
+        assert result is not None
+        assert result.ticks == cpu_ticks
+        assert result.core_count == 8
+        assert result.gpu_percent == 0
+        assert result.memory_used_bytes == 16 * 1024**3
+        assert result.memory_total_bytes == 16 * 1024**3
+        assert result.swap_used_bytes == 0.0
+        assert result.disk_free_bytes == storage_free
+        assert result.disk_total_bytes == storage_total
+
+
+# ---------------------------------------------------------------------------
+# Test: broken XML + incomplete vm_stat + valid swap
+# ---------------------------------------------------------------------------
+
+
+class TestBrokenInputs:
+    """sample_host with broken XML and incomplete vm_stat; swap is valid."""
+
+    def test_missing_values_become_none(self, tmp_path: Path) -> None:
+        """Broken XML and incomplete vm_stat leave missing fields as None."""
+        mod = _load_module("mini_macos", _PROD_PATH)
+        sample_host = mod.sample_host
+
+        mac_sys = _synthetic_sys("darwin")
+        mac_os = _synthetic_os()
+
+        outputs = {
+            mod._VM: b"bad vm",
+            mod._GPU: b"bad xml",
+            mod._SWAP: b"total = 1024.00M used = 512.00M free = 512.00M",
+        }
+
+        cpu_ticks = (9, 8, 7, 6)
+
+        with (
+            patch.object(mod, "_output", side_effect=lambda cmd: outputs[cmd]),
+            patch.object(mod, "_cpu_ticks") as mock_ticks,
+            patch.object(mod, "_physical_memory") as mock_mem,
+            patch.object(mod, "_storage") as mock_storage,
+            patch.object(mod, "sys", mac_sys),
+            patch.object(mod, "os", mac_os),
+        ):
+            mock_ticks.return_value = cpu_ticks
+            mock_mem.return_value = 8 * 1024**3
+            mock_storage.return_value = (200 * 1024**3, 500 * 1024**3)
+
+            result = sample_host()
+
+        assert result is not None
+        assert result.ticks == cpu_ticks
+        assert result.core_count == 8
+        # These should be None due to broken/incomplete inputs
+        assert result.gpu_percent is None
+        assert result.memory_used_bytes is None
+        # swap should still be valid
+        assert result.swap_used_bytes == 512 * 1024**2
+
+
+# ---------------------------------------------------------------------------
+# Test: non-Darwin returns None with zero calls
+# ---------------------------------------------------------------------------
+
+
+class TestNonDarwin:
+    """sample_host on non-darwin returns None without calling anything."""
+
+    def test_non_darwin_returns_none(self, tmp_path: Path) -> None:
+        """Non-darwin platform returns None with zero host calls."""
+        mod = _load_module("mini_macos", _PROD_PATH)
+        sample_host = mod.sample_host
+
+        mac_sys = _synthetic_sys("linux")
+
+        with (
+            patch.object(mod, "_output") as mock_output,
+            patch.object(mod, "sys", mac_sys),
+            patch.object(mod, "_cpu_ticks") as mock_ticks,
+            patch.object(mod, "_physical_memory") as mock_mem,
+            patch.object(mod, "_storage") as mock_storage,
+            patch.object(mod, "os", _synthetic_os()),
+        ):
+            result = sample_host()
+
+        assert result is None
+        # Verify no host calls were made
+        mock_output.assert_not_called()
+        mock_ticks.assert_not_called()
+        mock_mem.assert_not_called()
+        mock_storage.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Test: no Popen or subprocess calls
+# ---------------------------------------------------------------------------
+
+
+class TestNoHostCalls:
+    """Verify sample_host makes no Popen or subprocess calls."""
+
+    def test_no_popen_calls(self, tmp_path: Path) -> None:
+        """sample_host never calls Popen or subprocess.run."""
+        mod = _load_module("mini_macos", _PROD_PATH)
+        sample_host = mod.sample_host
+
+        mac_sys = _synthetic_sys("darwin")
+        mac_os = _synthetic_os()
+
+        with (
+            patch.object(mod, "_output", return_value=b"") as probe,
+            patch.object(mod.subprocess, "Popen") as popen,
+            patch.object(mod, "_cpu_ticks") as mock_ticks,
+            patch.object(mod, "_physical_memory") as mock_mem,
+            patch.object(mod, "_storage") as mock_storage,
+            patch.object(mod, "sys", mac_sys),
+            patch.object(mod, "os", mac_os),
+        ):
+            mock_ticks.return_value = (0, 0, 0, 0)
+            mock_mem.return_value = 4 * 1024**3
+            mock_storage.return_value = (50 * 1024**3, 100 * 1024**3)
+
+            result = sample_host()
+
+        assert result is not None
+        assert result.gpu_percent is None
+        assert result.memory_used_bytes is None
+        assert result.swap_used_bytes is None
+        assert mock_ticks.call_count == 1
+        assert mock_mem.call_count == 1
+        assert mock_storage.call_count == 1
+        assert popen.call_count == 0
+        assert probe.call_count == 3
+        assert probe.call_args_list.count(call(mod._VM)) == 1
+        assert probe.call_args_list.count(call(mod._GPU)) == 1
+        assert probe.call_args_list.count(call(mod._SWAP)) == 1

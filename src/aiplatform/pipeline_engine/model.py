@@ -45,12 +45,15 @@ class Prompt:
     tool_results: list[tuple[str, str]] = field(default_factory=list)
     tool_args: list[dict[str, Any]] = field(default_factory=list)
     """The arguments of each call in ``tool_results``, in the same order."""
+    note: str = ""
+    """Code's note beside the Owner's newest message: the time and saved notes. Never stored."""
 
     def tokens(self) -> int:
         """An estimate of the prompt's length in tokens (four characters a token)."""
         text = self.role_prompt + " ".join(self.tools) + self.summary
         text += "".join(t for _, t in self.recent_turns) + "".join(t for _, t in self.tool_results)
         text += "".join(result for _, _, result in self.last_shown)
+        text += self.note
         return len(text) // 4 + 1
 
     def last_owner_text(self) -> str:

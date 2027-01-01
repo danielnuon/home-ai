@@ -106,6 +106,7 @@ const GET: Record<string, Handler> = {
   "/finance/:who/sources/:figure": (w, c) => records.figureSources(w, p(c, "who"), p(c, "figure")),
   "/domains/:id": (w, c) => records.domainDetail(w, p(c, "id")),
   "/setup": (w) => Object.values(w.setup),
+  "/guide/page": (w, c) => shell.guidePage(w, c.query.get("path") ?? "/"),
   "/search": (w, c) => engine.search(w, c.query.get("q") ?? ""),
   "/chat/:id": (w, c) => chat.chatThread(w, p(c, "id"), c.query.get("thread")),
   "/memory": (w) => memory.memoryOverview(w),

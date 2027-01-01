@@ -3,7 +3,10 @@
  *
  * A floating Wayfinder button rests at the bottom right of every page, above the tab bar and the
  * message box on a phone. Every sheet has its own Wayfinder button beside Close, which asks about
- * that sheet. The help menu, pulling down from the top on a touch screen (7.14, "Gestures") and
+ * that sheet. An open chat on a phone hides the bar's row, so its header has the button (Chat.tsx).
+ * The panel opens with what is true about the page now: what it is for, whether it is built, what
+ * can be done there and what waits for the Owner. Those facts come from code, not from the model,
+ * so they show at once and also when questions can't be answered. The help menu, pulling down from the top on a touch screen (7.14, "Gestures") and
  * the "." key open it too. A page names the object in view with
  * `useGuideContext("INFRASTRUCTURE.md")`, so the question carries it; a sheet's button names the
  * sheet for that one opening. Wayfinder is read-only: it explains and links to where things are,
@@ -23,7 +26,9 @@ import {
 import { Link, useLocation } from "react-router-dom";
 import { useAction } from "../api/actions";
 import { send } from "../api/client";
-import type { GuideAnswer } from "../api/types";
+import { useGuidePage } from "../api/queries";
+import type { GuideAnswer, GuidePage } from "../api/types";
+import { Markdown } from "../components/Markdown";
 import { Sheet } from "../components/Sheet";
 import { SheetGuideContext } from "../components/sheetGuide";
 import {
@@ -74,7 +79,13 @@ export function useGuideContext(context: string | null) {
   }, [context, setContext]);
 }
 
-const SUGGESTIONS = ["What is this page for?", "What needs me here?", "Who handles this?"];
+const SUGGESTIONS = ["How do I use this page?", "Who handles this?", "Is any of this sent out?"];
+
+const STATE: Record<GuidePage["status"], string> = {
+  built: "",
+  partial: "Partly built",
+  not_built: "Not built yet",
+};
 
 /** The page's name from its path, as Back names it. */
 function pageName(pathname: string): string {
@@ -89,7 +100,7 @@ function AnswerCard({ answer, onFollow }: { answer: GuideAnswer; onFollow: () =>
   return (
     <m.article className="card stack guide-answer" {...ARRIVE}>
       <p className="muted small">{answer.question}</p>
-      <p>{answer.answer}</p>
+      <Markdown text={answer.answer} />
       {answer.sources.length > 0 && (
         <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
           {answer.sources.map((source) => (
@@ -103,19 +114,83 @@ function AnswerCard({ answer, onFollow }: { answer: GuideAnswer; onFollow: () =>
   );
 }
 
+/** What is true about the page now: its purpose, build state, what to do there and what waits. */
+function PageFacts({ facts }: { facts: GuidePage }) {
+  return (
+    <section className="stack guide-facts" aria-label={`About ${facts.name}`}>
+      {STATE[facts.status] && <span className="tag tiny">{STATE[facts.status]}</span>}
+      <p>{facts.about}</p>
+      {facts.waits && <p className="guide-waits">{facts.waits}</p>}
+      {facts.can.length > 0 && (
+        <ul className="guide-can">
+          {facts.can.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {facts.missing && <p className="muted small">{facts.missing}</p>}
+    </section>
+  );
+}
+
 interface PanelProps {
   open: boolean;
   context: string | null;
   onClose: () => void;
 }
 
-/** The panel itself: what it is about, suggested questions, the field, and the answers. */
+interface AskFormProps {
+  busy: boolean;
+  text: string;
+  onText: (text: string) => void;
+  onAsk: (question: string) => void;
+}
+
+/** Questions to press, and the field for one's own. */
+function AskForm({ busy, text, onText, onAsk }: AskFormProps) {
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onAsk(text);
+  };
+  return (
+    <>
+      <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
+        {SUGGESTIONS.map((question) => (
+          <button
+            key={question}
+            type="button"
+            className="chip"
+            disabled={busy}
+            onClick={() => onAsk(question)}
+          >
+            {question}
+          </button>
+        ))}
+      </div>
+      <form className="row" onSubmit={submit}>
+        <input
+          className="field grow"
+          aria-label="Your question"
+          placeholder="Ask anything about this"
+          value={text}
+          onChange={(event) => onText(event.target.value)}
+        />
+        <button type="submit" className="btn primary" disabled={busy || !text.trim()}>
+          Ask
+        </button>
+      </form>
+    </>
+  );
+}
+
+/** The panel itself: what it is about, the page's facts, the questions and the answers. */
 function GuidePanel({ open, context, onClose }: PanelProps) {
   const { pathname } = useLocation();
   const [text, setText] = useState("");
   const [answers, setAnswers] = useState<GuideAnswer[]>([]);
   const { run, busy } = useAction<GuideAnswer>();
   const about = context ?? pageName(pathname);
+  const { data: facts, isError } = useGuidePage(pathname, open);
   const ask = async (question: string) => {
     if (!question.trim()) return;
     const answer = await run(() =>
@@ -126,40 +201,29 @@ function GuidePanel({ open, context, onClose }: PanelProps) {
       setText("");
     }
   };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    void ask(text);
-  };
   return (
     <Sheet open={open} title="Ask Wayfinder" onClose={onClose} variant="float" morphFrom={MORPH_ID}>
       <div className="stack guide-panel">
         <p className="muted guide-about">
           About {about}. Wayfinder explains; it never changes anything.
         </p>
-        <div className="row wrap" style={{ ["--gap" as string]: "var(--space-2)" }}>
-          {SUGGESTIONS.map((question) => (
-            <button
-              key={question}
-              type="button"
-              className="chip"
-              onClick={() => void ask(question)}
-            >
-              {question}
-            </button>
-          ))}
-        </div>
-        <form className="row" onSubmit={submit}>
-          <input
-            className="field grow"
-            aria-label="Your question"
-            placeholder="Ask anything about this"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
+        {facts && <PageFacts facts={facts} />}
+        {isError && !facts && (
+          <p className="muted small">
+            Brain couldn&apos;t look this page up. Try again in a moment.
+          </p>
+        )}
+        {facts && !facts.can_ask && (
+          <p className="muted small">Questions open once Wayfinder&apos;s model is connected.</p>
+        )}
+        {facts?.can_ask && (
+          <AskForm
+            busy={busy}
+            text={text}
+            onText={setText}
+            onAsk={(question) => void ask(question)}
           />
-          <button type="submit" className="btn primary" disabled={busy || !text.trim()}>
-            Ask
-          </button>
-        </form>
+        )}
         <AnimatePresence initial={false}>
           {answers.map((answer) => (
             <AnswerCard key={answer.id} answer={answer} onFollow={onClose} />
@@ -195,6 +259,24 @@ export function GuideProvider({ children }: { children: ReactNode }) {
         </SheetGuideContext.Provider>
       </GuideOpenContext.Provider>
     </GuideContext.Provider>
+  );
+}
+
+/**
+ * Wayfinder in an open chat's header on a phone, where the message box takes the place of the
+ * bar's row and its button (decision 270), so every page has a way to ask.
+ */
+export function ChatWayfinder() {
+  const { open } = useGuide();
+  return (
+    <button
+      type="button"
+      className="btn ghost icon"
+      aria-label="Ask Wayfinder"
+      onClick={() => open()}
+    >
+      <Compass size={20} aria-hidden="true" />
+    </button>
   );
 }
 
