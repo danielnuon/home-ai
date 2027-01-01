@@ -204,7 +204,8 @@ def test_a_good_verdict_is_read_without_its_links() -> None:
 
 def test_the_model_gets_no_address() -> None:
     """The sources stay numbers in the prompt."""
-    assert "example" not in json.dumps(weigh_messages("plan", FOUND))
+    told = json.dumps(weigh_messages("plan", FOUND))
+    assert "a.example" not in told and "://" not in told
 
 
 def test_a_stored_check_reads_back_and_a_damaged_one_does_not() -> None:
