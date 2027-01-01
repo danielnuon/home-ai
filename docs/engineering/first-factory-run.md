@@ -150,6 +150,7 @@ says nothing about the refusal and the undo, which need their own proof.
 - The planner is not used. Stage F3 needs a Brain update that holds PR 442,
   which opens New work and Your requests. Send one small request before the 72-hour run, because no
   real one has gone through yet.
-- A task that fails twice parks its whole job. The step that splits or repairs a failed task by
-  itself (`repair_path.py`, stage H0) has no caller yet.
+- A task that fails twice parks its whole job. The planner can split its part in two instead, at
+  most twice, once the file `split.enabled` is in the queue folder. Leave it out of this trial:
+  only made-up answers have tested it. Repairing a broken spec by itself is not built.
 - The reviewer's own tests run in the same process as the branch's code, inside the sandbox.
