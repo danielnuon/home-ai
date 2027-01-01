@@ -47,6 +47,11 @@ repair files and belong in the task's text, never under `checks`: `web-check wri
 `web-check write-format FILE...`. A reviewer still looks for `it.skip`, which passes here and in ci,
 and for unused exports, which only ci finds.
 
+An ad hoc Docker `-v` bind from the Mac home can create empty directories at the same path in
+Colima. The Phase 3 containment check will fail even if the home is not mounted. Prefer the
+queue's `web-check`. For manual checks use an existing scratch directory under `work/local-coder`
+in the configured data root and `--mount` with an existing source. Never mount a home folder.
+
 When `pnpm-lock.yaml` changes on main, the image's packages are out of date: every `web-check` stops
 with exit 3 until `prepare_web.sh` and `docker build` have run again. Rebuild while no task is
 running, because the queue checks a finished task in a new container. A branch from before the
