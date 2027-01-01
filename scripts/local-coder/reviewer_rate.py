@@ -13,7 +13,7 @@ import seeded_review
 
 
 def _has_conflicting_counts(text: str, end: datetime.date, model: str | None) -> int:
-    """Count distinct (day, seed) pairs with both True and False caught.
+    """Count distinct (day, seed) pairs with conflicting caught or sha.
 
     Checks every original line via :func:`seeded_review.parse_results` in a
     separate pass.  Only considers valid rows strictly before *end* matching
@@ -21,7 +21,7 @@ def _has_conflicting_counts(text: str, end: datetime.date, model: str | None) ->
 
     Returns the count of conflicting pairs.
     """
-    pairs: dict[tuple[str, str], set[bool]] = {}
+    pairs: dict[tuple[str, str], tuple[set[bool], set]] = {}
     for line in text.split("\n"):
         if not line.strip():
             continue
@@ -36,9 +36,15 @@ def _has_conflicting_counts(text: str, end: datetime.date, model: str | None) ->
             continue
         key = (row["day"], row["seed"])
         if key not in pairs:
-            pairs[key] = set()
-        pairs[key].add(row["caught"])
-    return sum(1 for vals in pairs.values() if True in vals and False in vals)
+            pairs[key] = (set(), set())
+        caught_set, sha_set = pairs[key]
+        caught_set.add(row["caught"])
+        sha_set.add(row["sha"])
+    conflicts = 0
+    for caught_set, sha_set in pairs.values():
+        if (True in caught_set and False in caught_set) or len(sha_set) > 1:
+            conflicts += 1
+    return conflicts
 
 
 def figures(text: str, end: datetime.date) -> dict[str, Any] | None:
