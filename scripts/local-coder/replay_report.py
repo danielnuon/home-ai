@@ -178,35 +178,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--queue", type=Path, required=True)
     args = parser.parse_args(argv)
-    queue = args.queue
-
     try:
-        text = (queue / "status.json").read_text(encoding="utf-8")
-    except (FileNotFoundError, UnicodeDecodeError):
+        tasks = json.loads((args.queue / "status.json").read_text(encoding="utf-8"))["tasks"]
+        by_id = {task["id"]: task for task in tasks[:]}  # the slice refuses an object
+    except (OSError, ValueError, KeyError, TypeError):
         print("That is not the queue's folder.")  # noqa: T201
         return 1
-
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        print("That is not the queue's folder.")  # noqa: T201
-        return 1
-
-    if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
-        print("That is not the queue's folder.")  # noqa: T201
-        return 1
-
-    for task in data["tasks"]:
-        if not isinstance(task, dict) or "id" not in task:
-            print("That is not the queue's folder.")  # noqa: T201
-            return 1
 
     cases = planner_cases.load(Path(__file__).resolve().parents[2])
-
-    found: dict[str, Outcome | None] = {}
-    for case in cases:
-        found[case["id"]] = outcome(queue / "work" / case["id"], {})
-
+    work = args.queue / work_items.FOLDER
+    found = {case["id"]: outcome(work / case["id"], by_id) for case in cases}
     text_out, code = report(cases, found)
     print(text_out)  # noqa: T201
     return code
