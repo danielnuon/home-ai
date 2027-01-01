@@ -3,9 +3,11 @@
 Pure computation: no I/O, no side effects, no live loading.
 """
 
+from datetime import datetime
+
 import agent_slots
 import slot_mix
-from slot_summary import Summary
+from slot_summary import Summary, _to_utc
 
 
 def compare_step(
@@ -187,3 +189,81 @@ def _windows_invalid(previous: Summary, trial: Summary) -> bool:
     prev_duration = (previous.end - previous.start).total_seconds()
     trial_duration = (trial.end - trial.start).total_seconds()
     return prev_duration != trial_duration or previous.end > trial.start
+
+
+def advise(  # noqa: PLR0913
+    baseline: Summary,
+    previous: Summary,
+    trial: Summary,
+    *,
+    now: datetime,
+    matched: bool,
+    ceiling: int,
+    pin: int | None,
+    ready: int,
+    elapsed: int,
+    locked: bool,
+) -> tuple[int, str]:
+    """Give an offline next-count recommendation based on current evidence.
+
+    Normalizes *now* and *trial.end* to UTC with explicit timezone,
+    translating bad clock arguments to ValueError.  Only a trial whose
+    end is between 0 and 600 seconds ago inclusive is considered fresh.
+    Calls :func:`agent_slots.recommend` exactly once and returns its
+    result unchanged.  Always passes ``current=trial.n``, *ceiling*,
+    *pin*, *ready*, *elapsed*, *locked*.  For fresh evidence passes
+    *trial.chat*, *trial.memory* and
+    :func:`compare_step(baseline, previous, trial, matched=matched)`.
+    A fresh memory or chat failure steps down even on a partial trial.
+    For stale or future trial data passes unknown signals and unknown
+    verdict, so it cannot change the count but a valid pin still wins.
+
+    Args:
+        baseline: Fixed four-worker summary used as quality reference.
+        previous: Summary for the N-worker reference window.
+        trial: Summary for the N+1 worker trial window.
+        now: The current time (must be timezone-aware).
+        matched: Whether the workload was human-confirmed matched.
+        ceiling: Maximum agent count.
+        pin: Optional pinned agent count or None.
+        ready: Number of ready jobs.
+        elapsed: Seconds since last change.
+        locked: Whether a previous trial failed.
+
+    Returns:
+        A tuple of (new_count, reason) from agent_slots.recommend.
+
+    Raises:
+        ValueError: If *now* or *trial.end* is naive or unconvertible.
+    """
+    # Normalize now and trial.end to UTC, raising ValueError on bad clocks.
+    now_utc = _to_utc(now)
+    trial_end_utc = _to_utc(trial.end)
+
+    # Determine freshness: end must be between 0 and 600 seconds ago inclusive.
+    age_seconds = (now_utc - trial_end_utc).total_seconds()
+    is_fresh = 0 <= age_seconds <= 600
+
+    if is_fresh:
+        # Fresh evidence: pass trial.chat, trial.memory, and compare_step verdict.
+        verdict = compare_step(baseline, previous, trial, matched=matched)
+        chat = trial.chat
+        memory = trial.memory
+    else:
+        # Stale or future: pass unknown signals and unknown verdict.
+        verdict = "unknown"
+        chat = "unknown"
+        memory = "unknown"
+
+    # Call agent_slots.recommend exactly once with current=trial.n.
+    return agent_slots.recommend(
+        current=trial.n,
+        ceiling=ceiling,
+        pin=pin,
+        ready=ready,
+        elapsed=elapsed,
+        chat=chat,
+        memory=memory,
+        verdict=verdict,
+        locked=locked,
+    )
