@@ -8,8 +8,8 @@
   },
   "next": [
     "Refuse a broken change",
-    "Local review calibration",
     "Safe rollback",
+    "Local review calibration",
     "Planner replay",
     "The 72-hour trial with five requests",
     "Phase 2 validation before cleanup",
