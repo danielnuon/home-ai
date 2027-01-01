@@ -6,6 +6,7 @@ immutable tuples of (child, task) edges and (task, action_id, kind) records.
 
 import re
 from collections.abc import Iterable, Mapping
+from typing import Any
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _HEX_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -34,14 +35,14 @@ def _validate_kind(value: object) -> str:
     return value
 
 
-def _validate_list(children: object) -> list:
+def _validate_list(children: object) -> list[Any]:
     """Validate that children is a list."""
     if not isinstance(children, list):
         raise ValueError("invalid repair events") from None
     return children
 
 
-def _validate_no_children(children: list) -> list:
+def _validate_no_children(children: list[Any]) -> list[Any]:
     """Validate retry/backoff have zero children."""
     if len(children) != 0:
         raise ValueError("invalid repair events") from None
@@ -49,11 +50,11 @@ def _validate_no_children(children: list) -> list:
 
 
 def _validate_one_child(
-    children: list,
+    children: list[Any],
     task: str,
     child_to_action: dict[str, str],
     action_id: str,
-) -> list:
+) -> list[Any]:
     """Validate repair_spec has exactly one valid child."""
     if len(children) != 1:
         raise ValueError("invalid repair events") from None
@@ -63,11 +64,11 @@ def _validate_one_child(
 
 
 def _validate_two_children(
-    children: list,
+    children: list[Any],
     task: str,
     child_to_action: dict[str, str],
     action_id: str,
-) -> list:
+) -> list[Any]:
     """Validate split has exactly two distinct valid children."""
     if len(children) != 2:
         raise ValueError("invalid repair events") from None
@@ -80,7 +81,7 @@ def _validate_two_children(
     return children
 
 
-def _check_child(child: object, task: str, child_to_action: dict) -> None:
+def _check_child(child: object, task: str, child_to_action: dict[str, str]) -> None:
     """Check a single child id is valid and not already claimed."""
     if not isinstance(child, str):
         raise ValueError("invalid repair events") from None
