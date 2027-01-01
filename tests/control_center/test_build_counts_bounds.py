@@ -156,6 +156,8 @@ def test_reported_review_600_done_1_accepted() -> None:
     result = build_counts(reported, shown)
     assert result is not None
     assert result["review"] == 600
+    wrong = _make_shown(review=599, done=1)
+    assert build_counts(reported, wrong) is None
 
 
 def test_reported_review_599_done_1_returns_none() -> None:
