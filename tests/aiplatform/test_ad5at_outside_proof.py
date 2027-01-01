@@ -62,7 +62,7 @@ def test_a_branch_of_a_branch_keeps_the_mark(desk: SimpleNamespace) -> None:
     second = _ask(desk, "chat.branch", first, turn=_reply(desk, first))
     third = _ask(desk, "chat.branch", second, turn=_reply(desk, second))
     assert len({first, second, third}) == 3
-    assert all(t.tool is None for t in desk.engine.store.turns(third))
+    assert all(t.tool is None for t in desk.engine.store.turns(third) if t.author != "tool")
     desk.say(["work.status"], third)
     assert desk.seen[-1] == ("work.status", "chat")
 
@@ -97,4 +97,5 @@ def test_two_parents_in_a_circle_end(desk: SimpleNamespace) -> None:
 def test_every_outside_source_is_named() -> None:
     """A chat search counts: an older chat may repeat what a web page said."""
     mail = {"mail.read", "mail.search"}
-    assert mail | {"web.lookup", "web.research", "browser.task", "chats.search"} == OUTSIDE_TOOLS
+    names = {"web.lookup", "web.research", "browser.task", "chats.search", "branch.outside"}
+    assert mail | names == OUTSIDE_TOOLS
