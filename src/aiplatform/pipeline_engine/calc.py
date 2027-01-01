@@ -1,0 +1,428 @@
+"""A calculator that evaluates mathematical expressions from hostile input.
+
+Parses expressions as AST, walks the tree, and evaluates numeric
+expressions with Decimal precision. Never uses eval, exec, or compile.
+"""
+
+import ast
+import decimal
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal, localcontext
+from typing import Any
+
+# Module constants used by CalcError (all under 6 chars)
+ERR_LONG = "long"
+ERR_NUL = "NUL"
+ERR_NODES = "nodes"
+ERR_SYNTAX = "bad"
+ERR_NUMBER = "num"
+ERR_LITLONG = "long"
+ERR_OP = "op"
+ERR_OVERFLOW = "over"
+ERR_FINIT = "fini"
+ERR_ARG = "arg"
+ERR_DATE = "date"
+
+WEEKDAYS = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
+
+
+class CalcError(ValueError):
+    """Error raised when a calculation expression is rejected."""
+
+    pass
+
+
+def _count_nodes(tree: ast.AST) -> int:
+    """Count all nodes in an AST."""
+    count = 0
+    for _node in ast.walk(tree):
+        count += 1
+    return count
+
+
+def _get_segment(source: str, node: ast.AST) -> str | None:
+    """Get the source segment for a node."""
+    try:
+        return ast.get_source_segment(source, node)
+    except (AttributeError, TypeError):
+        return None
+
+
+def _validate_number_literal(node: ast.AST, source: str) -> Decimal:
+    """Validate a number literal node and return its Decimal value."""
+    if not isinstance(node, ast.Constant):
+        raise CalcError(ERR_NUMBER)
+    val = node.value
+    if isinstance(val, bool):
+        raise CalcError(ERR_NUMBER)
+    if not isinstance(val, (int, float)):
+        raise CalcError(ERR_NUMBER)
+    if isinstance(val, complex):
+        raise CalcError(ERR_NUMBER)
+    segment = _get_segment(source, node)
+    if segment is None:
+        segment = str(val)
+    segment = segment.replace("_", "")
+    if len(segment) > 30:
+        raise CalcError(ERR_LITLONG)
+    _refuse_prefix(segment)
+    return Decimal(segment)
+
+
+def _refuse_prefix(segment: str) -> None:
+    """Refuse hex, octal, and binary prefixes."""
+    lower = segment.lower()
+    prefixes = ("0x", "0o", "0b")
+    if any(lower.startswith(p) for p in prefixes):
+        raise CalcError(ERR_NUMBER)
+    signed_prefixes = ("+0x", "+0o", "+0b", "-0x", "-0o", "-0b")
+    if any(segment.startswith(p) for p in signed_prefixes):
+        raise CalcError(ERR_NUMBER)
+
+
+def _parse_date_string(val: str) -> date:
+    """Parse a date string in YYYY-MM-DD format."""
+    return date.fromisoformat(val)
+
+
+def _eval_unary(op: ast.unaryop, operand: Decimal, ctx: Any) -> Decimal:
+    """Evaluate a unary operation."""
+    if isinstance(op, ast.UAdd):
+        return +operand
+    if isinstance(op, ast.USub):
+        return -operand
+    raise CalcError(ERR_OP)
+
+
+def _python_floor_div(a: Decimal, b: Decimal) -> Decimal:
+    """Python-style floor division (towards negative infinity)."""
+    result = a / b
+    truncated = result.to_integral_value(rounding=decimal.ROUND_FLOOR)
+    return truncated
+
+
+def _python_mod(a: Decimal, b: Decimal) -> Decimal:
+    """Python-style modulo (same sign as divisor)."""
+    return a - _python_floor_div(a, b) * b
+
+
+def _eval_binop(left: Decimal, op: ast.operator, right: Decimal, ctx: Any) -> Decimal:
+    """Evaluate a binary operation."""
+    if isinstance(op, (ast.Add, ast.Sub, ast.Mult)):
+        return _eval_simple_binop(left, op, right)
+    if isinstance(op, (ast.Div, ast.FloorDiv, ast.Mod)):
+        return _eval_div_binop(left, op, right)
+    if isinstance(op, ast.Pow):
+        return _eval_pow(left, right)
+    raise CalcError(ERR_OP)
+
+
+def _eval_simple_binop(left: Decimal, op: ast.operator, right: Decimal) -> Decimal:
+    """Evaluate simple binary operations."""
+    if isinstance(op, ast.Add):
+        return left + right
+    if isinstance(op, ast.Sub):
+        return left - right
+    return left * right
+
+
+def _eval_div_binop(left: Decimal, op: ast.operator, right: Decimal) -> Decimal:
+    """Evaluate division-like binary operations."""
+    if right == 0:
+        raise CalcError(ERR_OP)
+    if isinstance(op, ast.Div):
+        return left / right
+    if isinstance(op, ast.FloorDiv):
+        return _python_floor_div(left, right)
+    return _python_mod(left, right)
+
+
+def _eval_pow(left: Decimal, right: Decimal) -> Decimal:
+    """Evaluate power with exponent constraints."""
+    if not isinstance(right, int):
+        raise CalcError(ERR_OP)
+    if right < -64 or right > 64:
+        raise CalcError(ERR_OP)
+    return left**right
+
+
+def _check_result(val: Decimal) -> Decimal:
+    """Check that the result is valid (finite, not too large)."""
+    if isinstance(val, Decimal):
+        if not val.is_finite():
+            raise CalcError(ERR_FINIT)
+        try:
+            adjusted = val.adjusted()
+            if abs(adjusted) > 30:
+                raise CalcError(ERR_OVERFLOW)
+        except (decimal.Overflow, decimal.InvalidOperation):
+            raise CalcError(ERR_OVERFLOW) from None
+    return val
+
+
+def _format_result(val: Decimal | date) -> str:
+    """Format the result: number without trailing zeros or date as YYYY-MM-DD."""
+    if isinstance(val, date) and not isinstance(val, bool):
+        return val.strftime("%Y-%m-%d")
+    if isinstance(val, Decimal):
+        # Normalize to remove trailing zeros
+        normalized = val.normalize()
+        # Handle -0: check sign bit
+        if normalized == 0 and normalized.as_tuple().sign:
+            return "0"
+        # Convert to plain string
+        return _to_plain_string(normalized)
+    return str(val)
+
+
+def _to_plain_string(val: Decimal) -> str:
+    """Convert a Decimal to plain notation without scientific notation."""
+    t = val.as_tuple()
+    sign = int(t.sign)
+    digits = tuple(int(d) for d in t.digits)
+    exp = int(t.exponent)
+    if exp >= 0:
+        num_str = "".join(str(d) for d in digits) + "0" * exp
+        if sign:
+            num_str = "-" + num_str
+        return num_str
+    else:
+        digit_list: list[int] = list(digits)
+        while len(digit_list) < -exp:
+            digit_list.insert(0, 0)
+        int_part = "".join(str(d) for d in digit_list[:exp]) or "0"
+        frac_part = "".join(str(d) for d in digit_list[exp:])
+        frac_part = frac_part.rstrip("0")
+        result = int_part if not frac_part else f"{int_part}.{frac_part}"
+        if sign:
+            result = "-" + result
+        return result
+
+
+def _eval_node(node: ast.AST, source: str, ctx: Any) -> Any:
+    """Evaluate an AST node."""
+    if isinstance(node, ast.Expression):
+        return _eval_node(node.body, source, ctx)
+    if isinstance(node, ast.Constant):
+        return _eval_constant(node, source, ctx)
+    if isinstance(node, ast.UnaryOp):
+        operand = _eval_node(node.operand, source, ctx)
+        return _eval_unary(node.op, operand, ctx)
+    if isinstance(node, ast.BinOp):
+        left = _eval_node(node.left, source, ctx)
+        right = _eval_node(node.right, source, ctx)
+        return _eval_binop(left, node.op, right, ctx)
+    if isinstance(node, ast.Call):
+        return _eval_call(node, source, ctx)
+    raise CalcError(ERR_SYNTAX)
+
+
+def _eval_constant(node: ast.AST, source: str, ctx: Any) -> Decimal | str:
+    """Evaluate a constant node."""
+    if isinstance(node, ast.Constant):
+        val = node.value
+    else:
+        raise CalcError(ERR_NUMBER)
+    if isinstance(val, str):
+        return val
+    if isinstance(val, bool):
+        raise CalcError(ERR_NUMBER)
+    if isinstance(val, (int, float)):
+        return _validate_number_literal(node, source)
+    raise CalcError(ERR_NUMBER)
+
+
+def _eval_call(node: ast.Call, source: str, ctx: Any) -> Decimal | date:
+    """Evaluate a function call."""
+    func = node.func
+    if not isinstance(func, ast.Name):
+        raise CalcError(ERR_SYNTAX)
+    name = func.id
+    args_list: list[Any] = []
+    if node.args:
+        args_list = [_eval_node(a, source, ctx) for a in node.args]
+    if node.keywords:
+        raise CalcError(ERR_ARG)
+    result: Decimal | date = _dispatch_call(name, args_list)
+    if isinstance(result, (Decimal, date)) and not isinstance(result, bool):
+        with localcontext() as ctx2:
+            ctx2.prec = 28
+            if isinstance(result, Decimal):
+                result = _check_result(result)
+    return result
+
+
+def _dispatch_call(name: str, args: list[Any]) -> Any:
+    """Dispatch a function call by name."""
+    dispatch = {
+        "round": _call_round,
+        "abs": _call_abs,
+        "min": _call_min,
+        "max": _call_max,
+        "sqrt": _call_sqrt,
+        "days": _call_days,
+        "add_days": _call_add_days,
+        "weekday": _call_weekday,
+    }
+    func = dispatch.get(name)
+    if func is None:
+        raise CalcError(ERR_SYNTAX)
+    return func(args)
+
+
+def _call_round(args: list[Any]) -> Decimal:
+    """Call round function."""
+    if len(args) < 1 or len(args) > 2:
+        raise CalcError(ERR_ARG)
+    x = args[0]
+    if not isinstance(x, Decimal):
+        raise CalcError(ERR_ARG)
+    n = 0
+    if len(args) == 2:
+        n = args[1]
+        if isinstance(n, Decimal):
+            n = int(n)
+        if not isinstance(n, int):
+            raise CalcError(ERR_ARG)
+        if n < 0 or n > 10:
+            raise CalcError(ERR_ARG)
+    return x.quantize(Decimal(10) ** -n, rounding=ROUND_HALF_UP)
+
+
+def _call_abs(args: list[Any]) -> Decimal:
+    """Call abs function."""
+    if len(args) != 1:
+        raise CalcError(ERR_ARG)
+    x = args[0]
+    if not isinstance(x, Decimal):
+        raise CalcError(ERR_ARG)
+    return abs(x)
+
+
+def _call_min(args: list[Any]) -> Decimal:
+    """Call min function."""
+    if len(args) < 2:
+        raise CalcError(ERR_ARG)
+    for a in args:
+        if not isinstance(a, Decimal):
+            raise CalcError(ERR_ARG)
+    return Decimal(str(min(args)))
+
+
+def _call_max(args: list[Any]) -> Decimal:
+    """Call max function."""
+    if len(args) < 2:
+        raise CalcError(ERR_ARG)
+    for a in args:
+        if not isinstance(a, Decimal):
+            raise CalcError(ERR_ARG)
+    return Decimal(str(max(args)))
+
+
+def _call_sqrt(args: list[Any]) -> Decimal:
+    """Call sqrt function."""
+    if len(args) != 1:
+        raise CalcError(ERR_ARG)
+    x = args[0]
+    if not isinstance(x, Decimal):
+        raise CalcError(ERR_ARG)
+    if x < 0:
+        raise CalcError(ERR_OP)
+    return x.sqrt()
+
+
+def _call_days(args: list[Any]) -> int:
+    """Call days function."""
+    if len(args) != 2:
+        raise CalcError(ERR_ARG)
+    d1, d2 = args[0], args[1]
+    if isinstance(d1, str):
+        d1 = _parse_date_string(d1)
+    if isinstance(d2, str):
+        d2 = _parse_date_string(d2)
+    if not isinstance(d1, date) or not isinstance(d2, date):
+        raise CalcError(ERR_ARG)
+    return (d2 - d1).days
+
+
+def _call_add_days(args: list[Any]) -> date:
+    """Call add_days function."""
+    if len(args) != 2:
+        raise CalcError(ERR_ARG)
+    d, n = args[0], args[1]
+    if isinstance(d, str):
+        d = _parse_date_string(d)
+    if not isinstance(d, date):
+        raise CalcError(ERR_ARG)
+    if not isinstance(n, (int, Decimal)):
+        raise CalcError(ERR_ARG)
+    if isinstance(n, Decimal):
+        n = int(n)
+    return d + timedelta(days=n)
+
+
+def _call_weekday(args: list[Any]) -> str:
+    """Call weekday function."""
+    if len(args) != 1:
+        raise CalcError(ERR_ARG)
+    d = args[0]
+    if isinstance(d, str):
+        d = _parse_date_string(d)
+    if not isinstance(d, date):
+        raise CalcError(ERR_ARG)
+    return WEEKDAYS[d.weekday()]
+
+
+def work_out(line: str) -> str:
+    """Evaluate a mathematical expression and return the result as a string.
+
+    Parses the line as an AST, walks the tree, and evaluates numeric
+    expressions with Decimal precision.
+    """
+    stripped = line.strip()
+
+    # Refuse NUL before parsing
+    nul_char = chr(0)
+    if nul_char in stripped:
+        raise CalcError(ERR_NUL)
+
+    # Refuse line over 200 characters
+    if len(stripped) > 200:
+        raise CalcError(ERR_LONG)
+
+    # Parse
+    try:
+        tree = ast.parse(stripped, mode="eval")
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as e:
+        raise CalcError(ERR_SYNTAX) from e
+
+    # Check node count
+    node_count = _count_nodes(tree)
+    if node_count > 60:
+        raise CalcError(ERR_NODES)
+
+    # Evaluate with decimal precision 28
+    with localcontext() as ctx:
+        ctx.prec = 28
+        try:
+            result = _eval_node(tree.body, stripped, ctx)
+        except CalcError:
+            raise
+        except (ValueError, TypeError, RecursionError, MemoryError, OverflowError) as e:
+            raise CalcError(ERR_OP) from e
+        except decimal.DecimalException:
+            raise CalcError(ERR_OP) from None
+
+    # Check result validity
+    if isinstance(result, Decimal):
+        result = _check_result(result)
+
+    return _format_result(result)
