@@ -52,7 +52,7 @@ def test_export_view_with_real_evidence(tmp_path: Path) -> None:
     ms = next(m for m in lp1.roadmap.milestones if m.id == "low-risk")
     assert ms.state == "verify"
     assert ms.activity != ""
-    done[23]["was_private"] = True
+    by_id["df1w2t-local-verdict"]["was_private"] = True
     by_id2: dict[str, dict[str, Any]] = {t["id"]: t for t in all_tasks}
     counts2: collections.Counter = collections.Counter(t["state"] for t in all_tasks)
     view2: dict[str, Any] = tq.export_view(q, all_tasks, by_id2, dict(counts2))
