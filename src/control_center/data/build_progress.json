@@ -826,7 +826,17 @@
           "df2f-uniform-blind-errors",
           "df2g-cost-overflow",
           "df2h-slice-times",
-          "df2i-decouple-audit"
+          "df2i-decouple-audit",
+          "f2rep1-all-attempts",
+          "f2rep2-joined-audit",
+          "f2rep3-local-report",
+          "f2rep4t-report-decision",
+          "f2rep5-report-guide",
+          "f2rep6-strict-input",
+          "f2rep6-strict-input-f1",
+          "f2rep7t-real-decision",
+          "f2rep8-snapshot-guide",
+          "f2rep9t-finite-values"
         ]
       },
       {
@@ -872,7 +882,22 @@
         "title": "Replay ten completed requests",
         "state": "waiting",
         "detail": "Local plans must pass validation and reach at least 80% of the baseline first-pass rate.",
-        "evidence": "Factory F3 · replay"
+        "evidence": "Factory F3 · replay",
+        "tasks": [
+          "pr1-replay-cases",
+          "pr1b-own-module",
+          "pr2-replay-items",
+          "pr3-replay-base",
+          "pr4-replay-risk",
+          "pr4b-replay-export",
+          "pr5-replay-rows",
+          "pr5b-replay-outcome",
+          "pr5c-replay-report",
+          "pr5d-replay-command",
+          "pr5e-report-ids",
+          "pr5f-replay-records",
+          "pr6-replay-set"
+        ]
       },
       {
         "id": "independent",
