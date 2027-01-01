@@ -359,6 +359,9 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   bug once a day and only for the newest model (se7). All 15 bugs were built with real Git; no
   night has run yet. Each integrator pass reads the figures for the brake from that file; without
   it, or with a line that can't be read, the brake stays on.
+  The merge check rejects duplicate JSON keys and conflicting outcomes or commits for the same
+  bug, day and model. The weekly report withholds a conflicting rate. This does not enable R1
+  merging.
 - **Web lookups for Atlas** (decision 267, spec v2 §17): designed, with interfaces in
   `src/aiplatform/web_lookup/`, `pipeline_engine/lead_web.py` and `reply_links.py`. The search
   words, the reader and its checks, the cleaning of pages, the link rules, the weather facts and the
