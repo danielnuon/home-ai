@@ -75,6 +75,13 @@ What it does, in order:
 
 A failed phase stops the run, because later phases build on it.
 
+If `test_vm_cannot_see_the_owners_home` fails, keep the install stopped. As the Owner, inspect
+the mounts and the directory inside the Colima VM. A Docker bind can leave empty directories
+inside the VM even without a home mount. Verify the filesystem and every entry before drawing
+that conclusion. Investigate any mount, link, file or uncertainty. Never remove anything on the
+Mac to clear this error. Keep the containment check intact. After a verified fix, rerun the
+same installer from deskadmin.
+
 After Phase 8, the heartbeat stays "not set up" until you create the free Healthchecks.io check
 and store its ping URL as the secret `root.heartbeat_url` (OI-14). Degraded-mode drills run at
 the desk: `sudo /opt/aiplatform/venv/bin/python -m aiplatform.operations drill <mode> on|off`.
