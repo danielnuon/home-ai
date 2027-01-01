@@ -7,6 +7,7 @@ import math
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from comparison_cost import slice_times
 
@@ -168,7 +169,7 @@ def _is_finite_value(value: object) -> bool:
         return False
 
 
-def _validate_findings(findings: dict) -> None:
+def _validate_findings(findings: dict[str, Any]) -> None:
     """Validate findings structure: case-01..case-20 with blocking,fixes,survived."""
     expected = {f"case-{i + 1:02d}" for i in range(20)}
     if set(findings.keys()) != expected:
@@ -183,7 +184,7 @@ def _validate_findings(findings: dict) -> None:
                 raise ValueError("finding values must be int")
 
 
-def _validate_aggregate(result: dict) -> None:
+def _validate_aggregate(result: dict[str, Any]) -> None:
     """Validate aggregate floats are finite and keep_lifecycle is bool."""
     for arm in ("lean", "lifecycle"):
         arm_data = result[arm]
@@ -204,10 +205,10 @@ def _finite(text: str) -> float:
     return value
 
 
-def _parse_json(text: str) -> dict:
+def _parse_json(text: str) -> dict[str, Any]:
     """Parse JSON that repeats no key and holds only finite numbers."""
 
-    def _hook(pairs):
+    def _hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         seen: set[str] = set()
         result: dict[str, object] = {}
         for key, value in pairs:
@@ -217,7 +218,10 @@ def _parse_json(text: str) -> dict:
             result[key] = value
         return result
 
-    return json.loads(text, object_pairs_hook=_hook, parse_float=_finite, parse_constant=_finite)
+    data: dict[str, Any] = json.loads(
+        text, object_pairs_hook=_hook, parse_float=_finite, parse_constant=_finite
+    )
+    return data
 
 
 def summarize(text: str) -> dict[str, object]:
@@ -268,7 +272,7 @@ def summarize(text: str) -> dict[str, object]:
         raise ValueError("invalid comparison report") from None
 
 
-def _check_top_level(data: dict) -> None:
+def _check_top_level(data: dict[str, Any]) -> None:
     """Validate top-level is a dict with exactly the required keys."""
     if not isinstance(data, dict):
         raise ValueError("top-level must be object")
@@ -277,21 +281,21 @@ def _check_top_level(data: dict) -> None:
         raise ValueError("unexpected field")
 
 
-def _check_version(data: dict) -> None:
+def _check_version(data: dict[str, Any]) -> None:
     """Validate version is exactly int 1."""
     version = data["version"]
     if type(version) is not int or version != 1:
         raise ValueError("version must be int 1")
 
 
-def _check_seed(data: dict) -> None:
+def _check_seed(data: dict[str, Any]) -> None:
     """Validate seed is a plain int (not bool)."""
     seed = data["seed"]
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("seed must be int")
 
 
-def _check_types(data: dict) -> None:
+def _check_types(data: dict[str, Any]) -> None:
     """Validate groups/attempts/rows/findings container types."""
     if not isinstance(data["groups"], dict):
         raise ValueError("groups must be dict")
@@ -303,7 +307,7 @@ def _check_types(data: dict) -> None:
         raise ValueError("findings must be dict")
 
 
-def _check_costs(costs: dict) -> None:
+def _check_costs(costs: dict[str, Any]) -> None:
     """Validate each cost tuple is a pair of finite numbers."""
     for cost in costs.values():
         if not isinstance(cost, tuple) or len(cost) != 2:
