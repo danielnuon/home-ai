@@ -106,3 +106,35 @@ class TestLeadFilesRead:
         assert len(result["files"]) == 1
         assert result["files"][0]["name"] == "report.pdf"
         assert result["answers"] == ["The report says hello."]
+
+    def test_cut_file_adds_part(self) -> None:
+        """A file with cut=True adds PART to notes even when reading is whole."""
+        file_data = b"PDF data"
+        extracted = Extracted(
+            name="report.pdf",
+            kind="pdf",
+            pages=("Page one text.", "Page two text."),
+            cut=1,
+        )
+        chat_file = self.box.add(extracted, file_data)
+        turn = self.store.add_turn(self.session, None, "owner", "What does the report say?")
+        self.box.attach([chat_file.id], self.thread_id, turn.id)
+        ask_response = json.dumps(
+            {
+                "answer": "The report says hello.",
+                "points": [{"text": "hello", "source": 1}],
+                "steering": False,
+                "settled": True,
+                "open": [],
+            }
+        )
+        lead = LeadFiles(
+            box=self.box,
+            ask=self._make_ask(ask_response),
+            clock=time.monotonic,
+        )
+        result = lead.read([turn])
+        assert result is not None
+        assert result["notes"] == [
+            "Only part of the files was read. Say so if the answer may depend on the rest."
+        ]

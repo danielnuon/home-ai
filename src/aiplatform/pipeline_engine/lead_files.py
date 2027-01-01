@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from aiplatform.chat_files import read as _read
 from aiplatform.chat_files.read import Ask, Source, read_files
 from aiplatform.pipeline_engine.file_box import FileBox
 from aiplatform.pipeline_engine.store import Turn
@@ -92,17 +93,16 @@ class LeadFiles:
         is_last = latest.id == owner_turns[-1].id
         if is_last:
             question = latest.text
-            groups = 6
+            groups = _read.FIRST_GROUPS
         else:
             question = "\n".join(owner_texts[-2:])
-            groups = 2
+            groups = _read.LATER_GROUPS
         question = question[-MAX_QUESTION:]
         reading = read_files(self.ask, question, sources, groups, stopped=stopped, clock=self.clock)
         result: dict[str, Any] = {
             "about": ABOUT,
             "files": [
-                {"file": i + 1, "name": f.name, "pages": len(self.box.text(f.id))}
-                for i, f in enumerate(files)
+                {"file": i + 1, "name": f.name, "pages": f.pages} for i, f in enumerate(files)
             ],
             "answers": list(reading.answers),
             "facts": [{"text": ft.text, "file": ft.file, "page": ft.page} for ft in reading.facts],
@@ -110,7 +110,7 @@ class LeadFiles:
         }
         if reading.unread:
             result["notes"].append(UNREAD)
-        elif not reading.whole:
+        elif not reading.whole or any(f.cut for f in files):
             result["notes"].append(PART)
         if reading.ignored:
             result["notes"].append(LEFT_OUT)
