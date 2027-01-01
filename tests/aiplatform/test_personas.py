@@ -207,7 +207,7 @@ READ_OR_ASK = frozenset(
         "notes.draft", "notes.list", "notes.read", "notes.search", "notify.owner",
         "pipeline.request_gate", "pipeline.status", "platform.describe", "platform.status",
         "records.history", "records.read", "work.propose_resolution", "work.status",
-        "web.lookup",
+        "web.lookup", "calc.run", "chats.search",
     }
 )  # fmt: skip
 """What Atlas may hold: tools that read, ask or tell, and drafts (decision 265)."""

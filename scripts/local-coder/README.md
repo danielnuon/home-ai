@@ -33,10 +33,19 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python mini-swe
 ~/hw/bin/python -m pip download -r <repo>/scripts/local-coder/image/requirements-linux.txt \
   --dest image/wheels --only-binary=:all: --python-version 3.12 --implementation cp \
   --platform manylinux_2_28_aarch64 --platform manylinux2014_aarch64 --platform manylinux_2_17_aarch64
-cp <repo>/scripts/local-coder/image/Dockerfile image/
+cp <repo>/scripts/local-coder/image/Dockerfile <repo>/scripts/local-coder/image/web-check image/
+# Node and the front end's packages for Linux; needs node on the machine that runs it:
+sh <repo>/scripts/local-coder/image/prepare_web.sh <repo> image
 python3 <repo>/scripts/local-coder/image/write_cli_config.py image/cli-config.json
 docker build --network none -t aip-coder:py312 image
 ```
+
+**Front-end tasks.** In the sandbox, `web-check` checks Brain's front end offline: `web-check types`,
+`web-check lint FILE...`, `web-check test FILE...` (test files), `web-check format FILE...` and
+`web-check schema`, which writes `src/api/schema.d.ts` again after an API change. Name them under a
+spec's `checks`, with the files the task touches. `web-check all` takes about two minutes. When
+`pnpm-lock.yaml` changes on main, the image's packages are out of date: every `web-check` stops with
+exit 3 until `prepare_web.sh` and `docker build` have run again. Rebuild while no task is running.
 
 The model weights are already in `~/hf` from Phase 0a; `~/hw` is the Phase 0a venv with mlx-lm.
 

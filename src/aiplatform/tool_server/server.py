@@ -36,6 +36,11 @@ from aiplatform.tool_server.vault_tools import VaultTools
 
 type Handler = Callable[[Identity, dict[str, Any]], dict[str, Any]]
 
+SHOWN_ONCE_BUILT = frozenset({"web.lookup", "chats.search", "calc.run"})
+"""Tools left off the list until something carries them out, so no model is offered a dead one."""
+UNLOGGED_ARGS = frozenset({"web.lookup", "chats.search", "calc.run"})
+"""Tools whose arguments can hold private words or amounts, so the audit log gets none."""
+
 MAX_READ_BYTES = 1024 * 1024
 MAX_LIST = 1000
 SECRET_ARG = re.compile(r"(token|secret|password|key|auth)", re.IGNORECASE)
@@ -156,7 +161,7 @@ class ToolServer:
         return sorted(
             name
             for name in names
-            if (name != "web.lookup" or name in self.handlers)
+            if (name not in SHOWN_ONCE_BUILT or name in self.handlers)
             and (not name.startswith("notes.") or (who.tools is not None and name in self.handlers))
         )
 
@@ -180,8 +185,7 @@ class ToolServer:
             "agent": who.agent,
             "task": who.task,
             "tool": tool,
-            # A web lookup ignores its arguments, but a model may put private words in them.
-            "args_masked": {} if vault or tool == "web.lookup" else mask(args),
+            "args_masked": {} if vault or tool in UNLOGGED_ARGS else mask(args),
             "verdict": decision.verdict.value,
             "reason": "vault policy" if vault else decision.reason,
         }

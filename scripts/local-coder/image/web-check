@@ -1,0 +1,92 @@
+#!/bin/sh
+# Checks Brain's front end inside the coding sandbox: types, lint, format and tests, offline.
+# The web packages are in the image (/opt/web, made by prepare_web.sh). /work holds only sources
+# and its mount can't take a node_modules, so each run copies the sources to /tmp and links them.
+# Usage: web-check all|types|schema | web-check lint|format|test <file under src/control_center/web>...
+set -eu
+
+REPO=${WEB_CHECK_REPO:-/work}
+SRC="$REPO/src/control_center/web"
+RUN=/tmp/web-check
+PATH="/opt/web/node/bin:$PATH"
+export PATH
+
+usage() {
+  echo "usage: web-check all|types|schema, or web-check lint|format|test FILE..." >&2
+  exit 2
+}
+
+# Old packages would pass or fail for the wrong reason, so a changed lock file stops the check.
+fresh() {
+  if ! cmp -s "$SRC/pnpm-lock.yaml" /opt/web/pnpm-lock.yaml; then
+    echo "web-check: the web packages in this sandbox are older than pnpm-lock.yaml." >&2
+    echo "The image must be rebuilt (scripts/local-coder/README.md). Say so and stop." >&2
+    exit 3
+  fi
+}
+
+copy_sources() {
+  rm -rf "$RUN"
+  mkdir -p "$RUN"
+  (cd "$SRC" && tar -cf - --exclude=./node_modules --exclude=./dist --exclude=./dist-preview .) |
+    tar -xf - -C "$RUN"
+  ln -s /opt/web/node_modules "$RUN/node_modules"
+}
+
+# File names may be given from the repository's root or from the web folder.
+inside() {
+  name=${1#"$REPO"/}
+  name=${name#src/control_center/web/}
+  case "$name" in
+    /* | *..* | -*) echo "web-check: $1 is not a file in the web folder" >&2; exit 2 ;;
+  esac
+  [ -f "$RUN/$name" ] || { echo "web-check: there is no $name" >&2; exit 2; }
+  printf '%s\n' "$name"
+}
+
+bin() {
+  tool=$1
+  shift
+  (cd "$RUN" && "./node_modules/.bin/$tool" "$@")
+}
+
+types() { bin tsc --noEmit -p .; }
+lint() { bin eslint --max-warnings 0 "$@" && bin prettier --check "$@"; }
+# Two processors are slower than CI, so a test gets 20 seconds instead of 5.
+tests() { bin vitest run --configLoader runner --testTimeout 20000 "$@"; }
+
+schema() {
+  (cd "$REPO" && python scripts/export_openapi.py "$RUN/openapi.json") >/dev/null
+  bin openapi-typescript openapi.json -o src/api/schema.d.ts >/dev/null
+  bin prettier --write src/api/schema.d.ts >/dev/null
+  cp "$RUN/src/api/schema.d.ts" "$SRC/src/api/schema.d.ts"
+  echo "web-check: wrote src/api/schema.d.ts"
+}
+
+[ $# -ge 1 ] || usage
+what=$1
+shift
+fresh
+copy_sources
+files=""
+for given in "$@"; do
+  name=$(inside "$given") || exit 2
+  files="$files $name"
+done
+# The repository has no file names with spaces, so splitting on them is safe.
+# shellcheck disable=SC2086
+set -- $files
+
+case "$what" in
+  types) types ;;
+  schema) schema ;;
+  all) types && lint . && tests ;;
+  lint) [ $# -ge 1 ] || usage; lint "$@" ;;
+  test) [ $# -ge 1 ] || usage; tests "$@" ;;
+  format)
+    [ $# -ge 1 ] || usage
+    bin prettier --write "$@"
+    for name in "$@"; do cp "$RUN/$name" "$SRC/$name"; done
+    ;;
+  *) usage ;;
+esac
