@@ -1018,7 +1018,7 @@ Spark is in two places. In **chat** it is a lead that talks an idea through (`pe
 | The smallest version worth having, and what to leave out | [Shape Up, Write the pitch](https://basecamp.com/shapeup/1.4-chapter-05) |
 | One question at a time, never one already answered | [Mistakes in requirements interviews](https://arxiv.org/html/2507.02858v1) |
 
-`scripts/lead_trial.py` runs a lead's chats on the resident model with a stand-in web tool, and `scripts/idea_trial.py` the whole way from an idea to a request. Run both after a change to a prompt and read every reply.
+`scripts/lead_trial.py` runs a lead's chats on the resident model with a stand-in web tool, and `scripts/idea_trial.py` the whole way from an idea to a request. Run both after a change to a prompt and read every reply. Still weak after four rounds: the verdict sometimes says that a product lacks something the pages only leave out, so read it beside its sources.
 
 ### 24.2 Web access in chat
 
