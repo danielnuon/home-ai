@@ -105,7 +105,8 @@ def test_the_web_is_shown_and_never_reaches_the_plan_or_the_request(tmp_path: Pa
     assert not any("Zyxwv" in text or "plants.example" in text for text in written)
     assert "Zyxwv" not in (tmp_path / "ideas" / f"{idea}.json").read_text()
     assert "Zyxwv" in (tmp_path / CHECKS_FOLDER / f"{idea}.json").read_text()
-    assert ideas.get(idea).check is not None
+    later = ideas.get(idea).check
+    assert later is not None and not later.earlier_plan  # the made-up plan came back the same
 
 
 def test_the_framer_never_sees_a_page(tmp_path: Path) -> None:
@@ -242,3 +243,27 @@ def test_an_answer_without_a_fact_asks_no_verdict(tmp_path: Path) -> None:
     checks = idea_check.IdeaChecks(tmp_path, rounds, never, lambda: date(2026, 1, 2))
     check = checks.run(IdeaSession("idea-1", "Plants", state="framed", framed="Plan"))
     assert (check.verdict, check.why, check.answers) == ("unsure", "", ("Nothing fits.",))
+
+
+def test_a_check_of_an_earlier_plan_says_so(tmp_path: Path) -> None:
+    """A verdict is never read as one about a plan it didn't weigh."""
+    other = FRAME.replace("A made-up problem", "Another problem")
+    ideas, _ = chat(tmp_path, Web(), VERDICT, other)
+    idea = ideas.start("Plants").id
+    ideas.answer(idea, "frame it")
+    ideas.check(idea)
+    changed = ideas.revise(idea, "Only the fern").check
+    assert changed is not None and changed.earlier_plan
+
+
+def test_a_search_worded_loosely_by_the_model_is_still_made(tmp_path: Path) -> None:
+    """As the local model wrote it on the Mac: one key missing and an age that isn't one."""
+    web = Web(query='{"kind": "search", "query": "plant app price", "when": "recent"}')
+    ideas, _ = chat(tmp_path, web, VERDICT)
+    idea = ideas.start("Plants").id
+    ideas.answer(idea, "frame it")
+    ideas.check(idea)
+    assert web.sent == [
+        {"op": "search", "query": "plant app price", "when": "any", "near_home": False}
+    ]
+    assert (tmp_path / CHECKS_FOLDER).stat().st_mode & 0o077 == 0
