@@ -1,5 +1,5 @@
 /**
- * @file "Check it on the web": what exists already and Spark's verdict on the plan. Strangers wrote
+ * @file "Check it on the web": what exists already, set beside what the plan needs. Strangers wrote
  * the pages, so their words show as plain text and never join the plan; to use something, the
  * Owner says so in their own words.
  */
@@ -11,11 +11,29 @@ import { SparkSays } from "./Talk";
 import { ideaLink } from "./words";
 
 const VERDICT: Record<IdeaCheckView["verdict"], string> = {
-  build: "Worth building",
-  change: "Change the plan",
-  use_existing: "Something already does this",
+  exists: "Something already does this",
+  partly: "Something does part of this",
+  none: "Nothing found does this",
   unsure: "The web doesn't settle it",
 };
+
+/** What the plan needs, and which page says that something does it. */
+function Needs({ check }: { check: IdeaCheckView }) {
+  const said = { yes: "Found", no: "Missing", silent: "Not mentioned" };
+  return (
+    <ul className="idea-needs" aria-label="What your plan needs">
+      {check.needs.map((need, i) => (
+        <li key={i}>
+          <span>{need.text}</span>
+          <span className={need.covered === "yes" ? undefined : "muted"}>
+            {said[need.covered]}
+            {need.source > 0 && ` [${need.source}]`}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** What was found, each point with the number of its source. */
 function Found({ check }: { check: IdeaCheckView }) {
@@ -68,7 +86,7 @@ export function WebCheck({ idea }: { idea: IdeaView }) {
         }
         busy={action.busy}
       />
-      {check?.why && <p>{check.why}</p>}
+      {check && check.needs.length > 0 && <Needs check={check} />}
       {check && <Found check={check} />}
       <button type="button" className="btn" disabled={action.busy} onClick={run}>
         <Globe size={16} aria-hidden="true" />

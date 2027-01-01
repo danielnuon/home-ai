@@ -16,11 +16,12 @@ const FRAMED =
   "   Test: follow it for two weeks and note any dry plant.\n\n" +
   "## Recommendation\n\nBuild it small: a list of plants and one line in the morning brief.\n";
 const CHECK: NonNullable<Idea["check"]> = {
-  verdict: "change",
-  why:
-    "Fernly already sends a reminder for each plant, for $3 a month [1]. It can't put a line in your " +
-    "morning brief, and people dislike that it needs an account [2]. Six plants don't need more than " +
-    "that line, so leave out the page.",
+  verdict: "partly",
+  needs: [
+    { text: "Reminds you about each plant", covered: "yes", source: 1 },
+    { text: "Works without an account", covered: "no", source: 2 },
+    { text: "Shows a line in the morning brief", covered: "silent", source: 0 },
+  ],
   answer: "Several apps remind people to water plants.",
   points: [
     { text: "Fernly costs $3 a month and reminds you plant by plant.", source: 1 },

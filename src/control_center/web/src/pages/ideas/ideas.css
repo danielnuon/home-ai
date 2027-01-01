@@ -91,6 +91,26 @@
   overflow-wrap: anywhere;
 }
 
+.idea-needs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.idea-needs li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.idea-needs li > :last-child {
+  flex: none;
+}
+
 .idea-sources {
   display: flex;
   flex-wrap: wrap;

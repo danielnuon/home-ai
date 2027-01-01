@@ -6191,7 +6191,7 @@ export interface components {
     };
     /**
      * IdeaCheckView
-     * @description What the web says about an idea, and Spark's verdict.
+     * @description What the web says about an idea, and what of the plan exists already.
      *
      *     For the Owner's eyes only: none of it goes into the plan or the request.
      */
@@ -6200,9 +6200,9 @@ export interface components {
        * Verdict
        * @enum {string}
        */
-      verdict: "build" | "change" | "use_existing" | "unsure";
-      /** Why */
-      why: string;
+      verdict: "exists" | "partly" | "none" | "unsure";
+      /** Needs */
+      needs: components["schemas"]["IdeaNeed"][];
       /** Answer */
       answer: string;
       /** Points */
@@ -6239,6 +6239,21 @@ export interface components {
     IdeaList: {
       /** Ideas */
       ideas: components["schemas"]["IdeaRow"][];
+    };
+    /**
+     * IdeaNeed
+     * @description One thing the plan must do, and whether something found does it.
+     */
+    IdeaNeed: {
+      /** Text */
+      text: string;
+      /**
+       * Covered
+       * @enum {string}
+       */
+      covered: "yes" | "no" | "silent";
+      /** Source */
+      source: number;
     };
     /**
      * IdeaPoint

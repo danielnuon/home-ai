@@ -21,7 +21,9 @@ from control_center.backends.errors import ConflictError, NotFoundError, Refused
 from control_center.contract import ideas as contract
 from control_center.contract.ideas import (
     IdeaCheckView,
+    IdeaCovered,
     IdeaList,
+    IdeaNeed,
     IdeaPoint,
     IdeaRole,
     IdeaSource,
@@ -45,7 +47,10 @@ def check_view(check: IdeaCheck, framed: str) -> IdeaCheckView:
     sites = [(urlsplit(url).hostname or "").removeprefix("www.") for url in check.urls]
     return IdeaCheckView(
         verdict=cast(IdeaVerdict, check.verdict),
-        why=check.why,
+        needs=[
+            IdeaNeed(text=n.text, covered=cast(IdeaCovered, n.covered), source=n.source)
+            for n in check.needs
+        ],
         answer=check.answers[-1] if check.answers else "",
         points=[IdeaPoint(text=text, source=source) for text, source in check.points],
         sources=[
@@ -260,4 +265,6 @@ class SessionIdeas:
             except DaemonRefused as refused:
                 sent = f" It searched for: {'; '.join(refused.sent)}." if refused.sent else ""
                 raise RefusedError(service.MESSAGES.get(refused.code, DOWN) + sent) from None
+            except Exception:  # noqa: BLE001 the local model stopped; its error may quote text
+                raise RefusedError("Spark couldn't finish the check. Try again.") from None
             return self._view(session)
