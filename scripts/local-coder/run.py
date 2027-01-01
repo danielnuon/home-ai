@@ -43,6 +43,8 @@ from minisweagent.environments.docker import DockerEnvironment
 from minisweagent.models.litellm_model import LitellmModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plan_check
+import work_plan
 from coach import Coach, add_note, checks_script, install_command
 from job_usage import latest_speed, usage_for_run
 from lead import give, keep, keep_originals, lead_file
@@ -437,6 +439,9 @@ def run_and_tidy(
     script = "" if args.review_model else checks_script(meta.get("checks") or [], allowed)
     agent.ruled = is_coding(args, meta) and coin()
     copied = agent.env.execute({"command": keep_originals(allowed)}) if allowed else {}
+    if work_plan.PLAN_CHECK in (meta.get("checks") or []):
+        for command in plan_check.install_commands():
+            agent.env.execute({"command": command})
     if script:
         agent.env.execute({"command": install_command(script)})
         agent.coach = Coach()

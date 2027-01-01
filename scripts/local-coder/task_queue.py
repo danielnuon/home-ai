@@ -98,6 +98,7 @@ import seeded_review
 import shim
 import spec_check
 import spec_size
+import split_work
 import verdict
 import verify_gates
 import weekly_numbers
@@ -144,6 +145,8 @@ LONG_MINUTES = 50
 EXPORT_REVIEW_CAP = 16_000
 """Longest review list exported, in characters; at most ``EXPORT_REVIEWS`` of them."""
 EXPORT_REVIEWS = 8
+PLAN_STEPS = {"-req": "requirements", "-plan": "plan", "-split": "split"}
+"""The planner's step, by the ending of its task's id."""
 SPLIT_NOTE = "needs a split or a rewrite: it hit its limit"
 """Prefix of the note on a task blocked by the limit rule; Brain and STATUS.md show it."""
 JOBS = ("code", "draft", "triage", "summarize", "review", "plan")
@@ -444,7 +447,9 @@ class Queue:
         task.update(title=spec_title(spec, task_id), work_item=item)
         give_room(task, spec)
         if task["job"] == "plan":
-            task["work_step"] = "requirements" if task_id.endswith("-req") else "plan"
+            task["work_step"] = next(
+                (step for end, step in PLAN_STEPS.items() if task_id.endswith(end)), "plan"
+            )
         found = spec_check.problems(spec, lambda _path: True)  # an earlier task may make the file
         if found:
             task.update(state="blocked", note=("spec check: " + "; ".join(found))[:300])
@@ -777,8 +782,9 @@ class Queue:
         if answer is None:
             return
         folder = self.root / work_items.FOLDER / task["work_item"]
+        step = "requirements" if task["work_step"] == "requirements" else "plan"
         try:
-            work_items.store_answer(folder, task["work_step"], answer)
+            work_items.store_answer(folder, step, answer)
         except OSError:
             outcome.update(ok=False, infra=True, note="the planner's answer could not be stored")
 
@@ -844,6 +850,9 @@ class Queue:
                 task.update(state="cancelled", note="the result could not be saved")
                 self.save(task, "cancelled", task["note"])
                 return True
+            else:
+                # Its own key: known-bug reviews stay out of the frontier comparison.
+                task["seed_review"] = record
         task.update(state="done" if outcome.get("ok") else "cancelled", note=note[:300])
         self.save(task, task["state"], task["note"])
         return True
@@ -2502,8 +2511,8 @@ def plan_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outc
         AttemptFailed: The queue did not make this task, the run failed, or its answer was
             refused. The reason of a refusal is only in ``feedback``, because Brain shows notes.
     """
-    step = task.get("work_step")
-    if not task.get("work_item") or step not in ("requirements", "plan"):
+    step = str(task.get("work_step"))
+    if not task.get("work_item") or step not in PLAN_STEPS.values():
         raise AttemptFailed("not a planner task the queue made", final=True)
     fetch = ["git", "-C", str(REPO), "fetch", "-q", "origin",
              "+refs/heads/main:refs/remotes/origin/main"]  # fmt: skip
@@ -2518,7 +2527,18 @@ def plan_attempt(task: Task, q: Queue, log: Path, brief: dict[str, Any]) -> Outc
     except OSError:
         raise AttemptFailed("the planner left no patch", infra=True) from None
     try:
-        answer = read_plan(step, patch, result["base"])
+        if step == "split":
+            answer = read_plan("plan", patch, result["base"])
+            folder = q.root / work_items.FOLDER / task["work_item"]
+            stem = task["id"].removesuffix("-split")
+            plan = work_items.slices(folder)
+            # A retried task may have passed while the split waited; its work must stand.
+            found = split_work.stuck(folder.name, plan, _by_id(q))
+            if found is None or found[0] != stem:
+                raise AttemptFailed("the task is not stuck any more; nothing to split", final=True)
+            answer["slices"] = split_work.joined(folder.name, plan, stem, answer["slices"])
+        else:
+            answer = read_plan(step, patch, result["base"])
     except ValueError as err:
         advice = f"Your file was refused: {err}. Fix that, check it, and submit again."
         raise AttemptFailed("the planner's answer was refused", feedback=advice) from None
@@ -3147,6 +3167,9 @@ def step_items(q: "Queue") -> None:
             q.save(task, "cancelled")
         switch = q.root / DECIDE
         act = switch.is_file() and not switch.is_symlink()
+        for folder in work_items.items(q.root):
+            for old, new in split_work.replaced(folder.name, work_items.slices(folder), _by_id(q)):
+                q.supersede(old, [new])
         passed: set[str] = set()
         try:
             by_id = _by_id(q)

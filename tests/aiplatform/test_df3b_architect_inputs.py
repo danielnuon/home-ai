@@ -27,7 +27,7 @@ def _fits_factory(max_len: int) -> callable:
 
 def _short_fits(spec: str) -> bool:
     """A fits callback that accepts only very short specs."""
-    return len(spec) <= 2200
+    return len(spec) <= 2600
 
 
 def _always_fits(spec: str) -> bool:
