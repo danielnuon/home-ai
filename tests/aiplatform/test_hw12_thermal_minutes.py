@@ -20,7 +20,9 @@ def _make_readings(thermal: str) -> Readings:
 def test_six_serious_ticks_at_20_s_gives_two_minutes() -> None:
     """Six 20-second serious ticks represent 2 minutes."""
     audit = RecordingAudit()
-    monitor = Monitor(audit, Heartbeat(lambda: None), MonitorConfig(heartbeat_enabled=lambda: None))
+    monitor = Monitor(
+        audit, Heartbeat(lambda: None), MonitorConfig(heartbeat_enabled=lambda: False)
+    )
     for i in range(6):
         now = T0 + timedelta(seconds=i * 20)
         monitor.tick(_make_readings("serious"), now)
@@ -36,7 +38,7 @@ def test_four_critical_ticks_at_15_s_gives_one_minute() -> None:
     monitor = Monitor(
         audit,
         Heartbeat(lambda: None),
-        MonitorConfig(heartbeat_enabled=lambda: None, interval_s=15.0),
+        MonitorConfig(heartbeat_enabled=lambda: False, interval_s=15.0),
     )
     for i in range(4):
         now = T0 + timedelta(seconds=i * 15)
@@ -49,7 +51,9 @@ def test_four_critical_ticks_at_15_s_gives_one_minute() -> None:
 def test_nominal_and_fair_add_zero() -> None:
     """Nominal and fair add zero."""
     audit = RecordingAudit()
-    monitor = Monitor(audit, Heartbeat(lambda: None), MonitorConfig(heartbeat_enabled=lambda: None))
+    monitor = Monitor(
+        audit, Heartbeat(lambda: None), MonitorConfig(heartbeat_enabled=lambda: False)
+    )
     for thermal in ("nominal", "fair"):
         monitor.tick(_make_readings(thermal), T0)
     day = T0.date().isoformat()
