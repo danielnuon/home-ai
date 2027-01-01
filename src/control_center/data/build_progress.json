@@ -526,7 +526,7 @@
         "title": "See the Mac mini’s hardware readings",
         "state": "waiting",
         "detail": "Check CPU, GPU and estimated memory use beside the local workers. System also shows swap, heat status and disk space. Confirm readings on this Mac.",
-        "evidence": "System · hw1–hw6",
+        "evidence": "System · hw1–hw12",
         "tasks": [
           "hw1a-cpu-share",
           "hw1b-unified-memory",
@@ -535,7 +535,20 @@
           "hw6a-hardware-units",
           "hw6e-hardware-panel",
           "hw6f-system-place",
-          "hw6g-job-glance"
+          "hw6g-job-glance",
+          "hw3a-watchdog-sample",
+          "hw3c-caller-clock",
+          "hw4a-sample-events",
+          "hw4d-lifespan-helper",
+          "hw5at-memory-inputs",
+          "hw5bt-gpu-inputs",
+          "hw5ct-swap-inputs",
+          "hw5dt-live-projection",
+          "hw7ct-watchdog-system",
+          "hw10et-mach-counters",
+          "hw11et-stamp-count",
+          "hw12a-thermal-minutes",
+          "hw12et-real-config"
         ]
       },
       {
@@ -1377,7 +1390,7 @@
         "title": "Report queue performance weekly",
         "state": "building",
         "detail": "Publish timings, results and known defects caught from the weekly sample.",
-        "evidence": "Phase 3 · wn1–wn4",
+        "evidence": "Phase 3 · wn1–wn6",
         "tasks": [
           "wn1-week-rows",
           "wn2-numbers",
@@ -1388,7 +1401,20 @@
           "wn4l-utc-samples",
           "wn4m-cut-without-line",
           "wn4p-close-in-finally",
-          "wn4qt-closed-once"
+          "wn4qt-closed-once",
+          "wn4b-reviewer-counts",
+          "wn4s-conflicting-counts",
+          "wn4tt-close-failure",
+          "wn5at-safe-report",
+          "wn5bt-folder-identity",
+          "wn5ct-keep-existing-links",
+          "wn5dt-staged-identity",
+          "wn6at-brake-collisions",
+          "wn6bt-brake-duplicate-key",
+          "wn6et-changed-commit",
+          "wn6gt-bind-fixture",
+          "wn6h-report-commit",
+          "wn6i-rate-types"
         ],
         "finish": "done"
       },
