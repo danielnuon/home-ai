@@ -9,7 +9,7 @@
  */
 import { Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useLocalQueue } from "../api/queries";
+import { useLocalQueue, useSystem } from "../api/queries";
 import type { LocalQueueOverview } from "../api/types";
 import { useOpen } from "../components/BuildGate";
 import { Page, Section } from "../components/Page";
@@ -32,6 +32,7 @@ import { ScheduledNow } from "./agents/ScheduledNow";
 import { Working } from "./agents/Working";
 import { ago, finished, upNext } from "./agents/words";
 import { Requests } from "./ideas/Requests";
+import { MiniHardware } from "./MiniHardware";
 
 const JUST_FINISHED = 5;
 const NEXT_UP = 3;
@@ -77,11 +78,13 @@ function Glance({ overview }: { overview: LocalQueueOverview }) {
   const next = upNext(tasks);
   const info = workersInfo(overview);
   const ideas = useOpen("/idea-chats");
+  const systemOpen = useOpen("/system");
   return (
     <>
       <JobsDeck tasks={tasks} workers={overview.workers} />
       {info && <p className="muted">{info}</p>}
       <Numbers overview={overview} />
+      {systemOpen && <HardwareGlance />}
       {ideas && <Requests limit={REQUESTS_SHOWN} quiet />}
       <div className="jobs-columns">
         <div>
@@ -115,6 +118,18 @@ function Glance({ overview }: { overview: LocalQueueOverview }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** Private component showing a hardware glance when the system page is open. */
+function HardwareGlance() {
+  const query = useSystem();
+  if (query.error) return null;
+  return (
+    <Link to="/system" className="mini-hw-link">
+      <MiniHardware sample={query.data?.hardware ?? null} compact />
+      <span>System details</span>
+    </Link>
   );
 }
 

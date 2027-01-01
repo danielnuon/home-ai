@@ -16,13 +16,14 @@ import json
 import os
 import re
 import tempfile
-from collections import Counter
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import diffcheck
+import directed
+import local_review
 import merge_policy
 import review_proof
 import seeded_review
@@ -342,6 +343,34 @@ def _record_merge(ledger: dict[str, Any], task: Task, sha: str, today: date) -> 
     )
 
 
+def _task_id(value: object) -> bool:
+    """Validate ancestor names before looking up their origin."""
+    return isinstance(value, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", value) is not None
+
+
+def _origins(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Include inactive tasks and split predecessors in the approval boundary."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = row.get("id")
+        if not isinstance(key, str) or not _task_id(key):
+            raise ValueError("invalid origin id")
+        if key in by_id:
+            raise ValueError(f"ambiguous reviews for {key}")
+        for field in ("depends_on", "replaced_by"):
+            links = row.get(field)
+            if links is not None and (not isinstance(links, list) or not all(map(_task_id, links))):
+                raise ValueError("invalid task ancestry")
+        origin = row.get("from_atlas")
+        if origin is not None and not isinstance(origin, bool):
+            raise ValueError("invalid task origin")
+        work = row.get("work_item")
+        if work is not None and (not isinstance(work, str) or not work or work.strip() != work):
+            raise ValueError("invalid work item")
+        by_id[key] = row
+    return by_id
+
+
 def _review_snapshot(path: Path) -> list[Task]:
     """Check the whole snapshot before a single approved row can cause a remote action."""
     status = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_fields)
@@ -350,13 +379,11 @@ def _review_snapshot(path: Path) -> list[Task]:
         raise ValueError("expected a list of tasks")
     tasks = ready(rows)
     _check_approvals(rows, tasks)
-    # Include rejected and inactive rows when detecting contradictory reviews.
-    counts = Counter(row["id"] for row in rows if isinstance(row.get("id"), str))
     for task in tasks:
         _check_review(task)
-        if counts[task.id] != 1:
-            raise ValueError(f"ambiguous reviews for {task.id}")
-    return tasks
+    by_id = _origins(rows)
+    verdicts = local_review._trusted_frontier(path.parent)
+    return [t for t in tasks if not directed.missing_check(by_id[t.id], by_id, verdicts)]
 
 
 def _check_approvals(rows: list[dict[str, Any]], tasks: list[Task]) -> None:

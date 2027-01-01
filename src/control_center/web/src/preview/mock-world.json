@@ -4446,7 +4446,7 @@
  },
  "fixtures": {
   "build_progress": {
-   "updated": "2026-12-31",
+   "updated": "2027-01-01",
    "focus": {
     "phase": "2",
     "slice": "2.1",
@@ -4943,7 +4943,7 @@
       "title": "See the Mac mini’s hardware readings",
       "state": "waiting",
       "detail": "Check CPU, GPU and estimated memory use beside the local workers. System also shows swap, heat status and disk space. Confirm readings on this Mac.",
-      "evidence": "System · hw1–hw6",
+      "evidence": "System · hw1–hw12",
       "activity": ""
      },
      {
@@ -5593,7 +5593,7 @@
       "title": "Report queue performance weekly",
       "state": "building",
       "detail": "Publish timings, results and known defects caught from the weekly sample.",
-      "evidence": "Phase 3 · wn1–wn4",
+      "evidence": "Phase 3 · wn1–wn6",
       "activity": ""
      },
      {

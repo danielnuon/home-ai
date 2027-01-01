@@ -14,6 +14,7 @@ from control_center.contract.common import Metric, Row, StatusLabel
 from control_center.contract.status import (
     BackupsOverview,
     MemoryZone,
+    MiniHardware,
     ModelsOverview,
     PaidFeature,
     PoolModeOption,
@@ -154,6 +155,22 @@ class MockStatusAggregator:
             drives=operations.DRIVES,
             model_time=operations.MODEL_TIME,
             health_check=self._world.ops.health_check,
+            hardware=None
+            if self._world.live
+            else MiniHardware(
+                sampled_at=self.sampled_at(),
+                simulated=True,
+                core_count=18,
+                cpu_percent=27.5,
+                gpu_percent=42,
+                memory_used_bytes=36 * 2**30,
+                memory_total_bytes=64 * 2**30,
+                swap_used_bytes=320 * 2**20,
+                disk_free_bytes=120 * 2**30,
+                disk_total_bytes=460 * 2**30,
+                pressure=level,
+                thermal="nominal",
+            ),
         )
 
     def services(self) -> ServicesOverview:

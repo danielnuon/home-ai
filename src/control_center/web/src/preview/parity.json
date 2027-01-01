@@ -4177,6 +4177,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "normal",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": null,
     "lanes": [
      {
@@ -30102,6 +30116,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "normal",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": null,
     "lanes": [
      {
@@ -30956,6 +30984,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "normal",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": null,
     "lanes": [
      {
@@ -31368,6 +31410,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "normal",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": {
      "at": "2026-10-25T16:00:09Z",
      "rows": [
@@ -31876,6 +31932,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "normal",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": {
      "at": "2026-10-25T16:00:09Z",
      "rows": [
@@ -32403,6 +32473,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "normal",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": {
      "at": "2026-10-25T16:00:09Z",
      "rows": [
@@ -32878,6 +32962,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "warning",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": {
      "at": "2026-10-25T16:00:09Z",
      "rows": [
@@ -33399,6 +33497,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "critical",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": {
      "at": "2026-10-25T16:00:09Z",
      "rows": [
@@ -34278,6 +34390,20 @@
       "used_pct": 22.0
      }
     ],
+    "hardware": {
+     "core_count": 18,
+     "cpu_percent": 27.5,
+     "disk_free_bytes": 128849018880,
+     "disk_total_bytes": 493921239040,
+     "gpu_percent": 42.0,
+     "memory_total_bytes": 68719476736,
+     "memory_used_bytes": 38654705664,
+     "pressure": "normal",
+     "sampled_at": "2026-10-25T16:00:00Z",
+     "simulated": true,
+     "swap_used_bytes": 335544320,
+     "thermal": "nominal"
+    },
     "health_check": {
      "at": "2026-10-25T16:00:09Z",
      "rows": [

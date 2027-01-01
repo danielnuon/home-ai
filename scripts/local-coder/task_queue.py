@@ -80,6 +80,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attention
 import build_evidence
 import diffcheck
+import directed
 import export_privacy
 import host_stats
 import job_requests
@@ -614,6 +615,9 @@ class Queue:
         """Mark a task running for a new attempt."""
         task.update(state="running", attempts=task["attempts"] + 1, started=now(), pid=None)
         task["worker"] = worker
+        by_id = {t["id"]: t for t in self.tasks()}
+        by_id[task["id"]] = {**task, "from_atlas": False}  # a new branch is judged anew
+        task["from_atlas"] = directed.directed(task["id"], by_id)
         self.save(task, "claimed", f"attempt {task['attempts']}")
         return task
 
@@ -1125,6 +1129,8 @@ def render_status(
     needs = [t for t in tasks if t["state"] in ("review", "blocked")]
     for t in needs:
         what = f"review branch `{t['branch']}`" if t["state"] == "review" else t["note"]
+        if t["state"] == "review" and directed.directed(t["id"], by_id):
+            what += " (asked for through Atlas: it can't merge without your verdict)"
         what = " ".join(str(what).split())
         lines.append(f"- `{t['id']}` {t['state']}: {what}")
     if not needs:
@@ -2763,15 +2769,17 @@ def supervise(  # noqa: PLR0913 (each hook is its own switch)
                 _log_occupancy(q, len(running), ready)
             workers = _live_count(q, workers, count)
             running_tasks = [q.load(i) for i in running]
+            by_id = _by_id(q) if ready else {}
             if phase == "restart":
                 to_claim = drain_fill(
-                    ready,
+                    [t for t in ready if not directed.directed(t["id"], by_id)],
                     running_tasks,
                     workers - len(running),
                     datetime.datetime.now(datetime.UTC),
                 )
             else:
-                to_claim = choose(ready, running_tasks, workers - len(running))
+                free = workers - len(running)
+                to_claim = directed.pick(ready, running_tasks, free, workers, by_id, choose)
             for task in to_claim:
                 # Drop ids no longer in running
                 slots = {tid: w for tid, w in slots.items() if tid in running}
@@ -2939,9 +2947,8 @@ def _poll_update(
 
 
 def _frontier(q: "Queue") -> dict[str, dict[str, Any]]:
-    """The frontier verdicts in the queue folder; a missing file counts as empty."""
-    path = q.root / local_review.FRONTIER_FILE
-    text = path.read_text(errors="replace") if path.is_file() else ""
+    """Read historical examples for advisory comparisons only, never for authorization."""
+    text = local_review._verdict_bytes(q.root).decode("utf-8", errors="replace")
     return local_review.frontier_records(text)[0]
 
 
@@ -3107,6 +3114,18 @@ def plan_work(q: "Queue") -> None:
     plan_reviews(q)
 
 
+def _withdraw_expired(q: "Queue", by_id: dict[str, Task], act: bool) -> None:
+    """Recheck old approvals even when the planner has no new work to advance."""
+    verdicts = local_review._trusted_frontier(q.root)
+    for task in by_id.values():
+        if task["state"] != "review" or not task.get("review"):
+            continue
+        off = not act and task.get("work_item")
+        if off or (task["review"] == "approve" and directed.missing_check(task, by_id, verdicts)):
+            task.pop("review", None)
+            q.save(task, "approval withdrawn")
+
+
 def step_items(q: "Queue") -> None:
     """Take every work item one step further; ``work_items`` holds the rules.
 
@@ -3130,13 +3149,27 @@ def step_items(q: "Queue") -> None:
         act = switch.is_file() and not switch.is_symlink()
         passed: set[str] = set()
         try:
-            current = work_items.advance(q.root, _by_id(q), act, now(), q.add_work)
-            if act and switch.is_file() and not switch.is_symlink():
-                passed.update(current)
+            by_id = _by_id(q)
+            _withdraw_expired(q, by_id, act)
+            current = work_items.advance(q.root, by_id, act, now(), q.add_work)
+            if act and current:
+                passed = _checked_items(q, current, switch)
         finally:
             _sync_approvals(q, passed)
     except Exception as err:  # noqa: BLE001 (one item must not stop the queue)
         q.log(f"moving the work items on failed: {type(err).__name__}")
+
+
+def _checked_items(q: Queue, current: Collection[str], switch: Path) -> set[str]:
+    """Recheck the current ancestry and the switch after the planner has finished."""
+    by_id = _by_id(q)
+    verdicts = local_review._trusted_frontier(q.root)
+    checked = {
+        key
+        for key in current
+        if key in by_id and not directed.missing_check(by_id[key], by_id, verdicts)
+    }
+    return checked if switch.is_file() and not switch.is_symlink() else set()
 
 
 def _sync_approvals(q: Queue, passed: set[str]) -> None:

@@ -208,6 +208,9 @@ Use finish set to done only for a verified code deliverable, otherwise leave the
 verify until a person checks the real outcome and updates the plan. References to a release
 snapshot need to remain valid.
 
+The low-risk factory milestone tracks recovery checks and still needs a live trial.
+Ten unaided merges, refusing a broken change and reverting a forced failure must all be verified.
+
 Codex and Claude send review findings back to the mini for bounded fixes and regression
 tests. Keep the original task open and record each follow-up id in the private handoff.
 See the [review and rework procedure](../scripts/local-coder/README.md#review-and-rework)
@@ -389,10 +392,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   step waits for the release with the fix.
 - **Atlas sees and directs the build** (decision 269, spec v2 §19): reading is written (ad1 to ad3):
   Atlas answers from the queue's report, the factory requests and the plan. Not yet tried in the
-  installed Brain. Sending is not possible yet. Its rules come first (ad9a to ad11): work sent through
-  Atlas uses one worker at most and merges only with a verdict from Claude or Codex for the exact
-  commit. ad9a, which decides what counts as such work and whether it may merge
-  (`scripts/local-coder/directed.py`), is written but not connected. The cards' text and storage are
+  installed Brain. Sending still needs the remaining tools and approval card. The queue gives
+  work sent through Atlas at most one worker and gives ordinary work first choice (ad9a to
+  ad11, `scripts/local-coder/directed.py`). The queue and integrator both require Claude or
+  Codex to approve the exact commit, even after a split. The cards' text and storage are
   written too (ad4a, ad4b, `pipeline_engine/build_orders.py`); the tool, routes and service follow
   (ad5 to ad7b): Atlas proposes, and only the Owner's tap sends. Last comes the card in chat (ad8a,
   ad8b), whose picture the Owner approved.
@@ -461,8 +464,12 @@ answers "not built, and no phase of the plan builds it yet". Scheduling one move
 `no_phase`.
 
 - Approvals: allowing a recipient from a card; showing a card's stored message.
-- System: running a health check, ending pool mode; memory zones, lanes, CPU shares and the
-  model-time floor are not measured.
+- System: running a health check, ending pool mode. The hardware card on System and the compact
+  Jobs view are ready for the Mac mini's watchdog sample, and say "Hardware readings unavailable"
+  until the watchdog change that takes it is merged. Overall CPU is measured between two samples.
+  GPU is device utilization when available. Unified memory is an estimate from active, wired and
+  compressed pages. Missing readings stay unknown and readings more than 90 seconds old are
+  hidden. Memory zones, lanes, CPU shares and the model-time floor are not measured.
 - Services: the service log viewer (v1 R-53).
 - Backups: pruning and restore requests from Brain (v1 R-53).
 - Security: audit export, signing out a device.
