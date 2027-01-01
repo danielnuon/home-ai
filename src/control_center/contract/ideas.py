@@ -35,25 +35,11 @@ class IdeaTurnView(ContractModel):
     text: str
 
 
-IdeaVerdict = Literal["exists", "partly", "none", "unsure"]
-IdeaCovered = Literal["yes", "no", "silent"]
-
-
 class IdeaPoint(ContractModel):
     """One thing found on the web, with the number of its source."""
 
     text: str
     source: int = Field(ge=1)
-
-
-class IdeaNeed(ContractModel):
-    """One thing the plan must do, and whether something found does it."""
-
-    text: str
-    covered: IdeaCovered
-    """Silent when no page says."""
-    source: int = Field(ge=0)
-    """The number of the source, 0 when silent."""
 
 
 class IdeaSource(ContractModel):
@@ -65,13 +51,11 @@ class IdeaSource(ContractModel):
 
 
 class IdeaCheckView(ContractModel):
-    """What the web says about an idea, and what of the plan exists already.
+    """What the web says about an idea. The Owner judges it: the local model can't yet (§24.3).
 
     For the Owner's eyes only: none of it goes into the plan or the request.
     """
 
-    verdict: IdeaVerdict
-    needs: list[IdeaNeed]
     answer: str
     """The reader's last short answer."""
     points: list[IdeaPoint]

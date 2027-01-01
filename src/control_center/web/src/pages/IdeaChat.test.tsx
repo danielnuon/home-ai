@@ -311,14 +311,9 @@ test("a page title is the first sentence, cut at a word", () => {
   expect(shortTitle("x".repeat(60))).toHaveLength(49);
 });
 
-test("a web check shows the verdict, the sources and what was searched, and says it stays out", async () => {
+test("a web check shows what was found, the sources and what was searched, and says it stays out", async () => {
   let now = framed;
   const checked = {
-    verdict: "partly" as const,
-    needs: [
-      { text: "Reminds you", covered: "yes" as const, source: 1 },
-      { text: "A line in the brief", covered: "silent" as const, source: 0 },
-    ],
     answer: "One app does it.",
     points: [{ text: "Fernly costs 3 dollars. **https://bad.example**", source: 1 }],
     sources: [{ number: 1, site: "fernly.example", url: "https://fernly.example/" }],
@@ -332,12 +327,7 @@ test("a web check shows the verdict, the sources and what was searched, and says
   });
   expect(await screen.findByText(/leave this Mac/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Check it on the web" }));
-  expect(await screen.findByText("Something does part of this")).toBeInTheDocument();
-  const needs = within(screen.getByRole("list", { name: "What your plan needs" }));
-  expect(needs.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "Reminds youFound [1]",
-    "A line in the briefNot mentioned",
-  ]);
+  expect(await screen.findByText("What exists already")).toBeInTheDocument();
   const card = within(screen.getByRole("region", { name: "Web check" }));
   // A stranger's markup stays text: the only link is the source.
   expect(card.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
@@ -350,8 +340,6 @@ test("a web check shows the verdict, the sources and what was searched, and says
 
 test("a check from before the last change says so", async () => {
   const check = {
-    verdict: "unsure" as const,
-    needs: [],
     answer: "",
     points: [],
     sources: [],

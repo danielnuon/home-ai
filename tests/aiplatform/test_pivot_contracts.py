@@ -40,7 +40,7 @@ MODULE_CONTRACTS = {
     "aiplatform.inference.mlx_batch": "0b220a5d59062478",
     "aiplatform.jobs.idea_chat": "511b4703bde9de64",
     "aiplatform.jobs.idea_sessions": "37ae00823ada482a",
-    "control_center.backends.mock.ideas": "38d0327a34601a3a",
+    "control_center.backends.mock.ideas": "8c953f8efe05b941",
     "control_center.backends.outbox": "92bad6839860b378",
     "control_center.backends.job_outbox": "7919419d0af442e4",
     "control_center.backends.ideas": "2fd58eb99c3302f7",

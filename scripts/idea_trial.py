@@ -16,7 +16,6 @@ import argparse
 import sys
 import tempfile
 import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +25,10 @@ from aiplatform.inference.ledger import Ledger
 from aiplatform.inference.router import Router
 from aiplatform.inference.service import PORT
 from aiplatform.jobs.idea_ask import router_ask
-from aiplatform.jobs.idea_check import compare_messages, parse_needs
 from aiplatform.pipeline_engine.lead_web import READER_ROLE, WRITER_ROLE
 from aiplatform.pipeline_engine.local import WEB_ROLES
 from aiplatform.pipeline_engine.standin import LEAD_ROLES
-from aiplatform.web_lookup.reading import Point
-from aiplatform.web_lookup.rounds import Found, Rounds
+from aiplatform.web_lookup.rounds import Rounds
 from control_center.backends.errors import BackendError
 from control_center.backends.ideas import SessionIdeas
 from control_center.backends.live_ideas import live_ideas
@@ -145,81 +142,12 @@ def run_one(ideas: SessionIdeas, idea: str, answers: tuple[str, ...], change: st
         start = time.monotonic()
         check = ideas.check(view.id).check
         if check is not None:
-            needs = "\n".join(f"{n.covered} [{n.source}] {n.text}" for n in check.needs)
-            _say(f"web check: {check.verdict}", f"{needs}\n{check.points}", start)
+            found = "\n".join(f"[{point.source}] {point.text}" for point in check.points)
+            _say("web check", found or check.answer, start)
         return ideas.confirm(view.id).state == "confirmed"
     except BackendError as exc:
         sys.stdout.write(f"\nstopped: {exc.reason}\n")
         return False
-
-
-COMPARISONS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
-    (
-        "Build a list of six house plants with the days between waterings. Show the plants that "
-        "are due as a line in the morning brief, and let the Owner tap one as watered.",
-        ("Fernly reminds people to water each plant. It costs 3 dollars a month.",
-         "Users complain that Fernly asks for an account."),
-        ("partly",),
-    ),
-    (
-        "Build a page with the books to read: title, author, a tick when read and the date "
-        "finished. No recommendations.",
-        ("Pagemark keeps a list of books to read and is free with ads.",),
-        ("partly",),
-    ),
-    (
-        "Build a page where the Owner picks a photo of a cookbook page and gets its English text "
-        "to copy. It works on the phone.",
-        ("Textlift copies the text out of any photo on a phone. It is free, comes with the phone "
-         "and works offline, in English and nine other languages.",),
-        ("exists",),
-    ),
-    (
-        "Build a list of what is in the kitchen. The Owner adds an item, removes it when it is "
-        "used up, and sees the list on the phone while shopping.",
-        ("Shelfie is a phone app that lists what is in a home. People add an item, and remove it "
-         "when it is used up. It is free.",),
-        ("exists",),
-    ),
-    (
-        "Build a tool that lists the log files older than 180 days and deletes them only after "
-        "the Owner approves the list.",
-        ("Fernly reminds people to water each plant.", "Pagemark keeps a list of books to read."),
-        ("none",),
-    ),
-    (
-        "Build a timer that plays a bell every 25 minutes and counts the finished rounds of the "
-        "day.",
-        ("Tomatick plays a bell every 25 minutes. It doesn't count the rounds.",),
-        ("partly",),
-    ),
-)  # fmt: skip
-"""A plan, the points found, and the right verdicts; each point has a source of its own."""
-
-
-def compare_all(ask: Callable[[list[dict[str, str]]], str], times: int) -> int:
-    """Run only the comparison, on fixed plans and points.
-
-    Args:
-        ask: The model call.
-        times: How often each is asked; a changed plan title makes each ask a different one.
-
-    Returns:
-        How many verdicts were wrong.
-    """
-    wrong = 0
-    for plan, texts, right in COMPARISONS:
-        points = tuple(Point(text, n) for n, text in enumerate(texts, start=1))
-        found = Found(("q",), tuple(f"https://{n}.example/" for n in range(len(texts))), (), points)
-        for turn in range(times):
-            framed = f"## Plan {'abcdefgh'[turn % 8]}\n\n{plan}"
-            verdict, needs = parse_needs(ask(compare_messages(framed, found)), framed, found)
-            wrong += verdict not in right
-            mark = "ok   " if verdict in right else "WRONG"
-            sys.stdout.write(f"\n{mark} {verdict}, wanted {' or '.join(right)}: {plan[:60]}\n")
-            sys.stdout.writelines(f"  {n.covered} [{n.source}] {n.text}\n" for n in needs)
-    sys.stdout.write(f"\n{wrong} of {len(COMPARISONS) * times} wrong\n")
-    return wrong
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -228,12 +156,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--lock", type=Path, default=Path("/etc/aiplatform/models.lock"))
     parser.add_argument("--port", type=int, default=PORT)
-    parser.add_argument("--compare", type=int, default=0, help="only the comparison, this often")
     args = parser.parse_args(argv)
     worker = RemoteWorker(lockfile.load(args.lock), args.token_file.read_text().strip(), args.port)
     router = Router(worker, Ledger(":memory:"), LEAD_ROLES | WEB_ROLES)
-    if args.compare:
-        return 1 if compare_all(router_ask(router), args.compare) else 0
     rounds = Rounds(router_ask(router, WRITER_ROLE), router_ask(router, READER_ROLE), _web)
     with tempfile.TemporaryDirectory(prefix="idea-trial-") as folder:
         outbox = Path(folder) / "outbox"

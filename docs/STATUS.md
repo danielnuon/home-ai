@@ -332,8 +332,8 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   PR 301, on every page. They are above the bar again.
 - **Spark** (decision 276, spec v2 §24): speaks in chat from its own persona file and may look things
   up on the web there, under the same rules as Atlas. A written-down idea has "Check it on the web":
-  what exists, what it costs, and whether to go on. What it finds is only shown, never put in the
-  plan. Searches that the local model words loosely are now read, for Atlas too. Left: install it,
+  what exists and what it costs, for the Owner to judge. What it finds is only shown, never put in
+  the plan. Searches that the local model words loosely are now read, for Atlas too. Left: install it,
   then one live lookup by Spark and one live check.
 - **Files in chat** (decision 273, spec v2 §21): PDF, text, Markdown and CSV files attached to a
   message, read by a model call without tools. Taking the text out (`af1`), the reader (`af2`) and

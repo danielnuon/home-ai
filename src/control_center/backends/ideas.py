@@ -21,15 +21,12 @@ from control_center.backends.errors import ConflictError, NotFoundError, Refused
 from control_center.contract import ideas as contract
 from control_center.contract.ideas import (
     IdeaCheckView,
-    IdeaCovered,
     IdeaList,
-    IdeaNeed,
     IdeaPoint,
     IdeaRole,
     IdeaSource,
     IdeaState,
     IdeaTurnView,
-    IdeaVerdict,
     IdeaView,
 )
 
@@ -46,11 +43,6 @@ def check_view(check: IdeaCheck, framed: str) -> IdeaCheckView:
     """
     sites = [(urlsplit(url).hostname or "").removeprefix("www.") for url in check.urls]
     return IdeaCheckView(
-        verdict=cast(IdeaVerdict, check.verdict),
-        needs=[
-            IdeaNeed(text=n.text, covered=cast(IdeaCovered, n.covered), source=n.source)
-            for n in check.needs
-        ],
         answer=check.answers[-1] if check.answers else "",
         points=[IdeaPoint(text=text, source=source) for text, source in check.points],
         sources=[

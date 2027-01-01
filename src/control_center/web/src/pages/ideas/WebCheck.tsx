@@ -1,5 +1,5 @@
 /**
- * @file "Check it on the web": what exists already, set beside what the plan needs. Strangers wrote
+ * @file "Check it on the web": what exists already, for the Owner to judge. Strangers wrote
  * the pages, so their words show as plain text and never join the plan; to use something, the
  * Owner says so in their own words.
  */
@@ -9,31 +9,6 @@ import { send } from "../../api/client";
 import type { IdeaCheckView, IdeaView } from "../../api/types";
 import { SparkSays } from "./Talk";
 import { ideaLink } from "./words";
-
-const VERDICT: Record<IdeaCheckView["verdict"], string> = {
-  exists: "Something already does this",
-  partly: "Something does part of this",
-  none: "Nothing found does this",
-  unsure: "The web doesn't settle it",
-};
-
-/** What the plan needs, and which page says that something does it. */
-function Needs({ check }: { check: IdeaCheckView }) {
-  const said = { yes: "Found", no: "Missing", silent: "Not mentioned" };
-  return (
-    <ul className="idea-needs" aria-label="What your plan needs">
-      {check.needs.map((need, i) => (
-        <li key={i}>
-          <span>{need.text}</span>
-          <span className={need.covered === "yes" ? undefined : "muted"}>
-            {said[need.covered]}
-            {need.source > 0 && ` [${need.source}]`}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /** What was found, each point with the number of its source. */
 function Found({ check }: { check: IdeaCheckView }) {
@@ -76,17 +51,16 @@ export function WebCheck({ idea }: { idea: IdeaView }) {
   return (
     <section className="card idea-form" aria-label="Web check">
       <SparkSays
-        title={check ? VERDICT[check.verdict] : "Does this exist already?"}
+        title={check ? "What exists already" : "Does this exist already?"}
         line={
           check
             ? check.earlier_plan
               ? "From before your last change"
-              : "What the web says about it"
+              : "From the web, for you to judge"
             : "Spark looks for tools, prices and complaints"
         }
         busy={action.busy}
       />
-      {check && check.needs.length > 0 && <Needs check={check} />}
       {check && <Found check={check} />}
       <button type="button" className="btn" disabled={action.busy} onClick={run}>
         <Globe size={16} aria-hidden="true" />

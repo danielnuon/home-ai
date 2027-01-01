@@ -97,5 +97,5 @@ def live_ideas(
             request,
             lambda: datetime.now(UTC),
         ),
-        IdeaChecks(data_dir / CHECKS_FOLDER, rounds, ask, date.today) if rounds else None,
+        IdeaChecks(data_dir / CHECKS_FOLDER, rounds, date.today) if rounds else None,
     )

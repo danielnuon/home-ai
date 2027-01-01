@@ -11,7 +11,6 @@ from control_center.contract.ideas import (
     IDEAS_SHOWN,
     IdeaCheckView,
     IdeaList,
-    IdeaNeed,
     IdeaPoint,
     IdeaRow,
     IdeaSource,
@@ -27,12 +26,6 @@ MOCK_FRAMED = (
 )
 """The canned framed body."""
 MOCK_CHECK = IdeaCheckView(
-    verdict="partly",
-    needs=[
-        IdeaNeed(text="Keeps a list of what is at home", covered="yes", source=1),
-        IdeaNeed(text="Shows the list by shelf", covered="no", source=2),
-        IdeaNeed(text="Opens in Brain", covered="silent", source=0),
-    ],
     answer="Two made-up tools keep such a list.",
     points=[
         IdeaPoint(text="Made-up Pantry is free for one home.", source=1),
