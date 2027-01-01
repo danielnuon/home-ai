@@ -6,7 +6,7 @@ priority: 30
 steps: 80
 minutes: 50
 data_class: public
-depends_on: [ad5at-outside-proof, ad4bf-one-card]
+depends_on: [ad5ct-mark-gaps, ad4bf-one-card]
 allowed_paths:
   - src/aiplatform/pipeline_engine/tools.py
   - src/aiplatform/pipeline_engine/standin.py
