@@ -11,6 +11,8 @@ from typing import Any
 from aiplatform.pipeline_engine.store import Turn
 
 WORDS: dict[str, tuple[str, str]] = {
+    "calc.run": ("Working it out", "Worked it out"),
+    "chats.search": ("Searching your chats", "Searched your chats"),
     "cost.status": ("Checking the spend", "Checked the spend"),
     "directory.profile": ("Looking someone up", "Looked someone up"),
     "directory.search": ("Looking through the team", "Looked through the team"),
@@ -18,7 +20,8 @@ WORDS: dict[str, tuple[str, str]] = {
     "notes.list": ("Looking through your notes", "Looked through your notes"),
     "notes.read": ("Reading a note", "Read a note"),
     "notes.search": ("Searching your notes", "Searched your notes"),
-    "pipeline.status": ("Checking your chats", "Checked your chats"),
+    "pipeline.start": ("Starting a build", "Started a build"),
+    "pipeline.status": ("Checking the build", "Checked the build"),
     "platform.describe": ("Checking how this is set up", "Checked how this is set up"),
     "platform.status": ("Checking the Mac", "Checked the Mac"),
     "web.lookup": ("Looking on the web", "Looked on the web"),
@@ -28,7 +31,7 @@ WORDS: dict[str, tuple[str, str]] = {
 """Tool name to what it says while it runs and once it has ended."""
 OTHER = ("Using a tool", "Used a tool")
 """For a tool that is not in :data:`WORDS`. Its name is not shown: the model may have made it up."""
-CHANGES = frozenset({"work.propose_resolution"})
+CHANGES = frozenset({"work.propose_resolution", "pipeline.start"})
 """The tools that do more than look. A tool that is not in :data:`WORDS` counts as one too."""
 COUNTED = {"directory.search": "employees", "work.status": "threads", "pipeline.status": "threads"}
 """Tools whose result is a list worth counting, and the key it stands under."""

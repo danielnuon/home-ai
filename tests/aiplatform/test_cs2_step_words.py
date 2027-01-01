@@ -6,7 +6,7 @@ from typing import Any
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aiplatform.pipeline_engine.steps import OTHER, WORDS, counted, step_view
+from aiplatform.pipeline_engine.steps import CHANGES, OTHER, WORDS, counted, step_view
 from aiplatform.pipeline_engine.store import Turn
 from control_center.contract.today import ChatStep
 
@@ -146,11 +146,11 @@ class TestStepView:
                 assert "exec.run" not in val
 
     def test_look_values(self) -> None:
-        """work.propose_resolution has look=False; all others True."""
+        """Tools in CHANGES have look=False; all others True."""
         for tool_name in WORDS:
             turn = _turn(tool=tool_name, state="done")
             view = step_view(turn)
-            if tool_name == "work.propose_resolution":
+            if tool_name in CHANGES:
                 assert view["look"] is False
             else:
                 assert view["look"] is True
