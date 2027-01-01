@@ -42,7 +42,7 @@ def _make_text(records: list[str]) -> str:
 class TestShaConflictSameOutcomesDifferentCommits:
     """Test sha conflict when caught values match but sha differs."""
 
-    def test_sha_conflict_first_order(self):
+    def test_sha_conflict_first_order(self) -> None:
         """Same (day, seed, caught) but different sha triggers conflict."""
         rows = [
             _record("2025-01-01", "seedA", "modelX", True, "abc123"),
@@ -57,7 +57,7 @@ class TestShaConflictSameOutcomesDifferentCommits:
         assert result["enough"] is False
         assert result["unreadable"] == 1
 
-    def test_sha_conflict_second_order(self):
+    def test_sha_conflict_second_order(self) -> None:
         """Same (day, seed, caught) but different sha in reverse order."""
         rows = [
             _record("2025-01-01", "seedA", "modelX", True, "def456"),
@@ -76,7 +76,7 @@ class TestShaConflictSameOutcomesDifferentCommits:
 class TestShaConflictThirdRepeat:
     """Test that a third repeat with sha conflict still adds 1."""
 
-    def test_three_repeats_sha_conflict(self):
+    def test_three_repeats_sha_conflict(self) -> None:
         """Same (day, seed) with two shas repeated adds 1 conflict."""
         rows = [
             _record("2025-01-01", "seedA", "modelX", True, "abc123"),
@@ -96,7 +96,7 @@ class TestShaConflictThirdRepeat:
 class TestNoneVsTextSha:
     """Test sha conflict when one row has None sha and another has text."""
 
-    def test_none_vs_text_sha_conflict(self):
+    def test_none_vs_text_sha_conflict(self) -> None:
         """None sha versus text sha triggers conflict."""
         rows = [
             _record("2025-01-01", "seedA", "modelX", True, "abc123"),
@@ -115,7 +115,7 @@ class TestNoneVsTextSha:
 class TestUnchangedCopiesNoConflict:
     """Test that identical copies produce no conflict."""
 
-    def test_identical_copies_no_sha_conflict(self):
+    def test_identical_copies_no_sha_conflict(self) -> None:
         """Same (day, seed, caught, sha) repeated counts once, no conflict."""
         rows = [
             _record("2025-01-01", "seedA", "modelX", True, "abc123"),
@@ -135,7 +135,7 @@ class TestUnchangedCopiesNoConflict:
 class TestCutoffDayControl:
     """Test that cutoff date excludes sha conflicts on/after end."""
 
-    def test_cutoff_excludes_sha_conflict(self):
+    def test_cutoff_excludes_sha_conflict(self) -> None:
         """Sha conflict on the end date is excluded; only pre-end rows count."""
         rows = [
             _record("2025-01-01", "seedA", "modelX", True, "abc123"),

@@ -21,7 +21,7 @@ def _has_conflicting_counts(text: str, end: datetime.date, model: str | None) ->
 
     Returns the count of conflicting pairs.
     """
-    pairs: dict[tuple[str, str], tuple[set[bool], set]] = {}
+    pairs: dict[tuple[str, str], tuple[set[bool], set[str | None]]] = {}
     for line in text.split("\n"):
         if not line.strip():
             continue
