@@ -245,9 +245,11 @@ on this Mac. The four-worker reference stays in use during the pass-rate check a
 five-worker trial underperformed. Automatic allocation is off. See the proposal in
 [ADR 0002](architecture/adr/0002-dynamic-agent-slots.md).
 
-`slot_metrics.py` and `agent_slots.py` can now compare measured trial windows and give advice offline (ac2 to ac4). The connection to the supervisor is still pending and the manual setting stays at four workers.
-`task_queue.py` passes its own type check (ty1). `make lint` does not type-check `scripts/`, so a
-spec that edits that file carries the `mypy` check itself.
+`slot_metrics.py` and `agent_slots.py` give offline advice; `slot_summary.py` and `slot_report.py`
+name the explicit workload match, a fresh trial, and the four-worker manual setting.
+The offline report recommends a worker count and changes nothing.
+`task_queue.py` passes its own type check (ty1). `make lint` now type-checks top-level Python
+files in `scripts/local-coder` except `run.py`. Queue specs still include focused mypy checks.
 
 Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds the submitted copies.
 
