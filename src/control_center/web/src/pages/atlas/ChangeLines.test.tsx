@@ -30,7 +30,7 @@ describe("ChangeLines", () => {
     render(<ChangeLines note={note} />);
     const paragraphs = screen.getAllByText("hello");
     expect(paragraphs).toHaveLength(4);
-    const emptyP = screen.queryAllByText("\u00A0");
+    const emptyP = screen.queryAllByText("\u00A0", { normalizer: (text) => text });
     expect(emptyP).toHaveLength(2);
   });
 
@@ -55,9 +55,8 @@ describe("ChangeLines", () => {
       added: ["new"],
     });
     render(<ChangeLines note={note} />);
-    const inNotes = screen.getByText("in: Notes");
-    const inProjects = screen.getByText("in: Projects");
-    expect(inProjects.parentElement?.querySelector(".at-after")).not.toBeNull();
+    expect(screen.getByText("in: Notes")).toBeInTheDocument();
+    expect(screen.getByText("in: Projects").closest(".at-after")).not.toBeNull();
   });
 
   it("uses custom labels Before and What Atlas changed", () => {
@@ -109,9 +108,9 @@ describe("ChangeLines", () => {
       change: "removed",
       removed: ["gone forever"],
     });
-    render(<ChangeLines note={note} />);
+    const { container } = render(<ChangeLines note={note} />);
     expect(screen.getByText("Now")).toBeInTheDocument();
     expect(screen.queryByText("After")).not.toBeInTheDocument();
-    expect(screen.queryByClassName("at-after")).not.toBeInTheDocument();
+    expect(container.querySelector(".at-after")).toBeNull();
   });
 });
