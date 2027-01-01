@@ -111,6 +111,7 @@ from control_center.contract.shell import (
     DocChangeRequested,
     DocPage,
     GuideAnswer,
+    GuidePage,
     GuideQuestion,
     LibraryAnswer,
     LibraryOverview,
@@ -720,8 +721,11 @@ class PipelineEngine(Protocol):
         """Search cases, documents, contacts, employees and audit events."""
         ...
 
-    def guide_ask(self, question: GuideQuestion) -> GuideAnswer:
-        """Wayfinder's read-only answer about the page on screen (spec 14.8)."""
+    def guide_ask(self, question: GuideQuestion, facts: GuidePage | None = None) -> GuideAnswer:
+        """Wayfinder's read-only answer about the page on screen (spec 14.8).
+
+        `facts` is what is true about the page now.
+        """
         ...
 
     def doc_page(self, doc_id: str) -> DocPage:

@@ -28,19 +28,24 @@ from control_center.routes import BackendsDep, StepUp
 router = APIRouter()
 
 
+def _facts(request: Request, backends: BackendsDep, path: str) -> GuidePage:
+    """Compute the page facts for the given path."""
+    live = request.app.state.config.data == "live"
+    return guide_page(path, request.app.state.page_states if live else None, backends)
+
+
 @router.get("/guide/page")
 def guide_page_facts(
     request: Request, backends: BackendsDep, path: Annotated[str, Query(max_length=200)] = "/"
 ) -> GuidePage:
     """What the page on screen is for, whether it is built, and what waits for the Owner there."""
-    live = request.app.state.config.data == "live"
-    return guide_page(path, request.app.state.page_states if live else None, backends)
+    return _facts(request, backends, path)
 
 
 @router.post("/guide/ask")
-def guide_ask(body: GuideQuestion, backends: BackendsDep) -> GuideAnswer:
+def guide_ask(request: Request, body: GuideQuestion, backends: BackendsDep) -> GuideAnswer:
     """Ask Wayfinder about the page on screen."""
-    return backends.engine.guide_ask(body)
+    return backends.engine.guide_ask(body, _facts(request, backends, body.page))
 
 
 @router.get("/docs/{doc_id}")

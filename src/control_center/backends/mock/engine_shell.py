@@ -21,6 +21,7 @@ from control_center.contract.shell import (
     DocChangeRequested,
     DocPage,
     GuideAnswer,
+    GuidePage,
     GuideQuestion,
     GuideSource,
     LibraryAnswer,
@@ -100,11 +101,12 @@ class ShellDesk:
 
     # Guide panel ----------------------------------------------------------------------------
 
-    def guide_ask(self, question: GuideQuestion) -> GuideAnswer:
+    def guide_ask(self, question: GuideQuestion, facts: GuidePage | None = None) -> GuideAnswer:
         """Wayfinder's answer about the page on screen (spec 14.8). Read-only.
 
         Args:
             question: The words, and the page and object they were asked about.
+            facts: What is true about the page now.
 
         Returns:
             The answer and the pages it came from.
