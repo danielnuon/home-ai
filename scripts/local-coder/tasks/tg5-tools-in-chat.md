@@ -6,7 +6,7 @@ priority: 23
 steps: 60
 minutes: 40
 data_class: public
-depends_on: [tg1-f1, tg2-f1, tg3-f1, tg4b-note-in-loop, ad5a-outside-mark]
+depends_on: [tg1-f1, tg2-f1, tg4c-note-edges, ad5a-outside-mark]
 allowed_paths:
   - src/aiplatform/pipeline_engine/tools.py
   - src/aiplatform/pipeline_engine/steps.py

@@ -1025,8 +1025,8 @@ Looked up on 2026-12-31: [Claude Code's tools](https://code.claude.com/docs/en/t
 
 | They have | Atlas today | Decision |
 | --- | --- | --- |
-| Today's date and time | None: the prompt tells Atlas it can't see the time | **Add** (`tg3`, `tg4a`, `tg4b`): code writes it beside the Owner's newest message |
-| Memory of what the person told it | The Owner can save notes, and no reply reads them | **Add** (`tg3`, `tg4a`, `tg4b`): the pinned notes and those that match the question, at most 8. Not in a temporary chat, and not while memory is paused |
+| Today's date and time | None: the prompt tells Atlas it can't see the time | **Add** (`tg3` to `tg4c`): code writes it beside the Owner's newest message |
+| Memory of what the person told it | The Owner can save notes, and no reply reads them | **Add** (`tg3` to `tg4c`): the pinned notes and those that match the question, at most 8. Not in a temporary chat, and not while memory is paused |
 | Search of past chats | Brain's search box only | **Add** (`tg2`, `tg5`): `chats.search`, for Atlas alone |
 | Running code to work something out | Sums in its head | **Add a calculator** (`tg1`, `tg5`): `calc.run` works out sums and dates exactly, with no code from a model run anywhere. Running Python (`analysis.run`) waits until a question needs it |
 | Web search and opening pages | Built, off until the desk step | §17. Nothing to add |
