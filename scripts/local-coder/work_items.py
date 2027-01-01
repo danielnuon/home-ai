@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import review_proof
+import split_work
 import work_plan
 
 FOLDER = "work"
@@ -488,6 +489,8 @@ def advance(
     for folder in items(root):
         try:
             action, note = work_plan.decide(facts(folder, by_id, act))
+            if (action, note) == ("park", "a task is stuck"):
+                action, note = _split(folder, by_id, add)
             opened = STATES[action] in ("planning", "building") and not note.startswith("built")
             if opened and room < 1 and f"{folder.name}-req" not in by_id:
                 record_state(folder, action, "waits for its turn", now)
@@ -500,6 +503,29 @@ def advance(
         if action == "approve":
             passed.append(chain(folder, by_id)[-1])
     return passed
+
+
+def _split(
+    folder: Path,
+    by_id: Mapping[str, Mapping[str, Any]],
+    add: Callable[[str, str, str], None],
+) -> tuple[str, str]:
+    """Let the planner split the slice of a stuck task; an item that can't be split parks."""
+    plan = slices(folder)
+    found = split_work.stuck(folder.name, plan, by_id)
+    if found is None:
+        return "park", "a task is stuck"
+    switch = folder.parents[1] / split_work.SWITCH
+    if switch.is_symlink() or not switch.is_file():
+        return "park", "a task is stuck; splitting it is switched off"
+    job = by_id.get(f"{found[0]}-split")
+    if job is not None and job["state"] in ("blocked", "cancelled"):
+        return "park", "a task is stuck and could not be split"
+    if job is None:
+        shown = read_file(folder / SHOWN) or ""
+        task_id, spec = split_work.split_spec(folder.name, plan, *found, shown)
+        add(folder.name, task_id, spec)
+    return "wait", "splitting a stuck task"
 
 
 def _add_specs(
@@ -581,6 +607,7 @@ def to_cancel(root: Path, by_id: Mapping[str, Mapping[str, Any]]) -> list[str]:
     for folder in items(root):
         if os.path.lexists(folder / CANCELLED):
             ids = [f"{folder.name}-req", f"{folder.name}-plan", *chain(folder, by_id)]
+            ids += [f"{s}-split" for s in split_work.stems(folder.name, slices(folder))]
             out += [
                 i for i in ids if by_id.get(i, {}).get("state") in ("pending", "blocked", "review")
             ]

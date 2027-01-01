@@ -679,7 +679,7 @@ def slice_specs(
     made: list[tuple[str, dict[str, Any], str, list[tuple[str, str]]]] = []
     for number, one in enumerate(slices, start=1):
         make = _code_tasks if one["kind"] == "code" else _plain_task
-        made += make(f"{item}-{number}", one, context)
+        made += make(str(one.get("stem") or f"{item}-{number}"), one, context)
     title = requirements.splitlines()[0].removeprefix("# ")
     made.append(_note_task(item, title))
     specs: list[tuple[str, str]] = []
