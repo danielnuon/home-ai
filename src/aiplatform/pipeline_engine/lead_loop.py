@@ -26,6 +26,7 @@ from aiplatform.audit_logger.client import AuditSink
 from aiplatform.inference.router import Deferred
 from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable
 from aiplatform.pipeline_engine.detail import DISCORD_DEFAULT, thread_label, visible
+from aiplatform.pipeline_engine.later import LaterBox
 from aiplatform.pipeline_engine.lead_web import AFTER_LOOKUP, FOR_OWNER, TOOL, owner_stopped
 from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt, Stream
 from aiplatform.pipeline_engine.reply_links import (
@@ -220,11 +221,13 @@ class LeadLoop:
         self.audit = audit
         self.settings = settings or LoopSettings()
         self.listeners: list[Listener] = []
+        self.later = LaterBox(store.conn, store.lock, store.clock)
         self.saved_notes: Callable[[dict[str, Any]], list[dict[str, Any]]] = lambda _thread: []
         self._pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lead")
         self._thread_locks: dict[str, threading.Lock] = {}
         self._running: dict[str, _Running] = {}
         self._guard = threading.Lock()
+        self._closing = False
 
     # The front ends' calls
 
@@ -297,6 +300,12 @@ class LeadLoop:
         with self._guard:
             return thread_id in self._running
 
+    def answering(self, thread_id: str) -> str | None:
+        """The reply being written in the thread, unless it has been stopped."""
+        with self._guard:
+            running = self._running.get(thread_id)
+            return None if running is None or running.cancel.is_set() else running.reply_id
+
     def sweep(self) -> list[str]:
         """Hibernate lead sessions idle or waiting past the hibernation time (15.8.2)."""
         limit = timedelta(minutes=self.settings.hibernate_after_minutes)
@@ -327,9 +336,24 @@ class LeadLoop:
     def _turn(self, session_id: str, reply: Turn, cancel: threading.Event) -> None:
         with self._lock(reply.thread_id):
             try:
-                self._answer(session_id, reply, cancel)
+                answered = self._answer(session_id, reply, cancel)
             finally:
                 self._finished(reply)
+        if answered:
+            self._send_next(reply)
+
+    def _send_next(self, reply: Turn) -> None:
+        """Send the thread's oldest saved message, once a reply has ended by itself."""
+        thread, ended = self.store.thread(reply.thread_id), self.store.turn(reply.id)
+        if thread is None or thread["resolved_at"] or ended is None or ended.state != "done":
+            return
+        # A closing loop takes no more work: the message waits for the next start.
+        if self._closing or self.busy(reply.thread_id):
+            return
+        saved = self.later.take(reply.thread_id)
+        if saved is not None:
+            owner, _, _ = self.submit(TurnRequest(reply.thread_id, saved.text))
+            self._emit(owner.id)
 
     def _finished(self, reply: Turn) -> None:
         with self._guard:
@@ -341,11 +365,12 @@ class LeadLoop:
         with self._guard:
             return self._thread_locks.setdefault(thread_id, threading.Lock())
 
-    def _answer(self, session_id: str, reply: Turn, cancel: threading.Event) -> None:
+    def _answer(self, session_id: str, reply: Turn, cancel: threading.Event) -> bool:
+        """Write the reply. Whether the model answered; its faults are told in the reply."""
         session = self.store.session(session_id)
         thread = self.store.thread(reply.thread_id)
         if session is None or thread is None:
-            return
+            return False
         cause = "wake" if session["state"] == "hibernated" else "turn"
         self.store.set_session(session_id, "running", cause=cause)
         self._make_room(session_id)
@@ -356,6 +381,7 @@ class LeadLoop:
         answer = replace(answer, text=web.words(answer.text))
         self._stream(reply, answer, cancel, web.foot())
         self._after(thread, session, proposed)
+        return not answer.failed
 
     def _typed_links(self, reply: Turn) -> frozenset[str]:
         """The addresses the Owner typed or an earlier reply showed on this branch.
@@ -459,11 +485,11 @@ class LeadLoop:
             try:
                 answer = self.model.reply(prompt, stream)
             except (ContextTooLong, Deferred) as exc:
-                return ModelReply(f"I couldn't answer just now: {exc}."), None
+                return ModelReply(f"I couldn't answer just now: {exc}.", failed=True), None
             except EngineUnavailable as exc:
-                return ModelReply(UNAVAILABLE.format(reason=exc)), None
+                return ModelReply(UNAVAILABLE.format(reason=exc), failed=True), None
             except EngineFailed as exc:
-                return ModelReply(FAILED.format(reason=exc)), None
+                return ModelReply(FAILED.format(reason=exc), failed=True), None
             if answer.tool is None or stream.cancel.is_set():
                 return answer, proposed
             who.extra["reply"] = reply.id
@@ -607,4 +633,5 @@ class LeadLoop:
 
     def close(self) -> None:
         """Finish running turns and stop the pool."""
+        self._closing = True
         self._pool.shutdown(wait=True)

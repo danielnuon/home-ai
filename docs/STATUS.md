@@ -367,9 +367,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
   line that opens into its steps, and a message sent while the lead works can be saved for after.
   The page is built. The engine returns stored steps under the reply (cs1 to cs3), and Brain can
   read them.
-  Tool calls show while they run (cs4). "Save for after" stays hidden until `sa1` to `sa3`
-  are in (`later.py`). Not yet looked at in the
-  installed Brain.
+  Tool calls show while they run (cs4). The engine keeps messages saved for after and
+  sends the oldest once a reply has ended by itself; they wait while the model can't answer (sa1,
+  sa2, sa2b). "Save for after" stays hidden until Brain can reach them (sa3). Not yet looked at in
+  the installed Brain.
 - **Numbers on the Jobs page**: checked against the queue's own records on 2026-12-24: "Per try"
   (was "Per job") now averages every try that did some work in the last 24 hours, a job put on
   hold by hand (`control/<id>.block`) shows as on hold and not as failed, "Lined up" (was "Time

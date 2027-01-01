@@ -5,15 +5,15 @@ lead goes back to what it was doing, and the message is sent by itself once that
 A reply the Owner stops, or one cut off by a restart, sends nothing: what is saved then waits for
 "Send now". Kept in ``tasks.db`` beside the threads, so a restart loses nothing.
 
-Queue task sa1 writes the bodies; the docstrings and constants are the contract.
+The docstrings and constants are the contract.
 """
 
+import secrets
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from threading import RLock
-from typing import NoReturn
 
 MAX_SAVED = 5
 """Messages waiting in one thread at once."""
@@ -41,18 +41,6 @@ class LaterMessage:
     created: str
 
 
-def _not_written(task: str) -> NoReturn:
-    """Stand in for a body that local queue task ``task`` writes; that task deletes this.
-
-    Args:
-        task: The queue task id.
-
-    Raises:
-        NotImplementedError: Always.
-    """
-    raise NotImplementedError(f"written by queue task {task}")
-
-
 class LaterBox:
     """The saved messages of every thread, oldest first; safe to share between threads."""
 
@@ -78,9 +66,21 @@ class LaterBox:
 
         Raises:
             LaterError: :data:`FULL`, when :data:`MAX_SAVED` already wait there.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = (thread_id, text)
-        _not_written("sa1-later-box")
+        """
+        with self.lock:
+            count = self.conn.execute(
+                "SELECT COUNT(*) FROM later_messages WHERE thread_id = ?",
+                (thread_id,),
+            ).fetchone()[0]
+            if count >= MAX_SAVED:
+                raise LaterError(FULL)
+            msg_id = "L-" + secrets.token_hex(4).upper()
+            now = self.clock().isoformat()
+            self.conn.execute(
+                "INSERT INTO later_messages (id, thread_id, text, created) VALUES (?,?,?,?)",
+                (msg_id, thread_id, text, now),
+            )
+            return LaterMessage(msg_id, thread_id, text, now)
 
     def waiting(self, thread_id: str) -> list[LaterMessage]:
         """The thread's saved messages, oldest first, by when they were added.
@@ -91,8 +91,13 @@ class LaterBox:
         Returns:
             The messages; empty when none wait.
         """
-        _ = thread_id
-        _not_written("sa1-later-box")
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT id, thread_id, text, created FROM later_messages "
+                "WHERE thread_id = ? ORDER BY rowid",
+                (thread_id,),
+            ).fetchall()
+            return [LaterMessage(r["id"], r["thread_id"], r["text"], r["created"]) for r in rows]
 
     def take(self, thread_id: str, later_id: str | None = None) -> LaterMessage | None:
         """Remove a message and return it, in one step, so it can be sent only once.
@@ -106,6 +111,30 @@ class LaterBox:
 
         Raises:
             LaterError: :data:`GONE`, when ``later_id`` is given and isn't waiting in that thread.
-        """  # noqa: DOC502 raised by the body the queue task writes
-        _ = (thread_id, later_id)
-        _not_written("sa1-later-box")
+        """
+        with self.lock:
+            if later_id is None:
+                row = self.conn.execute(
+                    "SELECT rowid, id, thread_id, text, created FROM later_messages "
+                    "WHERE thread_id = ? ORDER BY rowid LIMIT 1",
+                    (thread_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+                self.conn.execute(
+                    "DELETE FROM later_messages WHERE rowid = ?",
+                    (row["rowid"],),
+                )
+                return LaterMessage(row["id"], row["thread_id"], row["text"], row["created"])
+            row = self.conn.execute(
+                "SELECT rowid, id, thread_id, text, created FROM later_messages "
+                "WHERE id = ? AND thread_id = ?",
+                (later_id, thread_id),
+            ).fetchone()
+            if row is None:
+                raise LaterError(GONE)
+            self.conn.execute(
+                "DELETE FROM later_messages WHERE rowid = ?",
+                (row["rowid"],),
+            )
+            return LaterMessage(row["id"], row["thread_id"], row["text"], row["created"])
