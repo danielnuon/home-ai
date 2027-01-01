@@ -46,27 +46,43 @@ def swap(name: str, old: str, new: str) -> None:
     path.write_text(text.replace(old, new))
 
 
-swap("tools.py", '        "chats.search",\n    }', '        "chats.search",\n        BRANCH_MARK,\n    }')
-swap("tools.py", "OUTSIDE_TOOLS = frozenset(", '''BRANCH_MARK = "branch.outside"
+swap(
+    "tools.py",
+    '        "chats.search",\n    }',
+    '        "chats.search",\n        BRANCH_MARK,\n    }',
+)
+swap(
+    "tools.py",
+    "OUTSIDE_TOOLS = frozenset(",
+    '''BRANCH_MARK = "branch.outside"
 """The name of the empty tool turn a branch gets when its chat had read outside text. No tool has
 it. The mark must stay when the first chat is deleted for good."""
-OUTSIDE_TOOLS = frozenset(''')
-swap("lead_loop.py", '''            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
+OUTSIDE_TOOLS = frozenset(''',
+)
+swap(
+    "lead_loop.py",
+    """            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
                 self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
-''', '''            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
+""",
+    """            if not stream.cancel.is_set():  # a stopped answer's result would look like the next's
                 self.store.add_turn(session, reply.parent_id, "tool", text, tool=answer.tool)
             elif answer.tool in OUTSIDE_TOOLS:  # its searches stand under the reply: keep the mark
                 self.store.add_turn(session, reply.parent_id, "tool", "", tool=answer.tool)
-''')
+""",
+)
 swap("lead_loop.py", "self._read_outside(thread)", "self.read_outside(thread)")
 swap("lead_loop.py", "def _read_outside(", "def read_outside(")
-swap("endpoints.py", '''        parent = None
+swap(
+    "endpoints.py",
+    """        parent = None
         for turn in path[-CARRIED_TURNS:]:
-''', '''        if self.loop.read_outside(source):
+""",
+    """        if self.loop.read_outside(source):
             self.store.add_turn(session, None, "tool", "", tool=BRANCH_MARK)
         parent = None
         for turn in path[-CARRIED_TURNS:]:
-''')
+""",
+)
 swap("endpoints.py", "tools import LEADS\n", "tools import BRANCH_MARK, LEADS\n")
 swap(proof, "store.turns(third))", 'store.turns(third) if t.author != "tool")')
 swap(
