@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31",
+  "updated": "2027-01-01",
   "focus": {
     "phase": "2",
     "slice": "2.1",
@@ -760,9 +760,13 @@
           "df1j2t-real-subject",
           "df1k2t-refusal-subject",
           "df1l2t-stale-subject",
-          "df1m2t-partial-review",
           "df1n2t-verdict-recheck",
-          "df1o2t-probe-limits"
+          "df1o2t-probe-limits",
+          "df1p2t-receipt-only-f1",
+          "df1r2t-checkout-guards-f1-f1",
+          "df1s3t-approval-evidence-f1",
+          "df1w2t-local-verdict",
+          "df1y-recovery-baseline-f1"
         ]
       },
       {
