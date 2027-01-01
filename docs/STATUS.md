@@ -350,9 +350,10 @@ Reviewed task templates live in `scripts/local-coder/tasks/`. The queue holds th
 - **Wayfinder on every page** (decision 275, spec v2 §23): its button is in the bar at the bottom on
   a phone and in the corner at the desk, and an open chat has it in its header. The panel opens with
   what the page is for, what can be done there, whether it is built and what waits for the Owner
-  (`GET /guide/page`, `guide_pages.py`), without the model. Typed questions stay closed in the
-  installed Brain until `rfw3` and `rfw5` are merged; `rfw6` and `rfw7` then give Wayfinder the same
-  facts and its own persona.
+  (`GET /guide/page`, `guide_pages.py`), without the model. Typed questions go to
+  the resident model with passages from the platform's documents (`backends/engine/guide.py`, rfw3,
+  rfw5). Not yet tried in the installed Brain. `rfw6` and `rfw7` will give the answers the same
+  facts and Wayfinder's persona; until then they use the short built-in prompt.
 - **Foreman, Custodian and Wayfinder have personas** (decision 275, spec v2 §23): in chat they now
   speak from `gov-3-foreman`, `mnt-1-custodian` and `gov-6-wayfinder`, tried on the resident model.
   Their tools in chat didn't change. Not yet looked at in the installed Brain.

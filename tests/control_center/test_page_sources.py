@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from aiplatform.inference.router import Router
 from control_center import build
 from control_center.app import create_app
+from control_center.backends.engine.guide import EngineGuide
 from control_center.backends.live_ideas import live_ideas
 from control_center.backends.protocols import Backends
 from control_center.backends.vault_client import AivaultVault
@@ -300,3 +301,17 @@ def test_held_routes_answer_not_built_and_open_ones_pass() -> None:
         assert live.get("/api/v1/finance/self").json()["error"] == "not_built"
         assert live.get("/api/v1/metrics").json()["error"] == "not_built"  # sample trends
         assert live.get("/api/v1/platform").status_code == 200  # the shell is never held
+
+
+def test_installed_search_is_built(installed: Backends) -> None:
+    """The installed composition has /search built and /guide/ask reachable."""
+    fake_library = object()
+
+    def fake_ask(msgs: list[dict[str, str]]) -> str:
+        return "ok"
+
+    guide_engine = EngineGuide(installed.engine, fake_library, fake_ask)
+    guide_backends = replace(installed, engine=guide_engine)
+    states = build.derive(guide_backends)
+    assert states.statuses["/search"][0] == "built"
+    assert states.refusal("POST", "/guide/ask") is None
