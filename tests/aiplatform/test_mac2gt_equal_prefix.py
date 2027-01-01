@@ -13,11 +13,12 @@ lead = importlib.import_module("lead")  # noqa: E402
 
 def test_equal_prefix_literal(tmp_path: Path) -> None:
     """Files with leading equals stay literal; sh always runs; zsh -f too."""
-    shells = ["sh"]
+    shells: list[list[str]] = [["sh"]]
     if shutil.which("zsh"):
-        shells.append("zsh -f")
-    for shell in shells:
-        work, kept = tmp_path / "work", tmp_path / "kept"
+        shells.append(["zsh", "-f"])
+    for index, shell in enumerate(shells):
+        root = tmp_path / str(index)
+        work, kept = root / "work", root / "kept"
         work.mkdir(parents=True)
         kept.mkdir(parents=True)
         (work / "=sh").write_bytes(b"sh content\n")
@@ -28,7 +29,7 @@ def test_equal_prefix_literal(tmp_path: Path) -> None:
         command = lead.keep_originals(iter(["=sh", "==", "=not_an_executable", "folder/=abc"]))
         command = command.replace("/work", str(work)).replace(lead.ORIGINALS, str(kept))
         done = subprocess.run(
-            [shell, "-c", command],
+            [*shell, "-c", command],
             capture_output=True,
             text=True,
             check=True,
