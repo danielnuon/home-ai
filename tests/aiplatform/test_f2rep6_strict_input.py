@@ -101,3 +101,22 @@ def test_the_command_survives_deep_nesting(
     path.write_text("[" * 100_000)
     assert report.main([str(path)]) == 2
     assert capsys.readouterr() == ("", "Comparison unavailable.\n")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        True,
+        "1",
+        10**400,
+    ],
+)
+def test_is_finite_value_rejects_non_finite(value: object) -> None:
+    """Booleans, strings and huge ints are not finite."""
+    assert report._is_finite_value(value) is False
+
+
+@pytest.mark.parametrize("value", [0, 1.5])
+def test_is_finite_value_accepts_finite(value: object) -> None:
+    """Zero and a small float are finite."""
+    assert report._is_finite_value(value) is True
