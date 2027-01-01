@@ -84,6 +84,32 @@ def _over_budget(text: str) -> list[str]:
     return ["over the prompt budget: shorten the spec or split the task"]
 
 
+def _creates_existing(
+    paths: list[str], lowered: list[str], exists: Callable[[str], bool]
+) -> list[str]:
+    """Paths that already exist but the body says to create them."""
+    found: list[str] = []
+    for path in paths:
+        if not exists(path):
+            continue
+        name = path.rstrip("/").rsplit("/", 1)[-1].lower()
+        if _body_mentions_create(path, name, lowered):
+            found.append(f"{path} already exists; say edit, not create")
+    return found
+
+
+def _body_mentions_create(path: str, name: str, lowered: list[str]) -> bool:
+    """True when a lowered body line mentions the path name with create."""
+    for line in lowered:
+        if (
+            name in line
+            and "create" in line
+            and not any(neg in line for neg in ("do not create", "don't create", "not create"))
+        ):
+            return True
+    return False
+
+
 def problems(text: str, exists: Callable[[str], bool]) -> list[str]:
     """Hard problems that would make the task fail however well the agent works.
 
@@ -136,6 +162,7 @@ def problems(text: str, exists: Callable[[str], bool]) -> list[str]:
             name = path.rstrip("/").rsplit("/", 1)[-1].lower()
             if not any(name in line and any(w in line for w in NEW_WORDS) for line in lowered):
                 found.append(f"{path} does not exist; fix the path or say in the body to create it")
+        found += _creates_existing(paths, lowered, exists)
     return found
 
 
