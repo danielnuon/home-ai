@@ -27,6 +27,8 @@ from aiplatform.audit_logger.client import AuditSink
 from aiplatform.inference.router import Deferred
 from aiplatform.inference.worker import ContextTooLong, EngineFailed, EngineUnavailable
 from aiplatform.pipeline_engine.detail import DISCORD_DEFAULT, thread_label, visible
+from aiplatform.pipeline_engine.file_box import GONE, FileBoxError
+from aiplatform.pipeline_engine.lead_files import LeadFiles
 from aiplatform.pipeline_engine.lead_web import AFTER_LOOKUP, FOR_OWNER, TOOL, owner_stopped
 from aiplatform.pipeline_engine.model import LeadModel, ModelReply, Prompt, Stream
 from aiplatform.pipeline_engine.reply_links import (
@@ -143,7 +145,9 @@ class TurnRequest:
 
     ``parent_id`` is the turn it follows (the branch on show); None means the end of that branch.
     ``at_root`` starts a new first message (an edit of the first one). ``regenerate`` re-answers
-    the existing owner turn ``parent_id`` instead of adding ``text``.
+    the existing owner turn ``parent_id`` instead of adding ``text``. ``files`` are the ids of
+    the files sent with ``text``; ``files_from`` is the message this one replaces, whose files
+    it keeps.
     """
 
     thread_id: str
@@ -152,6 +156,8 @@ class TurnRequest:
     parent_id: str | None = None
     at_root: bool = False
     regenerate: bool = False
+    files: tuple[str, ...] = ()
+    files_from: str | None = None
 
 
 @dataclass
@@ -222,6 +228,9 @@ class LeadLoop:
         self._thread_locks: dict[str, threading.Lock] = {}
         self._running: dict[str, _Running] = {}
         self._guard = threading.Lock()
+        self.files: LeadFiles | None = (
+            None  # Set where the engine is put together; None when files can't be attached.
+        )
 
     # The front ends' calls
 
@@ -242,13 +251,33 @@ class LeadLoop:
 
         Raises:
             KeyError: No such thread, or ``parent_id`` is not one of its turns.
+            FileBoxError: No files support when files are provided.
         """
+        if (request.files or request.files_from) and self.files is None:
+            raise FileBoxError(GONE)
         thread = self.store.thread(request.thread_id)
         if thread is None:
             raise KeyError(request.thread_id)
         level = self.level_for(thread, request.front_end)
         session = self.store.lead_session(thread["id"], level, request.front_end)
         self.halt(thread["id"])
+        owner = self._prepare_owner(request, thread, session)
+        self._handle_files(request, thread, owner)
+        reply = self.store.add_turn(
+            session, owner.id, "lead", "", front_end=request.front_end, state="streaming"
+        )
+        self.store.set_thread(thread["id"], head_turn=reply.id)
+        cancel = threading.Event()
+        with self._guard:
+            self._running[thread["id"]] = _Running(cancel, reply.id)
+        self.store.set_session(session["id"], "queued", cause="owner_message", actor="owner")
+        future = self._pool.submit(self._turn, session["id"], reply, cancel)
+        return owner, reply, future
+
+    def _prepare_owner(
+        self, request: TurnRequest, thread: dict[str, Any], session: dict[str, Any]
+    ) -> Turn:
+        """Prepare and store the Owner's turn."""
         if request.regenerate:
             owner = self.store.turn(request.parent_id or "")
             if owner is None or owner.author != "owner" or owner.thread_id != thread["id"]:
@@ -260,16 +289,18 @@ class LeadLoop:
             owner = self.store.add_turn(
                 session, parent, "owner", request.text, front_end=request.front_end
             )
-        reply = self.store.add_turn(
-            session, owner.id, "lead", "", front_end=request.front_end, state="streaming"
-        )
-        self.store.set_thread(thread["id"], head_turn=reply.id)
-        cancel = threading.Event()
-        with self._guard:
-            self._running[thread["id"]] = _Running(cancel, reply.id)
-        self.store.set_session(session["id"], "queued", cause="owner_message", actor="owner")
-        future = self._pool.submit(self._turn, session["id"], reply, cancel)
-        return owner, reply, future
+        return owner
+
+    def _handle_files(self, request: TurnRequest, thread: dict[str, Any], owner: Turn) -> None:
+        """Attach files or carry from a replaced turn, under lock."""
+        if request.files or request.files_from:
+            assert self.files is not None
+            with self.store.lock:
+                if request.files:
+                    self.files.box.check(request.files)
+                    self.files.box.attach(request.files, thread["id"], owner.id)
+                elif request.files_from:
+                    self.files.box.carry(request.files_from, owner.id)
 
     def run(self, request: TurnRequest) -> Turn:
         """Run one turn to the end and return the finished reply (Discord, tests)."""
