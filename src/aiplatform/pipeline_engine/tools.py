@@ -47,9 +47,11 @@ OUTSIDE_TOOLS = frozenset(
         "browser.task",
         "mail.read",
         "mail.search",
+        "chats.search",
     }
 )
-"""Tools whose results come from outside; what they return must never start build work."""
+"""Tools whose results come from outside; what they return must never start build work.
+A chat search counts too: an older chat may repeat what a web page said."""
 
 
 def _schema(description: str, **properties: str) -> dict[str, Any]:
