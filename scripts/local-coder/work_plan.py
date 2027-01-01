@@ -34,7 +34,10 @@ ITEM_ID = r"[a-z0-9][a-z0-9-]{0,39}"
 REQUIREMENTS_FILE = "plan/requirements.json"
 PLAN_FILE = "plan/plan.json"
 """The one file each planner task may write; neither is ever committed."""
-PLAN_CHECK = f"python scripts/local-coder/plan_check.py {PLAN_FILE}"
+RULES_DIR = "/tmp/plan_rules"
+"""Where a planner's sandbox has a copy of the running queue's rules. Not the repository's own
+files: a replay starts on an old commit, which has older rules or none."""
+PLAN_CHECK = f"python {RULES_DIR}/plan_check.py {PLAN_FILE}"
 """The queue's own rules for a plan, run in the sandbox, so the planner hears of a mistake while it
 can still fix it. The queue checks the answer again itself."""
 ANALYST = "prd-1-roadmap"
