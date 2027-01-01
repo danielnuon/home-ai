@@ -7,7 +7,7 @@ model only where a page has something of its own (an impact preview, a memory ri
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from control_center.contract.base import ContractModel
 from control_center.contract.common import Metric, Row, RowGroup, StatusLabel
@@ -148,6 +148,23 @@ class HealthCheck(ContractModel):
     rows: list[Row]
 
 
+class MiniHardware(ContractModel):
+    """A snapshot of measured hardware metrics."""
+
+    sampled_at: AwareDatetime
+    cpu_percent: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False, strict=True)
+    gpu_percent: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False, strict=True)
+    core_count: int | None = Field(default=None, ge=1, le=4096, strict=True)
+    memory_used_bytes: int | None = Field(default=None, ge=0, le=9007199254740991, strict=True)
+    memory_total_bytes: int | None = Field(default=None, ge=1, le=9007199254740991, strict=True)
+    swap_used_bytes: int | None = Field(default=None, ge=0, le=9007199254740991, strict=True)
+    disk_free_bytes: int | None = Field(default=None, ge=0, le=9007199254740991, strict=True)
+    disk_total_bytes: int | None = Field(default=None, ge=1, le=9007199254740991, strict=True)
+    pressure: PressureLevel | None = None
+    thermal: Literal["nominal", "fair", "serious", "critical"] | None = None
+    simulated: bool = False
+
+
 class SystemOverview(ContractModel):
     """The System page."""
 
@@ -166,6 +183,7 @@ class SystemOverview(ContractModel):
     drives: list[DriveUse]
     model_time: ModelTimeShare
     health_check: HealthCheck | None
+    hardware: MiniHardware | None = None
 
 
 class PoolModeChange(ContractModel):
