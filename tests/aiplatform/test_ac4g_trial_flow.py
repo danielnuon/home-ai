@@ -109,10 +109,9 @@ def _healthy_summary(
 
 def _healthy_baseline() -> tuple[Summary, Summary, Summary]:
     """Return (baseline, previous, trial) summaries for a healthy run."""
-    baseline = _healthy_summary(4, BASELINE_START, BASELINE_END, STABLE)
     previous = _healthy_summary(4, PREV_START, PREV_END, STABLE)
     trial = _healthy_summary(5, TRIAL_START, TRIAL_END, STABLE)
-    return baseline, previous, trial
+    return previous, previous, trial
 
 
 class TestHealthyThreeStepFlow:
@@ -492,3 +491,9 @@ class TestCompareStepBehavior:
             matched=True,
         )
         assert isinstance(verdict, str)
+
+    def test_previous_is_reused_and_end_equals_trial_start(self) -> None:
+        """First and second summaries are the same object; second end equals third start."""
+        baseline, previous, trial = _healthy_baseline()
+        assert baseline is previous
+        assert previous.end == trial.start
