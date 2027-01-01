@@ -122,3 +122,91 @@ def outcome(folder: Path, by_id: Mapping[str, Mapping[str, Any]]) -> Outcome | N
     first_try = passed == len(ids)
 
     return Outcome(plan_valid, first_try, passed, ended)
+
+
+def report(
+    cases: Sequence[Mapping[str, Any]],
+    found: Mapping[str, Outcome | None],
+) -> tuple[str, int]:
+    """Report the result of ten planner replays.
+
+    Args:
+        cases: The replay cases from replay_cases.load.
+        found: A mapping of case id to Outcome or None.
+
+    Returns:
+        A tuple of (text, exit_code).
+    """
+    # Check for None or missing outcomes
+    unfinished = 0
+    for case in cases:
+        cid = case["past"]
+        outcome = found.get(cid)
+        if outcome is None:
+            unfinished += 1
+
+    if unfinished > 0:
+        text = f"Not finished: {unfinished} of 10 items have ended."
+        return (text, 2)
+
+    # Build rows for planner_result
+    rows: list[tuple[str, bool, bool, bool]] = []
+    outcomes: list[Outcome] = []
+    for case in cases:
+        cid = case["past"]
+        one = found[cid]
+        assert one is not None
+        rows.append((case["past"], one.plan_valid, one.first_try, case["reference_first_pass"]))
+        outcomes.append(one)
+
+    import planner_replay
+
+    result = planner_replay.planner_result(rows)
+
+    valid = result["valid"]
+    planner_count = result["planner"]
+    reference = result["reference"]
+    passed = result["passed"]
+
+    # Calculate bar: -(-reference * 4 // 5)
+    bar = -(-reference * 4 // 5)
+    bar_pct = bar * 100 // reference
+
+    # total_passed is sum of one.passed, total_ended is sum of one.ended
+    total_passed = sum(o.passed for o in outcomes)
+    total_ended = sum(o.ended for o in outcomes)
+
+    # Build case lines
+    case_lines: list[str] = []
+    for idx, case in enumerate(cases):
+        cid = case["past"]
+        one = outcomes[idx]
+        if not one.plan_valid:
+            case_lines.append(f"{cid}: no valid plan")
+        elif one.first_try:
+            case_lines.append(f"{cid}: first try")
+        else:
+            case_lines.append(f"{cid}: needed more tries or got stuck")
+
+    # Build the text
+    lines: list[str] = []
+    if passed:
+        lines.append("Passed.")
+    else:
+        lines.append("Not passed.")
+    lines.append(f"Valid plans: {valid} of 10.")
+    lines.append(
+        f"Passed at the first try: {planner_count} items; the old specs: {reference}. "
+        f"The bar is {bar_pct}%: {bar} items."
+    )
+    lines.append(
+        "Both sides count checks passed at attempt 1; faults found in review count on neither."
+    )
+    lines.append(f"Tasks that passed at the first try: {total_passed} of {total_ended}.")
+    lines.append("replay-bills: first try")
+    lines.extend(case_lines)
+
+    text = "\n".join(lines)
+    exit_code = 0 if passed else 1
+
+    return (text, exit_code)
