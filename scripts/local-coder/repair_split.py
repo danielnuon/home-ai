@@ -43,7 +43,7 @@ def _is_valid_list_field(val: object) -> bool:
 def _ids_in_row(row: Mapping[str, object], key: str) -> list[str]:
     """Extract valid string ids from a list field in *row*."""
     val = row.get(key, [])
-    return [d for d in val if isinstance(d, str)]
+    return [d for d in val if isinstance(d, str)] if isinstance(val, list) else []
 
 
 def _gather_edges(row: Mapping[str, object]) -> list[str]:
@@ -54,8 +54,8 @@ def _gather_edges(row: Mapping[str, object]) -> list[str]:
 def _gather_done_targets(row: Mapping[str, object]) -> list[str]:
     """Return done: gate targets from *row*."""
     targets: list[str] = []
-    for gate in row.get("gates", []):
-        if isinstance(gate, str) and gate.startswith("done:"):
+    for gate in _ids_in_row(row, "gates"):
+        if gate.startswith("done:"):
             other = gate.removeprefix("done:")
             if _valid_id(other):
                 targets.append(other)
@@ -154,8 +154,8 @@ def _row_has_missing(row: Mapping[str, object], tasks: Mapping[str, object]) -> 
     for dep in _gather_edges(row):
         if dep not in tasks:
             return True
-    for gate in row.get("gates", []):
-        if isinstance(gate, str) and gate.startswith("done:"):
+    for gate in _ids_in_row(row, "gates"):
+        if gate.startswith("done:"):
             other = gate.removeprefix("done:")
             if other not in tasks:
                 return True
@@ -173,22 +173,21 @@ def _validate_input(
     tasks: object,
 ) -> bool:
     """Validate all inputs; return True if valid, False if malformed."""
-    valid = isinstance(children, tuple) and len(children) == 2
-    if valid:
-        child1, child2 = children
-        valid = (
-            _valid_id(parent)
-            and _valid_id(child1)
-            and _valid_id(child2)
-            and parent not in (child1, child2)
-            and child1 != child2
-            and isinstance(tasks, Mapping)
-            and child1 in tasks
-            and child2 in tasks
-            and _is_valid_row(tasks[child1])
-            and _is_valid_row(tasks[child2])
-        )
-    return valid
+    if not isinstance(children, tuple) or len(children) != 2:
+        return False
+    child1, child2 = children
+    return (
+        _valid_id(parent)
+        and _valid_id(child1)
+        and _valid_id(child2)
+        and parent not in (child1, child2)
+        and child1 != child2
+        and isinstance(tasks, Mapping)
+        and child1 in tasks
+        and child2 in tasks
+        and _is_valid_row(tasks[child1])
+        and _is_valid_row(tasks[child2])
+    )
 
 
 def split_waits(
