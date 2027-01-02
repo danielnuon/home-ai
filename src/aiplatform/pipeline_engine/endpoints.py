@@ -258,6 +258,7 @@ class ChatEndpoints:
             "thread": self.thread_view(thread),
             "turns": self._branch_on_show(thread),
             "busy": self.loop.busy(thread["id"]),
+            "later": [{"id": m.id, "text": m.text} for m in self.loop.later.waiting(thread["id"])],
         }
 
     # Changes
