@@ -162,3 +162,93 @@ def test_positive_control_passes() -> None:
     )
     result = slot_report.compare_step(baseline, previous, trial, matched=True)
     assert result == "pass"
+
+
+def test_parametrized_adjacent_windows() -> None:
+    """Parametrized edge cases for adjacent UTC windows."""
+
+    @dataclasses.dataclass
+    class Case:
+        prev_start: datetime
+        prev_end: datetime
+        trial_start: datetime
+        trial_end: datetime
+        expected: str
+
+    cases: list[Case] = [
+        Case(START, START, START, START + timedelta(hours=1), "more-data"),
+        Case(START + timedelta(hours=1), START, START, START + timedelta(hours=1), "more-data"),
+        Case(
+            START,
+            START + timedelta(days=200000),
+            START + timedelta(days=200000),
+            START + timedelta(days=200000, microseconds=1),
+            "more-data",
+        ),
+        Case(
+            START,
+            START + timedelta(microseconds=1),
+            START + timedelta(microseconds=1),
+            START + timedelta(microseconds=2),
+            "pass",
+        ),
+    ]
+    tz5 = timezone(timedelta(hours=5))
+    tzm5 = timezone(timedelta(hours=-5))
+    cases.append(
+        Case(
+            datetime(2026, 1, 1, 5, tzinfo=tz5),
+            datetime(2026, 1, 1, 6, tzinfo=tz5),
+            datetime(2026, 1, 1, 7, tzinfo=tzm5),
+            datetime(2026, 1, 1, 8, tzinfo=tzm5),
+            "pass",
+        )
+    )
+    for i, c in enumerate(cases):
+        bl = _make_summary(
+            n=4,
+            start=c.prev_start,
+            end=c.prev_end,
+            comparable=True,
+            completed=30,
+            accepted=28,
+            first=27,
+            hourly=28.0,
+            median=30.0,
+            proxy=100.0,
+            mix=MIX,
+            memory="ok",
+            chat="ok",
+        )
+        prev = _make_summary(
+            n=4,
+            start=c.prev_start,
+            end=c.prev_end,
+            comparable=True,
+            completed=30,
+            accepted=28,
+            first=27,
+            hourly=28.0,
+            median=30.0,
+            proxy=100.0,
+            mix=MIX,
+            memory="ok",
+            chat="ok",
+        )
+        tr = _make_summary(
+            n=5,
+            start=c.trial_start,
+            end=c.trial_end,
+            comparable=True,
+            completed=30,
+            accepted=28,
+            first=27,
+            hourly=35.0,
+            median=30.0,
+            proxy=125.0,
+            mix=MIX,
+            memory="ok",
+            chat="ok",
+        )
+        result = slot_report.compare_step(bl, prev, tr, matched=True)
+        assert result == c.expected, f"Case {i}: got {result}"

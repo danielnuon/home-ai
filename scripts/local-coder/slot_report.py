@@ -3,7 +3,7 @@
 Pure computation: no I/O, no side effects, no live loading.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import agent_slots
 import slot_mix
@@ -165,9 +165,11 @@ def _windows_valid(previous: Summary, trial: Summary) -> bool:
         trial_end = _to_utc(trial.end)
     except ValueError:
         return False
-    prev_duration = (prev_end - prev_start).total_seconds()
-    trial_duration = (trial_end - trial_start).total_seconds()
-    return prev_duration == trial_duration and prev_duration > 0 and prev_end <= trial_start
+    prev_duration = prev_end - prev_start
+    trial_duration = trial_end - trial_start
+    return (
+        prev_duration == trial_duration and prev_duration > timedelta(0) and prev_end <= trial_start
+    )
 
 
 def _ratios_ok(trial: Summary, previous: Summary) -> bool:
