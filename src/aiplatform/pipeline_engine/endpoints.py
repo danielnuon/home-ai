@@ -83,6 +83,7 @@ class ChatEndpoints:
             "chat.switch": ("brain", self._switch),
             "chat.branch": ("brain", self._branch),
             "chat.stop": ("brain", self._stop),
+            "chat.later": ("brain", self._later),
             "chat.later_send": ("brain", self._later_send),
             "chat.later_remove": ("brain", self._later_remove),
             "chat.set": ("brain", self._set),
@@ -343,6 +344,47 @@ class ChatEndpoints:
         thread = self._lead_thread(request)
         if not self.loop.halt(thread["id"]):
             raise EndpointError("Nothing is being written right now.")
+        return {"thread_id": thread["id"]}
+
+    def _later(self, request: Json) -> Json:
+        """Save a turn for after the current streaming lead reply finishes."""
+        thread = self._lead_thread(request)
+        turn_id = str(request.get("turn", ""))
+        with self.store.lock:
+            held = self.store.turn(turn_id)
+            if held is None or held.thread_id != thread["id"] or held.author != "owner":
+                raise EndpointError("That message isn't in this conversation.")
+            current_id = self.loop.answering(thread["id"])
+            current = self.store.turn(current_id) if current_id else None
+            if current is None or current.thread_id != thread["id"] or current.author != "lead":
+                raise EndpointError("That message is no longer being answered.")
+            if current.parent_id != held.id:
+                raise EndpointError("That message is no longer being answered.")
+            parent_id = held.parent_id
+            if parent_id is None:
+                raise EndpointError("There was nothing to finish before that message.")
+            parent = self.store.turn(parent_id)
+            if parent is None or parent.thread_id != thread["id"]:
+                raise EndpointError("There was nothing to finish before that message.")
+            if parent.author != "lead" or parent.state != "stopped":
+                raise EndpointError("There was nothing to finish before that message.")
+            grandparent_id = parent.parent_id
+            if grandparent_id is None:
+                raise EndpointError("There was nothing to finish before that message.")
+            grandparent = self.store.turn(grandparent_id)
+            if (
+                grandparent is None
+                or grandparent.thread_id != thread["id"]
+                or grandparent.author != "owner"
+            ):
+                raise EndpointError("There was nothing to finish before that message.")
+            saved = self.loop.later.add(thread["id"], held.text)
+            if not self.loop.halt(thread["id"]):
+                self.loop.later.take(thread["id"], saved.id)
+                raise EndpointError("That message is no longer being answered.")
+            self.loop.submit(
+                TurnRequest(thread["id"], "", parent_id=current.parent_id, regenerate=True)
+            )
         return {"thread_id": thread["id"]}
 
     def _later_send(self, request: Json) -> Json:
