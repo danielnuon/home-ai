@@ -6,14 +6,16 @@ from fastapi.testclient import TestClient
 
 from aiplatform.pipeline_engine.lead_loop import TurnRequest
 from tests.aiplatform.test_sa2_send_after import asking, start, until
+from tests.control_center import test_engine_chat  # noqa: F401
 from tests.control_center.test_engine_chat import settled
+
+pytest_plugins = ["tests.control_center.test_engine_chat"]
 
 
 def test_save_and_resume_later() -> None:
     """Save a message while a reply is held, then send it after releasing."""
     parts, model, thread = start()
     reply_a, done_a = asking(parts, model, thread, "A")
-    next(t for t in parts.store.turns(thread) if t.text == "A")
     # While A's answer is held, submit B using owner_b, reply_b, done_b
     owner_b, _reply_b, done_b = parts.loop.submit(TurnRequest(thread, "B"))
     # Release A once, await its future and acquire the B started signal
@@ -22,13 +24,14 @@ def test_save_and_resume_later() -> None:
     assert model.started.acquire(timeout=5)
     # Check A reply is stopped
     reply_a_turn = parts.store.turn(reply_a.id)
+    assert reply_a_turn is not None
     assert reply_a_turn.state == "stopped"
     # While B is held call chat.later with turn=owner_b.id
     uid = os.getuid()
-    result = parts.endpoints.handle(uid, {"op": "chat.later", "thread": thread, "turn": owner_b.id})
-    assert result.get("ok") is True
-    thread_id = result.get("thread_id")
-    assert thread_id is not None
+    result = parts.endpoints.handle(
+        uid, {"op": "chat.later", "thread": thread, "turn": owner_b.id, "lead": "atlas"}
+    )
+    assert result == {"ok": True, "thread_id": thread}
     # Let B's interrupted reply go once, await done_b then acquire the new started signal
     model.go.release(1)
     done_b.result(5)
