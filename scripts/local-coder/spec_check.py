@@ -13,6 +13,7 @@ from typing import Any
 
 import prompt_budget
 import split_work
+import verification
 import work_plan
 
 YAML_ESCAPES = '0abtnvfre "/\\N_LPxuU\t'
@@ -305,3 +306,64 @@ def _planned_steps(
             raise ValueError("invalid generated split")
     rows.append((item + "-note", item, "docs", work_plan.CHANGES + item + ".md", ""))
     return rows
+
+
+def _check_generated_split(
+    item: str, slices: Sequence[Mapping[str, Any]], specs: Sequence[tuple[str, str]]
+) -> None:
+    """Validate the canonical output of work_plan.slice_specs for code plans.
+
+    Checks that generated identifiers, dependency chains, and role inventories
+    match the expected structure. Raises ValueError on any mismatch.
+
+    Args:
+        item: The work item id.
+        slices: The parsed slice definitions.
+        specs: The generated (task_id, spec_text) pairs from slice_specs.
+
+    Raises:
+        ValueError: When the generated split does not match expectations.
+    """
+    if not any(s.get("kind") == "code" for s in slices):
+        return
+    expected = _planned_steps(item, slices)
+    if len(expected) != len(specs):
+        raise ValueError("invalid generated split")
+    seen: set[str] = set()
+    for task_id, _text in specs:
+        if task_id in seen:
+            raise ValueError("invalid generated split")
+        seen.add(task_id)
+    _validate_deps(expected, specs)
+    _validate_roles(expected, specs)
+
+
+def _validate_deps(
+    expected: list[tuple[str, str, str, str, str]], specs: Sequence[tuple[str, str]]
+) -> None:
+    """Check dependency chain: empty first, then previous id."""
+    for i, (exp_task_id, _stem, role, path, test) in enumerate(expected):
+        actual_task_id, text = specs[i]
+        if actual_task_id != exp_task_id:
+            raise ValueError("invalid generated split")
+        deps = _generated_step(text, task_id=exp_task_id, role=role, path=path, test=test)
+        if i == 0:
+            if deps != ():
+                raise ValueError("invalid generated split")
+        elif deps != (expected[i - 1][0],):
+            raise ValueError("invalid generated split")
+
+
+def _validate_roles(
+    expected: list[tuple[str, str, str, str, str]], specs: Sequence[tuple[str, str]]
+) -> None:
+    """Check interface, tests, code role inventories via split_errors."""
+    rows: list[tuple[str, str, str, tuple[str, ...]]] = []
+    for _i, (_exp_task_id, stem, role, _path, _test) in enumerate(expected):
+        if role in ("interface", "tests", "code"):
+            _, text = specs[_i]
+            deps = _generated_step(text, task_id=_exp_task_id, role=role, path=_path, test=_test)
+            rows.append((stem, role, _exp_task_id, deps))
+    errors = verification.split_errors(rows)
+    if errors:
+        raise ValueError("invalid generated split")
