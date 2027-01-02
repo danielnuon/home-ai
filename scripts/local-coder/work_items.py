@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import review_proof
+import spec_check
 import split_work
 import work_plan
 
@@ -389,7 +390,10 @@ def next_specs(
         return [(f"{name}-plan", work_plan.planner_spec(name, "plan", inputs))]
     plan = slices(folder)
     if action == "queue_slices":
-        return [s for s in work_plan.slice_specs(name, shown, plan) if s[0] not in by_id]
+        specs = work_plan.slice_specs(name, shown, plan)  # raises ValueError on bad plan
+        if any(s.get("kind") == "code" for s in plan):
+            spec_check._check_generated_split(name, plan, specs)
+        return [s for s in specs if s[0] not in by_id]
     if action == "queue_fix":
         ids = chain(folder, by_id)
         number = 1 + sum(i.startswith(f"{name}-fix") for i in ids)
