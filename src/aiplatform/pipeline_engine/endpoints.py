@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from aiplatform.audit_logger.client import AuditSink
+from aiplatform.pipeline_engine.chat_shelf import KEEP_DAYS, ChatShelf
 from aiplatform.pipeline_engine.detail import thread_label
 from aiplatform.pipeline_engine.front_door import DiscordMessage, FrontDoor
 from aiplatform.pipeline_engine.later import GONE, LaterError
@@ -74,6 +75,8 @@ class ChatEndpoints:
         self.callers = callers
         self.audit = audit
         self.front_door = front_door
+        self.shelf: ChatShelf | None = None  # Where chats stand (decision 272)
+        # set where the engine is put together.
         self._ops: dict[str, tuple[str, Callable[[Json], Json]]] = {
             "chat.threads": ("brain", self._threads),
             "chat.thread": ("brain", self._thread),
@@ -126,12 +129,20 @@ class ChatEndpoints:
 
     # Views
 
+    def _deleted(self, thread_id: str) -> bool:
+        """Whether the Owner deleted this chat; no lead and no page can open it then."""
+        if self.shelf is None:
+            return False
+        return self.shelf.state(thread_id).deleted_at is not None
+
     def _lead_thread(self, request: Json) -> dict[str, Any]:
         lead = str(request.get("lead", ""))
         if lead not in LEADS:
             raise EndpointError("Brain can chat only with the five leads.")
         thread = self.store.thread(str(request.get("thread", "")))
         if thread is None or thread["lead"] != lead:
+            raise EndpointError(f"{LEADS[lead].name} has no such thread.")
+        if self._deleted(thread["id"]):
             raise EndpointError(f"{LEADS[lead].name} has no such thread.")
         return thread
 
@@ -155,6 +166,7 @@ class ChatEndpoints:
             "archived_at": thread["archived_at"],
             "blocked_code": thread["blocked_code"],
             "waiting_on": thread["waiting_on"],
+            "pinned": self.shelf.state(thread["id"]).pinned if self.shelf is not None else False,
             "sessions": [
                 {"id": s["id"], "state": s["state"], "detail_level": s["detail_level"]}
                 for s in sessions
@@ -202,11 +214,69 @@ class ChatEndpoints:
         lead = str(request.get("lead", ""))
         if lead not in LEADS:
             raise EndpointError("Brain can chat only with the five leads.")
-        return {"threads": [self.thread_view(t) for t in self.store.threads(lead)]}
+        if self.shelf is None:
+            return {"threads": [self.thread_view(t) for t in self.store.threads(lead)]}
+        away = self.shelf.away()
+        archived: list[dict[str, Any]] = []
+        deleted: list[dict[str, Any]] = []
+        threads: list[dict[str, Any]] = []
+        for t in self.store.threads(lead):
+            if self.shelf.due(t):
+                continue
+            if self._shelf_state(away, t, archived, deleted, threads):
+                threads.append(self.thread_view(t))
+        archived.reverse()
+        deleted.reverse()
+        threads.reverse()
+        return {
+            "threads": threads,
+            "put_away": {
+                "archived": archived,
+                "deleted": deleted,
+                "keep_days": KEEP_DAYS,
+            },
+        }
+
+    def _shelf_state(
+        self,
+        away: dict[str, Any],
+        t: dict[str, Any],
+        archived: list[dict[str, Any]],
+        deleted: list[dict[str, Any]],
+        threads: list[dict[str, Any]],
+    ) -> bool:
+        """Classify a thread into archived or deleted lists.
+
+        Returns:
+            True when the thread is not shelf-managed (belongs in threads).
+
+        Args:
+            away: The shelf's away map.
+            t: The thread row.
+            archived: The archived list to append to.
+            deleted: The deleted list to append to.
+            threads: The threads list to append to.
+        """
+        assert self.shelf is not None
+        state = away.get(t["id"])
+        if state is None:
+            return True
+        if state.deleted_at is not None:
+            gone = self.shelf.gone_at(t)
+            if gone is not None:
+                deleted.append({**self.thread_view(t), "gone_at": gone.isoformat()})
+            else:
+                archived.append(self.thread_view(t))
+        elif state.archived_at is not None:
+            archived.append(self.thread_view(t))
+        return False
 
     def _board(self, _request: Json) -> Json:
         """Every thread of every lead for Work's Threads view, temporary chats left out (15.8.9)."""
         threads = [t for t in self.store.threads() if t["lead"] in LEADS and not t["temporary"]]
+        if self.shelf is not None:
+            away = self.shelf.away()
+            threads = [t for t in threads if away.get(t["id"]) is None]
         return {"threads": [self.thread_view(t) for t in threads]}
 
     # Owner commands on threads (15.8.7, 15.8.10): one tap each, with Undo in Brain
@@ -214,6 +284,8 @@ class ChatEndpoints:
     def _owned_thread(self, request: Json) -> dict[str, Any]:
         thread = self.store.thread(str(request.get("thread", "")))
         if thread is None or thread["lead"] not in LEADS:
+            raise EndpointError("That thread isn't there.")
+        if self._deleted(thread["id"]):
             raise EndpointError("That thread isn't there.")
         return thread
 
@@ -273,6 +345,8 @@ class ChatEndpoints:
             raise EndpointError("Write a message first.")
         if request.get("thread"):
             thread_id = self._lead_thread(request)["id"]
+            if self.shelf is not None and self.shelf.state(thread_id).archived_at is not None:
+                self.shelf.put_back(thread_id)
         else:
             lead = str(request.get("lead", ""))
             if lead not in LEADS:
