@@ -13,8 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
 import importlib
 
-slot_report = importlib.import_module("slot_report")
-from slot_summary import Summary  # type: ignore[import-not-found]
+slot_report: Any = importlib.import_module("slot_report")
 
 _SENTINEL: tuple[int, str] = (42, "sentinel")
 _KWARGS: dict[str, Any] = {
@@ -36,11 +35,11 @@ def _summary(
     mix: dict[str, tuple[int, int]] | None = None,
     memory: str = "ok",
     chat: str = "ok",
-) -> Summary:
+) -> slot_report.Summary:
     """Build a Summary with defaults suitable for advise tests."""
     if mix is None:
         mix = {"R1": (30, 27)}
-    return Summary(
+    return slot_report.Summary(
         n=n,
         start=start,
         end=end,
@@ -63,11 +62,11 @@ def test_stale_and_future_forwards_unknown_signals() -> None:
     baseline = _summary(4, base, base + timedelta(hours=1))
     previous = _summary(4, base + timedelta(hours=1), base + timedelta(hours=2))
     trial = _summary(5, base + timedelta(hours=2), base + timedelta(hours=3))
-    stale_now = trial.end - timedelta(microseconds=1)
-    future_now = trial.end + timedelta(seconds=600, microseconds=1)
+    before_end = trial.end - timedelta(microseconds=1)
+    after_limit = trial.end + timedelta(seconds=600, microseconds=1)
     with patch.object(slot_report.agent_slots, "recommend", return_value=_SENTINEL) as mock_rec:
-        stale_result = slot_report.advise(baseline, previous, trial, now=stale_now, **_KWARGS)
-        assert stale_result is _SENTINEL
+        before_result = slot_report.advise(baseline, previous, trial, now=before_end, **_KWARGS)
+        assert before_result is _SENTINEL
         mock_rec.assert_called_once_with(
             current=5,
             ceiling=8,
@@ -80,8 +79,8 @@ def test_stale_and_future_forwards_unknown_signals() -> None:
             locked=False,
         )
         mock_rec.reset_mock()
-        future_result = slot_report.advise(baseline, previous, trial, now=future_now, **_KWARGS)
-        assert future_result is _SENTINEL
+        after_result = slot_report.advise(baseline, previous, trial, now=after_limit, **_KWARGS)
+        assert after_result is _SENTINEL
         mock_rec.assert_called_once_with(
             current=5,
             ceiling=8,
