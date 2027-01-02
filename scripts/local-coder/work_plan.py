@@ -695,7 +695,7 @@ def slice_specs(
     for task_id, extra, heading, sections in made:
         front: dict[str, Any] = {"id": task_id, "kind": extra["kind"], "risk": risk, "priority": 4}
         front |= {"steps": extra["steps"], "minutes": extra["minutes"], "data_class": "public"}
-        front |= {k: extra[k] for k in ("red", "tests") if k in extra}
+        front |= {k: extra[k] for k in ("red", "tests", "persona") if k in extra}
         if specs:
             front["depends_on"] = [specs[-1][0]]
         front |= {"allowed_paths": extra["allowed_paths"], "checks": extra["checks"]}
@@ -747,6 +747,10 @@ def _code_tasks(stem: str, one: Mapping[str, Any], context: tuple[str, str]) -> 
         "`_ = <parameters>` above the raise. Write no logic and no tests."
     )
     write = (
+        "You are the test-author. "
+        "Do not read source files. "
+        "Use only the requirements, interface and cases below. "
+        "Cover an edge case and a property of the result. "
         f"Create {test}. The functions exist and raise NotImplementedError; another task writes "
         "them after yours, so your tests must all fail now, on that error or an assertion, and "
         "pass once the docstrings hold. Import only names from the interface. Compare exact "
@@ -763,7 +767,8 @@ def _code_tasks(stem: str, one: Mapping[str, Any], context: tuple[str, str]) -> 
         (f"{stem}i", {"kind": "feature", "steps": 40, "minutes": 30, "allowed_paths": [path],
                       "checks": _typed(path)},
          f"{title}: interface", [("Goal", add), interface, ("Read only these", _reads(one))]),
-        (f"{stem}t", {"kind": "tests", "red": "true", "steps": 60, "minutes": 40,
+        (f"{stem}t", {"kind": "tests", "red": "true", "persona": "test-author",
+                      "steps": 60, "minutes": 40,
                       "allowed_paths": [test], "checks": [*_style(test), f"{run} --collect-only"]},
          f"{title}: tests", [("Goal", write), (f"The interface of `{module}`", interface[1]),
                              ("Tests", _bullets(one["cases"])), context]),
