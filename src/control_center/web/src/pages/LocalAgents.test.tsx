@@ -733,28 +733,32 @@ test("unknown reason PRIVATE SENTINEL does not claim the current setting", async
   expect(document.body.textContent).not.toContain("PRIVATE SENTINEL");
 });
 
-test("useSystem with undefined data hides both unavailable text and System details", async () => {
-  const openSpy = vi
-    .spyOn(gates, "useOpen")
-    .mockImplementation((path: string) => path === "/system");
-  const systemSpy = vi.spyOn(queries, "useSystem").mockReturnValue({
-    data: undefined,
-    error: null,
-    isLoading: true,
-  } as ReturnType<typeof queries.useSystem>);
-  try {
-    queueAnd();
-    renderPage(<LocalAgents />, "/agents");
-    await waitFor(() => {
-      expect(systemSpy).toHaveBeenCalled();
-    });
-    expect(screen.queryByText("Hardware readings unavailable")).not.toBeInTheDocument();
-    expect(screen.queryByText("System details")).not.toBeInTheDocument();
-  } finally {
-    openSpy.mockRestore();
-    systemSpy.mockRestore();
-  }
-});
+test.each([false, true])(
+  "useSystem with undefined data hides both unavailable text and System details %s",
+  async (failed: boolean) => {
+    const openSpy = vi
+      .spyOn(gates, "useOpen")
+      .mockImplementation((path: string) => path === "/system");
+    const systemSpy = vi.spyOn(queries, "useSystem").mockReturnValue({
+      data: failed ? { hardware: null } : undefined,
+      error: failed ? new Error("refresh failed") : null,
+      isLoading: !failed,
+    } as unknown as ReturnType<typeof queries.useSystem>);
+    try {
+      queueAnd();
+      renderPage(<LocalAgents />, "/agents");
+      await waitFor(() => {
+        expect(systemSpy).toHaveBeenCalled();
+      });
+      expect(screen.queryByText("Hardware readings unavailable")).not.toBeInTheDocument();
+      expect(screen.queryByText("System details")).not.toBeInTheDocument();
+      expect(screen.queryByText("refresh failed")).not.toBeInTheDocument();
+    } finally {
+      openSpy.mockRestore();
+      systemSpy.mockRestore();
+    }
+  },
+);
 
 test("useSystem with hardware null shows unavailable text and System details link", async () => {
   const openSpy = vi
