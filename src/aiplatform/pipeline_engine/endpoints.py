@@ -16,6 +16,7 @@ from typing import Any
 from aiplatform.audit_logger.client import AuditSink
 from aiplatform.pipeline_engine.detail import thread_label
 from aiplatform.pipeline_engine.front_door import DiscordMessage, FrontDoor
+from aiplatform.pipeline_engine.later import GONE, LaterError
 from aiplatform.pipeline_engine.lead_loop import LeadLoop, TurnRequest
 from aiplatform.pipeline_engine.steps import step_view
 from aiplatform.pipeline_engine.store import Turn, WorkStore
@@ -82,6 +83,8 @@ class ChatEndpoints:
             "chat.switch": ("brain", self._switch),
             "chat.branch": ("brain", self._branch),
             "chat.stop": ("brain", self._stop),
+            "chat.later_send": ("brain", self._later_send),
+            "chat.later_remove": ("brain", self._later_remove),
             "chat.set": ("brain", self._set),
             "discord.turn": ("adapter", self._discord),
             "work.threads": ("adapter", self._threads_command),
@@ -117,7 +120,7 @@ class ChatEndpoints:
             return {"ok": False, "error": "forbidden"}
         try:
             return {"ok": True} | op(request)
-        except (EndpointError, KeyError) as exc:
+        except (EndpointError, KeyError, LaterError) as exc:
             return {"ok": False, "error": "refused", "reason": str(exc).strip("'")}
 
     # Views
@@ -340,6 +343,31 @@ class ChatEndpoints:
         thread = self._lead_thread(request)
         if not self.loop.halt(thread["id"]):
             raise EndpointError("Nothing is being written right now.")
+        return {"thread_id": thread["id"]}
+
+    def _later_send(self, request: Json) -> Json:
+        """Send a waiting message to the thread."""
+        thread = self._lead_thread(request)
+        later_id = request.get("later")
+        if not isinstance(later_id, str) or not later_id:
+            raise LaterError(GONE)
+        with self.store.lock:
+            message = self.loop.later.take(thread["id"], later_id)
+            if message is None:
+                raise LaterError(GONE)
+            self.loop.submit(TurnRequest(thread["id"], message.text))
+        return {"thread_id": thread["id"]}
+
+    def _later_remove(self, request: Json) -> Json:
+        """Remove a waiting message from the thread."""
+        thread = self._lead_thread(request)
+        later_id = request.get("later")
+        if not isinstance(later_id, str) or not later_id:
+            raise LaterError(GONE)
+        with self.store.lock:
+            message = self.loop.later.take(thread["id"], later_id)
+            if message is None:
+                raise LaterError(GONE)
         return {"thread_id": thread["id"]}
 
     def _set(self, request: Json) -> Json:
