@@ -1,12 +1,12 @@
 """Test card integrity: factory_items join with available_update end-to-end."""
 
-import random
+import importlib
 import sys
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
-release_scope = __import__("importlib").import_module("release_scope")
+release_scope = importlib.import_module("release_scope")
 
 from control_center.backends.gate.releases import available_update
 
@@ -15,7 +15,7 @@ def test_card_integrity() -> None:
     """35 ledger triples, 30 preview changes, corruption at row 35."""
     commits = [f"{i:040x}" for i in range(1, 36)]
     merges = [(c, f"item-{i:02d}", "R0") for i, c in enumerate(commits)]
-    random.shuffle(merges)
+    merges = merges[17:] + merges[:17]
     audits: set[tuple[str, str]] = set()
 
     result = release_scope.factory_items(commits, merges, audits)
@@ -27,7 +27,7 @@ def test_card_integrity() -> None:
         {"item": r["item"], "risk": r["risk"], "audited": r["audited"], "commit": r["commit"]}
         for r in result
     ]
-    changes = [{"commit": "b" * 40, "title": f"Change {i}"} for i in range(30)]
+    changes = [{"commit": commits[i], "title": f"Change {i}"} for i in range(30)]
     newest = commits[0]
     data: dict[str, Any] = {
         "update": {
@@ -41,6 +41,7 @@ def test_card_integrity() -> None:
     }
     update = available_update(data)
     assert update is not None
+    assert [row.commit for row in update.changes] == commits[:30]
     assert [(r.item, r.commit, r.risk, r.audited) for r in update.factory_items] == expected
     assert update.needs_desk is True
     assert update.desk_command != ""
