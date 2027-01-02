@@ -38,11 +38,11 @@ def _to_utc(dt: datetime) -> datetime:
     if not isinstance(dt, datetime):
         raise ValueError("dt must be a datetime instance")
     try:
-        if dt.tzinfo is None or dt.utcoffset() is None:
-            raise ValueError("must be timezone-aware")
-        return dt.astimezone(UTC)
+        if dt.tzinfo is not None and dt.utcoffset() is not None:
+            return dt.astimezone(UTC)
     except (TypeError, AttributeError, OverflowError, ValueError) as exc:
         raise ValueError("cannot convert dt to UTC") from exc
+    raise ValueError("must be timezone-aware")
 
 
 def summarize(  # noqa: PLR0913, PLR0917
