@@ -41,11 +41,7 @@ def _to_utc(dt: datetime) -> datetime:
         if dt.tzinfo is None or dt.utcoffset() is None:
             raise ValueError("must be timezone-aware")
         return dt.astimezone(UTC)
-    except (TypeError, AttributeError, OverflowError) as exc:
-        raise ValueError("cannot convert dt to UTC") from exc
-    except ValueError as exc:
-        if str(exc) == "must be timezone-aware":
-            raise
+    except (TypeError, AttributeError, OverflowError, ValueError) as exc:
         raise ValueError("cannot convert dt to UTC") from exc
 
 

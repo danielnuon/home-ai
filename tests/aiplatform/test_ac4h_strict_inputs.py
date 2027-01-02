@@ -30,42 +30,6 @@ START = datetime(2026, 1, 1, 1, 0, 0, tzinfo=UTC_TZ)
 END = datetime(2026, 1, 1, 2, 0, 0, tzinfo=UTC_TZ)
 
 
-def _attempt_row(
-    id: str = "t1",
-    result: str = "review",
-    attempt: int = 1,
-    time: str = "2026-01-01T01:00:00+00:00",
-    tokens_out: int = 100,
-    decode_ms: int = 1000,
-    max_streams: int = 1,
-) -> dict[str, object]:
-    """Build a minimal attempt row."""
-    return {
-        "id": id,
-        "job": "code",
-        "lane": "local",
-        "result": result,
-        "attempt": attempt,
-        "time": time,
-        "tokens_out": tokens_out,
-        "decode_ms": decode_ms,
-        "max_streams": max_streams,
-    }
-
-
-def _sample_row(running: int, time: str = "2026-01-01T01:00:00+00:00") -> dict[str, object]:
-    """Build a minimal occupancy sample row."""
-    return {"time": time, "running": running}
-
-
-def _chat_row(first_word_ms: int, time: str = "2026-01-01T01:00:00+00:00") -> dict[str, object]:
-    """Build a minimal chat measurement row."""
-    return {"time": time, "first_word_ms": first_word_ms}
-
-
-RISKS = {"t1": "R0", "t2": "R1", "t3": "R2"}
-
-
 class TestRejectIntEnumMember:
     """Reject IntEnum members even when value is valid."""
 
@@ -231,6 +195,38 @@ class TestValidCount4WithOffsets:
         assert result.n == 4
         assert result.start == datetime(2026, 1, 1, 9, 0, 0, tzinfo=UTC)
         assert result.end == datetime(2026, 1, 1, 10, 0, 0, tzinfo=UTC)
+
+    def test_mixed_tz_offsets_same_instant(self) -> None:
+        """Same instant via mixed time zones yields equal summaries."""
+        ref_result = slot_summary.summarize(
+            n=4,
+            start=START,
+            end=END,
+            stable_since=STABLE,
+            attempts=[],
+            samples=[],
+            chats=[],
+            risks={},
+        )
+
+        mixed_start = START.astimezone(EASTERN)
+        mixed_end = END.astimezone(PST)
+        mixed_stable = STABLE.astimezone(EASTERN)
+
+        mixed_result = slot_summary.summarize(
+            n=4,
+            start=mixed_start,
+            end=mixed_end,
+            stable_since=mixed_stable,
+            attempts=[],
+            samples=[],
+            chats=[],
+            risks={},
+        )
+
+        assert ref_result == mixed_result
+        assert mixed_result.start.tzinfo is UTC
+        assert mixed_result.end.tzinfo is UTC
 
     def test_utc_input_yields_utc_start_end(self) -> None:
         """UTC inputs yield UTC start/end."""
