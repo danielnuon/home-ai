@@ -200,6 +200,8 @@ class MockVault:
         """Add a capture note."""
         if request.area not in AREAS:
             raise RefusedError(f"No area {request.area!r}.")
+        if request.cls != "internal" or AREAS[request.area][1] != request.cls:
+            raise RefusedError("That area is not in that class.")
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         words = re.sub(r"[^a-z0-9]+", "-", (request.title or request.text[:40]).lower())
         rel = f"captures/{stamp}-{words.strip('-') or 'capture'}.md"
