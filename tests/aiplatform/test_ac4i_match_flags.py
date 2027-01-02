@@ -28,18 +28,22 @@ def _make_summary(
     completed: Any = 30,
     accepted: int = 28,
     first: int = 27,
-    hourly: float = 28.0,
+    hourly: float | None = None,
     median: float | None = 30.0,
-    proxy: float | None = 100.0,
+    proxy: float | None = None,
     mix: dict[str, tuple[int, int]] | None = DEFAULT_MIX,
     memory: str = "ok",
     chat: str = "ok",
 ) -> Summary:
     """Build a minimal Summary for testing."""
     if start is None:
-        start = datetime(2026, 1, 1, 1, 0, 0, tzinfo=UTC_TZ)
+        start = datetime(2026, 1, 1, 1 + (n - 4), 0, 0, tzinfo=UTC_TZ)
     if end is None:
-        end = datetime(2026, 1, 1, 2, 0, 0, tzinfo=UTC_TZ)
+        end = datetime(2026, 1, 1, 2 + (n - 4), 0, 0, tzinfo=UTC_TZ)
+    if proxy is None:
+        proxy = 125.0 if n == 5 else 100.0
+    if hourly is None:
+        hourly = 35.0 if n == 5 else 28.0
     return Summary(
         n=n,
         start=start,
@@ -171,3 +175,25 @@ def test_positive_control_compare_step_pass() -> None:
     )
     result = slot_report.compare_step(baseline, previous, trial, matched=True)
     assert result == "pass"
+
+
+def test_positive_control_advise_and_compare() -> None:
+    """Positive control using _make_summary(n=4) twice and _make_summary(n=5)."""
+    baseline = _make_summary(n=4)
+    previous = _make_summary(n=4)
+    trial = _make_summary(n=5)
+    result_compare = slot_report.compare_step(baseline, previous, trial, matched=True)
+    assert result_compare == "pass"
+    result_advise = slot_report.advise(
+        baseline=baseline,
+        previous=previous,
+        trial=trial,
+        now=trial.end,
+        matched=True,
+        ceiling=8,
+        pin=None,
+        ready=50,
+        elapsed=86400,
+        locked=False,
+    )
+    assert result_advise == (6, "trial")
