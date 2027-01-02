@@ -190,3 +190,91 @@ def warnings(text: str, line_count: Callable[[str], int | None]) -> list[str]:
             f"the reads print about {lines} lines; give narrower line ranges or split the spec"
         )
     return found
+
+
+def _generated_step(text: str, task_id: str, role: str, path: str, test: str) -> tuple[str, ...]:
+    """Validate a generated factory task spec and return its depends_on list.
+
+    Checks front matter fields (id, data_class, risk, allowed_paths, kind) and role-specific
+    constraints. Raises ValueError on any violation.
+
+    Args:
+        text: The full spec text.
+        task_id: The expected id value.
+        role: One of interface, code, tests, plain, docs.
+        path: The expected allowed_paths entry.
+        test: The expected test file path.
+
+    Returns:
+        The depends_on entries as a tuple.
+
+    Raises:
+        ValueError: When the spec fails any validation check.
+    """
+    if role not in ("interface", "code", "tests", "plain", "docs"):
+        raise ValueError("invalid generated split")
+    front = _front(text)
+    if front is None:
+        raise ValueError("invalid generated split")
+    lines = front[0]
+    _validate_common(lines, task_id, path)
+    kind = _keys(lines).get("kind")
+    _validate_kind(role, kind)
+    if role == "code":
+        _validate_code(lines, test)
+    elif role == "tests":
+        _validate_tests(lines, path)
+    return tuple(_list(lines, "depends_on"))
+
+
+def _validate_common(lines: list[str], task_id: str, path: str) -> None:
+    """Validate shared front matter fields."""
+    keys = _keys(lines)
+    if keys.get("id") != task_id:
+        raise ValueError("invalid generated split")
+    dc = keys.get("data_class")
+    if dc is None:
+        raise ValueError("invalid generated split")
+    dc = dc.strip()
+    if len(dc) >= 2 and dc[0] == dc[-1] and dc[0] in ("'", '"'):
+        dc = dc[1:-1].strip()
+    if dc != "public":
+        raise ValueError("invalid generated split")
+    if keys.get("risk") != "R1":
+        raise ValueError("invalid generated split")
+    if _list(lines, "allowed_paths") != [path]:
+        raise ValueError("invalid generated split")
+
+
+def _validate_kind(role: str, kind: str | None) -> None:
+    """Validate the kind field for the given role."""
+    expected: dict[str, str] = {
+        "interface": "feature",
+        "code": "feature",
+        "tests": "tests",
+        "plain": "tests",
+        "docs": "docs",
+    }
+    if kind != expected[role]:
+        raise ValueError("invalid generated split")
+
+
+def _validate_code(lines: list[str], test: str) -> None:
+    """Validate the code role fields."""
+    if _list(lines, "tests") != [test]:
+        raise ValueError("invalid generated split")
+    checks = _list(lines, "checks")
+    if f"python -m pytest -q {test}" not in checks:
+        raise ValueError("invalid generated split")
+
+
+def _validate_tests(lines: list[str], path: str) -> None:
+    """Validate the tests role fields."""
+    keys = _keys(lines)
+    if keys.get("persona") != "test-author":
+        raise ValueError("invalid generated split")
+    if keys.get("red") != "true":
+        raise ValueError("invalid generated split")
+    checks = _list(lines, "checks")
+    if f"python -m pytest -q {path} --collect-only" not in checks:
+        raise ValueError("invalid generated split")
