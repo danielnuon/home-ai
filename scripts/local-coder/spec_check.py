@@ -8,9 +8,12 @@ reads nothing itself.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 import prompt_budget
+import split_work
+import work_plan
 
 YAML_ESCAPES = '0abtnvfre "/\\N_LPxuU\t'
 """Characters YAML allows after a backslash in a double-quoted string (run.py uses PyYAML)."""
@@ -278,3 +281,27 @@ def _validate_tests(lines: list[str], path: str) -> None:
     checks = _list(lines, "checks")
     if f"python -m pytest -q {path} --collect-only" not in checks:
         raise ValueError("invalid generated split")
+
+
+def _planned_steps(
+    item: str, slices: Sequence[Mapping[str, Any]]
+) -> list[tuple[str, str, str, str, str]]:
+    """Derive the expected file and order for each role in a factory plan."""
+    stems = split_work.stems(item, slices)
+    rows: list[tuple[str, str, str, str, str]] = []
+    for stem, one in zip(stems, slices, strict=True):
+        kind = one["kind"]
+        if kind == "code":
+            rows += [
+                (stem + "i", stem, "interface", one["file"], ""),
+                (stem + "t", stem, "tests", one["test_file"], ""),
+                (stem + "c", stem, "code", one["file"], one["test_file"]),
+            ]
+        elif kind == "tests":
+            rows.append((stem, stem, "plain", one["file"], ""))
+        elif kind == "docs":
+            rows.append((stem, stem, "docs", one["file"], ""))
+        else:
+            raise ValueError("invalid generated split")
+    rows.append((item + "-note", item, "docs", work_plan.CHANGES + item + ".md", ""))
+    return rows
