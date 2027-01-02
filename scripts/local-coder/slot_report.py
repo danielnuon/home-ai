@@ -185,8 +185,20 @@ def _ratios_ok(trial: Summary, previous: Summary) -> bool:
     Returns:
         True when both ratios can be computed safely.
     """
-    proxy_ok = trial.proxy is not None and previous.proxy is not None and previous.proxy > 0
-    hourly_ok = trial.hourly is not None and previous.hourly is not None and previous.hourly > 0
+    proxy_ok = (
+        trial.proxy is not None
+        and previous.proxy is not None
+        and agent_slots._is_valid_number(trial.proxy)
+        and agent_slots._is_valid_number(previous.proxy)
+        and previous.proxy > 0
+    )
+    hourly_ok = (
+        trial.hourly is not None
+        and previous.hourly is not None
+        and agent_slots._is_valid_number(trial.hourly)
+        and agent_slots._is_valid_number(previous.hourly)
+        and previous.hourly > 0
+    )
     return proxy_ok and hourly_ok
 
 
