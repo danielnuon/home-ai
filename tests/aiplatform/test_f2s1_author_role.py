@@ -1,14 +1,16 @@
 """Tests that the generated test task has a dedicated author persona and no implementation leak."""
 
-import sys
-from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "local-coder"))
-import task_queue  # type: ignore[import-not-found]
-import work_plan as wp  # type: ignore[import-not-found]
-
-from tests.aiplatform.test_work_plan import CODE, DOCS, approved, plan
+from tests.aiplatform.test_work_plan import (  # type: ignore[attr-defined]
+    CODE,
+    DOCS,
+    REQUIREMENTS,
+    approved,
+    plan,
+    task_queue,
+    wp,
+)
 
 ITEM = "idea-1"
 
@@ -46,7 +48,9 @@ def test_test_task_body_contains_author_in_text() -> None:
 def test_test_task_body_contains_do_not_read_source_files() -> None:
     """The body includes the instruction not to read source files."""
     text = _by_id()[f"{ITEM}-1t"]
-    assert "Do not read source files" in text
+    body = text.split("---\n", 2)[2]
+    assert "Do not read source files" in body
+    assert REQUIREMENTS["title"] in body
 
 
 def test_test_task_contains_interface_stub() -> None:
@@ -58,7 +62,8 @@ def test_test_task_contains_interface_stub() -> None:
 def test_test_task_contains_requirements_title() -> None:
     """The test task body includes the requirements title."""
     text = _by_id()[f"{ITEM}-1t"]
-    assert CODE["title"] in text
+    body = text.split("---\n", 2)[2]
+    assert REQUIREMENTS["title"] in body
 
 
 def test_test_task_contains_all_three_cases() -> None:
@@ -94,6 +99,8 @@ def test_implementation_task_has_own_steps_and_source_only() -> None:
     code_front = task_queue.parse_front(code_text)
     assert code_front["allowed_paths"] == [CODE["file"]]
     assert CODE["test_file"] not in code_front["allowed_paths"]
+    for step in CODE["steps"]:
+        assert step in code_text
 
 
 def test_implementation_task_has_no_test_in_allowed_paths() -> None:
